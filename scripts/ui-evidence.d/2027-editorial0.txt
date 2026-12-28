@@ -1,0 +1,15 @@
+# #2027 EDITORIAL-0: Editorial look (paper, 52/32 sp ink headlines, rule, 4 dp tiles) on every place and a sub-screen (Editorial0EvidenceTest).
+editorial0-2027-pictures-light
+editorial0-2027-collections-light
+editorial0-2027-albums-light
+editorial0-2027-sub-hide-albums-light
+editorial0-2027-settings-light
+editorial0-2027-people-light
+editorial0-2027-search-light
+editorial0-2027-pictures-dark
+editorial0-2027-collections-dark
+editorial0-2027-albums-dark
+editorial0-2027-sub-hide-albums-dark
+editorial0-2027-settings-dark
+editorial0-2027-people-dark
+editorial0-2027-search-dark

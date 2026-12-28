@@ -1,0 +1,12 @@
+# #580 VIDEO-1: speed, hold for 2x, ten seconds back or on, and zoom of a video in the
+# real app at S24+ size, dark (ViewerVideoControls580JourneyTest). Two invented 40 s clips.
+viewer-580-playing
+viewer-580-hold-2x
+viewer-580-seek-forward
+viewer-580-seek-back
+viewer-580-zoomed
+viewer-580-more
+viewer-580-speeds
+viewer-580-landscape-playing
+viewer-580-landscape-more
+viewer-580-landscape-hold-2x

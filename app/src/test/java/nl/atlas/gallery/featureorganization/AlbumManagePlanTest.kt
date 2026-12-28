@@ -97,6 +97,32 @@ class AlbumManagePlanTest {
         assertFalse(albumManageMembershipCurrent(plan, listOf(media(1), media(1))))
     }
 
+    @Test fun consentScopeRecheckRejectsChangedEligibilityWithSameVisibleUris() {
+        val records = listOf(media(1), media(2))
+        val plan = accepted(planAlbumRename(available, records, "Spring",
+            emptySet(), emptySet(), 2_000))
+        assertTrue(albumManageScopeCurrent(plan, available, records.reversed()))
+        assertFalse(albumManageScopeCurrent(plan, available.copy(complete = false), records))
+        assertFalse(albumManageScopeCurrent(plan,
+            available.copy(hasHiddenOrExcludedMembers = true), records))
+        assertFalse(albumManageScopeCurrent(plan, available.copy(physical = false), records))
+        assertFalse(albumManageScopeCurrent(plan, available.copy(systemFolder = true), records))
+        assertFalse(albumManageScopeCurrent(plan,
+            available.copy(bucket = source.copy(volumeName = "1234-ABCD")), records))
+        assertFalse(albumManageScopeCurrent(plan,
+            available.copy(bucket = source.copy(relativePath = "Pictures/Other/")), records))
+    }
+
+    @Test fun consentScopeRecheckRejectsChangedMembershipOrNames() {
+        val records = listOf(media(1), media(2))
+        val plan = accepted(planAlbumTrash(available, records, 2_000))
+        assertFalse(albumManageScopeCurrent(plan, available, records.dropLast(1)))
+        assertFalse(albumManageScopeCurrent(plan, available,
+            listOf(media(1), media(2, name = "renamed.jpg"))))
+        assertFalse(albumManageScopeCurrent(plan, available,
+            listOf(media(1), media(1))))
+    }
+
     @Test fun neverSilentlyChunksConsentBeyondPlatformLimit() {
         val records = (1L..2_001L).map { media(it) }
         assertEquals(AlbumManageDecision.Refused(AlbumManageRefusal.TOO_MANY_ITEMS),

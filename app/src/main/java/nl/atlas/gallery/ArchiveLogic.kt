@@ -105,6 +105,12 @@ class MediaRecord(
         if (uriIsPrefix && other.uriIsPrefix) id == other.id && uriPart == other.uriPart
         else uri == other.uri
 
+    /** [uri] is [address], without building it. */
+    internal fun hasUri(address: MediaAddress): Boolean =
+        if (uriIsPrefix) id == address.id && address.uri.length == uriPart.length + address.idLength &&
+            address.uri.startsWith(uriPart)
+        else uriPart == address.uri
+
     // Legacy V4 reviewed assignments use exact paths. A removable volume
     // must NEVER impersonate /storage/emulated/0 just because its relative
     // folder and filename happen to match a primary-storage photograph.
@@ -185,6 +191,43 @@ class MediaRecord(
         "widthPixels=$widthPixels, heightPixels=$heightPixels, " +
         "orientationDegrees=$orientationDegrees, isFavorite=$isFavorite, " +
         "favoriteKnown=$favoriteKnown, dateSource=$dateSource)"
+}
+
+/**
+ * One [MediaRecord.uri] to look for in a list. A record builds its address on every read, so
+ * `items.any { it.uri == uri }` made a string per photo, on the main thread and up to 250,000 of
+ * them. This reads the id out of the address once; then a photo costs one number (#1225).
+ */
+internal class MediaAddress(val uri: String) {
+    /** The id at the end of [uri] when written as a record writes it (no sign, no zeros in front), else -1. */
+    val id: Long
+    val idLength: Int
+
+    init {
+        val tail = uri.substring(uri.lastIndexOf('/') + 1)
+        val number = tail.toLongOrNull()?.takeIf { it >= 0L && it.toString() == tail }
+        id = number ?: -1L
+        idLength = if (number == null) 0 else tail.length
+    }
+}
+
+/** The first photo with the address [uri] that [also] fits, or null. */
+internal inline fun List<MediaRecord>.firstWithUri(
+    uri: String, also: (MediaRecord) -> Boolean = { true }
+): MediaRecord? {
+    val address = MediaAddress(uri)
+    return firstOrNull { it.hasUri(address) && also(it) }
+}
+
+/** Whether a photo with the address [uri] that [also] fits is in this list. */
+internal inline fun List<MediaRecord>.holdsUri(
+    uri: String, also: (MediaRecord) -> Boolean = { true }
+): Boolean = firstWithUri(uri, also) != null
+
+/** Where the first photo with the address [uri] is in this list, or -1. */
+internal fun List<MediaRecord>.indexOfUri(uri: String): Int {
+    val address = MediaAddress(uri)
+    return indexOfFirst { it.hasUri(address) }
 }
 
 /** Samsung Gallery's sort sheet plus ATLAS's size sorts (#514: Largest and Smallest). */
@@ -576,7 +619,7 @@ fun countAccessiblePersonPhotos(personPaths: Set<String>, accessiblePaths: Set<S
     personPaths.count { it in accessiblePaths }
 
 /** On selection, keep the same source ordering even if the gallery's filters later change. */
-fun selectionIndex(items: List<MediaRecord>, uri: String): Int = items.indexOfFirst { it.uri == uri }
+fun selectionIndex(items: List<MediaRecord>, uri: String): Int = items.indexOfUri(uri)
 
 /** RFC 4180-like CSV parser: quoted commas, embedded newlines, escaped quotes, CRLF. */
 /**

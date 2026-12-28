@@ -38,7 +38,8 @@ object AiEditStateCopy {
         AiEditIssue.OFFLINE -> IssueCard("No connection", "Nothing was sent.", listOf(IssueAction.TRY_AGAIN))
         AiEditIssue.NOT_REACHED -> IssueCard("Couldn't reach $service", "Nothing was sent.", listOf(IssueAction.TRY_AGAIN))
         AiEditIssue.FAILED -> IssueCard("$service couldn't make this edit",
-            "Try again, or change what you asked for.", listOf(IssueAction.CHANGE_PROMPT, IssueAction.TRY_AGAIN))
+            reason?.takeIf { it.isNotBlank() } ?: "Try again, or change what you asked for.",
+            listOf(IssueAction.CHANGE_PROMPT, IssueAction.TRY_AGAIN))
         AiEditIssue.UNKNOWN_RECOVERABLE -> IssueCard("We couldn't confirm this edit",
             "$service may have charged for it.", listOf(IssueAction.DISCARD, IssueAction.CHECK_AGAIN))
         AiEditIssue.UNKNOWN_CANNOT_CHECK -> IssueCard("We couldn't confirm this edit",
@@ -96,6 +97,15 @@ object AiEditStateCopy {
         "or uploaded automatically. The remote provider may retain data or charge for a request. " +
         "You can cancel a job; that may not refund remote processing."
 
-    fun working(sending: Boolean, service: String) = if (sending) "Sending photo…" else "Editing with $service"
+    fun working(
+        sending: Boolean,
+        service: String,
+        startingGpu: Boolean = false,
+        elapsedSeconds: Int? = null
+    ): String = when {
+        sending -> "Sending photo…"
+        startingGpu -> if (elapsedSeconds != null) "Starting your GPU… ${elapsedSeconds}s" else "Starting your GPU…"
+        else -> "Editing with $service"
+    }
 
 }

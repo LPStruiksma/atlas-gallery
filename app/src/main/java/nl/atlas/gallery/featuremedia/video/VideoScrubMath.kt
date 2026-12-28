@@ -63,6 +63,46 @@ object VideoScrubMath {
     }
 
     /**
+     * #961 rev 4: the time the strip shows. While playing it leads the
+     * picture by [leadMs] (Samsung `VIEW:V16`: 200 ms), never past the end.
+     */
+    fun stripLeadTime(positionMs: Long, durationMs: Long, playing: Boolean, leadMs: Long): Long {
+        if (durationMs <= 0L) return 0L
+        val p = positionMs.coerceIn(0L, durationMs)
+        return if (playing) (p + leadMs.coerceAtLeast(0L)).coerceAtMost(durationMs) else p
+    }
+
+    /**
+     * #961 rev 4: width of the seeker while it opens: the resting strip tile
+     * ([tilePx]) at [expand] 0, the whole frame run ([runPx]) at 1.
+     */
+    fun seekerRunWidth(tilePx: Float, runPx: Float, expand: Float): Float {
+        val e = expand.coerceIn(0f, 1f)
+        return tilePx + (runPx.coerceAtLeast(tilePx) - tilePx) * e
+    }
+
+    /**
+     * #961 rev 4: left edge of the seeker. At [expand] 0 the slot is centred
+     * under the playhead like a resting strip tile; at 1 the run point
+     * [offsetPx] sits under the playhead at [centrePx].
+     */
+    fun seekerRunLeft(centrePx: Float, tilePx: Float, offsetPx: Float, expand: Float): Float {
+        val e = expand.coerceIn(0f, 1f)
+        val under = tilePx / 2f + (offsetPx - tilePx / 2f) * e
+        return centrePx - under
+    }
+
+    /**
+     * #961 rev 4: strip items to draw on each side of the seeker so the strip
+     * stays full edge to edge whatever the run offset (the run can sit wholly
+     * on one side of the centre).
+     */
+    fun neighboursToDraw(stripWidthPx: Float, itemPx: Float): Int {
+        if (stripWidthPx <= 0f || itemPx <= 0f) return 0
+        return kotlin.math.ceil(stripWidthPx / itemPx).toInt() + 1
+    }
+
+    /**
      * "Save frame" file name: `<video base>_frame_<m>-<ss>-<mmm>.jpg`. Hours are
      * folded into minutes. Characters MediaStore rejects become `_`.
      */

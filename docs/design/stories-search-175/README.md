@@ -11,6 +11,16 @@ Owner words: “all places where one can search, one has access to the full suit
 
 Frame size: every portrait frame is exactly 1080 × 2340 px (384 × 832 dp at 2.8125), landscape 2340 × 1080. Annotation colour: orange = numbered badges, dashed 48 dp touch targets and assumed insets; green = measured clearance; dark label = frame code; hatched dashed band = where the IME would be (when hidden).
 
+## As built (2026-12-23, #804)
+
+The search came with the shared bar of [#660](https://github.com/LPStruiksma/atlas-gallery/issues/660); #804 adds the tests and one repair. The app follows the target frames, with these differences:
+
+- **Back from Search goes to Stories**, not to Pictures (T9 and the behaviour table show the older host rule). Stories comes back whole: no words, no open bar.
+- **The Search tab is blank also when an earlier search stood there.** The handoff clears those words and filters too.
+- **The icon at the top of Stories stays** next to the search button in the slab. Both open the same search.
+
+`StoriesSearchInTheAppJvmTest`, `StoriesSearchJvmTest` and the emulator journey `StoriesSearchJourneyTest` run this.
+
 ## How the three blocking findings are repaired
 
 | Preflight finding | Repair here | Evidence |

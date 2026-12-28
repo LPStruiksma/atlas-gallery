@@ -26,6 +26,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -64,11 +66,13 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaPreview
+import nl.atlas.gallery.featuredesign.rememberNameFieldText
 import nl.atlas.gallery.featureidentity.engine.FaceBox
 import nl.atlas.gallery.featuregrid.AtlasTimelineGallery
 import nl.atlas.gallery.featuregrid.TimelineSort
@@ -401,8 +405,13 @@ private fun androidx.compose.foundation.layout.ColumnScope.NamingStep(pick: Swap
     }
     Spacer(Modifier.height(16.dp))
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(pick.name, machine::nameChanged, Modifier.weight(1f).testTag("swap-name-field"),
-            placeholder = { Text("Name this person") }, singleLine = true)
+        // #1647: a name typed before going back to the photos is selected when this step returns.
+        val field = rememberNameFieldText(pick.name)
+        OutlinedTextField(field.value, { field.edit(it, machine::nameChanged) },
+            Modifier.weight(1f).testTag("swap-name-field"),
+            placeholder = { Text("Name this person") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { machine.pickDone() }))
         Spacer(Modifier.width(8.dp))
         Button(machine::pickDone, Modifier.heightIn(min = 48.dp).testTag("swap-name-done")) { Text("Done") }
     }

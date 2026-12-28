@@ -5,6 +5,8 @@ import nl.atlas.gallery.featureface.FaceScanPhase
 import nl.atlas.gallery.featurepeopleui.FaceDiscoveryPhase
 import nl.atlas.gallery.featurepeopleui.FaceDiscoveryUiState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -46,6 +48,35 @@ class PeopleStatusCopyTest {
         assertNull(peopleStatusLine(state(FaceDiscoveryPhase.UNAVAILABLE, 0)))
         assertEquals("Permission required",
             peopleStatusLine(state(FaceDiscoveryPhase.PERMISSION_REQUIRED)))
+    }
+
+    /** ONE-6A (#1806, ONE_ATLAS §6): one short line, no middle dots, local digit grouping. */
+    @Test fun peopleScanLineIsOneShortPlainLine() {
+        val nl = java.util.Locale.forLanguageTag("nl-NL")
+        val us = java.util.Locale.US
+        assertEquals("Finding faces, 7.140 of 12.305", peopleScanLine(
+            state(FaceDiscoveryPhase.SCANNING, 7140, 12305), nl))
+        assertEquals("Finding faces, 7,140 of 12,305", peopleScanLine(
+            state(FaceDiscoveryPhase.SCANNING, 7140, 12305), us))
+        assertEquals("Finding faces, 0 of 10", peopleScanLine(state(FaceDiscoveryPhase.QUEUED, 0), us))
+        assertEquals("Grouping faces", peopleScanLine(state(FaceDiscoveryPhase.GROUPING), us))
+        assertEquals("Paused, 3 of 10", peopleScanLine(state(FaceDiscoveryPhase.PAUSED), us))
+        assertEquals("Paused until charging",
+            peopleScanLine(state(FaceDiscoveryPhase.WAITING_FOR_CHARGER), us))
+        assertEquals("Up to date", peopleScanLine(state(FaceDiscoveryPhase.FINISHED, 10), us))
+        assertEquals("Up to date", peopleScanLine(state(FaceDiscoveryPhase.REVIEW_AVAILABLE, 10), us))
+        assertEquals("Grouping is off", peopleScanLine(state(FaceDiscoveryPhase.READY, 0, 0), us))
+        assertEquals("Needs photo access",
+            peopleScanLine(state(FaceDiscoveryPhase.PERMISSION_REQUIRED), us))
+        assertNull(peopleScanLine(state(FaceDiscoveryPhase.UNAVAILABLE, 0, 0), us))
+        // A concrete hold the host reports wins, and the host's charging hold is short.
+        assertEquals("Paused until charging", peopleScanLine(
+            state(FaceDiscoveryPhase.SCANNING).copy(statusNote = PEOPLE_SCAN_WAITING_FOR_CHARGER), us))
+        for (phase in FaceDiscoveryPhase.entries) {
+            val line = peopleScanLine(state(phase, 123456, 987654), nl) ?: continue
+            assertFalse("no middle dot: $line", line.contains("·"))
+            assertTrue("fits one line at 100%: $line", line.length <= 34)
+        }
     }
 
     @Test fun restoredChoiceDoesNotBecomeUnavailableOrLeakCounts() {

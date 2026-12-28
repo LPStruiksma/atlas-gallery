@@ -1,0 +1,5 @@
+# #1652 VIDEO-AUTO: synthetic H.264 clips in the viewer; S24+ 1080x2340, dark.
+# A video playing by itself on open, after a swipe, and paused with the switch OFF.
+viewer-video-autoplay-1652-open-playing
+viewer-video-autoplay-1652-swiped-playing
+viewer-video-autoplay-1652-off-paused

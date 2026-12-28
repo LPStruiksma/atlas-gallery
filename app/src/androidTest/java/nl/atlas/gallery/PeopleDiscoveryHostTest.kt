@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -55,9 +57,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotEquals
 import nl.atlas.gallery.testkit.KeyboardRule
+import nl.atlas.gallery.testkit.LeftoverMessage
 import nl.atlas.gallery.testkit.TestKeyboard
 import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
+import nl.atlas.gallery.testkit.testShell
 import nl.atlas.gallery.testkit.typeText
 import org.junit.Rule
 import org.junit.rules.ExternalResource
@@ -208,9 +213,16 @@ class PeopleDiscoveryHostTest {
 
         thermalStatus = 0
         val startsBefore = scheduler.starts.get()
+        // LIFE-2 (#1794): leaving the Activity (ON_PAUSE/ON_STOP, share sheet, Home)
+        // must not stop a user-started foreground Scan now session.
         host.setForegroundVisible(false)
+        assertTrue("manual scan survives leaving the Activity", host.manualScanActive(token))
+        assertEquals(startsBefore, scheduler.starts.get())
+
+        // Explicit Stop ends the manual session and re-arms the charging-only worker.
+        host.stopManualForeground(token)
         assertFalse(host.manualScanActive(token))
-        assertTrue("restore charging-only worker on foreground exit",
+        assertTrue("restore charging-only worker after manual scan stops",
             scheduler.starts.get() > startsBefore)
         val workerHeld = runBlocking {
             runPeopleScanBatch(target, thermalAllowed = { true }, isStopped = { false })
@@ -257,12 +269,6 @@ class PeopleDiscoveryHostTest {
     private fun progress(line: String) = hasTestTag("atlas-people-progress-line") and
         SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, line)
 
-    /** #643: scan and review actions sit in People ⋮, a popup: wait for the item (rule 5). */
-    private fun openMenuFor(tag: String) {
-        compose.tap(hasTestTag("atlas-header-more"))
-        compose.waitForNode(hasTestTag(tag), WAIT_MS)
-    }
-
     @Test fun peopleUiScansWeakMetadataPhotoWithoutAttentionBanner() {
         val host = host()
         val rows = listOf(photo(5).copy(
@@ -284,7 +290,7 @@ class PeopleDiscoveryHostTest {
         compose.waitForNode(hasText("Discover faces", substring = true), WAIT_MS)
         compose.tap(hasText("Discover faces"))
         compose.awaitThat("weak photo scanner start", WAIT_MS) { scheduler.starts.get() == 1 }
-        compose.waitForNode(progress("Starting · 0 of 1"), WAIT_MS)
+        compose.waitForNode(progress("Finding faces, 0 of 1"), WAIT_MS)
         assertEquals(1, host.status(grant).provenance!!.weakPhotoRows)
         assertEquals(1, host.status(grant).provenance!!.sourcePhotoRows)
         assertEquals(1, batch()!!.photosIndexed)
@@ -310,7 +316,7 @@ class PeopleDiscoveryHostTest {
         }
 
         // Page is loaded before any batch has produced a face.
-        compose.waitForNode(hasText("No unknown-face observations are awaiting review.", substring = true), WAIT_MS)
+        compose.waitForNode(hasText("No faces left to review.", substring = true), WAIT_MS)
         compose.onAllNodesWithTag("atlas-unknown-identity-group")
             .fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
 
@@ -321,8 +327,56 @@ class PeopleDiscoveryHostTest {
             compose.onAllNodesWithTag("atlas-unknown-identity-group")
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("No unknown-face observations are awaiting review.")
+        compose.onNodeWithText("No faces left to review.")
             .assertDoesNotExist()
+    }
+
+    /**
+     * #447: a Create tap that lands on a page whose snapshot was just replaced writes nothing,
+     * leaves one `ATLAS_REVIEW refused` line and reloads the page, so the next tap is saved.
+     * Every reason and every other button: PeopleReviewRefusalTest and the JVM state tests.
+     */
+    @Test fun aRefusedReviewTapIsLoggedAndTheReloadedPageSavesTheNextOne() {
+        val host = host()
+        host.start("gallery-7", inventory)
+        drain()
+        val epoch = host.displayEpoch("gallery-7")!!
+        compose.setContent { MaterialTheme { PeopleReviewRoute(host, "gallery-7", onClose = {}) } }
+        fun refusals() = testShell("logcat -d -s ATLAS_REVIEW").lines().filter { "ATLAS_REVIEW refused" in it }
+        fun typeName() {
+            compose.awaitThat("a group that can be named", WAIT_MS) {
+                compose.exists(hasTestTag("atlas-group-1-destination-toggle-search") and isEnabled())
+            }
+            val field = compose.onAllNodesWithTag("atlas-group-name")[0].fetchSemanticsNode().id
+            compose.typeText(SemanticsMatcher("the first group's name field") { it.id == field }, "Synthetic Ada")
+        }
+        val createButton = hasTestTag("atlas-group-create-person") and isEnabled()
+        val before = refusals().size
+        typeName()
+        val create = compose.onNode(createButton).fetchSemanticsNode()
+            .config[SemanticsActions.OnClick].action!!
+        compose.runOnUiThread {
+            // The store moves on without a signal and another reader sees it first.
+            val stored = store.peopleReview(epoch)!!
+            store.commitPeopleReview(epoch, stored.generation, stored.clusters, stored.names, stored.hidden)!!
+            host.reviewState(epoch)
+            create()
+        }
+        compose.awaitThat("the refusal is logged", WAIT_MS) { refusals().size > before }
+        val line = refusals().drop(before).single()
+        assertTrue(line, "refused action=NameCluster reason=generation where=screen" in line)
+        assertTrue("nothing written", store.peopleReview(epoch)!!.names.isEmpty())
+
+        // The typed name is still there on the page that was loaded again.
+        compose.awaitThat("the page is loaded again", WAIT_MS) { compose.exists(createButton) }
+        compose.tap(createButton)
+        compose.awaitThat("the next tap is saved", WAIT_MS) {
+            store.peopleReview(epoch)?.names?.values?.contains("Synthetic Ada") == true
+        }
+        assertEquals("no other refusal", before + 1, refusals().size)
+        // #2340: this test has no gallery page to show it. Kept, it covers a row in the next test.
+        assertEquals("the reason waits for a page that can show it",
+            "People was updating. Nothing was changed. Try again.", LeftoverMessage.drop())
     }
 
     @Test fun optInScanProgressClustersReviewThenRevokeStops() {
@@ -356,7 +410,7 @@ class PeopleDiscoveryHostTest {
 
         compose.tap(hasText("Discover faces"))
         compose.awaitThat("scheduler start", WAIT_MS) { scheduler.starts.get() == 1 }
-        compose.waitForNode(progress("Starting · 0 of 10"), WAIT_MS)
+        compose.waitForNode(progress("Finding faces, 0 of 10"), WAIT_MS)
         // #664: pause/resume moved to Settings; the scan keeps progressing
         // without opening the old People overflow control here.
 
@@ -366,7 +420,7 @@ class PeopleDiscoveryHostTest {
         assertTrue("batch indexed photos: $first", first!!.photosIndexed in 1..8)
         assertTrue(first.stop == FaceBatchStop.PHOTO_LIMIT || first.stop == FaceBatchStop.TIME_LIMIT)
         assertEquals(1, scheduler.nexts.get())
-        compose.waitForNode(progress("Starting · ${first.photosIndexed} of 10"), WAIT_MS)
+        compose.waitForNode(progress("Finding faces, ${first.photosIndexed} of 10"), WAIT_MS)
 
         // Drain: the last batch publishes clusters (scanFinished) and chains nothing.
         var stop = first.stop
@@ -382,12 +436,13 @@ class PeopleDiscoveryHostTest {
 
         // #516/#643/#46: a drained scan keeps its truthful Finished status,
         // but the animated progress bar is reserved for active work.
-        compose.waitForNode(progress("Finished · 10 of 10"), WAIT_MS)
+        compose.waitForNode(progress("Up to date"), WAIT_MS)
         compose.awaitThat("animated progress bar gone", WAIT_MS) {
             compose.onAllNodesWithTag("atlas-people-progress")
                 .fetchSemanticsNodes().isEmpty()
         }
-        openMenuFor("atlas-people-review")
+        // ONE-6A (#1806): New faces to name is a row of the People help card.
+        compose.waitForNode(hasTestTag("atlas-people-review"), WAIT_MS)
         compose.tap(hasTestTag("atlas-people-review"))
         compose.awaitThat("unknown identity groups", WAIT_MS) {
             compose.onAllNodesWithTag("atlas-unknown-identity-group")
@@ -479,15 +534,17 @@ class PeopleDiscoveryHostTest {
         assertEquals(10, decoded.get())
         val epoch = host.displayEpoch("gallery-7")!!
 
-        // The identity section is editable: no read-only note, the rescan note instead.
-        openMenuFor("atlas-people-review")
+        // The identity section is editable: no read-only note, and no explainer
+        // line either (ONE-6A #1806).
+        // ONE-6A (#1806): New faces to name is a row of the People help card.
+        compose.waitForNode(hasTestTag("atlas-people-review"), WAIT_MS)
         compose.tap(hasTestTag("atlas-people-review"))
         compose.awaitThat("unknown identity groups", WAIT_MS) {
             compose.onAllNodesWithTag("atlas-unknown-identity-group")
                 .fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithTag("atlas-cluster-review-read-only").assertDoesNotExist()
-        compose.onNodeWithTag("atlas-cluster-review-rescan-note").assertExists()
+        compose.onNodeWithTag("atlas-cluster-review-rescan-note").assertDoesNotExist()
         val group = host.reviewPage("gallery-7")!!.clusters!!.clusters.unknownClusters.first()
         val person = PersonKey("native-" + group.id.anchor.localHex)
 
@@ -513,10 +570,8 @@ class PeopleDiscoveryHostTest {
             .performScrollToNode(hasText("Undo last People review change"))
 
         // People home lists the person; the album shows exactly their photos.
-        // The Undo row is at the end of the list; Back is its first row.
-        compose.onNodeWithTag("atlas-unknown-face-review-screen")
-            .performScrollToNode(hasText("Back to People"))
-        compose.tap(hasText("Back to People"))
+        // The Undo row is at the end of the list; Back is the header's arrow.
+        compose.tap(hasContentDescription("Back to People"))
         compose.awaitThat("people home", WAIT_MS) {
             compose.onAllNodesWithTag("atlas-people-home").fetchSemanticsNodes().isNotEmpty()
         }
@@ -617,6 +672,64 @@ class PeopleDiscoveryHostTest {
      * path (cluster generation dirty, then a publication bumps the revision
      * and rewrites the summary); the live fallback must agree too.
      */
+    /**
+     * COLL-LOAD-1 (#1798): Collections' People load. A home roster rebuilt for
+     * the same review generation (a quality backfill evicts the cache during
+     * scans) is the same roster: the load publishes rows and the main-thread
+     * guard keeps them. A roster whose generation moved on is a dropped result
+     * (Stale), never a failure, so Collections never says "Could not load".
+     */
+    @Test fun collectionsPeopleLoadSurvivesRebuiltRosterAndReportsStaleNotFailure() {
+        val host = host()
+        host.start("gallery-coll", inventory)
+        drain()
+        val epoch = host.displayEpoch("gallery-coll")!!
+        val baseline = store.peopleReview(epoch)!!
+        val group = baseline.clusters.unknownClusters.maxBy { it.members.size }
+        val person = PersonKey("native-" + group.id.anchor.localHex)
+        val state = nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState(
+            epoch, "$epoch|${baseline.generation}", baseline.clusters, baseline.names)
+        val named = nl.atlas.gallery.featurepeopleui.reviewPeopleCluster(
+            state, nl.atlas.gallery.featurepeopleui.PeopleReviewAction.NameCluster(
+                group.id, person, "Synthetic Ada"))!!
+        assertNotNull(store.commitPeopleReview(
+            epoch, baseline.generation, named.clusters, named.names))
+        val roster = host.status("gallery-coll").people!!
+        assertTrue(person in roster.people)
+
+        val first = host.loadNativePeopleCollections(records, roster, "gallery-coll", emptySet())
+        assertTrue("fresh roster loads", first is NativePeopleCollectionsLoad.Ready)
+
+        // The owner's case: the status still holds the old object while the
+        // host serves a rebuilt one of the same generation.
+        val rebuilt = roster.copy(people = LinkedHashMap(roster.people))
+        val again = host.loadNativePeopleCollections(records, rebuilt, "gallery-coll", emptySet())
+        assertTrue("rebuilt roster of the same generation loads",
+            again is NativePeopleCollectionsLoad.Ready)
+        val rows = host.currentNativeCollectionsRows(
+            (again as NativePeopleCollectionsLoad.Ready).projection, records, roster,
+            "gallery-coll", emptySet())
+        assertEquals("Synthetic Ada", rows!!.single { it.person == person }.name)
+
+        // A real roster change (another review commit) drops the result as Stale.
+        val generation = store.peopleReviewGeneration(epoch)!!
+        val renamed = nl.atlas.gallery.featurepeopleui.reviewPeopleCluster(
+            nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState(
+                epoch, "$epoch|$generation", store.peopleReview(epoch)!!.clusters,
+                store.peopleReview(epoch)!!.names),
+            nl.atlas.gallery.featurepeopleui.PeopleReviewAction.RenamePerson(
+                person, "Synthetic Bea"))!!
+        assertNotNull(store.commitPeopleReview(
+            epoch, generation, renamed.clusters, renamed.names))
+        val stale = host.loadNativePeopleCollections(records, roster, "gallery-coll", emptySet())
+        assertTrue("moved-on roster is Stale, not a failure",
+            stale is NativePeopleCollectionsLoad.Stale)
+        // The old projection is never shown against the new roster.
+        assertNull(host.currentNativeCollectionsRows(
+            (first as NativePeopleCollectionsLoad.Ready).projection, records,
+            host.status("gallery-coll").people, "gallery-coll", emptySet()))
+    }
+
     @Test fun leanHomeCountsOnlyCurrentProcessedModelAndRevision() {
         val host = host()
         host.start("gallery-lean", inventory)
@@ -641,6 +754,8 @@ class PeopleDiscoveryHostTest {
         val db = store.writableDatabase
         fun republish() {
             db.execSQL("UPDATE cluster_generation SET dirty=1 WHERE singleton=1")
+            // The rows were changed behind the store's back: its counted ones (#1805) are no longer exact.
+            db.execSQL("UPDATE people_face_generation SET revision=NULL WHERE singleton=1")
             // #39: a dirty generation keeps serving the last published People home.
             assertNotNull("dirty generation keeps People home", store.peopleHome(epoch))
             assertTrue(store.materializeClusters(epoch))
@@ -722,11 +837,22 @@ class PeopleDiscoveryHostTest {
         restarted.pause()
         assertEquals(PeopleOptIn(paused = true), memory.kept)
 
-        // Every photo edited: a real prune, so names wait for a rescan.
+        // #1765: every photo favourited or renamed only moves MediaStore's
+        // generation, so the names stay and nothing is scanned again.
+        store.close()
+        val favourited = host(optIn = memory)
+        favourited.onGalleryPublication("gallery-r") {
+            inventory.map { it.copy(generationModified = it.generationModified + 1) }
+        }
+        assertEquals("Synthetic Ada",
+            favourited.status("gallery-r").people?.people?.get(person)?.name)
+        assertEquals("nothing decoded again", scanned, decoded.get())
+
+        // Every photo edited (a content field changes): a real prune, so names wait for a rescan.
         store.close()
         val edited = host(optIn = memory)
         edited.onGalleryPublication("gallery-r") {
-            inventory.map { it.copy(generationModified = it.generationModified + 1) }
+            inventory.map { it.copy(sizeBytes = it.sizeBytes + 1) }
         }
         assertNotNull("pause kept: still opted in", edited.displayEpoch("gallery-r"))
         assertNull(edited.status("gallery-r").people)

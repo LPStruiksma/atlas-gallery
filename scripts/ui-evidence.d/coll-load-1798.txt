@@ -1,0 +1,10 @@
+# COLL-LOAD-1 (#1798): Collections load states. All ready, People stale during a scan, albums failed with People ready, everything failed (light, dark), People failed at 200% font.
+1798-collections-ready-light
+1798-collections-ready-dark
+1798-collections-people-stale-light
+1798-collections-people-stale-dark
+1798-collections-albums-failed-light
+1798-collections-albums-failed-dark
+1798-collections-all-failed-light
+1798-collections-all-failed-dark
+1798-collections-people-failed-font200-light

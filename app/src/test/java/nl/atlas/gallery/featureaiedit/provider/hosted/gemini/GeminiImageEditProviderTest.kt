@@ -29,6 +29,7 @@ import org.junit.Test
 import java.io.File
 import java.nio.file.Files
 import java.util.Base64
+import java.util.concurrent.Executor
 
 /**
  * Fixtures are synthetic replies written from the documented `generateContent` shapes; no
@@ -54,7 +55,8 @@ private class GeminiHarness(responder: (FakeRequest) -> FakeResponse) : AutoClos
         model: GeminiModel = GeminiModel.DEFAULT,
         readTimeoutMs: Int = 2_000,
         pollWaitMs: Long = 50,
-        maxReplyBytes: Int = 40_000_000
+        maxReplyBytes: Int = 40_000_000,
+        executor: Executor? = null
     ) = GeminiImageEditProvider(
         model = model,
         apiKey = { key },
@@ -66,6 +68,7 @@ private class GeminiHarness(responder: (FakeRequest) -> FakeResponse) : AutoClos
             connectTimeoutMs = 1_000, readTimeoutMs = readTimeoutMs, overallTimeoutMs = 5_000, maxAttempts = 1
         ),
         pollWaitMs = pollWaitMs,
+        executor = executor,
         maxReplyBytes = maxReplyBytes
     )
 
@@ -90,7 +93,9 @@ class GeminiImageEditProviderContractTest : ImageEditProviderContract() {
 
     @After fun closeAll() = harnesses.forEach { it.close() }
 
-    override fun providerFor(fixture: Fixture): ImageEditProvider {
+    override fun requestsSeen() = harnesses.last().server.requestLines()
+
+    override fun providerFor(fixture: Fixture, executor: Executor?): ImageEditProvider {
         val harness = GeminiHarness { _ ->
             when (fixture) {
                 Fixture.SUCCESS -> FakeResponse.json(successReply())
@@ -101,7 +106,7 @@ class GeminiImageEditProviderContractTest : ImageEditProviderContract() {
             }
         }
         harnesses.add(harness)
-        return harness.provider(pollWaitMs = 50)
+        return harness.provider(pollWaitMs = 50, executor = executor)
     }
 }
 

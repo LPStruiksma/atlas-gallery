@@ -90,11 +90,12 @@ class AtlasColorSchemeTest {
         }
     }
 
+    // EDITORIAL-0 (#2027): the light ground is Editorial paper #FBFBF8 (was #FFFFFF).
     @Test fun lapisPaletteMatchesApprovedQuietFrameV3() {
         val light = AtlasTokens.Colors.Light
         val dark = AtlasTokens.Colors.Dark
         val expectedLight = listOf(
-            light.Ground to Color(0xFFFFFFFF), light.Surface to Color(0xFFF2F3F8),
+            light.Ground to Color(0xFFFBFBF8), light.Surface to Color(0xFFF2F3F8),
             light.Ink to Color(0xFF0E1030), light.InkSecondary to Color(0xFF5A5F7A),
             light.BrandFill to Color(0xFF2639C9), light.BrandText to Color(0xFF2639C9),
             light.OnBrand to Color(0xFFFFFFFF), light.OnBrandSecondary to Color(0xFFDCE1FF),

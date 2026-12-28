@@ -1,0 +1,11 @@
+# AIE-MULTI-3 (#1846): optional text-only prompt improvement, light/dark states.
+aie-prompt-light-switch-off
+aie-prompt-light-switch-on
+aie-prompt-light-working
+aie-prompt-light-preview
+aie-prompt-light-error
+aie-prompt-dark-switch-off
+aie-prompt-dark-switch-on
+aie-prompt-dark-working
+aie-prompt-dark-preview
+aie-prompt-dark-error

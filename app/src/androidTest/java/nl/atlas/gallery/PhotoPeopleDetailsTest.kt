@@ -195,4 +195,61 @@ class PhotoPeopleDetailsTest {
         rule.onNodeWithText("Cleo").assertExists()
         evidence("553-details-people-named.png")
     }
+
+    /**
+     * #1802: a photo the face scan has not reached shows one muted line where
+     * People will be; once checked with no one in it, or with People off,
+     * nothing shows.
+     */
+    @Test fun unscannedPhotoSaysPeopleNotCheckedYet() {
+        val source = syntheticPhoto()
+        val photo = MediaRecord(
+            id = 8, uri = Uri.fromFile(source).toString(),
+            name = "Fictional-unscanned.jpg", relativePath = "DCIM/Camera/",
+            sizeBytes = source.length(), takenAtMillis = 1_600_000_000_000L, isVideo = false)
+        val album = listOf(photo)
+        val changes = MutableStateFlow(0L)
+        var checked = false
+        var peopleOff = false
+        val port = ViewerPhotoPeople(
+            changes = changes,
+            load = { if (peopleOff) null else emptyList() },
+            crop = { null }, onOpen = {}, onName = { _, _ -> false },
+            checked = { checked })
+        val reader = ViewerDimensionsReader { _, _ -> ViewerDimensions(4000, 3000) }
+        var dark by mutableStateOf(true)
+        rule.setContent {
+            CompositionLocalProvider(LocalViewerDimensionsReader provides reader) {
+                AtlasEvidenceHarness(edgeToEdge = true, dark = dark) {
+                    GalleryViewer(album, photo.uri, photoPeople = port, onBack = {})
+                }
+            }
+        }
+        rule.tap(hasTestTag("atlas-viewer-details-open"))
+        rule.awaitThat("the not-checked line", 8_000) {
+            rule.exists(hasTestTag("atlas-details-people-not-checked"))
+        }
+        rule.onNodeWithTag("atlas-details-people-not-checked").performScrollTo()
+        rule.onNodeWithText(PEOPLE_NOT_CHECKED_LABEL).assertExists()
+        evidence("1802-details-people-not-checked-dark.png")
+        dark = false
+        rule.awaitThat("light Details keep the line", 8_000) {
+            rule.exists(hasTestTag("atlas-details-people-not-checked"))
+        }
+        evidence("1802-details-people-not-checked-light.png")
+
+        checked = true
+        changes.value = changes.value + 1
+        rule.awaitThat("checked with no one: no line", 8_000) {
+            !rule.exists(hasTestTag("atlas-details-people-not-checked"))
+        }
+        checked = false
+        peopleOff = true
+        changes.value = changes.value + 1
+        rule.waitForIdle()
+        sampleOnFrames(frames = 3) { }
+        assertEquals("People off: no row and no line", false,
+            rule.exists(hasTestTag("atlas-details-people-not-checked")) ||
+                rule.exists(hasTestTag("atlas-details-people")))
+    }
 }

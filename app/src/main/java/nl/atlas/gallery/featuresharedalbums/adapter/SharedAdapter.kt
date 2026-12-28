@@ -11,7 +11,13 @@ internal sealed interface AdapterResult<out T> {
 
 internal data class CommittedCommand(val outcome: CommandOutcome, val album: AlbumId,
                                      val items: List<String>, val recovered: Boolean)
-internal data class PreparedCommand(val command: Command, val selection: SelectedContent.Binding?)
+internal data class PreparedCommand(val command: Command, val selection: SelectedContent.Binding?,
+                                    private val submitted: Command = command,
+                                    private val submittedSelection: SelectedContent.Binding? = selection) {
+    fun matchesSubmission() = command == submitted && selection === submittedSelection
+}
+
+internal class TransferStopped(val result: AdapterResult<Nothing>) : RuntimeException()
 
 // Transport runs outside the serialized admission lock. Nothing in this module
 // creates a transport, holds a provider origin, or stores authorized media.
@@ -85,21 +91,34 @@ internal class SharedAdapter(private val transport: ProviderTransport,
     private fun localFailure(reason: String, status: CommandStatus = CommandStatus.ERROR) =
         AdapterResult.Failed(status, Availability.UNAVAILABLE, diagnostic(reason))
 
-    private fun diagnostic(request: ProviderRequest, response: ProviderResponse?, error: Throwable?): Diagnostic {
+    private fun diagnostic(request: ProviderRequest, response: ProviderResponse?, error: Throwable?,
+                           mediaOffset: Long? = null): Diagnostic {
         val raw = linkedMapOf<String, String>()
+        raw["step"] = request.path.substringBefore('?')
+        request.chunk?.let {
+            raw["item"] = it.item.toString()
+            raw["offset"] = it.offset.toString()
+        }
+        request.range?.let { raw["range"] = it.header }
+        mediaOffset?.let { raw["offset"] = it.toString() }
         val sensitive = request.sensitive.toMutableSet()
         sensitive += request.token.value
         if (response != null) {
             raw["httpStatus"] = response.status.toString()
-            // A media body is never a diagnostic. Only JSON/error text is kept,
-            // with explicit secret fields and known submitted secrets omitted.
-            val mime = response.headers.filter { it.first.equals("Content-Type", true) }
+            // Only a body that can be media is left out; every other answer keeps its text,
+            // also a gateway's HTML page, with secret fields and submitted secrets omitted.
+            val types = response.headers.filter { it.first.equals("Content-Type", true) }
+                .map { it.second.trim().lowercase(java.util.Locale.ROOT) }
             response.headers.forEachIndexed { i, (key, value) ->
                 if (key.equals("Authorization", true) || key.equals("Set-Cookie", true) ||
                     key.equals("Cookie", true)) sensitive += value
                 raw["header[$i]:$key"] = value
             }
-            if (!request.path.contains("/media/") || response.status != 200 || mime.any { it.second == "application/json" }) {
+            val mediaRequest = request.path.contains("/media/")
+            val mayBeMedia = (mediaRequest && response.status in setOf(200, 206)) || types.any {
+                it.startsWith("image/") || it.startsWith("video/") || it.startsWith("application/octet-stream")
+            }
+            if (!mayBeMedia) {
                 val body = response.bytes.toString(Charsets.UTF_8)
                 // Secret fields may be echoed even in an invalid envelope.
                 Regex(""""(?:bearer|token|authorization|data)"\s*:\s*"([^"\\]*(?:\\.[^"\\]*)*)"""",
@@ -131,7 +150,8 @@ internal class SharedAdapter(private val transport: ProviderTransport,
 
     private fun failure(t: Ticket, request: ProviderRequest, exchange: Exchange,
                         decodeError: Exception? = null, snapshot: Boolean = false,
-                        command: PreparedCommand? = null, terminal: TerminalRequest? = null): AdapterResult<Nothing> {
+                        command: PreparedCommand? = null, terminal: TerminalRequest? = null,
+                        mediaOffset: Long? = null): AdapterResult<Nothing> {
         val response = exchange.response
         var error = decodeError ?: exchange.error
         val status = if (response == null) CommandStatus.OFFLINE else if (error != null) CommandStatus.ERROR
@@ -148,7 +168,7 @@ internal class SharedAdapter(private val transport: ProviderTransport,
                 if (snapshot) Availability.REVOKED else Availability.UNAVAILABLE
             else -> Availability.ERROR
         }
-        val record = diagnostic(request, response, error)
+        val record = diagnostic(request, response, error, mediaOffset)
         // Capture the current terminal result before atomic invalidation.
         if (command != null && terminal != null &&
             !session.admitTerminal(terminal, CommandOutcome(command.command, status, null, record)))
@@ -166,6 +186,7 @@ internal class SharedAdapter(private val transport: ProviderTransport,
     fun list(): AdapterResult<AlbumListing> {
         val t = synchronized(lock) { ticket("list") } ?: return localFailure("No current credential", CommandStatus.DENIED)
         val req = ProviderRequests.list(t.token)
+        synchronized(lock) { if (!current(t)) return AdapterResult.Superseded }
         val x = exchange(req)
         return synchronized(lock) {
             if (!current(t)) return@synchronized AdapterResult.Superseded
@@ -198,6 +219,7 @@ internal class SharedAdapter(private val transport: ProviderTransport,
             readEpochs[album] = ++serial
             Triple(token, key, request)
         }
+        synchronized(lock) { if (!current(t)) return AdapterResult.Superseded }
         val x = exchange(req)
         return synchronized(lock) {
             if (!current(t)) return@synchronized AdapterResult.Superseded
@@ -211,24 +233,60 @@ internal class SharedAdapter(private val transport: ProviderTransport,
         }
     }
 
-    fun openMedia(item: ItemId): AdapterResult<MediaBytes> {
+    // The consumer borrows this buffer only until it returns. A short or failed
+    // stream never yields a successful terminal result, even after partial delivery.
+    fun openMedia(item: ItemId, range: MediaRange? = null,
+                  consume: (ByteArray, Int) -> Unit = { _, _ -> }): AdapterResult<MediaRead> {
         val (t, req) = synchronized(lock) {
             if (actor == null || item.album !in scopes ||
                 item !in session.projection(item.album).items)
                 return localFailure("Media not in current entitled projection", CommandStatus.DENIED)
             val token = ticket("media:$item", item.album, bindRead = true) ?: return localFailure("No current credential")
-            val request = try { ProviderRequests.media(token.token, item) }
+            val request = try { ProviderRequests.media(token.token, item, range) }
                 catch (e: IllegalArgumentException) { return localFailure(e.message ?: "Invalid item") }
             token to request
         }
+        fun entitled() = current(t) && item in session.projection(item.album).items
+        synchronized(lock) { if (!entitled()) return AdapterResult.Superseded }
         val x = exchange(req)
-        return synchronized(lock) {
-            if (!current(t) || item !in session.projection(item.album).items)
-                return@synchronized AdapterResult.Superseded
-            if (x.response?.status != 200) return@synchronized failure(t, req, x)
-            val value = try { ProviderWire.media(x.response, t.principal!!) }
-                catch (e: JsonDecodeException) { return@synchronized failure(t, req, x, e) }
-            AdapterResult.Value(value)
+        var delivered = 0L
+        try {
+            val result = x.response?.media.use { stream ->
+                val info = synchronized(lock) {
+                    if (!entitled()) return AdapterResult.Superseded
+                    val response = x.response
+                    if (response == null || response.status !in setOf(200, 206, 416))
+                        return failure(t, req, x)
+                    val read = ProviderWire.media(response, requireNotNull(t.principal), range)
+                    if (read.status == 416) return AdapterResult.Value(read.copy(diagnostic = diagnostic(req, response, null)))
+                    read
+                }
+                val input = requireNotNull(stream)
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    synchronized(lock) { if (!entitled()) return AdapterResult.Superseded }
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    if (n == 0 || n > info.length - delivered)
+                        throw JsonDecodeException("Invalid media read of $n bytes at $delivered for ${info.length}")
+                    synchronized(lock) {
+                        if (!entitled()) return AdapterResult.Superseded
+                        consume(buffer, n)
+                        delivered += n
+                    }
+                }
+                if (delivered != info.length)
+                    throw JsonDecodeException("Short media body: received $delivered of ${info.length} bytes")
+                info
+            }
+            return synchronized(lock) {
+                if (entitled()) AdapterResult.Value(result) else AdapterResult.Superseded
+            }
+        } catch (error: Exception) {
+            return synchronized(lock) {
+                if (!entitled()) AdapterResult.Superseded
+                else failure(t, req, x, error, mediaOffset = delivered)
+            }
         }
     }
 
@@ -242,17 +300,103 @@ internal class SharedAdapter(private val transport: ProviderTransport,
         val binding = if (kind == Kind.CONTRIBUTE) {
             val reader = selected ?: return localFailure("Selected-content reader unavailable", CommandStatus.DENIED)
             try { reader.submit(cmd.payload.selected) }
-            catch (e: SelectionFailure) { return AdapterResult.Failed(CommandStatus.DENIED, Availability.UNAVAILABLE, e.diagnostic) }
+            catch (e: SelectionFailure) {
+                return synchronized(lock) {
+                    if (session.command(album, kind, operation, revision, cmd.payload) != cmd)
+                        return@synchronized AdapterResult.Superseded
+                    val raw = e.diagnostic.entries.toMap() + ("step" to "submit selection")
+                    AdapterResult.Failed(CommandStatus.DENIED, Availability.UNAVAILABLE,
+                        Diagnostic.from(raw, setOfNotNull(credential?.value)))
+                }
+            }
         } else null
-        return AdapterResult.Value(PreparedCommand(cmd, binding))
+        return synchronized(lock) {
+            if (session.command(album, kind, operation, revision, cmd.payload) != cmd) AdapterResult.Superseded
+            else AdapterResult.Value(PreparedCommand(cmd, binding))
+        }
     }
 
-    private fun uploads(prepared: PreparedCommand): List<SelectedBytes> =
-        if (prepared.command.kind == Kind.CONTRIBUTE) {
-            val reader = selected ?: throw IllegalArgumentException("Selected-content reader unavailable")
-            val binding = prepared.selection ?: throw IllegalArgumentException("Missing selected-content binding")
-            reader.transfer(binding)
-        } else emptyList()
+    private data class UploadKey(val actor: String, val album: AlbumId, val operation: String)
+    private val uploads = mutableMapOf<UploadKey, UploadIdentity>()
+
+    private inner class Transfer(val t: Ticket, val prepared: PreparedCommand, val terminal: TerminalRequest) {
+        private val cmd = prepared.command
+        private val binding = requireNotNull(prepared.selection)
+        private val key = UploadKey(cmd.principal.id, requireNotNull(cmd.album), cmd.operation)
+
+        private fun checkCurrent() {
+            if (!current(t) || !session.pending(terminal)) throw TransferStopped(AdapterResult.Superseded)
+        }
+
+        private fun <T> step(request: ProviderRequest, decode: (ProviderResponse) -> T): T {
+            synchronized(lock) { checkCurrent() }
+            val x = exchange(request)
+            return synchronized(lock) {
+                checkCurrent()
+                if (x.response?.status != 200)
+                    throw TransferStopped(failure(t, request, x, command = prepared, terminal = terminal))
+                try {
+                    decode(x.response)
+                } catch (e: JsonDecodeException) {
+                    throw TransferStopped(failure(t, request, x, e, command = prepared, terminal = terminal))
+                }
+            }
+        }
+
+        fun stage(): Reservation {
+            val upload = step(ProviderRequests.reserve(t.token, cmd, binding)) {
+                ProviderWire.reservation(it, cmd, binding, uploads[key]).also { view ->
+                    uploads[key] = view.identity
+                }
+            }
+            if (upload.state == UploadState.COMMITTED) return upload
+            val id = upload.identity.id
+            try {
+                val content = selected ?: throw SelectionFailure(Diagnostic.from(mapOf(
+                    "reference" to binding.entries.first().reference,
+                    "reason" to "Selected-content reader unavailable"), emptySet()))
+                content.verify(binding)
+                if (upload.state == UploadState.OPEN) {
+                    binding.entries.forEachIndexed { index, entry ->
+                        content.transfer(entry, upload.identity.grid, upload.received[index]) { offset, bytes ->
+                            val request = ProviderRequests.chunk(t.token, id, index, offset, bytes)
+                            step(request) { ProviderWire.acknowledge(it, cmd.principal, requireNotNull(request.chunk)) }
+                        }
+                    }
+                    content.verify(binding)
+                }
+            } catch (error: SelectionFailure) {
+                cancel(id, error)
+            }
+            return upload
+        }
+
+        private fun cancel(id: String, error: SelectionFailure): Nothing {
+            val request = ProviderRequests.cancel(t.token, id)
+            synchronized(lock) { checkCurrent() }
+            val x = exchange(request)
+            synchronized(lock) {
+                checkCurrent()
+                val raw = error.diagnostic.entries.toMap().toMutableMap()
+                raw["step"] = "validate selection"
+                val invalid = try {
+                    if (x.response?.status == 200) ProviderWire.cancelled(x.response, cmd.principal, id)
+                    else if (x.response != null) ProviderWire.failure(x.response, cmd.principal)
+                    null
+                } catch (e: JsonDecodeException) { e }
+                if (x.response?.status != 200 || invalid != null) {
+                    diagnostic(request, x.response, invalid ?: x.error).entries.forEach { (k, v) -> raw["cancel.$k"] = v }
+                }
+                val record = Diagnostic.from(raw, setOf(t.token.value))
+                val outcome = CommandOutcome(cmd, CommandStatus.DENIED, null, record)
+                if (!session.admitTerminal(terminal, outcome)) throw TransferStopped(AdapterResult.Superseded)
+                if (x.response?.status == 401 && invalid == null) reset(null)
+                else if (x.response == null) invalidateAll(Availability.OFFLINE)
+                else if (x.response.status != 200 || invalid != null) invalidate(key.album, Availability.ERROR)
+                throw TransferStopped(AdapterResult.Failed(CommandStatus.DENIED, Availability.UNAVAILABLE, record))
+            }
+        }
+    }
 
     fun execute(prepared: PreparedCommand, inviteHandoff: ((InviteBearer) -> Unit)? = null): AdapterResult<CommittedCommand> =
         submit(prepared, null, null, inviteHandoff)
@@ -266,9 +410,39 @@ internal class SharedAdapter(private val transport: ProviderTransport,
         val now = actor
         if (now == null || now.provider != old.principal.provider || now.id != old.principal.id)
             return@synchronized localFailure("Original principal does not match current account", CommandStatus.DENIED)
-        val cmd = session.command(old.album, old.kind, old.operation, old.expectedRevision, old.payload)
-            ?: return@synchronized localFailure("Refresh original scope before recovery")
+        val cmd = if (old.kind == Kind.CONTRIBUTE) {
+            val binding = original.selection
+            if (binding == null || !original.matchesSubmission() || old.album == null || old.album !in scopes)
+                return@synchronized localFailure("Original contribution binding unavailable", CommandStatus.CONFLICT)
+            session.rebindContribution(old, ProviderRequests.manifest(binding))
+        } else session.command(old.album, old.kind, old.operation, old.expectedRevision, old.payload)
+        if (cmd == null) return@synchronized localFailure("Refresh original scope before recovery")
         AdapterResult.Value(PreparedCommand(cmd, original.selection))
+    }
+
+    // A stale finalize leaves verified staging at the provider. The caller
+    // supplies a new operation key so even a lost takeover reply can be retried.
+    fun takeover(original: PreparedCommand, operation: String): AdapterResult<PreparedCommand> {
+        val old = original.command
+        val album = old.album ?: return localFailure("Missing contribution scope")
+        if (old.kind != Kind.CONTRIBUTE || old.operation == operation || operation.isBlank() ||
+            !original.matchesSubmission() || original.selection == null)
+            return localFailure("Takeover requires an original contribution and a new operation")
+        synchronized(lock) {
+            if (actor?.provider != old.principal.provider || actor?.id != old.principal.id)
+                return localFailure("Original principal does not match current account", CommandStatus.DENIED)
+        }
+        when (val fresh = snapshot(album)) {
+            is AdapterResult.Failed -> return fresh
+            AdapterResult.Superseded -> return AdapterResult.Superseded
+            is AdapterResult.Value -> return synchronized(lock) {
+                val rebound = rebind(original)
+                if (rebound !is AdapterResult.Value) return@synchronized rebound
+                val next = session.command(album, old.kind, operation, fresh.value.revision, old.payload)
+                    ?: return@synchronized localFailure("Cannot bind takeover")
+                AdapterResult.Value(PreparedCommand(next, original.selection))
+            }
+        }
     }
 
     fun recover(prepared: PreparedCommand, currentAlbum: AlbumId, currentRevision: String): AdapterResult<CommittedCommand> =
@@ -280,17 +454,36 @@ internal class SharedAdapter(private val transport: ProviderTransport,
         val (t, terminal) = synchronized(lock) {
             if (cmd.principal != actor || (receiptAlbum != null && receiptAlbum !in scopes))
                 return localFailure("Command account or recovery scope unavailable", CommandStatus.DENIED)
-            val token = ticket("command", receiptAlbum ?: cmd.album, cmd.kind == Kind.ACCEPT,
-                bindRead = receiptAlbum != null)
-                ?: return localFailure("No current credential")
-            val reserved = session.reserveTerminal(cmd)
+            val contribution = cmd.kind == Kind.CONTRIBUTE
+            if (contribution != (prepared.selection != null)) return localFailure("Missing or unexpected selection")
+            if (contribution && (!prepared.matchesSubmission() || cmd.album == null || cmd.album !in scopes ||
+                    session.contributionRevision(cmd.album) == null ||
+                    (receiptAlbum != null && (receiptAlbum != cmd.album ||
+                        receiptRevision != session.contributionRevision(cmd.album)))))
+                return localFailure("Contribution binding or current scope unavailable", CommandStatus.CONFLICT)
+            val reserved = session.reserveTerminal(cmd, prepared.selection?.let(ProviderRequests::manifest))
                 ?: return localFailure("Command binding unavailable or conflicts", CommandStatus.CONFLICT)
+            val token = ticket("command", receiptAlbum ?: cmd.album, cmd.kind == Kind.ACCEPT,
+                bindRead = receiptAlbum != null || contribution)
+                ?: return localFailure("No current credential")
             token to reserved
         }
+        var recoveryScope = receiptAlbum
+        var revision = receiptRevision
         val req = try {
-            val bytes = uploads(prepared)
-            if (receiptAlbum == null) ProviderRequests.command(t.token, cmd, bytes)
-            else ProviderRequests.receipt(t.token, cmd, requireNotNull(receiptRevision), bytes)
+            val upload = if (cmd.kind == Kind.CONTRIBUTE && receiptAlbum == null)
+                Transfer(t, prepared, terminal).stage() else null
+            if (upload?.state == UploadState.COMMITTED) {
+                recoveryScope = requireNotNull(cmd.album)
+                revision = synchronized(lock) { session.contributionRevision(requireNotNull(cmd.album)) }
+            }
+            when {
+                recoveryScope != null -> ProviderRequests.receipt(t.token, cmd, requireNotNull(revision), prepared.selection)
+                upload != null -> ProviderRequests.finalizeUpload(t.token, upload.identity.id)
+                else -> ProviderRequests.command(t.token, cmd)
+            }
+        } catch (stop: TransferStopped) {
+            return stop.result
         } catch (e: Exception) {
             val diag = if (e is SelectionFailure) e.diagnostic else Diagnostic.from(mapOf(
                 "reason" to (e.message ?: e.javaClass.name), "trace" to e.stackTraceToString()), setOf(t.token.value))
@@ -301,19 +494,19 @@ internal class SharedAdapter(private val transport: ProviderTransport,
             }
         }
         // Recheck immediately before handing bytes to transport.
-        synchronized(lock) { if (!current(t)) return AdapterResult.Superseded }
+        synchronized(lock) { if (!current(t) || !session.pending(terminal)) return AdapterResult.Superseded }
         val x = exchange(req)
         return synchronized(lock) {
-            if (!current(t)) return@synchronized AdapterResult.Superseded
+            if (!current(t) || !session.pending(terminal)) return@synchronized AdapterResult.Superseded
             if (x.response?.status != 200)
                 return@synchronized failure(t, req, x, command = prepared, terminal = terminal)
             val wire: WireOutcome
             try {
-                if (receiptAlbum != null) {
-                    val receipt = ProviderWire.receipt(x.response, cmd, receiptAlbum, requireNotNull(receiptRevision))
+                if (recoveryScope != null) {
+                    val receipt = ProviderWire.receipt(x.response, cmd, recoveryScope, requireNotNull(revision))
                     wire = receipt.outcome
                     val outcome = CommandOutcome(cmd, CommandStatus.SUCCEEDED, wire.revision)
-                    if (!session.admitRecovered(terminal, outcome, receiptAlbum, receipt.currentRevision))
+                    if (!session.admitRecovered(terminal, outcome, recoveryScope, receipt.currentRevision))
                         throw JsonDecodeException("Current receipt admission rejected")
                 } else {
                     val result = ProviderWire.command(x.response, cmd)
@@ -326,7 +519,7 @@ internal class SharedAdapter(private val transport: ProviderTransport,
             } catch (e: JsonDecodeException) {
                 return@synchronized failure(t, req, x, e, command = prepared, terminal = terminal)
             }
-            if (receiptAlbum == null) {
+            if (recoveryScope == null) {
                 scopes.add(wire.album)
                 invalidate(wire.album, Availability.UNAVAILABLE)
                 if (cmd.kind in setOf(Kind.CLOSE, Kind.LEAVE)) {
@@ -349,7 +542,7 @@ internal class SharedAdapter(private val transport: ProviderTransport,
                 }
             }
             AdapterResult.Value(CommittedCommand(CommandOutcome(cmd, CommandStatus.SUCCEEDED, wire.revision),
-                wire.album, wire.items, receiptAlbum != null))
+                wire.album, wire.items, recoveryScope != null))
         }
     }
 
@@ -359,6 +552,7 @@ internal class SharedAdapter(private val transport: ProviderTransport,
             ticket("redeem", invite = true)
         } ?: return localFailure("No current credential")
         val req = ProviderRequests.redeem(t.token, bearer)
+        synchronized(lock) { if (!current(t)) return AdapterResult.Superseded }
         val x = exchange(req)
         return synchronized(lock) {
             if (!current(t)) return@synchronized AdapterResult.Superseded

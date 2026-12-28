@@ -152,7 +152,7 @@ fun main() {
         "same-generation pixel height change invalidates decoded cache")
     verify(key != base.copy(orientationDegrees = 180).presentationCacheKeyOrNull(400, 9),
         "same-generation orientation change invalidates decoded cache")
-    verify(key != base.presentationCacheKeyOrNull(400, 10), "access epoch")
+    verify(key != base.presentationCacheKeyOrNull(400, 10), "access generation")
     verify(base.copy(providerVersion = null).presentationCacheKeyOrNull(400, 9) == null,
         "unknown provider version fails closed")
     verify(canReuseMediaGeneration("ver1", "ver1", 77, 77, true),

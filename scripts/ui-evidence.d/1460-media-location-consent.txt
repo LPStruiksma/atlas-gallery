@@ -1,0 +1,21 @@
+# #1460: contextual optional photo-location consent captured in Copy journeys.
+media-location-1460-consent
+media-location-1460-dark-consent
+media-location-1460-dark-denied
+media-location-1460-dark-retry
+media-location-1460-light-consent
+media-location-1460-light-denied
+media-location-1460-light-retry
+# #1460: denied continuation (result + retry action, Settings variants), 100 % and 200 % font.
+media-location-1460-continuation-light-100-result
+media-location-1460-continuation-light-100-retry-settings
+media-location-1460-continuation-light-100-settings
+media-location-1460-continuation-light-200-result
+media-location-1460-continuation-light-200-retry-settings
+media-location-1460-continuation-light-200-settings
+media-location-1460-continuation-dark-100-result
+media-location-1460-continuation-dark-100-retry-settings
+media-location-1460-continuation-dark-100-settings
+media-location-1460-continuation-dark-200-result
+media-location-1460-continuation-dark-200-retry-settings
+media-location-1460-continuation-dark-200-settings

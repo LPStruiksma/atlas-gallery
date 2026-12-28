@@ -1,0 +1,3 @@
+#1765 PEOPLE-FAV — real person-page captures before and after favouriting two photos.
+people-fav-1765-light-100-before
+people-fav-1765-light-100-after

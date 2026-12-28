@@ -383,7 +383,10 @@ internal fun wrapTeardownFailure(
     val recordedHistory = history.toList()
     val recordedErrors = diagnosticErrors.toList()
     val detail = buildString {
-        append(failureSnapshot)
+        // The Gradle console prints the header and the first line below it, nothing more and
+        // no cause chain: that line is the test's own failure, so the job log always names it.
+        append("Original failure: ").append(failure.toString())
+        append("\n").append(failureSnapshot)
         append("\nWake-lock held=$wakeLockHeld")
         append("\nLifecycle history (${recordedHistory.size} events):")
         recordedHistory.forEach { append("\n").append(it) }

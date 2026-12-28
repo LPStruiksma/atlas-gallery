@@ -1,0 +1,9 @@
+# TRASH-1 (#1188): Trash journey on the emulator, light theme: few items, preview, selection, restore and Empty consent sheets (Deny), cancelled result, restored, deleted forever.
+trash-1188-light-few
+trash-1188-light-preview
+trash-1188-light-selected
+trash-1188-light-restore-consent
+trash-1188-light-cancelled
+trash-1188-light-empty-consent
+trash-1188-light-restored
+trash-1188-light-deleted

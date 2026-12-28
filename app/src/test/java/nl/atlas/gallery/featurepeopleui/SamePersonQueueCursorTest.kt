@@ -179,4 +179,24 @@ class SamePersonQueueCursorTest {
         assertFalse(samePersonQueueStillAsks(s.copy(hidden = setOf(person)), named))
         assertFalse(samePersonQueueStillAsks(s.copy(names = s.names - person), named))
     }
+
+    /** Skips stored by earlier versions must keep counting: the token as it was made before #2349. */
+    @Test fun skipTokensAreTheOnesStoredBefore() {
+        val s = state()
+        val items = SamePersonQueueCursor(s).readAll().items
+        val tokens = SamePersonSkipTokens(s, "scope")
+        for (item in items) {
+            fun group(id: FaceClusterId) = s.clusters.unknownClusters.single { it.id == id }.members
+            val subject = when (val side = item.subject) {
+                is PersonPageTarget.Unnamed -> group(side.cluster)
+                is PersonPageTarget.Named -> s.clusters.reviews.confirmed.filterValues { it == side.person }.keys
+            }
+            fun members(ids: Collection<NativeFaceObservationId>) = ids.map { it.localHex }.sorted().joinToString(",")
+            val text = "same-person-skip-v1|scope|${item.key}|subject:${members(subject)}|other:${members(group(item.other))}"
+            assertEquals(java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
+                .joinToString("") { "%02x".format(it) }, tokens.of(item))
+        }
+        assertTrue(items.any { it.subject is PersonPageTarget.Named } && items.any { it.subject is PersonPageTarget.Unnamed })
+        assertEquals(null, tokens.of(items.first().copy(otherFaces = 999)))
+    }
 }

@@ -79,6 +79,8 @@ class GalleryScanFailureEvidenceTest {
         assertEquals(600L, galleryScanElapsedSeconds(Long.MAX_VALUE))
         assertEquals("event=published ticket=8 elapsed_s=31",
             galleryScanPublicationLogLine(8, 31_400))
+        assertEquals("event=unchanged ticket=9 elapsed_s=0",
+            galleryScanPublicationLogLine(9, 400, changed = false))
         assertThrows(IllegalArgumentException::class.java) {
             galleryScanPublicationLogLine(0, 1)
         }

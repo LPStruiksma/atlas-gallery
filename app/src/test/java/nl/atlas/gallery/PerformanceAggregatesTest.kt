@@ -63,6 +63,22 @@ class PerformanceAggregatesTest {
         assertEquals(22, samples.metricNames().size)
     }
 
+    @Test fun aRegularRefreshClockRoundedToNanosecondsNeverReportsMissedFrames() {
+        for (hz in listOf(60.0, 90.0, 120.0)) {
+            val samples = PerformanceAggregates()
+            val budget = 1000.0 / hz
+            var previous = 0L
+            for (i in 1..120) {
+                val tick = Math.round(i * 1e9 / hz)
+                samples.recordGridFrame((tick - previous) / 1e6, budget)
+                previous = tick
+            }
+            assertEquals(0.0, samples.positiveFraction("grid_frame_over_budget")!!, 0.0)
+            samples.recordGridFrame(2 * budget, budget)
+            assertEquals(1.0 / 121, samples.positiveFraction("grid_frame_over_budget")!!, 0.0)
+        }
+    }
+
     @Test fun frameBudgetRatioUsesOnlyBoundedValidatedSamples() {
         val samples = PerformanceAggregates(capacity = 4)
         assertEquals(null, samples.positiveFraction("grid_frame_over_budget"))
@@ -218,7 +234,9 @@ class PerformanceAggregatesTest {
         samples.flush()
         println("scroll end: saves=$saves formatted_values=$strings batches=$batches")
         assertEquals(1, batches)
-        assertEquals(3, saves)
+        // grid_frame_ms, action_a2_ms, grid_frame_over_budget and (#2158) grid_frame_budget_ms.
+        assertEquals(4, saves)
+        assertEquals(List(256) { 16.0 }, persisted["grid_frame_budget_ms"])
         assertEquals(expected.takeLast(256), persisted["grid_frame_ms"])
         assertEquals(expected.takeLast(256), persisted["action_a2_ms"])
         assertEquals(expected.takeLast(256).map { if (it > 16.0) 1.0 else 0.0 }, persisted["grid_frame_over_budget"])

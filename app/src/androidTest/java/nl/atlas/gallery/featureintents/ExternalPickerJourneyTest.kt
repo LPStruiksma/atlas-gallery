@@ -2,6 +2,7 @@ package nl.atlas.gallery.featureintents
 
 import android.Manifest
 import android.app.Activity
+import android.app.Instrumentation
 import android.content.ComponentName
 import android.content.ContentUris
 import android.content.ContentValues
@@ -26,6 +27,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -100,7 +102,7 @@ class ExternalPickerJourneyTest(private val dark: Boolean) {
         compose.onNodeWithTag(ExternalPickerTags.DONE).assertIsEnabled()
         compose.capture("picker-573-single-$theme")
         compose.tap(hasTestTag(ExternalPickerTags.DONE))
-        val result = scenario.result
+        val result = compose.awaitAnswer(scenario)
         assertEquals(Activity.RESULT_OK, result.resultCode)
         val data = requireNotNull(result.resultData)
         assertSameItem(media.second, data.data)
@@ -117,8 +119,9 @@ class ExternalPickerJourneyTest(private val dark: Boolean) {
         compose.onNodeWithTag(ExternalPickerTags.DONE).assertTextEquals("Done (2)")
         compose.capture("picker-573-multiple-$theme")
         compose.tap(hasTestTag(ExternalPickerTags.DONE))
-        val data = requireNotNull(scenario.result.resultData)
-        assertEquals(Activity.RESULT_OK, scenario.result.resultCode)
+        val result = compose.awaitAnswer(scenario)
+        assertEquals(Activity.RESULT_OK, result.resultCode)
+        val data = requireNotNull(result.resultData)
         assertSameItem(media.second, data.data)
         val clip = data.clipData!!
         assertEquals(2, clip.itemCount)
@@ -139,8 +142,9 @@ class ExternalPickerJourneyTest(private val dark: Boolean) {
         compose.awaitThat("the album grid") { compose.exists(hasTestTag(ExternalPickerTags.ALBUM_BACK)) }
         compose.tapTile(media.first)
         compose.tap(hasTestTag(ExternalPickerTags.DONE))
-        assertEquals(Activity.RESULT_OK, scenario.result.resultCode)
-        assertSameItem(media.first, scenario.result.resultData!!.data)
+        val result = compose.awaitAnswer(scenario)
+        assertEquals(Activity.RESULT_OK, result.resultCode)
+        assertSameItem(media.first, result.resultData!!.data)
     }
 
     @Test fun legacyPickOfTheImagesDirectoryTypeReturnsOneImage() {
@@ -148,7 +152,7 @@ class ExternalPickerJourneyTest(private val dark: Boolean) {
             compose.awaitPicker("Choose a photo")
             compose.tapTile(media.first)
             compose.tap(hasTestTag(ExternalPickerTags.DONE))
-            val result = scenario.result
+            val result = compose.awaitAnswer(scenario)
             assertEquals(Activity.RESULT_OK, result.resultCode)
             val data = requireNotNull(result.resultData)
             assertSameItem(media.first, data.data)
@@ -214,9 +218,10 @@ class ExternalPickerJourneyTest(private val dark: Boolean) {
                 }
                 compose.tapTile(visible)
                 compose.tap(hasTestTag(ExternalPickerTags.DONE))
-                assertEquals(Activity.RESULT_OK, scenario.result.resultCode)
-                assertSameItem(visible, scenario.result.resultData!!.data)
-                assertEquals(1, scenario.result.resultData!!.clipData!!.itemCount)
+                val result = compose.awaitAnswer(scenario)
+                assertEquals(Activity.RESULT_OK, result.resultCode)
+                assertSameItem(visible, result.resultData!!.data)
+                assertEquals(1, result.resultData!!.clipData!!.itemCount)
             }
         } finally {
             HiddenAlbums.write(store, before)
@@ -228,6 +233,7 @@ class ExternalPickerJourneyTest(private val dark: Boolean) {
         compose.awaitPicker("Choose photos")
         compose.tapTile(media.first)
         compose.tap(hasTestTag(ExternalPickerTags.CANCEL))
+        compose.awaitAnswer(cancelled)
         assertEquals(Activity.RESULT_CANCELED, cancelled.result.resultCode)
         assertNull(cancelled.result.resultData)
 
@@ -236,6 +242,7 @@ class ExternalPickerJourneyTest(private val dark: Boolean) {
         compose.tapTile(media.first)
         InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(
             android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        compose.awaitAnswer(backed)
         assertEquals(Activity.RESULT_CANCELED, backed.result.resultCode)
         assertNull(backed.result.resultData)
     }
@@ -288,8 +295,9 @@ class ExternalPickerJourneyTest(private val dark: Boolean) {
         compose.tapTile(jpeg)
         assertFalse(compose.exists(hasTestTag(ExternalPickerTags.ERROR)))
         compose.tap(hasTestTag(ExternalPickerTags.DONE))
-        assertEquals(Activity.RESULT_OK, scenario.result.resultCode)
-        val data = requireNotNull(scenario.result.resultData)
+        val result = compose.awaitAnswer(scenario)
+        assertEquals(Activity.RESULT_OK, result.resultCode)
+        val data = requireNotNull(result.resultData)
         assertSameItem(jpeg, data.data)
         assertEquals(1, data.clipData!!.itemCount)
     }
@@ -309,8 +317,9 @@ class ExternalPickerJourneyTest(private val dark: Boolean) {
         compose.onNodeWithTag(media.tileTag(media.second)).assertIsSelected()
         compose.capture("picker-573-recreated-$theme")
         compose.tap(hasTestTag(ExternalPickerTags.DONE))
-        assertEquals(Activity.RESULT_OK, scenario.result.resultCode)
-        val clip = requireNotNull(scenario.result.resultData).clipData!!
+        val result = compose.awaitAnswer(scenario)
+        assertEquals(Activity.RESULT_OK, result.resultCode)
+        val clip = requireNotNull(result.resultData).clipData!!
         assertEquals(2, clip.itemCount)
         assertSameItem(media.second, clip.getItemAt(0).uri)
         assertSameItem(media.first, clip.getItemAt(1).uri)
@@ -338,6 +347,24 @@ internal fun androidx.compose.ui.test.junit4.ComposeTestRule.awaitPicker(title: 
     // A launch or recreate attaches a new window; touches sent before it has focus and a
     // steady size fail with "Failed to inject touch input" (#897, rule 6).
     awaitWindowSettled()
+}
+
+/**
+ * The answer the calling app gets, once the picker has closed (#1933, #1679).
+ *
+ * Done checks the chosen items with the provider in a coroutine of the composition. Under
+ * the Compose test rule such a coroutine only goes on while the test thread is in a Compose
+ * wait. `scenario.result` is a plain 45 s block: called straight after the tap, it stopped
+ * the picker halfway through that check whenever the provider was slower than the tap.
+ * After the picker is destroyed the result is there, and close() has nothing left to wait for.
+ */
+internal fun androidx.compose.ui.test.junit4.ComposeTestRule.awaitAnswer(
+    scenario: ActivityScenario<MainActivity>
+): Instrumentation.ActivityResult {
+    awaitThat("the picker to answer its caller and close", timeoutMs = 30_000L) {
+        scenario.state == Lifecycle.State.DESTROYED
+    }
+    return scenario.result
 }
 
 internal fun androidx.compose.ui.test.junit4.ComposeTestRule.tapTile(uri: Uri) {

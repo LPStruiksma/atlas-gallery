@@ -14,7 +14,7 @@ const evidence = readFileSync(
 test('Design6 People restoration is a quiet, accessible arc row, not an empty screen or action', () => {
   assert.ok(people.includes('if (restoring && tiles.isEmpty())'));
   assert.ok(people.includes('PeopleRestorationProgress()'));
-  assert.ok(people.indexOf('PeopleRestorationProgress()') < people.indexOf('PeopleScanProgress(discovery)'));
+  assert.ok(people.indexOf('PeopleRestorationProgress()') < people.indexOf('PeopleScanLine(discovery'));
   assert.ok(people.includes('AtlasLoadingArc(null, size = 28.dp'));
   assert.ok(people.includes('Spacer(Modifier.width(10.dp))'));
   assert.ok(people.includes('"Restoring people",'));

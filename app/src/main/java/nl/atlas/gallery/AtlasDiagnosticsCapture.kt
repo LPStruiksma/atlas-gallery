@@ -4,6 +4,8 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
@@ -12,16 +14,20 @@ import androidx.work.WorkManager
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import nl.atlas.gallery.featurealbums.HiddenAlbums
 import nl.atlas.gallery.featureface.work.PeopleScanWorkScheduler
 import nl.atlas.gallery.featuremedia.MicroThumbnails
-import nl.atlas.gallery.featurepeople.identity.PeopleNumbers
+import nl.atlas.gallery.featureplaces.ExifPhotoLocationReader
+import nl.atlas.gallery.featureplaces.PhotoLocationRead
+import nl.atlas.gallery.featureplaces.hasMediaLocationAccess
 import nl.atlas.gallery.featurevisual.onnx.SiglipImageEmbedder
 import nl.atlas.gallery.featurevisual.onnx.SiglipModel
 import nl.atlas.gallery.featurevisual.onnx.SiglipModelFile
 
 /**
- * Strictly read-only system and already-published ATLAS aggregates. The scan,
+ * Read-only system, published library and media metadata aggregates. The scan,
  * FaceIndexStore, GalleryRepository and review data are never opened or changed.
  * Missing instrumentation is represented as unavailable, never fabricated.
  * Runs on IO: reading WorkManager, large inventory distinct counts and file sizes
@@ -29,7 +35,8 @@ import nl.atlas.gallery.featurevisual.onnx.SiglipModelFile
  */
 internal suspend fun captureAtlasDiagnostics(
     context: Context,
-    published: List<MediaRecord>,
+    /** Null when this process never published the library (the daily upload's worker). */
+    published: List<MediaRecord>?,
     expectedGrant: GalleryMediaGrant,
     status: PeopleDiscoveryStatus?,
     faceHost: PeopleDiscoveryHost,
@@ -38,7 +45,7 @@ internal suspend fun captureAtlasDiagnostics(
     val grantedAtStart = runCatching { readGalleryMediaGrant(context) }.getOrNull()
     val current = grantedAtStart == expectedGrant && expectedGrant.hasAny
     // No names, paths, URIs, epochs, vectors or file contents cross to the DTO.
-    val authorized = if (current) published else emptyList()
+    val authorized = if (current) published else published?.let { emptyList() }
     // Aggregate-only read, no rows or identifiers. Both queries run in IO.
     // Restricted grants can expose a subset, so report unavailable instead of
     // pretending the provider's global total is the visible catalogue total.
@@ -57,11 +64,16 @@ internal suspend fun captureAtlasDiagnostics(
             null
         }
     } else null
-    val volumeCount = authorized.asSequence().map { it.volumeName }.distinct().count()
-    val folderCount = authorized.asSequence()
-        .map { it.volumeName to it.relativePath }.distinct().count()
+    val volumeCount = authorized?.asSequence()?.map { it.volumeName }?.distinct()?.count()
+    val folderCount = authorized?.asSequence()
+        ?.map { it.volumeName to it.relativePath }?.distinct()?.count()
     val people = if (current && faceGrantEpoch != null) {
-        runCatching { faceHost.peopleNumbers(faceGrantEpoch) }.getOrNull()
+        try {
+            faceHost.publishedPeopleCounts(faceGrantEpoch)
+        } catch (failure: android.database.SQLException) {
+            android.util.Log.w("ATLAS_FACE", "diagnostics published membership read failed", failure)
+            null
+        }
     } else null
     val info = runCatching {
         context.packageManager.getPackageInfo(context.packageName, 0)
@@ -78,7 +90,7 @@ internal suspend fun captureAtlasDiagnostics(
     val charging = battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1)
         ?.takeIf { it >= 0 }?.let { it != 0 }
     val work = buildMap {
-        queryUniqueWork(context, PeopleScanWorkScheduler.UNIQUE_NAME)?.let { put("people", it) }
+        peopleWorkDiagnostic(context)?.let { put("people", it) }
         queryUniqueWork(context, "atlas-micro-warm-charging-v1")?.let { put("thumbnail", it) }
         // Visual shares People's single worker; there is no third unique job.
     }
@@ -94,10 +106,11 @@ internal suspend fun captureAtlasDiagnostics(
     )
     val exits = if (Build.VERSION.SDK_INT >= 30) {
         runCatching {
-            activity?.getHistoricalProcessExitReasons(context.packageName, 0, 5)
-                ?.map {
-                    AtlasProcessExitDiagnostic(it.reason, it.pss, it.rss)
-                } ?: emptyList()
+            // 0: every exit Android still keeps, so an app update cannot push out an ANR (#2324).
+            activity?.getHistoricalProcessExitReasons(context.packageName, 0, 0)
+                ?.map(::processExitDiagnostic) ?: emptyList()
+        }.onFailure {
+            android.util.Log.w("ATLAS_PERF", "event=process_exits_unreadable", it)
         }.getOrDefault(emptyList())
     } else emptyList()
     val peopleDiagnostics = if (current && faceGrantEpoch != null) {
@@ -114,7 +127,25 @@ internal suspend fun captureAtlasDiagnostics(
     }.getOrNull()
     val ui = status?.ui?.takeIf { current }
     val visual = status?.visual?.takeIf { current }
+    // The daily worker has no publication. The speed test also captures diagnostics
+    // for its saved report, but only the explicit export should open media.
+    val sound = if (current && authorized != null && !SpeedTestSession.state.value.running) {
+        val places = hasMediaLocationAccess(context)
+        val reader = ExifPhotoLocationReader(context)
+        val hidden = HiddenAlbums.read(HiddenAlbums.preferences(context))
+        countNearbySound(authorized, hidden, places, readPhoto = { photo ->
+            coroutineContext.ensureActive()
+            reader.read(photo).also {
+                if (it is PhotoLocationRead.Unavailable)
+                    android.util.Log.w("ATLAS_SCAN", "Nearby sound photo location unavailable: ${it.reason}")
+            }
+        }, readVideo = { video ->
+            coroutineContext.ensureActive()
+            readSoundVideo(context, video, places)
+        }).takeIf { places == hasMediaLocationAccess(context) }
+    } else null
     val snapshot = AtlasDiagnosticsSnapshot(
+        nearbySound = sound,
         version = info?.versionName ?: "unknown",
         build = info?.longVersionCode ?: 0L,
         androidApi = Build.VERSION.SDK_INT,
@@ -123,8 +154,8 @@ internal suspend fun captureAtlasDiagnostics(
         heapUsedBytes = (runtime.totalMemory() - runtime.freeMemory()).coerceAtLeast(0),
         heapLimitBytes = runtime.maxMemory(),
         freeStorageBytes = context.filesDir.usableSpace,
-        images = authorized.count { !it.isVideo },
-        videos = authorized.count { it.isVideo },
+        images = authorized?.count { !it.isVideo },
+        videos = authorized?.count { it.isVideo },
         mediaStoreImages = providerCounts?.first,
         mediaStoreVideos = providerCounts?.second,
         volumes = volumeCount,
@@ -136,16 +167,18 @@ internal suspend fun captureAtlasDiagnostics(
             else -> "PARTIAL"
         },
         peoplePhase = ui?.phase?.name ?: "UNAVAILABLE",
-        peopleEligible = ui?.eligible ?: 0,
-        peopleProcessed = ui?.processed ?: 0,
+        peopleEligible = ui?.eligible,
+        peopleProcessed = ui?.processed,
         peopleFaces = people?.faces,
-        peopleClusters = people?.let { it.groupsOf3 + it.pairs + it.singletons + it.namedPeople },
+        peopleClusters = people?.clusters,
         peopleDirty = peopleDiagnostics?.dirty,
         peoplePending = peopleDiagnostics?.pending,
         peopleOptIn = peopleDiagnostics?.optedIn,
         lastPublicationMs = peopleDiagnostics?.lastPublicationMs,
         publicationDurationMs = peopleDiagnostics?.publicationDurationMs,
+        publicationWay = peopleDiagnostics?.publicationWay,
         peopleStep = faceHost.lastPeopleStep(),
+        peopleReads = faceHost.readStats.snapshot(),
         swapTimings = PerformanceAggregates.SWAP_KEYS.associateWith { PerformanceSession.aggregate.snapshot(it) },
         visualOptIn = visual?.enabled,
         visualDone = visual?.done,
@@ -153,6 +186,9 @@ internal suspend fun captureAtlasDiagnostics(
         visualSkipped = visual?.skipped,
         visualModelPresent = modelPresent,
         visualModelVerified = modelVerified,
+        visualThroughput = if (current && (visual?.enabled ?: faceHost.isVisualOptedIn())) {
+            faceHost.visualThroughput.snapshot()
+        } else emptyList(),
         batteryPercent = percent,
         charging = charging,
         thermalStatus = if (Build.VERSION.SDK_INT >= 29) power?.currentThermalStatus else null,
@@ -169,18 +205,49 @@ internal suspend fun captureAtlasDiagnostics(
     )
     // A grant that changed while scanning aggregate metadata must not export a
     // stale permission-scoped count. In that case restart without scoped data.
-    if (runCatching { readGalleryMediaGrant(context) }.getOrNull() != grantedAtStart) {
+    val none = if (published == null) null else 0
+    val report = if (runCatching { readGalleryMediaGrant(context) }.getOrNull() != grantedAtStart) {
         formatAtlasDiagnostics(snapshot.copy(
-            images = 0, videos = 0, mediaStoreImages = null, mediaStoreVideos = null,
-            volumes = 0, folders = 0, photoAccess = "NONE",
-            peoplePhase = "UNAVAILABLE", peopleEligible = 0, peopleProcessed = 0,
+            nearbySound = null,
+            images = none, videos = none, mediaStoreImages = null, mediaStoreVideos = null,
+            volumes = none, folders = none, photoAccess = "NONE",
+            peoplePhase = "UNAVAILABLE", peopleEligible = null, peopleProcessed = null,
             peopleFaces = null, peopleClusters = null, peopleDirty = null,
             peoplePending = null, peopleOptIn = null, lastPublicationMs = null,
-            publicationDurationMs = null, visualOptIn = null,
-            visualDone = null, visualTotal = null, visualSkipped = null
+            publicationDurationMs = null, publicationWay = null, visualOptIn = null,
+            visualDone = null, visualTotal = null, visualSkipped = null,
+            visualThroughput = emptyList()
         ))
     } else formatAtlasDiagnostics(snapshot)
+    // USAGE-2 (#2160): whether the daily upload works, with the whole record when it does not.
+    report + nl.atlas.gallery.usageupload.UsageUploadStore.get(context).diagnostics()
 }
+
+/** One exit; for an ANR with Android's thread dump, or the reason why there is none. */
+@androidx.annotation.RequiresApi(30)
+internal fun processExitDiagnostic(info: android.app.ApplicationExitInfo): AtlasProcessExitDiagnostic {
+    val anr = info.reason == ANR_EXIT
+    val trace = if (!anr) null else runCatching {
+        info.traceInputStream?.use { it.readBytes().toString(Charsets.UTF_8) }
+    }
+    return AtlasProcessExitDiagnostic(info.reason, info.pss, info.rss, info.timestamp,
+        info.processStateSummary?.toString(Charsets.UTF_8), info.importance,
+        info.description.takeIf { anr }, trace?.getOrNull(),
+        trace?.exceptionOrNull()?.let { "not readable: ${withoutPrivateText(it.toString())}" }
+            ?: "Android kept no dump for this exit")
+}
+
+/** Leaves the running version with Android, which returns it with this process's exit (#2324). */
+internal fun noteVersionForProcessExit(context: Context) {
+    if (Build.VERSION.SDK_INT < 30) return
+    runCatching {
+        val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: return
+        context.getSystemService(ActivityManager::class.java).setProcessStateSummary(version.toByteArray())
+    }.onFailure { android.util.Log.w("ATLAS_PERF", "event=process_version_not_noted", it) }
+}
+
+internal fun peopleWorkDiagnostic(context: Context): AtlasWorkDiagnostic? =
+    queryUniqueWork(context, PeopleScanWorkScheduler.UNIQUE_NAME)
 
 private fun queryUniqueWork(context: Context, name: String): AtlasWorkDiagnostic? =
     runCatching {
@@ -189,4 +256,30 @@ private fun queryUniqueWork(context: Context, name: String): AtlasWorkDiagnostic
         jobs.lastOrNull()?.let {
             AtlasWorkDiagnostic(it.state.name, it.runAttemptCount, it.stopReason)
         }
+    }.onFailure {
+        android.util.Log.w("ATLAS_PERF", "WorkManager diagnostic failed for $name", it)
     }.getOrNull()
+
+/** Container metadata only. A missing audio flag means silence only on a recognised video. */
+private fun readSoundVideo(context: Context, video: MediaRecord, places: Boolean): SoundVideo? {
+    return try {
+        val uri = Uri.parse(video.uri)
+        val source = if (places) MediaStore.setRequireOriginal(uri) else uri
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, source)
+            if (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) != "yes")
+                return null
+            val audio = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
+            val place = if (audio && places)
+                videoPlace(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION))
+            else null
+            SoundVideo(audio, place)
+        } finally {
+            retriever.release()
+        }
+    } catch (failure: Exception) {
+        android.util.Log.w("ATLAS_SCAN", "Nearby sound video metadata unavailable", failure)
+        null
+    }
+}

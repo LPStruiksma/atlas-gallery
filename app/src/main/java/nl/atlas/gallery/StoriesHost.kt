@@ -32,6 +32,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.platform.LocalContext
+import nl.atlas.gallery.featureplaces.SameSpotService
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featuredesign.AtlasSpace
@@ -58,6 +63,9 @@ import java.util.concurrent.atomic.AtomicLong
  * different tokens. Over-invalidating only costs one bounded re-plan.
  */
 internal data class StoryPlanTokens(val grantEpoch: String, val catalogRevision: String)
+
+/** How long photo-position reads must be quiet before Stories re-plans for trips. */
+private const val PLACES_SETTLE_MILLIS = 4_000L
 
 /** One process-wide counter: two source lists never share a revision. */
 private val storyCatalogRevisionCounter = AtomicLong()
@@ -111,11 +119,14 @@ private const val PENDING_PREFIX = ".pending-"
  */
 internal fun storyMediaFromAuthorized(
     records: List<MediaRecord>,
-    checkpoint: () -> Unit = {}
+    checkpoint: () -> Unit = {},
+    /** TRIP-ROUTE (#1786): a position already read on this phone, or null. */
+    location: (MediaRecord) -> Pair<Double, Double>? = { null }
 ): List<StoryMedia> {
     val out = ArrayList<StoryMedia>(records.size)
     records.forEachIndexed { index, record ->
         if ((index and 1023) == 0) checkpoint()
+        val position = location(record)
         out += StoryMedia(
             uri = record.uri,
             takenAtMillis = record.takenAtMillis,
@@ -123,7 +134,11 @@ internal fun storyMediaFromAuthorized(
             isFavorite = record.isFavorite && record.favoriteKnown,
             isHidden = record.name.startsWith(PENDING_PREFIX) ||
                 record.relativePath.split('/').any { it.startsWith(".") },
-            isTrashed = record.name.startsWith(TRASHED_PREFIX)
+            isTrashed = record.name.startsWith(TRASHED_PREFIX),
+            latitude = position?.first,
+            longitude = position?.second,
+            aspect = if (record.widthPixels > 0 && record.heightPixels > 0)
+                record.widthPixels.toFloat() / record.heightPixels else null
         )
     }
     return out
@@ -135,10 +150,11 @@ internal fun planStoryDeck(
     tokens: StoryPlanTokens,
     nowMillis: Long,
     zone: ZoneId,
+    location: (MediaRecord) -> Pair<Double, Double>? = { null },
     checkpoint: () -> Unit = {}
 ): StoryDeck = planStories(
     StoryCatalog(tokens.grantEpoch, tokens.catalogRevision,
-        storyMediaFromAuthorized(source, checkpoint)),
+        storyMediaFromAuthorized(source, checkpoint, location)),
     currentGrantEpoch = tokens.grantEpoch,
     nowMillis = nowMillis,
     zone = zone,
@@ -166,7 +182,9 @@ internal fun authorizedStoryViewerUriOrNull(
     viewerSource: List<MediaRecord>
 ): String? {
     val cards = currentStoryCards(deck, liveTokens)
-    if (cards.none { card -> card.items.any { it.uri == uri } }) return null
+    // TRIP-ROUTE (#1786): a trip's day page shows every photo of the day, not only the played ones.
+    if (cards.none { card -> card.items.any { it.uri == uri } ||
+            card.route?.days?.any { day -> day.media.any { it.uri == uri } } == true }) return null
     return uri.takeIf { viewerSource.any { it.uri == uri } }
 }
 
@@ -183,17 +201,38 @@ internal fun rememberStoryDeck(
     enabled: Boolean
 ): StoryDeck? {
     var deck by remember { mutableStateOf<StoryDeck?>(null, referentialEqualityPolicy()) }
-    LaunchedEffect(tokens, CatalogSourceKey(source), enabled) {
+    // TRIP-ROUTE (#1786): trips need photo positions. They are read on this
+    // phone into the SAME-SPOT index (ACCESS_MEDIA_LOCATION, #1460), filled in
+    // the background while Albums is shown. A re-plan follows once the reads
+    // have settled for a while, never per batch.
+    val context = LocalContext.current
+    val places = remember(context) { SameSpotService.create(context) }
+    val placesRevision by places.revision.collectAsState()
+    var settledPlaces by remember { mutableLongStateOf(0L) }
+    var plannedPlaces by remember { mutableLongStateOf(-1L) }
+    LaunchedEffect(enabled, CatalogSourceKey(source)) {
+        if (enabled && tokens != null) places.prepareIfIdle(source)
+    }
+    LaunchedEffect(placesRevision) {
+        delay(PLACES_SETTLE_MILLIS)
+        settledPlaces = placesRevision
+    }
+    LaunchedEffect(tokens, CatalogSourceKey(source), enabled, settledPlaces) {
         if (tokens == null) {
             deck = null
             return@LaunchedEffect
         }
-        if (!enabled || !storyDeckNeedsPlan(deck, tokens)) return@LaunchedEffect
+        if (!enabled) return@LaunchedEffect
+        if (!storyDeckNeedsPlan(deck, tokens) && plannedPlaces == settledPlaces) return@LaunchedEffect
+        val revision = settledPlaces
         val planned = withContext(Dispatchers.Default) {
             planStoryDeck(source, tokens, System.currentTimeMillis(),
-                ZoneId.systemDefault()) { ensureActive() }
+                ZoneId.systemDefault(), location = { record ->
+                    places.knownLocation(record)?.let { it.latitude to it.longitude }
+                }) { ensureActive() }
         }
         deck = planned
+        plannedPlaces = revision
     }
     return deck
 }

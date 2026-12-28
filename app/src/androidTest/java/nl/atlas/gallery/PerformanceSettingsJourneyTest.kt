@@ -99,9 +99,11 @@ class PerformanceSettingsJourneyTest {
                         bottom <= viewportBottom + 1f)
                 }
                 if (!populated) {
-                    // SWAP-L1 (#1531): the five "Swap person: …" rows follow the actions.
+                    // SWAP-L1 (#1531): the five "Swap person: …" rows follow the actions;
+                    // PERF-FLING-2 (#2158): then the grid scroll cost rows.
                     assertEquals(6 + PerformanceReport.INSTRUMENTED_ACTIONS - 4 +
-                        PerformanceAggregates.SWAP_KEYS.size,
+                        PerformanceAggregates.SWAP_KEYS.size +
+                        PerformanceReport.gridScroll(PerformanceAggregates()).size,
                         compose.onAllNodesWithText(PerformanceReport.NO_DATA)
                             .fetchSemanticsNodes().size)
                 }

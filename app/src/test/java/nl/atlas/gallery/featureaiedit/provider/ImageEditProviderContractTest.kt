@@ -1,12 +1,19 @@
 package nl.atlas.gallery.featureaiedit.provider
 
+import java.util.concurrent.Executor
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /** Adapter authors extend this with a deterministic fixture; no network or credentials in the suite. */
 abstract class ImageEditProviderContract {
     enum class Fixture { SUCCESS, REFUSAL, FAILURE, SLOW_ASYNC, CANCELLABLE_ASYNC }
-    protected abstract fun providerFor(fixture: Fixture): ImageEditProvider
+
+    /** The adapter over [fixture], with its worker on [executor], or on its own thread when that is null. */
+    protected abstract fun providerFor(fixture: Fixture, executor: Executor? = null): ImageEditProvider
+
+    /** What the newest fixture's loopback server was asked so far; empty without a server. */
+    protected open fun requestsSeen(): List<String> = emptyList()
 
     protected fun request(candidates: Int = 1) = ImageEditRequest(
         source = EditImage("synthetic-source", 8, 8, ImageFormat.PNG, List(64) { 0xff446688.toInt() }),
@@ -57,21 +64,66 @@ abstract class ImageEditProviderContract {
         assertEquals(EditOutcome.Cancelled, (job.poll() as JobSnapshot.Completed).outcome)
     }
 
-    // Poll count is a logical step for the mock, but a short timed wait for hosted jobs.
-    // Hosted fixtures may control worker scheduling and use a separate bounded success budget.
-    protected open fun streamCancellableFixture(onEvent: (JobSnapshot) -> Unit): EditOutcome =
-        providerFor(Fixture.CANCELLABLE_ASYNC).submit(request()).stream(maxPolls = 6, onEvent = onEvent)
+    /** One streamed CANCELLABLE_ASYNC job. Its toString is the trace in every failure message. */
+    protected data class Streamed(
+        val maxPolls: Int, val startAfterPending: Int, val result: EditOutcome, val events: List<JobSnapshot>,
+        val hasWorker: Boolean, val workerStarted: Boolean,
+        val requestsBeforeWorker: List<String>, val requests: List<String>
+    )
 
-    protected open fun streamingFixtureTrace(): String = ""
+    /**
+     * Streams the fixture and starts its worker only once [startAfterPending] Pending events were
+     * seen, so neither the caller's nor the worker's scheduling decides the result.
+     *
+     * For the mock a poll is a step; for every other adapter it is a short real wait, which makes
+     * [maxPolls] a time budget. Six polls of 50 ms ran out on a loaded runner before a 120 ms reply
+     * was in (#1313 for fal, PR #2265 for Gemini); 200 is still a bound, not a wait.
+     */
+    protected fun stream(maxPolls: Int = 200, startAfterPending: Int = 1): Streamed {
+        val events = mutableListOf<JobSnapshot>()
+        var worker: Runnable? = null
+        var pending = 0
+        var started = false
+        val job = providerFor(Fixture.CANCELLABLE_ASYNC, Executor { worker = it }).submit(request())
+        val held = worker
+        val before = requestsSeen()
+        val result = job.stream(maxPolls) { event ->
+            events.add(event)
+            if (event is JobSnapshot.Pending && ++pending == startAfterPending && held != null) {
+                started = true
+                Thread(held, "contract-deferred-worker").apply { isDaemon = true; start() }
+            }
+        }
+        return Streamed(maxPolls, startAfterPending, result, events, held != null, started, before, requestsSeen())
+    }
 
     @Test fun streamingReportsPendingAndOneTerminalEvent() {
-        val events = mutableListOf<JobSnapshot>()
-        val result = streamCancellableFixture { events.add(it) }
-        val trace = "outcome=$result events=$events ${streamingFixtureTrace()}"
-        assertTrue("expected streaming success: $trace", result is EditOutcome.Success)
-        assertTrue("expected pending event: $trace", events.any { it is JobSnapshot.Pending })
-        assertEquals("expected exactly one terminal event: $trace", 1, events.count { it is JobSnapshot.Completed })
-        assertEquals("expected matching terminal event last: $trace", JobSnapshot.Completed(result), events.last())
+        val s = stream()
+        assertTrue("expected streaming success: $s", s.result is EditOutcome.Success)
+        assertTrue("expected pending event: $s", s.events.any { it is JobSnapshot.Pending })
+        assertEquals("expected exactly one terminal event: $s", 1, s.events.count { it is JobSnapshot.Completed })
+        assertEquals("expected matching terminal event last: $s", JobSnapshot.Completed(s.result), s.events.last())
+    }
+
+    @Test fun streamingBudgetSurvivesControlledWorkerSchedulingDelay() {
+        // The worker is held until seven Pending events were seen. The former six-poll budget must
+        // then time out before any edit is sent, however fast or slow this machine is.
+        val short = stream(maxPolls = 6, startAfterPending = 7)
+        assumeTrue("this adapter steps per poll and has no worker to hold back", short.hasWorker)
+        assertEquals("$short", EditOutcome.Failed(FailureKind.TIMEOUT, retryable = true), short.result)
+        assertEquals("$short", 7, short.events.size)
+        assertTrue("$short", short.events.take(6).all { it is JobSnapshot.Pending && it == short.events.first() })
+        assertEquals("$short", JobSnapshot.Completed(short.result), short.events.last())
+        assertFalse("$short", short.workerStarted)
+        assertEquals("$short", short.requestsBeforeWorker, short.requests)
+
+        // The same delay and the adapter's real work, now with the success budget.
+        val long = stream(startAfterPending = 7)
+        assertTrue("$long", long.result is EditOutcome.Success)
+        assertTrue("$long", long.events.take(7).all { it is JobSnapshot.Pending })
+        assertEquals("$long", 1, long.events.count { it is JobSnapshot.Completed })
+        assertEquals("$long", JobSnapshot.Completed(long.result), long.events.last())
+        assertTrue("$long", long.workerStarted)
     }
 
     @Test fun oversizedOrTooManyCandidatesNeverReachProviderEngine() {
@@ -86,7 +138,7 @@ abstract class ImageEditProviderContract {
 }
 
 class MockImageEditProviderContractTest : ImageEditProviderContract() {
-    override fun providerFor(fixture: Fixture): ImageEditProvider {
+    override fun providerFor(fixture: Fixture, executor: Executor?): ImageEditProvider {
         val config = when (fixture) {
             Fixture.SUCCESS -> MockProviderConfig()
             Fixture.REFUSAL -> MockProviderConfig(forcedOutcome = EditOutcome.Refused("SYNTHETIC_REFUSAL", "declined"))

@@ -28,6 +28,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -36,6 +37,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.delay
+import nl.atlas.gallery.UserEditFeedback
+import nl.atlas.gallery.featureorganization.SelectionResultMessages
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -161,10 +164,24 @@ class TestKitSelfTest {
         compose.tap(hasTestTag("button")) { pressed == 1 }
         covered = true
         compose.waitForIdle()
-        expectFailure("had no effect") {
+        expectFailure("at the touch, on top there: 'scrim'") {
             compose.tap(hasTestTag("button"), timeoutMs = 1_000L) { pressed == 2 }
         }
         assertEquals("the scrim took the second tap", 1, pressed)
+    }
+
+    // #2340: the listener drops what the app still wants to tell from the test before.
+    @Test fun aMessageThatNoPageShowedIsDroppedAndOneOnAPageStays() {
+        val feedback = UserEditFeedback()
+        val shown = SelectionResultMessages()
+        feedback.show("left by the test before")
+        assertEquals("left by the test before", LeftoverMessage.drop(feedback))
+        feedback.attach(shown)
+        assertEquals("the next page opens without it", null, shown.current)
+
+        feedback.show("for this page")
+        assertEquals(null, LeftoverMessage.drop(feedback))
+        assertEquals("for this page", shown.current?.text)
     }
 
     // Rule 3: a node that moves while the pointer is down is a failed tap,
@@ -214,6 +231,29 @@ class TestKitSelfTest {
         compose.hideKeyboard()
         assertEquals(0, compose.keyboardInsetPx())
         compose.awaitWindowSettled()
+    }
+
+    // #2365: a page or dialog that is lifted a moment after its keyboard comes up can be tapped;
+    // tap() waits for it instead of refusing at the first look.
+    @Test fun tapWaitsForANodeThatIsLiftedAboveTheKeyboard() {
+        var pressed by mutableIntStateOf(0)
+        var lifted by mutableStateOf(false)
+        drawEdgeToEdge()
+        compose.setContent {
+            Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                BasicTextField("", { }, Modifier.fillMaxWidth().testTag("field"))
+                Button({ pressed++ }, Modifier.align(if (lifted) Alignment.TopEnd else Alignment.BottomCenter)
+                    .navigationBarsPadding().testTag("bottom")) { Text("Bottom") }
+            }
+        }
+        withTestKeyboard(TestKeyboard.Fixed) {
+            compose.typeText(hasTestTag("field"), "a", KeyboardAfter.Shown)
+            onMainThread { compose.activity.window.decorView.postDelayed({ lifted = true }, 700L) }
+            compose.tap(hasTestTag("bottom"))
+            compose.waitForIdle()
+            assertEquals(1, pressed)
+            compose.hideKeyboard()
+        }
     }
 
     // The fixed test keyboard opens at one known height, every time: 918 px
@@ -290,6 +330,33 @@ class TestKitSelfTest {
         compose.awaitWindowSettled()
     }
 
+    /** #2259: a screen capture that finds no frame within its own 2 s ended the whole wait. */
+    @Test fun awaitThatGoesOnWhenOnePollTimesOutItself() {
+        compose.setContent { Text("Synthetic screen", Modifier.testTag("screen")) }
+        var polls = 0
+        compose.awaitThat("the third look", timeoutMs = 5_000L) {
+            polls++
+            if (polls == 1) throw ComposeTimeoutException("Condition still not satisfied after 2000 ms")
+            // What captureToImage() throws when Android copies no pixels within 1 s.
+            if (polls == 2) throw AssertionError("Failed waiting for PixelCopy!")
+            true
+        }
+        assertEquals(3, polls)
+        expectFailure("polls timed out themselves") {
+            compose.awaitThat("a capture that never works", timeoutMs = 500L) {
+                throw ComposeTimeoutException("Condition still not satisfied after 2000 ms")
+            }
+        }
+        var other = 0
+        expectFailure("a real fault") {
+            compose.awaitThat("a condition that breaks", timeoutMs = 5_000L) {
+                other++
+                throw AssertionError("a real fault")
+            }
+        }
+        assertEquals("any other failure still ends the wait at once", 1, other)
+    }
+
     // Two clocks: delay() in composition runs on the Compose test clock. Real
     // time passing does not run it; advancing the test clock does.
     @Test fun productDelaysRunOnTheVirtualClockNotOnRealTime() {
@@ -307,5 +374,44 @@ class TestKitSelfTest {
         assertFalse("2.5 s of real time must not run a 2 s delay()", fired)
         compose.advanceVirtualTime(2_000L)
         assertTrue("advancing the virtual clock runs it", fired)
+    }
+
+    // REAL-USE-1 (#1925): motion on means all three scales at 1 inside the
+    // block, and every old value back after it, also after a failure.
+    @Test fun realMotionTurnsEveryScaleOnAndPutsItBack() {
+        val before = motionScales()
+        withRealMotion {
+            motionScales().forEach { (name, value) ->
+                assertEquals("$name inside withRealMotion", 1f, value.toFloatOrNull())
+            }
+        }
+        assertEquals("scales after withRealMotion", before, motionScales())
+        expectFailure("inside") { withRealMotion { throw AssertionError("inside") } }
+        assertEquals("scales after a failing block", before, motionScales())
+    }
+
+    // REAL-USE-1 (#1925): a busy library really is busy while the block runs:
+    // MediaStore keeps changing and the People scan and thumbnail warm work
+    // both ran through their real schedulers. After it, no row is left.
+    @Test fun busyLibraryRunsRealWorkDuringTheBlockAndCleansUp() {
+        val folder = "ATLAS-Busy-SelfTest-1925"
+        busyLibrary(items = 40, batch = 10, folder = folder) { busy ->
+            compose.awaitThat(busy, "40 rows written and both works ran", 60_000L) {
+                busy.mediaStoreWrites >= 40 && busy.ran(BusyLibrary.PEOPLE_SCAN) &&
+                    busy.ran(BusyLibrary.THUMBNAIL_WARM)
+            }
+            val written = busy.mediaStoreWrites
+            compose.awaitThat(busy, "the library keeps changing after the inserts", 10_000L) {
+                busy.mediaStoreWrites > written
+            }
+            Log.i(TEST_KIT_LOG_TAG, busy.report())
+        }
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val left = context.contentResolver.query(
+            android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            arrayOf(android.provider.MediaStore.MediaColumns._ID),
+            "${android.provider.MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf("Pictures/$folder/"), null
+        )?.use { it.count } ?: -1
+        assertEquals("busy-library rows left after the block", 0, left)
     }
 }

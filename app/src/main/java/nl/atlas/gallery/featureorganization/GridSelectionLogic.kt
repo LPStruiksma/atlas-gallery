@@ -19,7 +19,7 @@ class DragSelectRange private constructor(
     val selecting: Boolean,
     private val before: Set<String>,
     private val keyAt: (Int) -> String?,
-    anchorKey: String
+    private val anchorKey: String
 ) {
     private var lastEnd = anchor
     // Count *slots*, not just unique keys. Multiple displayed slots may share
@@ -35,6 +35,12 @@ class DragSelectRange private constructor(
     init {
         applyEntering(anchorKey)
         current = snapshot()
+    }
+
+    /** Rebuild against a replacement order without toggling again or copying the frozen selection. */
+    internal fun rebase(index: Int, keyAt: (Int) -> String?): DragSelectRange? {
+        if (keyAt(index) != anchorKey) return null
+        return DragSelectRange(index, selecting, before, keyAt, anchorKey)
     }
 
     /**
@@ -153,7 +159,11 @@ class PositionKeySet private constructor(
     }
 
     companion object {
-        private fun spread(h: Int): Int = h xor (h ushr 16)
+        /**
+         * Photo addresses count up, so their hashes are neighbours. Without the multiplication
+         * they fill the table in long blocks and each insert or lookup walks through one.
+         */
+        private fun spread(h: Int): Int = (h * -0x61c88647).let { it xor (it ushr 15) }
 
         fun of(total: Int, keyAt: (Int) -> String?): PositionKeySet {
             var capacity = 16
@@ -237,4 +247,4 @@ fun dragAutoScrollStep(y: Float, height: Float, edge: Float, maxStep: Float, top
 }
 
 /** Samsung's title: "Select items" with nothing checked, else "N selected". */
-fun selectionTitle(count: Int): String = if (count <= 0) "Select items" else "$count selected"
+fun selectionTitle(count: Int): String = if (count <= 0) "Select items" else "${batchCount(count)} selected"

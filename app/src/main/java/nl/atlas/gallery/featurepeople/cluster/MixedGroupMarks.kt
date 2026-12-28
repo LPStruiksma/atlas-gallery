@@ -78,8 +78,12 @@ object MixedGroupMarks {
         val afterById = after.unknownClusters.associateBy { it.id }
         val carried = LinkedHashSet<MixedGroup>()
         for (fact in facts) {
-            val old = byAnchor[fact.anchor]?.takeIf { fact.matches(it.members) }
-            if (old == null) { carried += fact; continue }
+            val old = byAnchor[fact.anchor]
+            // No group of that name, or one that kept exactly its faces: either way the fact stays as it is.
+            if (old == null || afterById[old.id]?.members == old.members || !fact.matches(old.members)) {
+                carried += fact
+                continue
+            }
             val oldSet = old.members.toHashSet()
             var best: UnknownFaceCluster? = null
             var bestScore = -1.0
@@ -107,7 +111,7 @@ object MixedGroupMarks {
 internal fun FaceClusterState.withMixedGroups(groups: Set<MixedGroup>): FaceClusterState =
     if (groups == reviews.mixedGroups) this
     else FaceClusterState(modelVersion, dimension, policy, faces, unknownClusters,
-        reviews.copy(mixedGroups = groups), matched)
+        reviews.copy(mixedGroups = groups), matched, settled)
 
 /**
  * The same grouping with [reviews] that differ from the current ones only in

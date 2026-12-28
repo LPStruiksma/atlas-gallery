@@ -55,7 +55,7 @@ import org.junit.runners.model.Statement
  * an app-private test database, exactly as in [PeoplePrototypeJourneyTest].
  * Review facts go through the host's real reducer.
  *
- * Proves: People ⋮ → Needs splitting (N) → unnamed group page → Back returns to
+ * Proves: People help card → Mixed-up groups (N) → unnamed group page → Back returns to
  * the visible list; the same for the named person; hiding that person moves
  * its mark to Hidden only (N = 0 in People), and People → Hidden → Needs
  * splitting (H) → hidden person page → Back → Hidden list → Back → Hidden →
@@ -184,7 +184,7 @@ class Hub1CNeedsSplittingJourneyTest {
         assertTrue("unnamed group marked through the host reducer",
             host.review(PeopleClusterReviewCommand(first,
                 PeopleReviewAction.MarkMixedSides(setOf(PersonPageTarget.Unnamed(group.id))))))
-        openPeopleMenuItem("Needs splitting (1)")
+        openPeopleMenuItem("Mixed-up groups")
         compose.waitForNode(hasTestTag("atlas-needs-splitting"), WAIT_MS, useUnmergedTree = true)
         compose.waitForNode(hasText("Unnamed group"), WAIT_MS, useUnmergedTree = true)
         saveUiEvidence("hub1c-journey-visible-list.png")
@@ -212,7 +212,7 @@ class Hub1CNeedsSplittingJourneyTest {
         }
         assertEquals(listOf(PersonPageTarget.Named(person)),
             needsSplittingLists(host.liveReview(epoch)).visible.map { it.target })
-        openPeopleMenuItem("Needs splitting (1)", evidence = "hub1c-journey-people-menu.png")
+        openPeopleMenuItem("Mixed-up groups", evidence = "hub1c-journey-people-menu.png")
         compose.waitForNode(hasTestTag("atlas-needs-splitting"), WAIT_MS, useUnmergedTree = true)
         compose.waitForNode(hasText(NAME), WAIT_MS, useUnmergedTree = true)
         compose.tap(hasTestTag("atlas-needs-splitting-row"))
@@ -231,11 +231,13 @@ class Hub1CNeedsSplittingJourneyTest {
         val hiddenLists = needsSplittingLists(host.liveReview(epoch))
         assertTrue("no visible row for a hidden person", hiddenLists.visible.isEmpty())
         assertEquals(listOf(PersonPageTarget.Named(person)), hiddenLists.hidden.map { it.target })
-        // People's own count never includes the hidden mark.
-        compose.tap(hasTestTag("atlas-header-more"))
-        compose.awaitThat("People ⋮ shows Needs splitting (0)") {
-            compose.exists(hasText("Needs splitting (0)"), useUnmergedTree = true)
+        // People's own count never includes the hidden mark: with none left
+        // the help card has no Mixed-up groups row (ONE-6A #1806).
+        compose.awaitThat("People help card has no Mixed-up groups row") {
+            !compose.exists(hasTestTag("atlas-people-needs-splitting-open"), useUnmergedTree = true)
         }
+        compose.tap(hasTestTag("atlas-header-more"))
+        compose.waitForNode(hasTestTag("atlas-people-hidden-open"), WAIT_MS, useUnmergedTree = true)
         compose.tap(hasTestTag("atlas-people-hidden-open"))
         compose.waitForNode(hasTestTag("atlas-people-hidden"), WAIT_MS, useUnmergedTree = true)
         compose.waitForNode(hasText("Needs splitting (1)"), WAIT_MS, useUnmergedTree = true)
@@ -264,15 +266,15 @@ class Hub1CNeedsSplittingJourneyTest {
         compose.waitForNode(hasTestTag("atlas-people-hidden"), WAIT_MS, useUnmergedTree = true)
         dismissWithBack(compose, hasTestTag("atlas-people-hidden"))
         compose.waitForNode(hasTestTag("atlas-people-home"), WAIT_MS, useUnmergedTree = true)
-        openPeopleMenuItem("Needs splitting (1)")
+        openPeopleMenuItem("Mixed-up groups")
         compose.waitForNode(hasTestTag("atlas-needs-splitting"), WAIT_MS, useUnmergedTree = true)
         compose.waitForNode(hasText(NAME), WAIT_MS, useUnmergedTree = true)
     }
 
     private fun openPeopleMenuItem(label: String, evidence: String? = null) {
         compose.waitForNode(hasTestTag("atlas-people-home"), WAIT_MS, useUnmergedTree = true)
-        compose.tap(hasTestTag("atlas-header-more"))
-        compose.awaitThat("People ⋮ shows $label") {
+        // ONE-6A (#1806): the queue is a row of the "Help Atlas get people right" card.
+        compose.awaitThat("People help card shows $label") {
             compose.exists(hasText(label), useUnmergedTree = true)
         }
         if (evidence != null) saveUiEvidence(evidence)
@@ -291,8 +293,8 @@ class Hub1CNeedsSplittingJourneyTest {
             compose.tap(hasText("Discover faces"), timeoutMs = WAIT_MS) { scanShown() }
             return
         }
-        compose.tap(hasTestTag("atlas-header-more"))
-        compose.awaitThat("People ⋮ menu with Discover faces") {
+        // ONE-6A (#1806): with people on the page, Turn on sits on the scan line.
+        compose.awaitThat("People scan line with Turn on") {
             compose.exists(hasTestTag("atlas-people-start"), useUnmergedTree = true)
         }
         compose.tap(hasTestTag("atlas-people-start"), timeoutMs = WAIT_MS) { scanShown() }

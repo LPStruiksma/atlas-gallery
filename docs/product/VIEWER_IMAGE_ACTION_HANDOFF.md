@@ -1,6 +1,6 @@
 # Viewer image actions: wallpaper and copy boundary (SHARE-1BC-H)
 
-Status: **dormant helper, not shipped.** No screen calls it. Unit [#1153](https://github.com/LPStruiksma/atlas-gallery/issues/1153), parent [#1127](https://github.com/LPStruiksma/atlas-gallery/issues/1127) (SHARE-1BC).
+Status: **wired into the viewer More menu by [#1127](https://github.com/LPStruiksma/atlas-gallery/issues/1127) (SHARE-1BC).** Helper unit [#1153](https://github.com/LPStruiksma/atlas-gallery/issues/1153). Call site: `ViewerMoreMenu.kt` (menu, eligibility, outcome → dialog) and the More block in `GalleryViewer.kt`.
 
 Code: `app/src/main/java/nl/atlas/gallery/ViewerImageActionHandoff.kt`.
 Tests: `app/src/test/.../ViewerImageActionHandoffTest.kt` (JVM decisions) and `app/src/androidTest/.../ViewerImageActionHandoffTest.kt` (real `ContentResolver` on one synthetic PNG the test inserts and deletes).
@@ -75,7 +75,15 @@ Not proven here:
 
 #1129 (a different derivative-share grant contract) is stopped and is not evidence for this unit.
 
-## Future integration (parent #1127)
+## Viewer integration (#1127)
+
+- More shows when AI Edit applies **or** B or C is eligible. Rows, in order: AI Edit, Swap person (under a shown AI Edit), Set as wallpaper, Copy image. Ineligible rows are hidden. Eligibility runs off main for each shown item and again each time More opens; anything but `Eligible` hides the row.
+- The menu is an Atlas popup (`ViewerMoreMenu`), not a `DropdownMenu`: 112–280 dp wide, ≥ 8 dp from each safe horizontal edge, ≥ 48 dp from the safe top and bottom, moves up then scrolls; a pinned "This photo" row at font scale ≥ 1.5; a 2 dp track and 6 dp thumb in a 14 dp gutter only while the rows can scroll; a partly shown row only scrolls into view on tap.
+- An item or access change closes the menu with no action. The tap passes the `Selection` from eligibility plus the current access and item.
+- Outcome → Atlas dialog (`viewerImageActionError`): `STARTED_UNCONFIRMED`, `COPIED`, `STALE` → none. B: `MISSING_HANDLER` → "No app can set wallpaper"; `UNSUPPORTED`/`UNREADABLE` → "Can't use this file as wallpaper". C: `UNREADABLE` → "Couldn't copy image · … The clipboard was not changed."; `UNSUPPORTED`, `CLIPBOARD_UNAVAILABLE`, `CLIPBOARD_UNCONFIRMED` → "Couldn't copy image · Atlas couldn't confirm the image was copied. Try again." OK pinned; message scrolls with a position bar.
+- The distinct-UID recipient proof (#1160) was closed as not planned ([#1161](https://github.com/LPStruiksma/atlas-gallery/pull/1161)); the instrumented journey captures the real wallpaper intent and the real clip instead (`Share1bcViewerActionsEvidenceTest`).
+
+## Earlier plan (kept for history)
 
 Wiring into `GalleryViewer` needs, in order: the chooser departure reconciled and design-reviewed; actual UI proof; the distinct-UID recipient proof above; a call site that keeps the `Selection` from eligibility and passes the current access and item at tap time; `STALE` dismisses silently, while `UNREADABLE`, `MISSING_HANDLER` and `CLIPBOARD_UNCONFIRMED` show errors that claim no success.
 

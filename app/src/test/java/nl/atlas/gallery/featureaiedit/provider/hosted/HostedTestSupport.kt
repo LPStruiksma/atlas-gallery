@@ -47,6 +47,9 @@ class FakeProviderServer(private val responder: (FakeRequest) -> FakeResponse) :
     val port: Int = socket.localPort
     val requests: MutableList<FakeRequest> = Collections.synchronizedList(mutableListOf())
     @Volatile private var pendingHost: String = ""
+
+    fun requestLines(): List<String> = synchronized(requests) { requests.map { "${it.method} ${it.host}${it.path}" } }
+
     private val thread = Thread({ serve() }, "atlas-fake-provider").apply {
         isDaemon = true
         start()

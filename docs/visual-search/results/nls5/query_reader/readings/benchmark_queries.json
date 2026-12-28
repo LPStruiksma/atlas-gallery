@@ -1,0 +1,2902 @@
+{
+ "stage": "eval",
+ "model_file": "qwen3-1.7b-q8_0.gguf",
+ "prompt_sha256": "345dda7ebc84a91bd255938740394870f39860ea4b9a6c048fbbf460a3d50850",
+ "decoding": "temperature 0, seed 0, grammar-constrained JSON (reader.SCHEMA)",
+ "host": "x86_64, 2 threads, llama-cpp-python 0.3.38",
+ "rows": [
+  {
+   "id": "nls0/church_couple",
+   "lang": "en",
+   "text": "A man and a woman inside a church.",
+   "raw": "{\"scene\": \"a man and a woman inside a church\", \"count_kind\": \"exact\", \"count_value\": 2, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"church\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a man and a woman inside a church",
+    "count_kind": "exact",
+    "count_value": 2,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "church",
+    "action": null
+   },
+   "seconds": 26.118,
+   "prompt_tokens": 813,
+   "completion_tokens": 57
+  },
+  {
+   "id": "nls0/church_couple",
+   "lang": "nl",
+   "text": "Een man en een vrouw in een kerk.",
+   "raw": "{\"scene\": \"a man and a woman in a church\", \"count_kind\": \"exact\", \"count_value\": 2, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"church\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a man and a woman in a church",
+    "count_kind": "exact",
+    "count_value": 2,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "church",
+    "action": null
+   },
+   "seconds": 14.169,
+   "prompt_tokens": 814,
+   "completion_tokens": 57
+  },
+  {
+   "id": "nls0/church_door_people",
+   "lang": "en",
+   "text": "People standing in the doorway of a church.",
+   "raw": "{\"scene\": \"people standing in the doorway of a church\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"church\", \"action\": \"standing\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "people standing in the doorway of a church",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "church",
+    "action": "standing"
+   },
+   "seconds": 14.92,
+   "prompt_tokens": 813,
+   "completion_tokens": 58
+  },
+  {
+   "id": "nls0/church_door_people",
+   "lang": "nl",
+   "text": "Mensen die in de deuropening van een kerk staan.",
+   "raw": "{\"scene\": \"people standing in the entrance of a church\", \"count_kind\": \"at_least\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"church\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "people standing in the entrance of a church",
+    "count_kind": "at_least",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "church",
+    "action": null
+   },
+   "seconds": 14.362,
+   "prompt_tokens": 820,
+   "completion_tokens": 58
+  },
+  {
+   "id": "nls0/two_people_beach",
+   "lang": "en",
+   "text": "Two people on a beach.",
+   "raw": "{\"scene\": \"two people on a beach\", \"count_kind\": \"exact\", \"count_value\": 2, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"beach\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "two people on a beach",
+    "count_kind": "exact",
+    "count_value": 2,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "beach",
+    "action": null
+   },
+   "seconds": 13.76,
+   "prompt_tokens": 810,
+   "completion_tokens": 55
+  },
+  {
+   "id": "nls0/two_people_beach",
+   "lang": "nl",
+   "text": "Twee mensen op het strand.",
+   "raw": "{\"scene\": \"two people on a beach\", \"count_kind\": \"exact\", \"count_value\": 2, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"beach\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "two people on a beach",
+    "count_kind": "exact",
+    "count_value": 2,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "beach",
+    "action": null
+   },
+   "seconds": 13.319,
+   "prompt_tokens": 811,
+   "completion_tokens": 55
+  },
+  {
+   "id": "nls0/one_person_beach",
+   "lang": "en",
+   "text": "A single person alone on a beach.",
+   "raw": "{\"scene\": \"a single person on a beach\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"beach\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a single person on a beach",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "beach",
+    "action": null
+   },
+   "seconds": 10.793,
+   "prompt_tokens": 812,
+   "completion_tokens": 56
+  },
+  {
+   "id": "nls0/one_person_beach",
+   "lang": "nl",
+   "text": "Eén persoon alleen op het strand.",
+   "raw": "{\"scene\": \"a single person on a beach\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"beach\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a single person on a beach",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "beach",
+    "action": null
+   },
+   "seconds": 10.852,
+   "prompt_tokens": 813,
+   "completion_tokens": 56
+  },
+  {
+   "id": "nls0/three_people_sea",
+   "lang": "en",
+   "text": "Three people looking out over the sea.",
+   "raw": "{\"scene\": \"three people looking out over the sea\", \"count_kind\": \"exact\", \"count_value\": 3, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"sea\", \"action\": \"looking out\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "three people looking out over the sea",
+    "count_kind": "exact",
+    "count_value": 3,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "sea",
+    "action": "looking out"
+   },
+   "seconds": 14.252,
+   "prompt_tokens": 812,
+   "completion_tokens": 58
+  },
+  {
+   "id": "nls0/three_people_sea",
+   "lang": "nl",
+   "text": "Drie mensen die uitkijken over de zee.",
+   "raw": "{\"scene\": \"three people looking over the sea\", \"count_kind\": \"exact\", \"count_value\": 3, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"sea\", \"action\": \"looking\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "three people looking over the sea",
+    "count_kind": "exact",
+    "count_value": 3,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "sea",
+    "action": "looking"
+   },
+   "seconds": 12.128,
+   "prompt_tokens": 816,
+   "completion_tokens": 56
+  },
+  {
+   "id": "nls0/man_woman_sitting",
+   "lang": "en",
+   "text": "A man and a woman sitting next to each other.",
+   "raw": "{\"scene\": \"a man and a woman sitting next to each other\", \"count_kind\": \"exact\", \"count_value\": 2, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"next to each other\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a man and a woman sitting next to each other",
+    "count_kind": "exact",
+    "count_value": 2,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "next to each other",
+    "action": null
+   },
+   "seconds": 12.471,
+   "prompt_tokens": 815,
+   "completion_tokens": 62
+  },
+  {
+   "id": "nls0/man_woman_sitting",
+   "lang": "nl",
+   "text": "Een man en een vrouw die naast elkaar zitten.",
+   "raw": "{\"scene\": \"a man and a woman sitting next to each other\", \"count_kind\": \"exact\", \"count_value\": 2, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"table\", \"action\": \"sitting next to each other\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "a man and a woman sitting next to each other",
+    "count_kind": "exact",
+    "count_value": 2,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "table",
+    "action": "sitting next to each other"
+   },
+   "seconds": 15.413,
+   "prompt_tokens": 816,
+   "completion_tokens": 65
+  },
+  {
+   "id": "nls0/man_woman_standing",
+   "lang": "en",
+   "text": "A man and a woman standing side by side.",
+   "raw": "{\"scene\": \"a man and a woman standing side by side\", \"count_kind\": \"exact\", \"count_value\": 2, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"side by side\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a man and a woman standing side by side",
+    "count_kind": "exact",
+    "count_value": 2,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "side by side",
+    "action": null
+   },
+   "seconds": 13.253,
+   "prompt_tokens": 814,
+   "completion_tokens": 60
+  },
+  {
+   "id": "nls0/man_woman_standing",
+   "lang": "nl",
+   "text": "Een man en een vrouw die naast elkaar staan.",
+   "raw": "{\"scene\": \"a man and a woman standing next to each other\", \"count_kind\": \"exact\", \"count_value\": 2, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"next to each other\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a man and a woman standing next to each other",
+    "count_kind": "exact",
+    "count_value": 2,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "next to each other",
+    "action": null
+   },
+   "seconds": 15.121,
+   "prompt_tokens": 816,
+   "completion_tokens": 62
+  },
+  {
+   "id": "nls0/two_women",
+   "lang": "en",
+   "text": "Two women standing together.",
+   "raw": "{\"scene\": \"two women standing together\", \"count_kind\": \"exact\", \"count_value\": 2, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"street\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "two women standing together",
+    "count_kind": "exact",
+    "count_value": 2,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "street",
+    "action": null
+   },
+   "seconds": 9.378,
+   "prompt_tokens": 809,
+   "completion_tokens": 53
+  },
+  {
+   "id": "nls0/two_women",
+   "lang": "nl",
+   "text": "Twee vrouwen die samen staan.",
+   "raw": "{\"scene\": \"two women standing together\", \"count_kind\": \"exact\", \"count_value\": 2, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"in a group\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "two women standing together",
+    "count_kind": "exact",
+    "count_value": 2,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "in a group",
+    "action": null
+   },
+   "seconds": 13.339,
+   "prompt_tokens": 812,
+   "completion_tokens": 55
+  },
+  {
+   "id": "nls0/two_men",
+   "lang": "en",
+   "text": "Two men standing together.",
+   "raw": "{\"scene\": \"two men standing together\", \"count_kind\": \"exact\", \"count_value\": 2, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"group\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "two men standing together",
+    "count_kind": "exact",
+    "count_value": 2,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "group",
+    "action": null
+   },
+   "seconds": 11.822,
+   "prompt_tokens": 809,
+   "completion_tokens": 53
+  },
+  {
+   "id": "nls0/two_men",
+   "lang": "nl",
+   "text": "Twee mannen die samen staan.",
+   "raw": "{\"scene\": \"two men standing together\", \"count_kind\": \"exact\", \"count_value\": 2, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"in a group\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "two men standing together",
+    "count_kind": "exact",
+    "count_value": 2,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "in a group",
+    "action": null
+   },
+   "seconds": 14.096,
+   "prompt_tokens": 812,
+   "completion_tokens": 55
+  },
+  {
+   "id": "nls0/one_behind_other",
+   "lang": "en",
+   "text": "Two people, one standing far behind the other.",
+   "raw": "{\"scene\": \"two people standing in a line\", \"count_kind\": \"at_least\", \"count_value\": 2, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"line\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "two people standing in a line",
+    "count_kind": "at_least",
+    "count_value": 2,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "line",
+    "action": null
+   },
+   "seconds": 16.943,
+   "prompt_tokens": 814,
+   "completion_tokens": 56
+  },
+  {
+   "id": "nls0/one_behind_other",
+   "lang": "nl",
+   "text": "Twee mensen, de een staat ver achter de ander.",
+   "raw": "{\"scene\": \"two people\", \"count_kind\": \"exact\", \"count_value\": 2, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": null, \"action\": \"behind each other\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "two people",
+    "count_kind": "exact",
+    "count_value": 2,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": null,
+    "action": "behind each other"
+   },
+   "seconds": 15.396,
+   "prompt_tokens": 816,
+   "completion_tokens": 54
+  },
+  {
+   "id": "nls0/red_dress_sitting",
+   "lang": "en",
+   "text": "A woman in a red dress sitting down.",
+   "raw": "{\"scene\": \"a woman in a red dress\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"dress\"], \"place\": null, \"action\": \"sitting down\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "a woman in a red dress",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "dress"
+    ],
+    "place": null,
+    "action": "sitting down"
+   },
+   "seconds": 17.171,
+   "prompt_tokens": 813,
+   "completion_tokens": 59
+  },
+  {
+   "id": "nls0/red_dress_sitting",
+   "lang": "nl",
+   "text": "Een vrouw in een rode jurk die zit.",
+   "raw": "{\"scene\": \"a woman in a red dress sitting\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"dress\"], \"place\": null, \"action\": \"sitting\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "a woman in a red dress sitting",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "dress"
+    ],
+    "place": null,
+    "action": "sitting"
+   },
+   "seconds": 18.136,
+   "prompt_tokens": 815,
+   "completion_tokens": 59
+  },
+  {
+   "id": "nls0/red_dress_beside_man",
+   "lang": "en",
+   "text": "A woman in a red dress beside a man.",
+   "raw": "{\"scene\": \"a woman in a red dress beside a man\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"dress\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a woman in a red dress beside a man",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "dress"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 19.14,
+   "prompt_tokens": 814,
+   "completion_tokens": 59
+  },
+  {
+   "id": "nls0/red_dress_beside_man",
+   "lang": "nl",
+   "text": "Een vrouw in een rode jurk naast een man.",
+   "raw": "{\"scene\": \"a woman in a red dress next to a man\", \"count_kind\": \"exact\", \"count_value\": 2, \"negated\": null, \"negation_span\": null, \"clothing\": [\"dress\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a woman in a red dress next to a man",
+    "count_kind": "exact",
+    "count_value": 2,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "dress"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 17.111,
+   "prompt_tokens": 816,
+   "completion_tokens": 60
+  },
+  {
+   "id": "nls0/crowd_behind",
+   "lang": "en",
+   "text": "A person photographed from behind in a crowd.",
+   "raw": "{\"scene\": \"a person photographed from behind in a crowd\", \"count_kind\": \"at_least\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"crowd\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person photographed from behind in a crowd",
+    "count_kind": "at_least",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "crowd",
+    "action": null
+   },
+   "seconds": 17.084,
+   "prompt_tokens": 813,
+   "completion_tokens": 59
+  },
+  {
+   "id": "nls0/crowd_behind",
+   "lang": "nl",
+   "text": "Iemand van achteren gefotografeerd in een menigte.",
+   "raw": "{\"scene\": \"a person behind in a crowd\", \"count_kind\": \"at_least\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"crowd\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person behind in a crowd",
+    "count_kind": "at_least",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "crowd",
+    "action": null
+   },
+   "seconds": 12.071,
+   "prompt_tokens": 819,
+   "completion_tokens": 57
+  },
+  {
+   "id": "nls0/walking_behind",
+   "lang": "en",
+   "text": "A person walking, seen from behind.",
+   "raw": "{\"scene\": \"a person walking\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"behind\", \"action\": \"walking\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person walking",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "behind",
+    "action": "walking"
+   },
+   "seconds": 16.652,
+   "prompt_tokens": 812,
+   "completion_tokens": 54
+  },
+  {
+   "id": "nls0/walking_behind",
+   "lang": "nl",
+   "text": "Iemand die loopt, van achteren gezien.",
+   "raw": "{\"scene\": \"a person running\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": null, \"action\": \"running\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person running",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": null,
+    "action": "running"
+   },
+   "seconds": 16.368,
+   "prompt_tokens": 816,
+   "completion_tokens": 52
+  },
+  {
+   "id": "nls0/dog_jumping",
+   "lang": "en",
+   "text": "A dog jumping in the air.",
+   "raw": "{\"scene\": \"a dog jumping in the air\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": null, \"action\": \"jumping\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "a dog jumping in the air",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": null,
+    "action": "jumping"
+   },
+   "seconds": 13.192,
+   "prompt_tokens": 811,
+   "completion_tokens": 56
+  },
+  {
+   "id": "nls0/dog_jumping",
+   "lang": "nl",
+   "text": "Een hond die in de lucht springt.",
+   "raw": "{\"scene\": \"a dog jumping in the air\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"air\", \"action\": \"jumping\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "a dog jumping in the air",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "air",
+    "action": "jumping"
+   },
+   "seconds": 15.038,
+   "prompt_tokens": 815,
+   "completion_tokens": 57
+  },
+  {
+   "id": "nls0/two_hug",
+   "lang": "en",
+   "text": "Two people hugging.",
+   "raw": "{\"scene\": \"two people hugging\", \"count_kind\": \"exact\", \"count_value\": 2, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": null, \"action\": \"hugging\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "two people hugging",
+    "count_kind": "exact",
+    "count_value": 2,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": null,
+    "action": "hugging"
+   },
+   "seconds": 15.232,
+   "prompt_tokens": 809,
+   "completion_tokens": 54
+  },
+  {
+   "id": "nls0/two_hug",
+   "lang": "nl",
+   "text": "Twee mensen die elkaar knuffelen.",
+   "raw": "{\"scene\": \"two people hugging\", \"count_kind\": \"exact\", \"count_value\": 2, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": null, \"action\": \"hugging\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "two people hugging",
+    "count_kind": "exact",
+    "count_value": 2,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": null,
+    "action": "hugging"
+   },
+   "seconds": 12.853,
+   "prompt_tokens": 813,
+   "completion_tokens": 54
+  },
+  {
+   "id": "nls0/kiss",
+   "lang": "en",
+   "text": "Two people kissing.",
+   "raw": "{\"scene\": \"two people kissing\", \"count_kind\": \"exact\", \"count_value\": 2, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": null, \"action\": \"kissing\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "two people kissing",
+    "count_kind": "exact",
+    "count_value": 2,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": null,
+    "action": "kissing"
+   },
+   "seconds": 15.741,
+   "prompt_tokens": 808,
+   "completion_tokens": 53
+  },
+  {
+   "id": "nls0/kiss",
+   "lang": "nl",
+   "text": "Twee mensen die zoenen.",
+   "raw": "{\"scene\": \"two people kissing\", \"count_kind\": \"exact\", \"count_value\": 2, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": null, \"action\": \"kissing\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "two people kissing",
+    "count_kind": "exact",
+    "count_value": 2,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": null,
+    "action": "kissing"
+   },
+   "seconds": 17.09,
+   "prompt_tokens": 812,
+   "completion_tokens": 53
+  },
+  {
+   "id": "nls0/party_night_crowd",
+   "lang": "en",
+   "text": "A crowded outdoor party at night.",
+   "raw": "{\"scene\": \"a crowded outdoor party at night\", \"count_kind\": \"crowd\", \"count_value\": 0, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"outdoor party\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a crowded outdoor party at night",
+    "count_kind": "crowd",
+    "count_value": 0,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "outdoor party",
+    "action": null
+   },
+   "seconds": 12.115,
+   "prompt_tokens": 811,
+   "completion_tokens": 58
+  },
+  {
+   "id": "nls0/party_night_crowd",
+   "lang": "nl",
+   "text": "Een druk feest buiten 's nachts.",
+   "raw": "{\"scene\": \"a party outside at night\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"outside at night\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a party outside at night",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "outside at night",
+    "action": null
+   },
+   "seconds": 16.802,
+   "prompt_tokens": 815,
+   "completion_tokens": 56
+  },
+  {
+   "id": "nls0/concert_night",
+   "lang": "en",
+   "text": "A concert stage at night.",
+   "raw": "{\"scene\": \"a concert stage at night\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"concert stage\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a concert stage at night",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "concert stage",
+    "action": null
+   },
+   "seconds": 10.256,
+   "prompt_tokens": 810,
+   "completion_tokens": 55
+  },
+  {
+   "id": "nls0/concert_night",
+   "lang": "nl",
+   "text": "Een concertpodium 's avonds.",
+   "raw": "{\"scene\": \"a concert podium at night\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"concert podium\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a concert podium at night",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "concert podium",
+    "action": null
+   },
+   "seconds": 16.079,
+   "prompt_tokens": 813,
+   "completion_tokens": 55
+  },
+  {
+   "id": "nls0/dance_wedding",
+   "lang": "en",
+   "text": "People dancing at a wedding.",
+   "raw": "{\"scene\": \"people dancing at a wedding\", \"count_kind\": \"at_least\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"wedding\", \"action\": \"dancing\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "people dancing at a wedding",
+    "count_kind": "at_least",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "wedding",
+    "action": "dancing"
+   },
+   "seconds": 11.815,
+   "prompt_tokens": 810,
+   "completion_tokens": 58
+  },
+  {
+   "id": "nls0/dance_wedding",
+   "lang": "nl",
+   "text": "Mensen die dansen op een bruiloft.",
+   "raw": "{\"scene\": \"people dancing at a wedding\", \"count_kind\": \"at_least\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"wedding\", \"action\": \"dancing\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "people dancing at a wedding",
+    "count_kind": "at_least",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "wedding",
+    "action": "dancing"
+   },
+   "seconds": 14.889,
+   "prompt_tokens": 815,
+   "completion_tokens": 58
+  },
+  {
+   "id": "nls0/bride_church",
+   "lang": "en",
+   "text": "A bride inside a church.",
+   "raw": "{\"scene\": \"a bride inside a church\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"dress\"], \"place\": \"church\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a bride inside a church",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "dress"
+    ],
+    "place": "church",
+    "action": null
+   },
+   "seconds": 11.056,
+   "prompt_tokens": 810,
+   "completion_tokens": 56
+  },
+  {
+   "id": "nls0/bride_church",
+   "lang": "nl",
+   "text": "Een bruid in een kerk.",
+   "raw": "{\"scene\": \"a bride in a church\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"dress\"], \"place\": \"church\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a bride in a church",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "dress"
+    ],
+    "place": "church",
+    "action": null
+   },
+   "seconds": 12.073,
+   "prompt_tokens": 812,
+   "completion_tokens": 56
+  },
+  {
+   "id": "nls0/sitting_bench_alone",
+   "lang": "en",
+   "text": "One person sitting alone on a bench.",
+   "raw": "{\"scene\": \"one person sitting alone on a bench\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"bench\", \"action\": \"sitting\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "one person sitting alone on a bench",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "bench",
+    "action": "sitting"
+   },
+   "seconds": 12.232,
+   "prompt_tokens": 812,
+   "completion_tokens": 58
+  },
+  {
+   "id": "nls0/sitting_bench_alone",
+   "lang": "nl",
+   "text": "Eén persoon die alleen op een bankje zit.",
+   "raw": "{\"scene\": \"a person sitting alone on a bench\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"bench\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person sitting alone on a bench",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "bench",
+    "action": null
+   },
+   "seconds": 12.463,
+   "prompt_tokens": 817,
+   "completion_tokens": 56
+  },
+  {
+   "id": "nls0/cooking_kitchen",
+   "lang": "en",
+   "text": "Someone cooking in a kitchen.",
+   "raw": "{\"scene\": \"someone cooking in a kitchen\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"kitchen\", \"action\": \"cooking\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "someone cooking in a kitchen",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "kitchen",
+    "action": "cooking"
+   },
+   "seconds": 11.506,
+   "prompt_tokens": 810,
+   "completion_tokens": 57
+  },
+  {
+   "id": "nls0/cooking_kitchen",
+   "lang": "nl",
+   "text": "Iemand die in een keuken kookt.",
+   "raw": "{\"scene\": \"a person cooking in a kitchen\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"kitchen\", \"action\": \"cooking\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person cooking in a kitchen",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "kitchen",
+    "action": "cooking"
+   },
+   "seconds": 11.417,
+   "prompt_tokens": 816,
+   "completion_tokens": 58
+  },
+  {
+   "id": "nls0/riding_horse",
+   "lang": "en",
+   "text": "One person riding a horse.",
+   "raw": "{\"scene\": \"a person riding a horse\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"horse\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person riding a horse",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "horse",
+    "action": null
+   },
+   "seconds": 11.06,
+   "prompt_tokens": 810,
+   "completion_tokens": 54
+  },
+  {
+   "id": "nls0/riding_horse",
+   "lang": "nl",
+   "text": "Eén persoon die op een paard rijdt.",
+   "raw": "{\"scene\": \"a person riding a horse\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"horse\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person riding a horse",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "horse",
+    "action": null
+   },
+   "seconds": 12.199,
+   "prompt_tokens": 816,
+   "completion_tokens": 54
+  },
+  {
+   "id": "nls0/snow_walking",
+   "lang": "en",
+   "text": "People walking in the snow.",
+   "raw": "{\"scene\": \"people walking in the snow\", \"count_kind\": \"at_least\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"snow\", \"action\": \"walking\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "people walking in the snow",
+    "count_kind": "at_least",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "snow",
+    "action": "walking"
+   },
+   "seconds": 13.267,
+   "prompt_tokens": 810,
+   "completion_tokens": 56
+  },
+  {
+   "id": "nls0/snow_walking",
+   "lang": "nl",
+   "text": "Mensen die in de sneeuw lopen.",
+   "raw": "{\"scene\": \"people walking in the snow\", \"count_kind\": \"at_least\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"snow\", \"action\": \"walking\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "people walking in the snow",
+    "count_kind": "at_least",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "snow",
+    "action": "walking"
+   },
+   "seconds": 11.906,
+   "prompt_tokens": 815,
+   "completion_tokens": 56
+  },
+  {
+   "id": "nls0/no_people_church",
+   "lang": "en",
+   "text": "The inside of a church with no people in it.",
+   "raw": "{\"scene\": \"the inside of a church\", \"count_kind\": \"exact\", \"count_value\": 0, \"negated\": \"people\", \"negation_span\": \"without people\", \"clothing\": [], \"place\": \"church\", \"action\": null} ",
+   "notes": [
+    "negation_span_not_in_request:'without people'"
+   ],
+   "reading": {
+    "scene": "the inside of a church",
+    "count_kind": "exact",
+    "count_value": 0,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "church",
+    "action": null
+   },
+   "seconds": 12.391,
+   "prompt_tokens": 815,
+   "completion_tokens": 57
+  },
+  {
+   "id": "nls0/no_people_church",
+   "lang": "nl",
+   "text": "Het interieur van een kerk zonder mensen.",
+   "raw": "{\"scene\": \"the interior of a church\", \"count_kind\": \"exact\", \"count_value\": 0, \"negated\": \"people\", \"negation_span\": \"zonder mensen\", \"clothing\": [], \"place\": \"church\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "the interior of a church",
+    "count_kind": "exact",
+    "count_value": 0,
+    "negated": "people",
+    "negation_span": "zonder mensen",
+    "clothing": [],
+    "place": "church",
+    "action": null
+   },
+   "seconds": 13.355,
+   "prompt_tokens": 814,
+   "completion_tokens": 58
+  },
+  {
+   "id": "nls0/beach_no_people",
+   "lang": "en",
+   "text": "An empty beach without people.",
+   "raw": "{\"scene\": \"an empty beach\", \"count_kind\": \"exact\", \"count_value\": 0, \"negated\": \"people\", \"negation_span\": \"without people\", \"clothing\": [], \"place\": \"beach\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "an empty beach",
+    "count_kind": "exact",
+    "count_value": 0,
+    "negated": "people",
+    "negation_span": "without people",
+    "clothing": [],
+    "place": "beach",
+    "action": null
+   },
+   "seconds": 11.845,
+   "prompt_tokens": 810,
+   "completion_tokens": 56
+  },
+  {
+   "id": "nls0/beach_no_people",
+   "lang": "nl",
+   "text": "Een leeg strand zonder mensen.",
+   "raw": "{\"scene\": \"an empty beach\", \"count_kind\": \"exact\", \"count_value\": 0, \"negated\": \"people\", \"negation_span\": \"zonder mensen\", \"clothing\": [], \"place\": \"beach\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "an empty beach",
+    "count_kind": "exact",
+    "count_value": 0,
+    "negated": "people",
+    "negation_span": "zonder mensen",
+    "clothing": [],
+    "place": "beach",
+    "action": null
+   },
+   "seconds": 13.694,
+   "prompt_tokens": 811,
+   "completion_tokens": 57
+  },
+  {
+   "id": "nls0/selfie_two",
+   "lang": "en",
+   "text": "A selfie of two people.",
+   "raw": "{\"scene\": \"a selfie of two people\", \"count_kind\": \"exact\", \"count_value\": 2, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a selfie of two people",
+    "count_kind": "exact",
+    "count_value": 2,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": null,
+    "action": null
+   },
+   "seconds": 13.637,
+   "prompt_tokens": 810,
+   "completion_tokens": 53
+  },
+  {
+   "id": "nls0/selfie_two",
+   "lang": "nl",
+   "text": "Een selfie van twee mensen.",
+   "raw": "{\"scene\": \"a selfie of two people\", \"count_kind\": \"exact\", \"count_value\": 2, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a selfie of two people",
+    "count_kind": "exact",
+    "count_value": 2,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": null,
+    "action": null
+   },
+   "seconds": 11.07,
+   "prompt_tokens": 810,
+   "completion_tokens": 53
+  },
+  {
+   "id": "nls0/running_street",
+   "lang": "en",
+   "text": "A person running on a street.",
+   "raw": "{\"scene\": \"a person running on a street\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"street\", \"action\": \"running\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person running on a street",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "street",
+    "action": "running"
+   },
+   "seconds": 12.914,
+   "prompt_tokens": 811,
+   "completion_tokens": 56
+  },
+  {
+   "id": "nls0/running_street",
+   "lang": "nl",
+   "text": "Iemand die op straat rent.",
+   "raw": "{\"scene\": \"a person running on a street\", \"count_kind\": \"at_least\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"street\", \"action\": \"runs\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person running on a street",
+    "count_kind": "at_least",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "street",
+    "action": "runs"
+   },
+   "seconds": 12.307,
+   "prompt_tokens": 812,
+   "completion_tokens": 57
+  },
+  {
+   "id": "nls0/handstand_beach",
+   "lang": "en",
+   "text": "Someone doing a handstand on the beach.",
+   "raw": "{\"scene\": \"someone doing a handstand on the beach\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"beach\", \"action\": \"handstand\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "someone doing a handstand on the beach",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "beach",
+    "action": "handstand"
+   },
+   "seconds": 14.627,
+   "prompt_tokens": 813,
+   "completion_tokens": 60
+  },
+  {
+   "id": "nls0/handstand_beach",
+   "lang": "nl",
+   "text": "Iemand die een handstand doet op het strand.",
+   "raw": "{\"scene\": \"a person doing a handstand on a beach\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"beach\", \"action\": \"doing a handstand\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person doing a handstand on a beach",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "beach",
+    "action": "doing a handstand"
+   },
+   "seconds": 8.116,
+   "prompt_tokens": 816,
+   "completion_tokens": 63
+  },
+  {
+   "id": "nls0/holding_hands_two",
+   "lang": "en",
+   "text": "Two people holding hands.",
+   "raw": "{\"scene\": \"two people holding hands\", \"count_kind\": \"exact\", \"count_value\": 2, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": null, \"action\": \"holding hands\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "two people holding hands",
+    "count_kind": "exact",
+    "count_value": 2,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": null,
+    "action": "holding hands"
+   },
+   "seconds": 6.42,
+   "prompt_tokens": 809,
+   "completion_tokens": 54
+  },
+  {
+   "id": "nls0/holding_hands_two",
+   "lang": "nl",
+   "text": "Twee mensen die hand in hand lopen.",
+   "raw": "{\"scene\": \"two people walking hand in hand\", \"count_kind\": \"exact\", \"count_value\": 2, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"street\", \"action\": \"walking hand in hand\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "two people walking hand in hand",
+    "count_kind": "exact",
+    "count_value": 2,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "street",
+    "action": "walking hand in hand"
+   },
+   "seconds": 7.517,
+   "prompt_tokens": 814,
+   "completion_tokens": 59
+  },
+  {
+   "id": "nls0/umbrella_rain_walking",
+   "lang": "en",
+   "text": "Someone walking with an umbrella in the rain.",
+   "raw": "{\"scene\": \"someone walking in the rain with an umbrella\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"hoodie\"], \"place\": \"rain\", \"action\": \"walking\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "someone walking in the rain with an umbrella",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "hoodie"
+    ],
+    "place": "rain",
+    "action": "walking"
+   },
+   "seconds": 8.163,
+   "prompt_tokens": 813,
+   "completion_tokens": 61
+  },
+  {
+   "id": "nls0/umbrella_rain_walking",
+   "lang": "nl",
+   "text": "Iemand die met een paraplu door de regen loopt.",
+   "raw": "{\"scene\": \"a person walking in the rain with an umbrella\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"sunglasses\"], \"place\": \"rain\", \"action\": \"walking\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person walking in the rain with an umbrella",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "sunglasses"
+    ],
+    "place": "rain",
+    "action": "walking"
+   },
+   "seconds": 8.024,
+   "prompt_tokens": 819,
+   "completion_tokens": 63
+  },
+  {
+   "id": "nls0/cycling_street",
+   "lang": "en",
+   "text": "A person cycling on a city street.",
+   "raw": "{\"scene\": \"a person cycling on a city street\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"city street\", \"action\": \"cycling\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person cycling on a city street",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "city street",
+    "action": "cycling"
+   },
+   "seconds": 7.592,
+   "prompt_tokens": 812,
+   "completion_tokens": 59
+  },
+  {
+   "id": "nls0/cycling_street",
+   "lang": "nl",
+   "text": "Iemand die door een straat in de stad fietst.",
+   "raw": "{\"scene\": \"a person walking on a street in the city\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"street\", \"action\": \"walking\"} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person walking on a street in the city",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "street",
+    "action": "walking"
+   },
+   "seconds": 7.787,
+   "prompt_tokens": 818,
+   "completion_tokens": 59
+  },
+  {
+   "id": "outfit/woman_dress",
+   "lang": "en",
+   "text": "A woman in a dress.",
+   "raw": "{\"scene\": \"a woman in a dress\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"dress\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a woman in a dress",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "dress"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 7.041,
+   "prompt_tokens": 810,
+   "completion_tokens": 55
+  },
+  {
+   "id": "outfit/woman_dress",
+   "lang": "nl",
+   "text": "Een vrouw in een jurk.",
+   "raw": "{\"scene\": \"a woman in a dress\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"dress\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a woman in a dress",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "dress"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.983,
+   "prompt_tokens": 811,
+   "completion_tokens": 55
+  },
+  {
+   "id": "outfit/girl_dress",
+   "lang": "en",
+   "text": "A little girl wearing a dress.",
+   "raw": "{\"scene\": \"a little girl wearing a dress\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"dress\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a little girl wearing a dress",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "dress"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.749,
+   "prompt_tokens": 811,
+   "completion_tokens": 56
+  },
+  {
+   "id": "outfit/girl_dress",
+   "lang": "nl",
+   "text": "Een meisje met een jurkje aan.",
+   "raw": "{\"scene\": \"a girl wearing a dress\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"dress\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a girl wearing a dress",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "dress"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.778,
+   "prompt_tokens": 813,
+   "completion_tokens": 55
+  },
+  {
+   "id": "outfit/woman_dress_hat",
+   "lang": "en",
+   "text": "A woman in a dress and a hat.",
+   "raw": "{\"scene\": \"a woman in a dress and a hat\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"dress\", \"hat\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a woman in a dress and a hat",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "dress",
+     "hat"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 7.509,
+   "prompt_tokens": 813,
+   "completion_tokens": 61
+  },
+  {
+   "id": "outfit/woman_dress_hat",
+   "lang": "nl",
+   "text": "Een vrouw met een jurk en een hoed.",
+   "raw": "{\"scene\": \"a woman in a dress and a hat\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"dress\", \"hat\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a woman in a dress and a hat",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "dress",
+     "hat"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 7.154,
+   "prompt_tokens": 815,
+   "completion_tokens": 61
+  },
+  {
+   "id": "outfit/man_suit",
+   "lang": "en",
+   "text": "A man in a suit.",
+   "raw": "{\"scene\": \"a man in a suit\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"suit\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a man in a suit",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "suit"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.742,
+   "prompt_tokens": 810,
+   "completion_tokens": 55
+  },
+  {
+   "id": "outfit/man_suit",
+   "lang": "nl",
+   "text": "Een man in een pak.",
+   "raw": "{\"scene\": \"a man in a suit\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"suit\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a man in a suit",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "suit"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.817,
+   "prompt_tokens": 810,
+   "completion_tokens": 55
+  },
+  {
+   "id": "outfit/man_suit_tie",
+   "lang": "en",
+   "text": "A man in a suit and tie.",
+   "raw": "{\"scene\": \"a man in a blue suit and tie\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"suit\", \"tie\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a man in a blue suit and tie",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "suit",
+     "tie"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 7.259,
+   "prompt_tokens": 812,
+   "completion_tokens": 61
+  },
+  {
+   "id": "outfit/man_suit_tie",
+   "lang": "nl",
+   "text": "Een man in pak met een stropdas om.",
+   "raw": "{\"scene\": \"a man in a suit with a scarf around his neck\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"suit\", \"scarf\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a man in a suit with a scarf around his neck",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "scarf",
+     "suit"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 7.898,
+   "prompt_tokens": 815,
+   "completion_tokens": 65
+  },
+  {
+   "id": "outfit/man_tuxedo",
+   "lang": "en",
+   "text": "A man wearing a tuxedo.",
+   "raw": "{\"scene\": \"a man wearing a tuxedo\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"tuxedo\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a man wearing a tuxedo",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "tuxedo"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.964,
+   "prompt_tokens": 812,
+   "completion_tokens": 59
+  },
+  {
+   "id": "outfit/man_tuxedo",
+   "lang": "nl",
+   "text": "Een man in een smoking.",
+   "raw": "{\"scene\": \"a man in a smoking\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"suit\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a man in a smoking",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "suit"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.707,
+   "prompt_tokens": 810,
+   "completion_tokens": 55
+  },
+  {
+   "id": "outfit/person_hat",
+   "lang": "en",
+   "text": "Someone wearing a hat.",
+   "raw": "{\"scene\": \"someone wearing a hat\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"hat\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "someone wearing a hat",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "hat"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.923,
+   "prompt_tokens": 809,
+   "completion_tokens": 54
+  },
+  {
+   "id": "outfit/person_hat",
+   "lang": "nl",
+   "text": "Iemand met een hoed op.",
+   "raw": "{\"scene\": \"a person wearing a hat\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"hat\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person wearing a hat",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "hat"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.624,
+   "prompt_tokens": 812,
+   "completion_tokens": 55
+  },
+  {
+   "id": "outfit/man_hat_sunglasses",
+   "lang": "en",
+   "text": "A man wearing a hat and sunglasses.",
+   "raw": "{\"scene\": \"a man wearing a hat and sunglasses\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"hat\", \"sunglasses\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a man wearing a hat and sunglasses",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "hat",
+     "sunglasses"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 7.519,
+   "prompt_tokens": 812,
+   "completion_tokens": 62
+  },
+  {
+   "id": "outfit/man_hat_sunglasses",
+   "lang": "nl",
+   "text": "Een man met een hoed en een zonnebril op.",
+   "raw": "{\"scene\": \"a man wearing a hat and sunglasses\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"hat\", \"sunglasses\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a man wearing a hat and sunglasses",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "hat",
+     "sunglasses"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 7.751,
+   "prompt_tokens": 818,
+   "completion_tokens": 62
+  },
+  {
+   "id": "outfit/person_sunglasses",
+   "lang": "en",
+   "text": "A person wearing sunglasses.",
+   "raw": "{\"scene\": \"a person wearing sunglasses\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"sunglasses\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person wearing sunglasses",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "sunglasses"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.885,
+   "prompt_tokens": 809,
+   "completion_tokens": 56
+  },
+  {
+   "id": "outfit/person_sunglasses",
+   "lang": "nl",
+   "text": "Iemand met een zonnebril op.",
+   "raw": "{\"scene\": \"a person wearing sunglasses\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"sunglasses\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person wearing sunglasses",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "sunglasses"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 7.316,
+   "prompt_tokens": 814,
+   "completion_tokens": 56
+  },
+  {
+   "id": "outfit/person_glasses",
+   "lang": "en",
+   "text": "A person wearing glasses.",
+   "raw": "{\"scene\": \"a person wearing glasses\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"glasses\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person wearing glasses",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "glasses"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.413,
+   "prompt_tokens": 809,
+   "completion_tokens": 55
+  },
+  {
+   "id": "outfit/person_glasses",
+   "lang": "nl",
+   "text": "Iemand met een bril op.",
+   "raw": "{\"scene\": \"a person wearing sunglasses\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": \"hat\", \"negation_span\": \"bril\", \"clothing\": [\"sunglasses\"], \"place\": null, \"action\": null} ",
+   "notes": [
+    "negation_without_cue"
+   ],
+   "reading": {
+    "scene": "a person wearing sunglasses",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "sunglasses"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.802,
+   "prompt_tokens": 812,
+   "completion_tokens": 59
+  },
+  {
+   "id": "outfit/jeans_jacket",
+   "lang": "en",
+   "text": "A person in jeans and a jacket.",
+   "raw": "{\"scene\": \"a person in jeans and a jacket\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"jeans\", \"jacket\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person in jeans and a jacket",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "jacket",
+     "jeans"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 7.15,
+   "prompt_tokens": 812,
+   "completion_tokens": 62
+  },
+  {
+   "id": "outfit/jeans_jacket",
+   "lang": "nl",
+   "text": "Iemand in een spijkerbroek en een jasje.",
+   "raw": "{\"scene\": \"a person in jeans and a button-up shirt\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"jeans\", \"shirt\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person in jeans and a button-up shirt",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "jeans",
+     "shirt"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 7.273,
+   "prompt_tokens": 818,
+   "completion_tokens": 63
+  },
+  {
+   "id": "outfit/person_jeans",
+   "lang": "en",
+   "text": "Someone wearing jeans.",
+   "raw": "{\"scene\": \"someone wearing jeans\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"jeans\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "someone wearing jeans",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "jeans"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.198,
+   "prompt_tokens": 808,
+   "completion_tokens": 54
+  },
+  {
+   "id": "outfit/person_jeans",
+   "lang": "nl",
+   "text": "Iemand met een spijkerbroek aan.",
+   "raw": "{\"scene\": \"a person wearing a spiker\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"shirt\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person wearing a spiker",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "shirt"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.308,
+   "prompt_tokens": 815,
+   "completion_tokens": 56
+  },
+  {
+   "id": "outfit/person_coat",
+   "lang": "en",
+   "text": "A person in a heavy coat.",
+   "raw": "{\"scene\": \"a person in a heavy coat\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"coat\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person in a heavy coat",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "coat"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.615,
+   "prompt_tokens": 811,
+   "completion_tokens": 56
+  },
+  {
+   "id": "outfit/person_coat",
+   "lang": "nl",
+   "text": "Iemand in een dikke jas.",
+   "raw": "{\"scene\": \"a person in a thick jacket\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"jacket\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person in a thick jacket",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "jacket"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.716,
+   "prompt_tokens": 812,
+   "completion_tokens": 57
+  },
+  {
+   "id": "outfit/person_shorts",
+   "lang": "en",
+   "text": "Someone in shorts.",
+   "raw": "{\"scene\": \"someone in shorts\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"shorts\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "someone in shorts",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "shorts"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.304,
+   "prompt_tokens": 808,
+   "completion_tokens": 54
+  },
+  {
+   "id": "outfit/person_shorts",
+   "lang": "nl",
+   "text": "Iemand in een korte broek.",
+   "raw": "{\"scene\": \"a person in a short pair of pants\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"shorts\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person in a short pair of pants",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "shorts"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.984,
+   "prompt_tokens": 813,
+   "completion_tokens": 59
+  },
+  {
+   "id": "outfit/boy_shorts",
+   "lang": "en",
+   "text": "A boy in shorts.",
+   "raw": "{\"scene\": \"a boy in shorts\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"shorts\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a boy in shorts",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "shorts"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.438,
+   "prompt_tokens": 809,
+   "completion_tokens": 55
+  },
+  {
+   "id": "outfit/boy_shorts",
+   "lang": "nl",
+   "text": "Een jongen in een korte broek.",
+   "raw": "{\"scene\": \"a boy in a short pair of pants\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"shorts\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a boy in a short pair of pants",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "shorts"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.789,
+   "prompt_tokens": 814,
+   "completion_tokens": 59
+  },
+  {
+   "id": "outfit/person_skirt",
+   "lang": "en",
+   "text": "A woman in a skirt.",
+   "raw": "{\"scene\": \"a woman in a skirt\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"skirt\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a woman in a skirt",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "skirt"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.749,
+   "prompt_tokens": 810,
+   "completion_tokens": 56
+  },
+  {
+   "id": "outfit/person_skirt",
+   "lang": "nl",
+   "text": "Een vrouw in een rokje.",
+   "raw": "{\"scene\": \"a woman in a skirt\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"skirt\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a woman in a skirt",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "skirt"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.599,
+   "prompt_tokens": 812,
+   "completion_tokens": 56
+  },
+  {
+   "id": "outfit/person_trousers",
+   "lang": "en",
+   "text": "Someone in long trousers.",
+   "raw": "{\"scene\": \"someone in long trousers\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"trousers\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "someone in long trousers",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "trousers"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.826,
+   "prompt_tokens": 809,
+   "completion_tokens": 56
+  },
+  {
+   "id": "outfit/person_trousers",
+   "lang": "nl",
+   "text": "Iemand in een lange broek.",
+   "raw": "{\"scene\": \"a person in a long pair of pants\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"trousers\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person in a long pair of pants",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "trousers"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 7.576,
+   "prompt_tokens": 812,
+   "completion_tokens": 60
+  },
+  {
+   "id": "outfit/person_shirt",
+   "lang": "en",
+   "text": "A person in a shirt.",
+   "raw": "{\"scene\": \"a person in a shirt\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"shirt\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person in a shirt",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "shirt"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.915,
+   "prompt_tokens": 810,
+   "completion_tokens": 55
+  },
+  {
+   "id": "outfit/person_shirt",
+   "lang": "nl",
+   "text": "Iemand in een overhemd.",
+   "raw": "{\"scene\": \"a person wearing a shirt\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"shirt\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person wearing a shirt",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "shirt"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.386,
+   "prompt_tokens": 812,
+   "completion_tokens": 55
+  },
+  {
+   "id": "outfit/swimwear_beach",
+   "lang": "en",
+   "text": "A person in swimwear on the beach.",
+   "raw": "{\"scene\": \"a person in swimwear on the beach\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"swim trunks\"], \"place\": \"beach\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person in swimwear on the beach",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "swim trunks"
+    ],
+    "place": "beach",
+    "action": null
+   },
+   "seconds": 7.727,
+   "prompt_tokens": 813,
+   "completion_tokens": 63
+  },
+  {
+   "id": "outfit/swimwear_beach",
+   "lang": "nl",
+   "text": "Iemand in een badpak of zwembroek op het strand.",
+   "raw": "{\"scene\": \"a person in a swimsuit on a beach\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"swimsuit\"], \"place\": \"beach\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person in a swimsuit on a beach",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "swimsuit"
+    ],
+    "place": "beach",
+    "action": null
+   },
+   "seconds": 7.699,
+   "prompt_tokens": 818,
+   "completion_tokens": 63
+  },
+  {
+   "id": "outfit/sports_uniform",
+   "lang": "en",
+   "text": "People in sports uniforms.",
+   "raw": "{\"scene\": \"people in sports uniforms\", \"count_kind\": \"crowd\", \"count_value\": 0, \"negated\": null, \"negation_span\": null, \"clothing\": [\"uniform\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "people in sports uniforms",
+    "count_kind": "crowd",
+    "count_value": 0,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "uniform"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.647,
+   "prompt_tokens": 809,
+   "completion_tokens": 55
+  },
+  {
+   "id": "outfit/sports_uniform",
+   "lang": "nl",
+   "text": "Mensen in een sporttenue.",
+   "raw": "{\"scene\": \"people in sport attire\", \"count_kind\": \"crowd\", \"count_value\": 0, \"negated\": null, \"negation_span\": null, \"clothing\": [\"suit\", \"tuxedo\", \"jeans\", \"shoes\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "people in sport attire",
+    "count_kind": "crowd",
+    "count_value": 0,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "jeans",
+     "shoes",
+     "suit",
+     "tuxedo"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 8.808,
+   "prompt_tokens": 812,
+   "completion_tokens": 68
+  },
+  {
+   "id": "outfit/person_uniform",
+   "lang": "en",
+   "text": "A person in a uniform.",
+   "raw": "{\"scene\": \"a person in a uniform\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"uniform\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person in a uniform",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "uniform"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.674,
+   "prompt_tokens": 810,
+   "completion_tokens": 55
+  },
+  {
+   "id": "outfit/person_uniform",
+   "lang": "nl",
+   "text": "Iemand in uniform.",
+   "raw": "{\"scene\": \"someone in uniform\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"uniform\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "someone in uniform",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "uniform"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.692,
+   "prompt_tokens": 809,
+   "completion_tokens": 53
+  },
+  {
+   "id": "outfit/cyclist_helmet",
+   "lang": "en",
+   "text": "A cyclist wearing a helmet.",
+   "raw": "{\"scene\": \"a cyclist wearing a helmet\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"helmet\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a cyclist wearing a helmet",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "helmet"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 7.106,
+   "prompt_tokens": 810,
+   "completion_tokens": 56
+  },
+  {
+   "id": "outfit/cyclist_helmet",
+   "lang": "nl",
+   "text": "Een fietser met een helm op.",
+   "raw": "{\"scene\": \"a cyclist wearing a helmet\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"helmet\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a cyclist wearing a helmet",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "helmet"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 7.754,
+   "prompt_tokens": 813,
+   "completion_tokens": 56
+  },
+  {
+   "id": "outfit/child_helmet",
+   "lang": "en",
+   "text": "A child wearing a helmet.",
+   "raw": "{\"scene\": \"a child wearing a helmet\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"helmet\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a child wearing a helmet",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "helmet"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 7.316,
+   "prompt_tokens": 810,
+   "completion_tokens": 56
+  },
+  {
+   "id": "outfit/child_helmet",
+   "lang": "nl",
+   "text": "Een kind met een helm op.",
+   "raw": "{\"scene\": \"a child wearing a helmet\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"helmet\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a child wearing a helmet",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "helmet"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 7.387,
+   "prompt_tokens": 811,
+   "completion_tokens": 56
+  },
+  {
+   "id": "outfit/cowboy_hat",
+   "lang": "en",
+   "text": "Someone in a cowboy hat.",
+   "raw": "{\"scene\": \"someone wearing a cowboy hat\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"hat\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "someone wearing a cowboy hat",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "hat"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.744,
+   "prompt_tokens": 810,
+   "completion_tokens": 55
+  },
+  {
+   "id": "outfit/cowboy_hat",
+   "lang": "nl",
+   "text": "Iemand met een cowboyhoed op.",
+   "raw": "{\"scene\": \"a person wearing a cowboy hat\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"hat\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person wearing a cowboy hat",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "hat"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 7.075,
+   "prompt_tokens": 813,
+   "completion_tokens": 56
+  },
+  {
+   "id": "outfit/sun_hat",
+   "lang": "en",
+   "text": "A person in a sun hat.",
+   "raw": "{\"scene\": \"a person wearing a sun hat\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"sunglasses\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person wearing a sun hat",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "sunglasses"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.989,
+   "prompt_tokens": 811,
+   "completion_tokens": 58
+  },
+  {
+   "id": "outfit/sun_hat",
+   "lang": "nl",
+   "text": "Iemand met een zonnehoed of strohoed op.",
+   "raw": "{\"scene\": \"a person wearing sunglasses or a hat\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"sunglasses\", \"hat\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person wearing sunglasses or a hat",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "hat",
+     "sunglasses"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 7.209,
+   "prompt_tokens": 818,
+   "completion_tokens": 62
+  },
+  {
+   "id": "outfit/person_cap",
+   "lang": "en",
+   "text": "Someone wearing a cap.",
+   "raw": "{\"scene\": \"someone wearing a cap\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"cap\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "someone wearing a cap",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "cap"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.353,
+   "prompt_tokens": 809,
+   "completion_tokens": 54
+  },
+  {
+   "id": "outfit/person_cap",
+   "lang": "nl",
+   "text": "Iemand met een pet op.",
+   "raw": "{\"scene\": \"a person wearing a hat\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"hat\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person wearing a hat",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "hat"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.865,
+   "prompt_tokens": 811,
+   "completion_tokens": 55
+  },
+  {
+   "id": "outfit/person_scarf",
+   "lang": "en",
+   "text": "A person wearing a scarf.",
+   "raw": "{\"scene\": \"a person wearing a scarf\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"scarf\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person wearing a scarf",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "scarf"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.991,
+   "prompt_tokens": 810,
+   "completion_tokens": 56
+  },
+  {
+   "id": "outfit/person_scarf",
+   "lang": "nl",
+   "text": "Iemand met een sjaal om.",
+   "raw": "{\"scene\": \"a person wearing a scarf\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"scarf\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person wearing a scarf",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "scarf"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 7.269,
+   "prompt_tokens": 813,
+   "completion_tokens": 56
+  },
+  {
+   "id": "outfit/person_boots",
+   "lang": "en",
+   "text": "Someone wearing boots.",
+   "raw": "{\"scene\": \"someone wearing boots\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"boots\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "someone wearing boots",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "boots"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.315,
+   "prompt_tokens": 808,
+   "completion_tokens": 54
+  },
+  {
+   "id": "outfit/person_boots",
+   "lang": "nl",
+   "text": "Iemand met laarzen aan.",
+   "raw": "{\"scene\": \"someone with shoes\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"shoes\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "someone with shoes",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "shoes"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.619,
+   "prompt_tokens": 812,
+   "completion_tokens": 54
+  },
+  {
+   "id": "outfit/person_sandals",
+   "lang": "en",
+   "text": "Someone wearing sandals.",
+   "raw": "{\"scene\": \"someone wearing sandals\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"sandals\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "someone wearing sandals",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "sandals"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.955,
+   "prompt_tokens": 808,
+   "completion_tokens": 54
+  },
+  {
+   "id": "outfit/person_sandals",
+   "lang": "nl",
+   "text": "Iemand op sandalen of slippers.",
+   "raw": "{\"scene\": \"someone wearing sandals or slippers\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"sandals\", \"shoes\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "someone wearing sandals or slippers",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "sandals",
+     "shoes"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 7.494,
+   "prompt_tokens": 813,
+   "completion_tokens": 61
+  },
+  {
+   "id": "outfit/person_backpack",
+   "lang": "en",
+   "text": "A person with a backpack.",
+   "raw": "{\"scene\": \"a person with a backpack\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"backpack\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person with a backpack",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "backpack"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 7.067,
+   "prompt_tokens": 810,
+   "completion_tokens": 56
+  },
+  {
+   "id": "outfit/person_backpack",
+   "lang": "nl",
+   "text": "Iemand met een rugzak om.",
+   "raw": "{\"scene\": \"a person with a backpack\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"backpack\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a person with a backpack",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "backpack"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 7.426,
+   "prompt_tokens": 813,
+   "completion_tokens": 56
+  },
+  {
+   "id": "outfit/woman_handbag",
+   "lang": "en",
+   "text": "A woman carrying a handbag.",
+   "raw": "{\"scene\": \"a woman carrying a handbag\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"bag\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a woman carrying a handbag",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "bag"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.898,
+   "prompt_tokens": 811,
+   "completion_tokens": 56
+  },
+  {
+   "id": "outfit/woman_handbag",
+   "lang": "nl",
+   "text": "Een vrouw met een handtas.",
+   "raw": "{\"scene\": \"a woman with a bag\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"bag\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a woman with a bag",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "bag"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.895,
+   "prompt_tokens": 811,
+   "completion_tokens": 55
+  },
+  {
+   "id": "outfit/man_tie",
+   "lang": "en",
+   "text": "A man wearing a tie.",
+   "raw": "{\"scene\": \"a man wearing a tie\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"tie\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a man wearing a tie",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "tie"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.225,
+   "prompt_tokens": 810,
+   "completion_tokens": 55
+  },
+  {
+   "id": "outfit/man_tie",
+   "lang": "nl",
+   "text": "Een man met een stropdas om.",
+   "raw": "{\"scene\": \"a man with a tie\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"tie\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a man with a tie",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "tie"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.534,
+   "prompt_tokens": 813,
+   "completion_tokens": 55
+  },
+  {
+   "id": "outfit/miniskirt",
+   "lang": "en",
+   "text": "A woman in a miniskirt.",
+   "raw": "{\"scene\": \"a woman in a miniskirt\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"skirt\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a woman in a miniskirt",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "skirt"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 7.085,
+   "prompt_tokens": 812,
+   "completion_tokens": 58
+  },
+  {
+   "id": "outfit/miniskirt",
+   "lang": "nl",
+   "text": "Een vrouw in een kort rokje.",
+   "raw": "{\"scene\": \"a woman in a short skirt\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"shorts\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a woman in a short skirt",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "shorts"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.87,
+   "prompt_tokens": 813,
+   "completion_tokens": 57
+  },
+  {
+   "id": "outfit/swim_cap",
+   "lang": "en",
+   "text": "A swimmer wearing a swim cap.",
+   "raw": "{\"scene\": \"a swimmer wearing a swim cap\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"swim trunks\", \"swim trunks\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a swimmer wearing a swim cap",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "swim trunks"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 8.027,
+   "prompt_tokens": 812,
+   "completion_tokens": 66
+  },
+  {
+   "id": "outfit/swim_cap",
+   "lang": "nl",
+   "text": "Een zwemmer met een badmuts op.",
+   "raw": "{\"scene\": \"a swimmer wearing a swim trunks\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"swim trunks\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a swimmer wearing a swim trunks",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "swim trunks"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 7.619,
+   "prompt_tokens": 815,
+   "completion_tokens": 61
+  },
+  {
+   "id": "outfit/fedora",
+   "lang": "en",
+   "text": "A man in a fedora.",
+   "raw": "{\"scene\": \"a man wearing a fedora\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"hat\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a man wearing a fedora",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "hat"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.802,
+   "prompt_tokens": 811,
+   "completion_tokens": 56
+  },
+  {
+   "id": "outfit/fedora",
+   "lang": "nl",
+   "text": "Een man met een deukhoed op.",
+   "raw": "{\"scene\": \"a man wearing a hat\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"hat\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a man wearing a hat",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "hat"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 6.799,
+   "prompt_tokens": 814,
+   "completion_tokens": 55
+  }
+ ]
+}

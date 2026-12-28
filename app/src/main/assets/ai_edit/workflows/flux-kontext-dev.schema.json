@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "id": "flux-kontext-dev",
+  "display_name": "FLUX Kontext dev",
+  "workflow_asset": "flux-kontext-dev.json",
+  "license": "FLUX.1 [dev] Non-Commercial License v1.1.1",
+  "source": "https://docs.comfy.org/tutorials/flux/flux-1-kontext-dev",
+  "verified_on": "2026-12-13",
+  "required_models": [
+    "ComfyUI/models/diffusion_models/flux1-dev-kontext_fp8_scaled.safetensors",
+    "ComfyUI/models/text_encoders/clip_l.safetensors",
+    "ComfyUI/models/text_encoders/t5xxl_fp8_e4m3fn_scaled.safetensors",
+    "ComfyUI/models/vae/ae.safetensors"
+  ],
+  "options": {
+    "steps": {
+      "type": "integer",
+      "label": "Steps",
+      "placeholder": "{{steps}}",
+      "min": 1,
+      "max": 50,
+      "default": 20
+    },
+    "guidance": {
+      "type": "decimal",
+      "label": "Guidance",
+      "placeholder": "{{guidance}}",
+      "min": 0.5,
+      "max": 20.0,
+      "default": 2.5
+    },
+    "size": {
+      "type": "choices",
+      "label": "Max input size",
+      "values": ["original", "1024"],
+      "default": "original"
+    }
+  }
+}

@@ -103,3 +103,14 @@ Current result at the PR head is recorded in the PR: **83 frames, 0 errors**, mi
 ## Gates
 
 No Kotlin, manifest, intent, grant, EXIF or original-media change is made here. An independent reviewer must open the full-size PNGs; artifact Review of this PR is not parent design approval. After this merges, parent Strategy packages a separate A production preflight; implementation still needs an independent visual PASS, later synthetic Android tests and the [#142](https://github.com/LPStruiksma/atlas-gallery/issues/142)/[#573](https://github.com/LPStruiksma/atlas-gallery/issues/573) ownership check. Any manifest edit is separately owner-gated. No Samsung parity is claimed.
+
+## Android build vs this target (SHARE-1A-R, #2094)
+
+The production sheet (`ViewerShareLocationSheet.kt`) follows these frames: bottom-anchored modal over the inert viewer, pinned title and identity with a 102 dp fitted thumbnail (landscape: left column), status first in the scroll region with its icon headline above the switch, "Stays on for this share" with an On badge while preparing, failed or unknown, alerts outlined in ink (not colour-only), announced assertively and focused first, and pinned Cancel + Share/Retry. Emulator renders of every state, portrait and landscape, 100 % and 200 %, are declared in `scripts/ui-evidence.d/1123-share-1a.txt`.
+
+Remaining deviations, each with its reason:
+
+* **Unsupported keeps the switch** instead of the badge, and its message adds "Turn removal off to share the original." Today the sanitizer declines camera JPEG and HEIC (#2092), so with removal remembered On a badge would leave no way to share those photos from Atlas at all. When #2092 lands this can return to the badge.
+* **Preparing glyph is still.** The held sphere sits on its arc without moving, so evidence renders settle and reduced-motion users see the same thing; the progress copy carries the step.
+* **Date and time use the device locale** (`DateFormat` medium date, short time), so an English-US device reads "Jul 14, 2024, 11:33 PM" rather than the frames' "14 Jul 2024, 14:05".
+* **Colours come from the Atlas Material theme** (surface, surfaceVariant, primary), which maps the Quiet Frame tokens; no hex values are copied from the frames.

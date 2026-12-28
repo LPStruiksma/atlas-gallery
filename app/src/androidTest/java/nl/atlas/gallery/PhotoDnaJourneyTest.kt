@@ -8,6 +8,8 @@ import android.net.Uri
 import android.provider.MediaStore
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -70,6 +72,16 @@ class PhotoDnaJourneyTest {
         compose.waitForIdle()
         saveUiEvidence("photo-dna-663.png")
         saveUiEvidence("photo-dna-681.png")
+
+        // BRAND-V06 (#790): a staged copy shows the shared held sphere, as on every selection surface.
+        val stage = hasTestTag("photo-dna-stage") and isEnabled()
+        compose.onAllNodes(stage and hasStateDescription("Not selected")).onFirst().performClick()
+        waitFor(stage and hasStateDescription("Selected"))
+        compose.waitForIdle()
+        saveUiEvidence("audit-657-photo-dna-selected.png")
+        compose.onAllNodes(stage and hasStateDescription("Selected")).onFirst().performClick()
+        waitFor(stage and hasStateDescription("Not selected"))
+        check(compose.onAllNodes(stage and hasStateDescription("Selected")).fetchSemanticsNodes().isEmpty())
 
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         waitFor(hasTestTag("atlas-collections-landing"))

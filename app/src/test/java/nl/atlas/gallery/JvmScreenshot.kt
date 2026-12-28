@@ -5,10 +5,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.AndroidUiDispatcher
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
+import kotlin.coroutines.ContinuationInterceptor
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 
 /**
@@ -57,7 +59,20 @@ internal val JVM_SCREENSHOT_DIR = File("build/outputs/roborazzi")
 
 private val RECORD_ONLY = RoborazziOptions(taskType = RoborazziTaskType.Record)
 
+/**
+ * Compose's main dispatcher outlives a test. One that ends with work still posted leaves it waiting for
+ * a message Robolectric has thrown away: from then on no LaunchedEffect starts and nothing composes
+ * again in this JVM, and a frame shows only its first moment. Its own callback, run once, frees it.
+ */
+private fun wakeComposeDispatcher() {
+    val dispatcher = checkNotNull(AndroidUiDispatcher.Main[ContinuationInterceptor])
+    val callback = AndroidUiDispatcher::class.java.getDeclaredField("dispatchCallback")
+    callback.isAccessible = true
+    (callback.get(dispatcher) as Runnable).run()
+}
+
 private fun capture(file: File, dark: Boolean, content: @Composable () -> Unit) {
+    wakeComposeDispatcher()
     // Roborazzi records nothing on a plain test run unless told to (its default task type is None,
     // set only by its own record task). Pinning Record here is what makes ordinary
     // testDebugUnitTest write the PNGs, with no special task or gradle.properties switch.

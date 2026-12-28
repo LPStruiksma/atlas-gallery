@@ -1,0 +1,3 @@
+# #1779: the count under a headline in full at 200% text on a 320 dp page (synthetic counts)
+header-count-1779-font200-light
+header-count-1779-font200-dark

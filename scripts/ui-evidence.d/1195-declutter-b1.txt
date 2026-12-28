@@ -1,0 +1,37 @@
+# #1195 B1-r3: Declutter discard guard, 201-item bounded Android Trash consent,
+# neutral Remove, validation errors, and A–F light/dark/large-font rendered journeys.
+# Exact screenshot stems captured in the green emulator shards at head 2ab66c2.
+declutter-1195-A-dark-1x
+declutter-1195-A-dark-2x
+declutter-1195-A-discard-light
+declutter-1195-A-light-1x
+declutter-1195-A-light-2x
+declutter-1195-B-201-dark-1x
+declutter-1195-B-201-dark-2x
+declutter-1195-B-201-light
+declutter-1195-B-201-light-1x
+declutter-1195-B-201-light-2x
+declutter-1195-C-checking-dark-1x
+declutter-1195-C-checking-dark-2x
+declutter-1195-C-checking-light
+declutter-1195-C-checking-light-1x
+declutter-1195-C-checking-light-2x
+declutter-1195-D-between-rounds-dark-1x
+declutter-1195-D-between-rounds-dark-2x
+declutter-1195-D-between-rounds-light
+declutter-1195-D-between-rounds-light-1x
+declutter-1195-D-between-rounds-light-2x
+declutter-1195-E-cancelled-dark-1x
+declutter-1195-E-cancelled-dark-2x
+declutter-1195-E-cancelled-light
+declutter-1195-E-cancelled-light-1x
+declutter-1195-E-cancelled-light-2x
+declutter-1195-F-201-dark-large
+declutter-1195-empty-light
+declutter-1195-real-A-gesture
+declutter-1195-real-A-system-back
+declutter-1195-real-B-201
+declutter-1195-real-C-android-first
+declutter-1195-real-D-between-rounds
+declutter-1195-real-E-first-cancel
+declutter-1195-validation-error-light

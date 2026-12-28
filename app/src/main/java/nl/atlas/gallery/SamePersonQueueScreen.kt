@@ -1,26 +1,25 @@
 package nl.atlas.gallery
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,28 +36,69 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import java.util.Locale
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import nl.atlas.gallery.featuredesign.AtlasEmptyState
+import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.AtlasHeadline
+import nl.atlas.gallery.featuredesign.AtlasLoadingArc
+import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
+import nl.atlas.gallery.featurepeople.splitpreview.REVIEW_SETTLE_MS
+import nl.atlas.gallery.featurepeople.splitpreview.REVIEW_WIDE_DP
+import nl.atlas.gallery.featurepeople.splitpreview.ReviewAction
+import nl.atlas.gallery.featurepeople.splitpreview.ReviewButton
+import nl.atlas.gallery.featurepeople.splitpreview.ReviewButtonKind
+import nl.atlas.gallery.featurepeople.splitpreview.ReviewChoiceMark
+import nl.atlas.gallery.featurepeople.splitpreview.ReviewFacePair
+import nl.atlas.gallery.featurepeople.splitpreview.ReviewFaceTile
+import nl.atlas.gallery.featurepeople.splitpreview.ReviewFoldedLine
+import nl.atlas.gallery.featurepeople.splitpreview.ReviewLink
+import nl.atlas.gallery.featurepeople.splitpreview.ReviewRail
+import nl.atlas.gallery.featurepeople.splitpreview.reviewFaceCount
+import nl.atlas.gallery.featurepeople.splitpreview.reviewFoldedLine
+import nl.atlas.gallery.featurepeople.splitpreview.reviewSideBarPadding
+import nl.atlas.gallery.featurepeople.splitpreview.reviewStacked
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState
+import nl.atlas.gallery.featurepeopleui.QueueNameRequest
+import nl.atlas.gallery.featurepeopleui.NativePersonAlbum
+import nl.atlas.gallery.featurepeopleui.PersonNaming
+import nl.atlas.gallery.featurepeopleui.captureQueueName
+import nl.atlas.gallery.featurepeopleui.matchesNamingPair
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepeopleui.samePersonQueueMixedSides
+import nl.atlas.gallery.featurepeopleui.SamePersonSkipTokens
 import nl.atlas.gallery.featurepeopleui.samePersonSkipFingerprint
 import nl.atlas.gallery.featurepeopleui.SamePersonSkipPreferences
 import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
@@ -76,7 +116,7 @@ import nl.atlas.gallery.featurepeopleui.samePersonQueueStillAsks
  * [PeopleDiscoveryHost.review]); Skip is stored as a grant-scoped opaque
  * membership fingerprint preference and survives closing or relaunching the
  * screen until a membership change or Show skipped reset. Nothing is joined
- * without an answer.
+ * without an answer. Undo takes back the last Yes or No until the next one (#1199).
  *
  * PERF: the list is read through a [SamePersonQueueCursor], so the first
  * question shows once the largest groups are scored, and the rest of the
@@ -99,7 +139,7 @@ internal fun SamePersonQueueRoute(
     val skipScope = epoch?.let(host::stableSamePersonSkipScope)
     val context = LocalContext.current
     val skipPreferences = remember(context) { SamePersonSkipPreferences.forApp(context) }
-    var cursor by remember { mutableStateOf(state?.let(SamePersonQueueMemo::cursor)) }
+    var cursor by remember { mutableStateOf(state?.questions) }
     // How many of this screen's answers [cursor]'s snapshot already holds.
     var cursorSeq by remember { mutableIntStateOf(0) }
     var found by remember { mutableStateOf(cursor?.items.orEmpty()) }
@@ -110,19 +150,30 @@ internal fun SamePersonQueueRoute(
     }
     var mixedBusy by remember { mutableStateOf(false) }
     var undoBusy by remember { mutableStateOf(false) }
+    var nameRequest by remember { mutableStateOf<QueueNameRequest?>(null) }
+    var nameDraft by remember { mutableStateOf("") }
+    var nameExpanded by remember { mutableStateOf(false) }
+    var nameCandidate by remember { mutableStateOf<NativePersonAlbum?>(null) }
+    var nameBusy by remember { mutableStateOf(false) }
+    var nameError by remember { mutableStateOf<String?>(null) }
+    var queueNameError by remember { mutableStateOf<String?>(null) }
+    var refreshFrom by remember { mutableStateOf<String?>(null) }
+    var preferredPair by remember { mutableStateOf<Set<PersonPageTarget>?>(null) }
+    var undoNamePair by remember { mutableStateOf<Set<PersonPageTarget>?>(null) }
     var lastMixedGeneration by remember { mutableStateOf<String?>(null) }
     var lastMixedQuestion by remember { mutableStateOf<String?>(null) }
+    // #1199: the last Yes or No, until the next answer. Undo takes back this one and nothing else.
+    var undoAnswer by remember { mutableStateOf<SamePersonUndo?>(null) }
     // Every answer of this screen in tap order; the first `resolved` are committed (or refused).
     var answers by remember { mutableStateOf(emptyList<SamePersonQueueAnswer>()) }
     var resolved by remember { mutableIntStateOf(0) }
     val skipSnapshot = cursor?.state?.takeIf {
         it.permissionEpoch == epoch && skipScope != null && host.scopeCurrent(it.permissionEpoch)
     }
-    val skipTokenFor: (SamePersonQueueItem) -> String? = { question ->
-        if (skipSnapshot != null && skipScope != null)
-            samePersonSkipFingerprint(skipSnapshot, question, skipScope)
-        else null
+    val skipTokens = remember(ReviewReferenceKey(skipSnapshot), skipScope) {
+        if (skipSnapshot != null && skipScope != null) SamePersonSkipTokens(skipSnapshot, skipScope) else null
     }
+    val skipTokenFor: (SamePersonQueueItem) -> String? = { skipTokens?.of(it) }
     val visible = remember(found, skipped, answers, cursorSeq, lastMixedQuestion, skipSnapshot, skipScope) {
         val notInList = answers.drop(cursorSeq)
         found.filter { item ->
@@ -131,7 +182,15 @@ internal fun SamePersonQueueRoute(
                 notInList.none { it.hides(item) }
         }
     }
-    val item = visible.firstOrNull()
+    // Do not offer a question from the pre-naming snapshot. Prefer the
+    // transformed pair, if it still asks, rather than jumping to a different
+    // question just because its ranking changed.
+    val refreshing = refreshFrom != null &&
+        (cursor?.state?.sourceGeneration == refreshFrom || cursor?.state !== state)
+    val item = if (refreshing) null else preferredPair?.let { pair ->
+        visible.firstOrNull { it.matchesNamingPair(pair) }
+            ?: if (listDone) visible.firstOrNull() else null
+    } ?: if (preferredPair == null && !refreshing) visible.firstOrNull() else null
     var markSubject by remember(item?.key) { mutableStateOf(false) }
     var markOther by remember(item?.key) { mutableStateOf(false) }
     val ahead by rememberUpdatedState(visible.size)
@@ -142,13 +201,20 @@ internal fun SamePersonQueueRoute(
     LaunchedEffect(ReviewReferenceKey(state)) {
         val snapshot = state ?: return@LaunchedEffect
         if (cursor?.state === snapshot) return@LaunchedEffect
-        if (answers.isEmpty()) SamePersonQueueMemo.cursor(snapshot)?.let {
+        if (answers.isEmpty()) snapshot.questions?.let {
             cursor = it; cursorSeq = 0; found = it.items; listDone = it.done
             return@LaunchedEffect
         }
+        // A new snapshot arrives a moment before the answer that made it reports back. Counted
+        // too early, that answer is taken off the new list once more, and the open count is gone.
+        val given = answers.size
+        snapshotFlow { resolved }.first { it >= given }
         if (cursor != null) {
             while (resolved < answers.size && ahead >= SAME_PERSON_QUEUE_AHEAD) delay(100)
-            if (ahead >= SAME_PERSON_QUEUE_AHEAD) delay(SAME_PERSON_QUEUE_SETTLE_MS)
+            // After Undo or a name nothing is shown until the new list is there, so it is read at once.
+            if (ahead >= SAME_PERSON_QUEUE_AHEAD) withTimeoutOrNull(SAME_PERSON_QUEUE_SETTLE_MS) {
+                snapshotFlow { refreshFrom }.first { it != null }
+            }
         }
         val seq = resolved
         val next = SamePersonQueueCursor(host.liveReview(snapshot.permissionEpoch) ?: snapshot)
@@ -156,11 +222,15 @@ internal fun SamePersonQueueRoute(
             val worker = currentCoroutineContext()
             while (!next.done && next.items.isEmpty()) next.step { worker.ensureActive() }
         }
-        if (seq == answers.size) SamePersonQueueMemo.keep(next)
+        if (seq == answers.size) next.state.questions = next
         cursor = next
         cursorSeq = seq
         found = next.items
         listDone = next.done
+    }
+    LaunchedEffect(refreshFrom, cursor, ReviewReferenceKey(state)) {
+        if (refreshFrom != null && cursor?.state === state &&
+            cursor?.state?.sourceGeneration != refreshFrom) refreshFrom = null
     }
     // Read the rest of the list in the background, publishing as it grows.
     LaunchedEffect(cursor) {
@@ -190,29 +260,107 @@ internal fun SamePersonQueueRoute(
     }
     // The last finished count, less the answers since: shown while a new list is read.
     var counted by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    LaunchedEffect(listDone, cursor) {
-        if (listDone) counted = (found.size - answers.drop(cursorSeq).size) to answers.size
+    LaunchedEffect(listDone, cursor, refreshFrom) {
+        if (listDone && !refreshing) counted = (found.size - answers.drop(cursorSeq).size) to answers.size
     }
     val pendingMarked = lastMixedQuestion != null && found.any { it.key == lastMixedQuestion }
-    val open = if (skipSnapshot == null) 0 else counted?.let { (n, at) ->
+    val open = if (skipSnapshot == null || refreshing) 0 else counted?.let { (n, at) ->
         maxOf(0, n - (answers.size - at) - if (pendingMarked) 1 else 0)
     } ?: 0
     val canUndoMixed = skipSnapshot != null && lastMixedGeneration != null &&
         state?.sourceGeneration == lastMixedGeneration && (state?.undoHistory?.isNotEmpty() == true) &&
         !mixedBusy && !undoBusy && resolved == answers.size
-    Dialog(onDismissRequest = onClose,
+    // Also after somebody else changed the people: the tap then says so.
+    val canUndoAnswer = skipSnapshot != null && undoAnswer != null &&
+        !mixedBusy && !undoBusy && resolved == answers.size
+    fun undoLastAnswer(undo: SamePersonUndo) {
+        undoBusy = true
+        queueNameError = null
+        SamePersonQueueCommits.undoAnswer(host, undo) { result ->
+            undoBusy = false
+            when (result) {
+                SamePersonUndoResult.Done -> {
+                    undoAnswer = null
+                    lastMixedQuestion = null
+                    counted = null
+                    refreshFrom = undo.generation
+                    preferredPair = setOf(undo.item.subject, PersonPageTarget.Unnamed(undo.item.other))
+                }
+                SamePersonUndoResult.Changed -> {
+                    undoAnswer = null
+                    queueNameError = "The people changed in the meantime. Please answer again."
+                }
+                // The answer still stands and Undo stays: it can be tapped again.
+                SamePersonUndoResult.Refused -> queueNameError = "Couldn’t undo. Try again."
+            }
+        }
+    }
+    fun closeName() {
+        if (!nameBusy) {
+            nameRequest = null
+            nameCandidate = null
+            nameError = null
+        }
+    }
+    fun openName(subject: Boolean) {
+        val asked = item ?: return
+        val scope = skipScope ?: return
+        if (mixedBusy || undoBusy || nameBusy || nameRequest != null ||
+            resolved != answers.size || cursor?.state !== state) return
+        val live = epoch?.let(host::liveReview)
+        val captured = captureQueueName(live, asked, subject,
+            epoch?.let(host::stableSamePersonSkipScope)?.takeIf { it == scope })
+        if (captured == null || live !== state) {
+            queueNameError = "Group changed. Try again."
+            return
+        }
+        queueNameError = null
+        nameRequest = captured
+        nameDraft = captured.facts.name.orEmpty()
+        nameExpanded = false
+        nameCandidate = null
+        nameError = null
+    }
+    fun saveName(typed: String, into: NativePersonAlbum? = null) {
+        val request = nameRequest ?: return
+        if (nameBusy) return
+        if (into == null) nameDraft = typed
+        nameError = null
+        nameBusy = true
+        SamePersonQueueCommits.name(host, request, typed, into) { result ->
+            nameBusy = false
+            when (result) {
+                is QueueNameResult.Offer -> nameCandidate = result.person
+                is QueueNameResult.Saved -> {
+                    undoAnswer = null
+                    lastMixedGeneration = result.generation
+                    undoNamePair = setOf(request.question.subject,
+                        PersonPageTarget.Unnamed(request.question.other))
+                    preferredPair = request.pairAfter(result.action).takeIf { pair ->
+                        pair.size == 2 && pair.any { it is PersonPageTarget.Unnamed }
+                    }
+                    counted = null
+                    refreshFrom = request.generation
+                    closeName()
+                }
+                QueueNameResult.Refused -> nameError = "Couldn’t save name. Try again."
+                QueueNameResult.Stale -> nameError = "Group changed. Return to the question."
+            }
+        }
+    }
+    Dialog(onDismissRequest = { if (nameRequest == null && !nameBusy) onClose() },
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
         SamePersonQueueScreen(
             item = item,
             open = open,
             loaded = people == null ||
-                (listDone && resolved == answers.size && cursor?.state === state),
+                (!refreshing && listDone && resolved == answers.size && cursor?.state === state),
             skippedSome = found.any { question ->
                 val token = skipTokenFor(question)
                 token != null && token in skipped
             },
             onShowSkipped = {
-                if (epoch != null && skipScope != null &&
+                if (nameRequest == null && !nameBusy && epoch != null && skipScope != null &&
                     host.stableSamePersonSkipScope(epoch) == skipScope) {
                     skipPreferences.clear(skipScope)
                     skipped = emptySet()
@@ -220,10 +368,18 @@ internal fun SamePersonQueueRoute(
             },
             markSubject = markSubject,
             markOther = markOther,
-            actionBusy = mixedBusy || undoBusy,
-            canUndoMixed = canUndoMixed,
-            onToggleSubject = { if (!mixedBusy && !undoBusy) markSubject = !markSubject },
-            onToggleOther = { if (!mixedBusy && !undoBusy) markOther = !markOther },
+            actionBusy = mixedBusy || undoBusy || nameBusy || nameRequest != null,
+            nameEnabled = resolved == answers.size && cursor?.state === state,
+            onNameSubject = { openName(true) },
+            onNameOther = { openName(false) },
+            nameError = queueNameError,
+            canUndoMixed = (canUndoMixed || canUndoAnswer) && nameRequest == null && !nameBusy,
+            onToggleSubject = {
+                if (!mixedBusy && !undoBusy && nameRequest == null && !nameBusy) markSubject = !markSubject
+            },
+            onToggleOther = {
+                if (!mixedBusy && !undoBusy && nameRequest == null && !nameBusy) markOther = !markOther
+            },
             onMarkMixed = {
                 val asked = item
                 val liveEpoch = epoch
@@ -231,12 +387,15 @@ internal fun SamePersonQueueRoute(
                 if (asked != null && liveEpoch != null && skipScope != null &&
                     fingerprint != null &&
                     (markSubject || markOther) && !mixedBusy && !undoBusy &&
-                    resolved == answers.size) {
+                    nameRequest == null && !nameBusy && resolved == answers.size) {
                     mixedBusy = true
                     SamePersonQueueCommits.mark(host, liveEpoch, asked, markSubject, markOther,
                         skipScope, fingerprint) { generation ->
                         mixedBusy = false
                         if (generation != null) {
+                            undoAnswer = null
+                            undoNamePair = null
+                            preferredPair = null
                             lastMixedGeneration = generation
                             lastMixedQuestion = asked.key
                         }
@@ -244,12 +403,24 @@ internal fun SamePersonQueueRoute(
                 }
             },
             onUndoMixed = {
+                val answered = undoAnswer
                 val generation = lastMixedGeneration
                 val liveEpoch = epoch
-                if (generation != null && liveEpoch != null && canUndoMixed) {
+                if (answered != null) {
+                    if (canUndoAnswer && nameRequest == null && !nameBusy) undoLastAnswer(answered)
+                } else if (generation != null && liveEpoch != null && canUndoMixed &&
+                    nameRequest == null && !nameBusy) {
                     undoBusy = true
-                    SamePersonQueueCommits.undoMixed(host, liveEpoch, generation) { _ ->
+                    SamePersonQueueCommits.undoMixed(host, liveEpoch, generation) { success ->
                         undoBusy = false
+                        if (success && undoNamePair != null) {
+                            counted = null
+                            refreshFrom = generation
+                            preferredPair = undoNamePair
+                        }
+                        if (!success && undoNamePair != null)
+                            queueNameError = "Couldn’t undo. Refresh and try again."
+                        undoNamePair = null
                         // Even a refused Undo must not leave a queue question hidden.
                         lastMixedGeneration = null
                         lastMixedQuestion = null
@@ -259,10 +430,19 @@ internal fun SamePersonQueueRoute(
             face = { PersonFaceImage(host, epoch, it) },
             onAnswer = { same ->
                 val asked = item
-                if (asked != null && epoch != null && !mixedBusy && !undoBusy) {
+                if (asked != null && epoch != null && !mixedBusy && !undoBusy &&
+                    nameRequest == null && !nameBusy) {
+                    preferredPair = null
+                    queueNameError = null
                     val answer = SamePersonQueueAnswer(epoch, asked, same)
                     answers = answers + answer
-                    SamePersonQueueCommits.submit(host, answer) { resolved++ }
+                    undoAnswer = null
+                    lastMixedGeneration = null
+                    undoNamePair = null
+                    SamePersonQueueCommits.submit(host, answer) { undo ->
+                        resolved++
+                        if (answers.lastOrNull() === answer) undoAnswer = undo
+                    }
                 }
             },
             onSkip = {
@@ -270,14 +450,141 @@ internal fun SamePersonQueueRoute(
                 val token = asked?.let { skipTokenFor(it) }
                 if (epoch != null && skipScope != null && token != null &&
                     host.stableSamePersonSkipScope(epoch) == skipScope &&
-                    !mixedBusy && !undoBusy) {
+                    !mixedBusy && !undoBusy && nameRequest == null && !nameBusy) {
+                    preferredPair = null
+                    queueNameError = null
                     skipped = skipPreferences.add(skipScope, token)
                 }
             },
             onClose = onClose
         )
     }
+    nameRequest?.let { request ->
+        // The preview and candidates are no longer displayed when the grant
+        // or captured snapshot changes. A stale dialog can only be closed.
+        val current = request.current(state, skipScope) &&
+            host.scopeCurrent(request.epoch) &&
+            request.current(host.liveReview(request.epoch),
+                host.stableSamePersonSkipScope(request.epoch))
+        val candidate = nameCandidate
+        if (!current && !nameBusy) {
+            androidx.compose.material3.AlertDialog(onDismissRequest = { closeName() },
+                title = { Text("Group changed") },
+                text = { Text("Return to the question and try again.") },
+                confirmButton = { TextButton(onClick = { closeName() }) { Text("Return") } })
+        } else if (candidate == null) {
+            key(request) {
+                var sourceReady by remember { mutableStateOf(false) }
+                var sourceFailed by remember { mutableStateOf(false) }
+                var sourceAttempt by remember { mutableIntStateOf(0) }
+                LaunchedEffect(request, current, sourceAttempt) {
+                    sourceReady = false
+                    sourceFailed = false
+                    if (current) {
+                        sourceReady = withContext(Dispatchers.IO) {
+                            request.samples.firstOrNull()?.let {
+                                host.faceCrop(request.epoch, it.localHex) != null
+                            } == true
+                        } && host.scopeCurrent(request.epoch)
+                        sourceFailed = !sourceReady
+                    }
+                }
+                PersonNameDialog(initial = nameDraft,
+                    originalName = request.facts.name.orEmpty(),
+                    suggestions = { typed ->
+                        if (current) request.suggestions(state, skipScope, typed) else emptyList()
+                    },
+                    suggestionPortrait = { album ->
+                        PersonFaceImage(host, request.epoch.takeIf { current },
+                            album.observations.firstOrNull())
+                    },
+                    onDismiss = { closeName() },
+                    onSave = { saveName(it) },
+                    onPick = { picked ->
+                        if (!nameBusy && current && picked in
+                            request.suggestions(state, skipScope, picked.name)) {
+                            nameCandidate = picked
+                            nameError = null
+                        }
+                    },
+                    expandedMatches = nameExpanded,
+                    onExpandedChange = { nameExpanded = it },
+                    onQueryChange = { nameDraft = it },
+                    sourcePreview = { compact ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.fillMaxWidth().testTag("atlas-same-queue-name-sources"),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                                request.samples.take(if (compact) 1 else 2).forEach { sample ->
+                                    ReviewFaceTile(Modifier.size(if (compact) 64.dp else 72.dp)
+                                        .testTag("atlas-same-queue-name-source")) {
+                                        if (current) PersonFaceImage(host, request.epoch, sample)
+                                    }
+                                }
+                            }
+                            if (current) Text(request.facts.name ?: "Unnamed group",
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodyMedium)
+                        }
+                    },
+                    busy = nameBusy, valid = current, editing = request.facts.name != null,
+                    loading = !sourceReady && !sourceFailed,
+                    error = nameError ?: if (sourceFailed) "Face unavailable. Try again." else null,
+                    onRetry = { typed ->
+                        if (sourceFailed) sourceAttempt++ else saveName(typed)
+                    })
+            }
+        } else if (current) {
+            var portraitAttempt by remember(request, candidate) { mutableIntStateOf(0) }
+            // Reset on identity, authorization version or retry. Readiness is
+            // derived from exactly the bitmaps drawn below, not a second decode.
+            key(request, candidate, version, portraitAttempt) {
+                var sourcePortrait by remember { mutableStateOf<ImageBitmap?>(null) }
+                var candidatePortrait by remember { mutableStateOf<ImageBitmap?>(null) }
+                var portraitFailed by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    suspend fun load(face: NativeFaceObservationId?): ImageBitmap? {
+                        val image = withContext(Dispatchers.IO) {
+                            face?.let { host.faceCrop(request.epoch, it.localHex) }?.asImageBitmap()
+                        }
+                        return image?.takeIf { host.scopeCurrent(request.epoch) }
+                    }
+                    sourcePortrait = load(request.samples.firstOrNull())
+                    candidatePortrait = load(candidate.observations.firstOrNull())
+                    portraitFailed = sourcePortrait == null || candidatePortrait == null
+                }
+                val portraitsReady = sourcePortrait != null && candidatePortrait != null
+                PersonMergeConfirm(request.facts.name, candidate,
+                    onDismiss = { if (!nameBusy) { nameCandidate = null; nameError = null } },
+                    onMerge = { if (portraitsReady) saveName(candidate.name, candidate) },
+                    portraits = {
+                        SamePersonMergeFaces(
+                            sourcePortrait to (request.facts.name ?: "Unnamed group"),
+                            candidatePortrait to candidate.name)
+                    }, enabled = portraitsReady || portraitFailed, busy = nameBusy,
+                    loading = !portraitsReady && !portraitFailed,
+                    error = nameError ?: if (portraitFailed) "Face unavailable. Try again." else null,
+                    onRetry = {
+                        if (portraitFailed) portraitAttempt++ else if (portraitsReady) saveName(candidate.name, candidate)
+                    })
+            }
+        } else {
+            // A write is in flight; don't expose captured labels or pixels.
+            androidx.compose.material3.AlertDialog(onDismissRequest = {},
+                title = { Text("Saving name…") }, confirmButton = {})
+        }
+    }
 }
+
+/** Both sides of the merge question; a portrait that is not there yet shows the placeholder. */
+@Composable
+internal fun SamePersonMergeFaces(vararg sides: Pair<ImageBitmap?, String>) =
+    ReviewFacePair(sides.map { it.second }, "atlas-same-queue-merge-face") { index ->
+        val image = sides[index].first
+        if (image != null) Image(image, "Face", Modifier.fillMaxSize()
+            .testTag("atlas-same-queue-merge-image-$index"), contentScale = ContentScale.Crop)
+        else PersonPortraitFallback()
+    }
 
 /** One answer of the queue screen, waiting for or past its commit. */
 internal class SamePersonQueueAnswer(
@@ -297,6 +604,12 @@ internal class SamePersonQueueAnswer(
             (question.subject as? PersonPageTarget.Unnamed)?.cluster in changed
 }
 
+/** The answer Undo takes back: the write it made ([generation]) and the question it answered. */
+internal class SamePersonUndo(val epoch: String, val generation: String, val item: SamePersonQueueItem)
+
+/** [Changed]: something else changed the people after the answer. [Refused]: nothing did, and it still was not saved. */
+internal enum class SamePersonUndoResult { Done, Changed, Refused }
+
 /**
  * The queue's answers, committed one at a time in tap order on one
  * background thread that outlives the screen, so closing the list right
@@ -304,10 +617,54 @@ internal class SamePersonQueueAnswer(
  * live snapshot still asks its question unchanged ([samePersonQueueStillAsks]);
  * [PeopleDiscoveryHost.review] then applies it atomically or refuses it.
  */
+internal sealed interface QueueNameResult {
+    data class Offer(val person: NativePersonAlbum) : QueueNameResult
+    data class Saved(val generation: String?, val action: PeopleReviewAction) : QueueNameResult
+    data object Refused : QueueNameResult
+    data object Stale : QueueNameResult
+}
+
 internal object SamePersonQueueCommits {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { task ->
         Thread(task, "atlas-same-person").apply { isDaemon = true }
+    }
+
+    /** Name, rename or assign via the same reducer and atomic host commit.
+     * A suggestion only offers a merge; the second explicit tap confirms it.
+     */
+    fun name(host: PeopleDiscoveryHost, request: QueueNameRequest, typed: String,
+             into: NativePersonAlbum?, done: (QueueNameResult) -> Unit) {
+        worker.execute {
+            val result = try {
+                val live = host.liveReview(request.epoch)
+                val scope = host.stableSamePersonSkipScope(request.epoch)
+                if (live == null || !host.scopeCurrent(request.epoch) ||
+                    !request.current(live, scope)) QueueNameResult.Stale
+                else if (request.samples.firstOrNull()?.let {
+                        host.faceCrop(request.epoch, it.localHex) != null
+                    } != true) QueueNameResult.Refused
+                else {
+                    val naming = request.naming(live, scope, typed)
+                    val action = if (into == null) (naming as? PersonNaming.Apply)?.action
+                        else request.confirmedAction(live, scope, typed, into)?.takeIf {
+                            into.observations.firstOrNull()?.let { face ->
+                                host.faceCrop(request.epoch, face.localHex) != null
+                            } == true
+                        }
+                    if (into == null && naming is PersonNaming.OfferMerge)
+                        QueueNameResult.Offer(naming.into)
+                    else if (action != null && host.review(PeopleClusterReviewCommand(live, action))) {
+                        QueueNameResult.Saved(ownGeneration(live, host.liveReview(request.epoch)), action)
+                    } else QueueNameResult.Refused
+                }
+            } catch (e: RuntimeException) {
+                // Keep the full original failure (type, message, stack) in logcat.
+                android.util.Log.e("ATLAS_PEOPLE", "event=same_person_queue_naming_failed", e)
+                QueueNameResult.Refused
+            }
+            main.post { done(result) }
+        }
     }
 
     /** Serialized with Yes/No to prevent races with earlier questions. */
@@ -348,33 +705,61 @@ internal object SamePersonQueueCommits {
         }
     }
 
-    fun submit(host: PeopleDiscoveryHost, answer: SamePersonQueueAnswer, done: () -> Unit) {
+    /**
+     * The generation of the write just made on [before], or null when [after] is somebody else's
+     * later one: Undo must not be attached to that. The just-appended checkpoint must be ours.
+     */
+    private fun ownGeneration(before: PeopleClusterReviewState, after: PeopleClusterReviewState?): String? {
+        val checkpoint = after?.undoHistory?.lastOrNull() ?: return null
+        return after.sourceGeneration.takeIf {
+            checkpoint !== before.undoHistory.lastOrNull() && checkpoint.clusters === before.clusters &&
+                checkpoint.names == before.names && checkpoint.hidden == before.hidden
+        }
+    }
+
+    /** Takes back one Yes or No, only while nothing has changed the people since. */
+    fun undoAnswer(host: PeopleDiscoveryHost, undo: SamePersonUndo, done: (SamePersonUndoResult) -> Unit) {
         worker.execute {
+            fun changed() = host.liveReview(undo.epoch)?.sourceGeneration != undo.generation
+            val result = try {
+                val live = host.liveReview(undo.epoch)
+                when {
+                    live == null || live.sourceGeneration != undo.generation -> SamePersonUndoResult.Changed
+                    host.review(PeopleClusterReviewCommand(live, PeopleReviewAction.Undo)) -> SamePersonUndoResult.Done
+                    changed() -> SamePersonUndoResult.Changed
+                    else -> SamePersonUndoResult.Refused
+                }
+            } catch (e: RuntimeException) {
+                android.util.Log.e("ATLAS_PEOPLE", "event=same_person_queue_undo_failed", e)
+                SamePersonUndoResult.Refused
+            }
+            main.post { done(result) }
+        }
+    }
+
+    /** [done] gets what Undo needs, or null when the answer was refused or somebody else wrote after it. */
+    fun submit(host: PeopleDiscoveryHost, answer: SamePersonQueueAnswer, done: (SamePersonUndo?) -> Unit) {
+        worker.execute {
+            var undo: SamePersonUndo? = null
             try {
                 val live = host.liveReview(answer.epoch)
                     ?: host.reviewState(answer.epoch)?.let { host.liveReview(answer.epoch) }
-                if (live != null && samePersonQueueStillAsks(live, answer.item)) {
+                if (live != null && samePersonQueueStillAsks(live, answer.item) &&
                     host.review(PeopleClusterReviewCommand(live,
-                        samePersonQueueAnswer(answer.item, answer.same)))
+                        samePersonQueueAnswer(answer.item, answer.same)))) {
+                    undo = ownGeneration(live, host.liveReview(answer.epoch))
+                        ?.let { SamePersonUndo(answer.epoch, it, answer.item) }
                 }
-            } catch (_: RuntimeException) {
+            } catch (e: RuntimeException) {
                 // Refused like a stale snapshot: the question is asked again.
+                android.util.Log.e("ATLAS_PEOPLE", "event=same_person_queue_answer_failed", e)
             } finally {
                 // Screen state is only written on the main thread.
-                main.post(done)
+                val written = undo
+                main.post { done(written) }
             }
         }
     }
-}
-
-/** Answers for one review snapshot, kept while the app runs (the list is costly). */
-internal object SamePersonQueueMemo {
-    private var kept: SamePersonQueueCursor? = null
-
-    @Synchronized fun cursor(state: PeopleClusterReviewState): SamePersonQueueCursor? =
-        kept?.takeIf { it.state === state }
-
-    @Synchronized fun keep(cursor: SamePersonQueueCursor) { kept = cursor }
 }
 
 /** Questions kept ready beyond the one on screen before the list is read again. */
@@ -400,117 +785,254 @@ internal fun SamePersonQueueScreen(
     face: @Composable (NativeFaceObservationId) -> Unit,
     onAnswer: (Boolean) -> Unit,
     onSkip: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    nameEnabled: Boolean = true,
+    onNameSubject: (() -> Unit)? = null,
+    onNameOther: (() -> Unit)? = null,
+    nameError: String? = null
 ) {
+    // A slow double tap on one question must not also answer the next: Undo then
+    // only takes back that second answer. The buttons stay enabled, so TalkBack notices nothing.
+    var settled by remember { mutableStateOf(item?.key) }
+    LaunchedEffect(item?.key) {
+        val asked = item?.key ?: return@LaunchedEffect
+        if (settled != null && settled != asked) delay(REVIEW_SETTLE_MS)
+        settled = asked
+    }
+    fun whenSettled(answer: () -> Unit) { if (settled == item?.key) answer() }
+    val count = when (open) {
+        0 -> null
+        1 -> "1 open question"
+        else -> "%,d open questions".format(Locale.US, open)
+    }
     Surface(color = MaterialTheme.colorScheme.background,
         modifier = Modifier.fillMaxSize().testTag("atlas-same-queue")) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose, modifier = Modifier.testTag("atlas-same-queue-close")) {
-                    Icon(Icons.Filled.Close, contentDescription = "Close")
+        BoxWithConstraints(Modifier.fillMaxSize().reviewSideBarPadding().statusBarsPadding()) {
+            val wide = maxWidth >= REVIEW_WIDE_DP.dp
+            Column(Modifier.fillMaxSize()) {
+                AtlasGalleryHeader(
+                    title = "Same person?",
+                    subtitle = count,
+                    // A review you can leave at any question: a cross (ONE_ATLAS).
+                    onBack = onClose, backEnabled = !actionBusy,
+                    backDescription = "Close", backIcon = Icons.Filled.Close,
+                    backTag = "atlas-same-queue-close", headline = AtlasHeadline.Sub
+                ) {
+                    if (canUndoMixed) TextButton(onClick = onUndoMixed,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-same-queue-undo")) {
+                        Text("Undo")
+                    }
                 }
-                Text("Same person?", style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.weight(1f).padding(start = 4.dp))
-                if (canUndoMixed) TextButton(onClick = onUndoMixed,
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-same-queue-undo")) {
-                    Text("Undo")
-                }
-                if (open > 0) Text(
-                    if (open == 1) "1 open" else "%,d open".format(Locale.US, open),
+                if (nameError != null) Text(nameError,
+                    Modifier.padding(horizontal = AtlasTokens.Spacing.Gutter, vertical = 8.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("atlas-same-queue-open"))
-            }
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                when {
-                    item != null -> Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SamePersonSide(item.subjectName ?: "Unnamed person",
-                            faceCount(item.subjectFaces), item.subjectSamples, face,
-                            "atlas-same-queue-subject")
-                        TextButton(onClick = onToggleSubject, enabled = !actionBusy,
-                            modifier = Modifier.heightIn(min = 48.dp)
-                                .testTag("atlas-same-queue-subject-mixed")) {
-                            Text(if (markSubject) "Not one person (selected)" else "Not one person")
+                    color = MaterialTheme.colorScheme.error)
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    when {
+                        // Keyed, so the next question starts at its top with empty ticks.
+                        item != null -> key(item.key) {
+                            SamePersonQuestion(item, reviewFoldedLine(count), wide, face,
+                                markSubject, markOther, onToggleSubject, onToggleOther, actionBusy,
+                                nameEnabled, onNameSubject, onNameOther)
                         }
-                        Text("and", style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        SamePersonSide("Unnamed group", faceCount(item.otherFaces),
-                            item.otherSamples, face, "atlas-same-queue-other")
-                        TextButton(onClick = onToggleOther, enabled = !actionBusy,
-                            modifier = Modifier.heightIn(min = 48.dp)
-                                .testTag("atlas-same-queue-other-mixed")) {
-                            Text(if (markOther) "Not one person (selected)" else "Not one person")
-                        }
-                        if (markSubject || markOther) TextButton(onClick = onMarkMixed,
-                            enabled = !actionBusy,
-                            modifier = Modifier.heightIn(min = 48.dp)
-                                .testTag("atlas-same-queue-confirm-mixed")) {
-                            Text(if (markSubject && markOther) "Mark both groups"
-                                else "Mark this group")
-                        }
-                    }
-                    !loaded -> CircularProgressIndicator(
-                        Modifier.size(32.dp).testTag("atlas-same-queue-loading"))
-                    else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(if (skippedSome) "No unskipped questions."
-                            else "No open questions.",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(32.dp).testTag("atlas-same-queue-empty"))
-                        if (skippedSome) TextButton(onClick = onShowSkipped,
-                            modifier = Modifier.heightIn(min = 48.dp)
-                                .testTag("atlas-same-queue-show-skipped")) {
-                            Text("Show skipped")
+                        !loaded -> AtlasLoadingArc(null, tag = "atlas-same-queue-loading")
+                        else -> Column(horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            AtlasEmptyState(
+                                if (skippedSome) "Only skipped questions left." else "No open questions.",
+                                titleTag = "atlas-same-queue-empty", compact = true, bottomInset = 0.dp)
+                            if (skippedSome) ReviewButton("Show skipped", onShowSkipped,
+                                Modifier.testTag("atlas-same-queue-show-skipped"))
                         }
                     }
                 }
-            }
-            if (item != null) Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(onClick = { onAnswer(false) }, enabled = !actionBusy,
-                    modifier = Modifier.weight(1f).testTag("atlas-same-queue-no")) { Text("No") }
-                TextButton(onClick = onSkip, enabled = !actionBusy,
-                    modifier = Modifier.testTag("atlas-same-queue-skip")) { Text("Skip") }
-                Button(onClick = { onAnswer(true) }, enabled = !actionBusy,
-                    modifier = Modifier.weight(1f).testTag("atlas-same-queue-yes")) { Text("Yes") }
+                if (item != null) {
+                    // Marking a group is the choice in hand, so it takes the lapis from Yes.
+                    val marking = markSubject || markOther
+                    ReviewRail(
+                        listOf(
+                            ReviewAction("No", "atlas-same-queue-no", enabled = !actionBusy) {
+                                whenSettled { onAnswer(false) }
+                            },
+                            ReviewAction("Skip", "atlas-same-queue-skip", ReviewButtonKind.Text,
+                                !actionBusy) { whenSettled(onSkip) },
+                            ReviewAction("Yes", "atlas-same-queue-yes",
+                                if (marking) ReviewButtonKind.Outlined else ReviewButtonKind.Filled,
+                                !actionBusy) { whenSettled { onAnswer(true) } }
+                        ),
+                        lead = if (!marking) null else ReviewAction(
+                            if (markSubject && markOther) "Mark both groups" else "Mark this group",
+                            "atlas-same-queue-confirm-mixed", ReviewButtonKind.Filled,
+                            !actionBusy, onMarkMixed),
+                        wide = wide
+                    )
+                }
             }
         }
     }
 }
 
-private fun faceCount(n: Int): String =
-    if (n == 1) "1 face" else "%,d faces".format(Locale.US, n)
+/** Both groups side by side, so the faces are compared, not remembered. */
+@Composable
+private fun SamePersonQuestion(
+    item: SamePersonQueueItem,
+    /** The open count, in a window too short to have it in the header. */
+    count: String?,
+    wide: Boolean,
+    face: @Composable (NativeFaceObservationId) -> Unit,
+    markSubject: Boolean,
+    markOther: Boolean,
+    onToggleSubject: () -> Unit,
+    onToggleOther: () -> Unit,
+    actionBusy: Boolean,
+    nameEnabled: Boolean,
+    onNameSubject: (() -> Unit)?,
+    onNameOther: (() -> Unit)?
+) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    val gutter = AtlasTokens.Spacing.Gutter
+    val side = (maxWidth - gutter * 3) / 2
+    // Portrait: as wide as the column, a little taller than wide, like the face
+    // crops. Side by side with its words: as tall as the page allows.
+    val above = if (count == null) gutter else 8.dp +
+        with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
+    val hero = if (wide) {
+        val width = minOf((maxHeight - above - gutter).coerceIn(120.dp, 320.dp) * HERO_ASPECT,
+            side * 0.38f)
+        DpSize(width, width / HERO_ASPECT)
+    } else DpSize(side, side / if (reviewStacked()) 1f else HERO_ASPECT)
+    val strip = item.subjectSamples.size > 1 || item.otherSamples.size > 1
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxWidth().verticalScroll(scroll)
+        .padding(start = gutter, end = gutter, top = if (count == null) gutter else 0.dp,
+            bottom = gutter)) {
+        if (count != null) ReviewFoldedLine(count,
+            Modifier.padding(bottom = 8.dp).testTag("atlas-same-queue-open"))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gutter)) {
+            SamePersonSide(
+                title = item.subjectName ?: "Unnamed person", count = reviewFaceCount(item.subjectFaces),
+                samples = item.subjectSamples, hero = hero, strip = strip, wide = wide, face = face,
+                tag = "atlas-same-queue-subject", nameTag = "atlas-same-queue-subject-name",
+                markTag = "atlas-same-queue-subject-mixed",
+                nameLabel = if (item.subjectName == null) "Name first group" else "Edit name",
+                nameDescription = if (item.subjectName == null) "Name first group"
+                    else "Edit name ${item.subjectName}",
+                nameEnabled = nameEnabled && !actionBusy, onName = onNameSubject,
+                marked = markSubject, markDescription = "Not one person, first group",
+                markEnabled = !actionBusy, onToggle = onToggleSubject, modifier = Modifier.weight(1f))
+            SamePersonSide(
+                title = "Unnamed group", count = reviewFaceCount(item.otherFaces),
+                samples = item.otherSamples, hero = hero, strip = strip, wide = wide, face = face,
+                tag = "atlas-same-queue-other", nameTag = "atlas-same-queue-other-name",
+                markTag = "atlas-same-queue-other-mixed",
+                nameLabel = "Name second group", nameDescription = "Name second group",
+                nameEnabled = nameEnabled && !actionBusy, onName = onNameOther,
+                marked = markOther, markDescription = "Not one person, second group",
+                markEnabled = !actionBusy, onToggle = onToggleOther, modifier = Modifier.weight(1f))
+        }
+    }
+    // More below: the last line fades into the page, above the answers.
+    val page = MaterialTheme.colorScheme.background
+    if (scroll.canScrollForward) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(28.dp)
+        .background(Brush.verticalGradient(listOf(page.copy(alpha = 0f), page))))
+}
 
-/** One side of the question: who, how many faces, and a few of them. */
+/** Width over height of the large face: close to a face crop's own shape. */
+private const val HERO_ASPECT = 0.78f
+
+/** One side of the question: its faces, who, how many, and what can be said about it. */
 @Composable
 private fun SamePersonSide(
     title: String,
     count: String,
     samples: List<NativeFaceObservationId>,
+    hero: DpSize,
+    strip: Boolean,
+    wide: Boolean,
     face: @Composable (NativeFaceObservationId) -> Unit,
-    tag: String
+    tag: String,
+    nameTag: String,
+    markTag: String,
+    nameLabel: String,
+    nameDescription: String,
+    nameEnabled: Boolean,
+    onName: (() -> Unit)?,
+    marked: Boolean,
+    markDescription: String,
+    markEnabled: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Column(Modifier.fillMaxWidth().testTag(tag),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1,
-            overflow = TextOverflow.Ellipsis)
-        Text(count, style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // Keyed by face, so a slot never shows the previous question's crop.
-            for (sample in samples) key(sample) {
-                Box(
-                    Modifier.size(72.dp).clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                    contentAlignment = Alignment.Center
-                ) { face(sample) }
+    val words: @Composable () -> Unit = {
+        Column(Modifier.fillMaxWidth()) {
+            Column(Modifier.semantics(mergeDescendants = true) {}) {
+                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis)
+                Text(count, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (onName != null) ReviewLink(nameLabel, onName,
+                Modifier.testTag(nameTag).semantics { contentDescription = nameDescription },
+                nameEnabled)
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .toggleable(marked, enabled = markEnabled, role = Role.Checkbox) { onToggle() }
+                    .semantics { contentDescription = markDescription }
+                    .testTag(markTag),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Beside the first line, also when large text wraps the label.
+                    val style = MaterialTheme.typography.labelLarge
+                    val halfLine = with(LocalDensity.current) { (style.lineHeight.toPx() / 2).roundToInt() }
+                    ReviewChoiceMark(marked, Modifier.alignBy { it.measuredHeight / 2 })
+                    Text("Not one person", Modifier.alignBy { halfLine }, style = style)
+                }
             }
         }
+    }
+    // Its own TalkBack group: all of one side is read before the other.
+    val group = modifier.testTag(tag).semantics { isTraversalGroup = true }
+    if (wide) Row(group, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        SamePersonFaces(samples, hero, strip, wide, face)
+        words()
+    } else Column(group, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SamePersonFaces(samples, hero, strip, wide, face)
+        words()
+    }
+}
+
+/** One large face, the group's other samples in a strip along it. */
+@Composable
+private fun SamePersonFaces(
+    samples: List<NativeFaceObservationId>,
+    hero: DpSize,
+    strip: Boolean,
+    wide: Boolean,
+    face: @Composable (NativeFaceObservationId) -> Unit
+) {
+    val gap = 4.dp
+    val slot = ((if (wide) hero.height else hero.width) - gap * 2) / 3
+    val rest = samples.drop(1)
+    // Keyed by face, so a slot never shows the previous question's crop.
+    val large: @Composable () -> Unit = {
+        samples.firstOrNull()?.let { first ->
+            // A lone face beside a group with a strip takes that room too, so both sides end level.
+            val spare = if (strip && rest.isEmpty()) gap + slot else 0.dp
+            key(first) {
+                ReviewFaceTile(if (wide) Modifier.size(hero.width + spare, hero.height)
+                    else Modifier.size(hero.width, hero.height + spare)) { face(first) }
+            }
+        }
+    }
+    val small: @Composable () -> Unit = {
+        for (sample in rest) key(sample) { ReviewFaceTile(Modifier.size(slot)) { face(sample) } }
+    }
+    if (wide) Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+        large()
+        if (rest.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(gap)) { small() }
+    } else Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+        large()
+        if (rest.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(gap)) { small() }
     }
 }

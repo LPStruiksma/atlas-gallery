@@ -63,7 +63,10 @@ class CollectionMemberRowUiTest {
         compose.tap(hasTestTag("member")) { opens.get() == 3 }
         compose.runOnIdle { refs.value = emptyList() }
         compose.onNodeWithTag("fixture-2", useUnmergedTree = true).assertDoesNotExist()
-        compose.onNodeWithText("No photo previews", useUnmergedTree = true).assertIsDisplayed()
+        // ONE-6A (#1806): a loading strip keeps its shape with quiet tiles, never words.
+        compose.onNodeWithText("No photo previews", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("atlas-collection-strip-placeholder", useUnmergedTree = true)
+            .assertIsDisplayed()
         compose.tap(hasTestTag("member")) { opens.get() == 4 }
     }
 }

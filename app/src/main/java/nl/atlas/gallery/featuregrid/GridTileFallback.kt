@@ -8,7 +8,7 @@ import coil3.SingletonImageLoader
 import coil3.memory.MemoryCache
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuremedia.MicroThumbnails
-import nl.atlas.gallery.featuremedia.microThumbnailMemoryKey
+import nl.atlas.gallery.gridTileMicroMemoryKey
 import nl.atlas.gallery.presentationCacheKeyPrefixOrNull
 
 /**
@@ -31,25 +31,38 @@ internal fun gridLevelPreviewPixels(bounds: GridViewportGeometry, preferredPixel
 
 /**
  * The best memory-cached bitmap of [media] among [candidatePixels], then its
- * micro thumbnail. Memory lookups only: never decodes, never touches disk, so
- * it is safe on every frame of a gesture. The keys carry the publication
- * epoch, so a revoked or republished catalogue never reuses a bitmap.
+ * micro thumbnail, then the tiny one (#1913). Memory lookups only: never decodes, never touches
+ * disk, so it is safe on every frame of a gesture. The keys carry the grant generation
+ * ([nl.atlas.gallery.DecodedImageFence]), so access that shrank never reuses a bitmap.
  */
 internal fun cachedGridTileBitmap(
     context: Context, media: MediaRecord, publicationEpoch: Long, candidatePixels: IntArray
+): Bitmap? = cachedGridTileBitmap(context, media.presentationCacheKeyPrefixOrNull(publicationEpoch), candidatePixels)
+
+/** Reuse the already resolved presentation prefix. */
+internal fun cachedGridTileBitmap(
+    context: Context, cacheKeyPrefix: String?, candidatePixels: IntArray
+): Bitmap? {
+    cachedSharpTileBitmap(context, cacheKeyPrefix, candidatePixels)?.let { return it }
+    if (!MicroThumbnails.active) return null
+    return gridTileMicroMemoryKey(cacheKeyPrefix)?.let { MicroThumbnails.cached(it) }
+        ?.takeIf { !it.isRecycled }
+}
+
+/** Only the copies other levels decoded: a tile keeps its own micro layer apart (it lets the sharp request wait). */
+internal fun cachedSharpTileBitmap(
+    context: Context, cacheKeyPrefix: String?, candidatePixels: IntArray
 ): Bitmap? {
     val cache = SingletonImageLoader.get(context).memoryCache
     if (cache != null && candidatePixels.isNotEmpty()) {
         // One item part for every candidate size (same keys as
         // presentationCacheKeyOrNull, without rebuilding it per size).
-        val prefix = media.presentationCacheKeyPrefixOrNull(publicationEpoch) ?: return null
+        val prefix = cacheKeyPrefix ?: return null
         for (pixels in candidatePixels) {
             if (pixels !in 1..8192) return null
             val bitmap = (cache[MemoryCache.Key(prefix + pixels)]?.image as? BitmapImage)?.bitmap
             if (bitmap != null && !bitmap.isRecycled) return bitmap
         }
     }
-    if (!MicroThumbnails.active) return null
-    return microThumbnailMemoryKey(media, publicationEpoch)?.let { MicroThumbnails.cached(it) }
-        ?.takeIf { !it.isRecycled }
+    return null
 }

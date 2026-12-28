@@ -12,8 +12,17 @@ data class ManifestCollection(
     val title: String,
     val createdAtMillis: Long,
     val updatedAtMillis: Long,
-    val items: List<ManifestItem>
+    /** Hand-added photos (pins, for a living album). */
+    val items: List<ManifestItem>,
+    /** ORG-LIVE (#1788): only for kind `living`. */
+    val living: ManifestLiving? = null
 )
+
+/**
+ * A living album's rule (the [LivingRuleCodec] object, kept as text so a
+ * rule from a newer Atlas round-trips unchanged) and its removed photos.
+ */
+data class ManifestLiving(val ruleText: String, val ruleChangedAtMillis: Long, val excluded: List<ManifestItem>)
 
 data class CollectionManifest(
     val exportedAtMillis: Long,
@@ -65,14 +74,12 @@ object CollectionManifestCodec {
                     put("title", collection.title)
                     put("createdAtMillis", collection.createdAtMillis)
                     put("updatedAtMillis", collection.updatedAtMillis)
-                    put("items", JSONArray().also { items ->
-                        collection.items.forEach { item ->
-                            items.put(JSONObject().apply {
-                                put("ref", item.refUid)
-                                put("addedAtMillis", item.addedAtMillis)
-                            })
-                        }
-                    })
+                    put("items", itemsJson(collection.items))
+                    collection.living?.let { living ->
+                        put("rule", JSONObject(living.ruleText))
+                        put("ruleChangedAtMillis", living.ruleChangedAtMillis)
+                        put("excluded", itemsJson(living.excluded))
+                    }
                 })
             }
         })
@@ -165,8 +172,25 @@ object CollectionManifestCodec {
                         "Collection ${index + 1} repeats membership ref $refUid")
                     items.add(ManifestItem(refUid, item.getLong("addedAtMillis")))
                 }
+                val living = if (kind != CollectionKind.LIVING) null else {
+                    val rule = try { json.getJSONObject("rule").also { LivingRuleCodec.decode(it) } } catch (failure: Exception) {
+                        throw CollectionManifestException("Collection ${index + 1} has an invalid living rule: ${failure.message}", failure)
+                    }
+                    val excludedJson = json.optJSONArray("excluded") ?: JSONArray()
+                    val excludedUids = HashSet<String>()
+                    val excluded = (0 until excludedJson.length()).map { position ->
+                        val item = excludedJson.getJSONObject(position)
+                        val refUid = item.getString("ref")
+                        if (refUid !in known) throw CollectionManifestException(
+                            "Collection ${index + 1} removed item ${position + 1} names unknown reference $refUid")
+                        if (!excludedUids.add(refUid)) throw CollectionManifestException(
+                            "Collection ${index + 1} repeats removed ref $refUid")
+                        ManifestItem(refUid, item.getLong("addedAtMillis"))
+                    }
+                    ManifestLiving(rule.toString(), json.optLong("ruleChangedAtMillis", json.getLong("updatedAtMillis")), excluded)
+                }
                 collections.add(ManifestCollection(uid, kind, json.getString("title"),
-                    json.getLong("createdAtMillis"), json.getLong("updatedAtMillis"), items))
+                    json.getLong("createdAtMillis"), json.getLong("updatedAtMillis"), items, living))
             }
             return ManifestDecodeResult(CollectionManifest(root.optLong("exportedAtMillis", 0L), collections, refs), skipped)
         } catch (failure: CollectionManifestException) {
@@ -194,12 +218,25 @@ object CollectionManifestCodec {
         )
     }
 
-    private fun kindName(kind: CollectionKind): String = when (kind) {
-        CollectionKind.LIST -> "list"
+    private fun itemsJson(items: List<ManifestItem>) = JSONArray().also { array ->
+        items.forEach { item ->
+            array.put(JSONObject().apply {
+                put("ref", item.refUid)
+                put("addedAtMillis", item.addedAtMillis)
+            })
+        }
     }
 
+    private fun kindName(kind: CollectionKind): String = when (kind) {
+        CollectionKind.LIST -> "list"
+        CollectionKind.LIVING -> "living"
+    }
+
+    // A version-1 reader without "living" skips such an album and reports it
+    // (SkippedManifestKind); it never imports it as a plain list.
     private fun kindOf(name: String): CollectionKind? = when (name) {
         "list" -> CollectionKind.LIST
+        "living" -> CollectionKind.LIVING
         else -> null
     }
 }

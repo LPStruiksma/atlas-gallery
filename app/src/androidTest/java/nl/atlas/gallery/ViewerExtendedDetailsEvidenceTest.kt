@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
@@ -108,8 +109,13 @@ class ViewerExtendedDetailsEvidenceTest {
                     Box(Modifier.fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)) {
                         // The viewer's one details surface, fully open, so
-                        // every row can be captured (always on the viewer's black).
-                        ViewerDetailsSurface(selected, Modifier.fillMaxSize(), fullScreen = true)
+                        // every row can be captured (#142: on the theme's own ground).
+                        // key(dark): each theme pass starts at the top. The dark pass
+                        // scrolls to "Name"; without a fresh scroll state the light
+                        // pass measured a scrolled-away heading (#1727 CI).
+                        key(dark) {
+                            ViewerDetailsSurface(selected, Modifier.fillMaxSize(), fullScreen = true)
+                        }
                     }
                 }
             }

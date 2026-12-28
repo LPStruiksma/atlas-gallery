@@ -48,7 +48,7 @@ class PeopleCatalogueCarryOverTest {
     @Volatile private var token: String? = "images"
 
     /** Survives "process death" like the app's SharedPreferences. */
-    private class Memory : PeopleOptInMemory {
+    internal class Memory : PeopleOptInMemory {
         var optIn: PeopleOptIn? = null
         var visual = false
         var published: PublishedFaceScope? = null
@@ -290,8 +290,8 @@ class PeopleCatalogueCarryOverTest {
         assertNotEquals(epoch, next)
         val after = requireNotNull(memory.published)
         assertEquals(next, after.epoch)
-        assertNull("a finished restage leaves no staged record", after.stagedEpoch)
-        assertEquals("restage", memory.step?.step)
+        assertNull("a finished publication leaves no staged record", after.stagedEpoch)
+        assertEquals("only the new photo is written (#2375)", "update", memory.step?.step)
         assertEquals(PeopleStepRecord.DONE, memory.step?.state)
         // What the kill left: the staged record written before the commit,
         // the save after it never happened.

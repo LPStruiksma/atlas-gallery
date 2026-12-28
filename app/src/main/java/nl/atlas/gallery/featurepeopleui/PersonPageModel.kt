@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featurepeopleui
 
+import java.time.LocalDate
 import java.util.Locale
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
@@ -32,7 +33,11 @@ data class PersonPageFacts(
      * #580: how many of [faces] (the last ones) the engine added on its own.
      * They can be removed like the others; at least one confirmed face stays.
      */
-    val addedFaces: Int = 0
+    val addedFaces: Int = 0,
+    /** #586: ignored, whether hidden or not. */
+    val ignored: Boolean = false,
+    /** #586: the birth date the owner typed. */
+    val birthDate: LocalDate? = null
 ) {
     /** The header portrait: the first face, as on the People grid. */
     val coverFace: NativeFaceObservationId? get() = faces.firstOrNull()
@@ -53,7 +58,8 @@ fun personPageFacts(state: PeopleClusterReviewState?, target: PersonPageTarget):
             val added = state.clusters.matched.entries.filter { it.value.person == target.person }
                 .map { it.key }.sortedBy { it.localHex }
             if (faces.isEmpty()) null
-            else PersonPageFacts(target, name, faces + added, target.person in state.hidden, added.size)
+            else PersonPageFacts(target, name, faces + added, target.person in state.hidden, added.size,
+                target.person in state.ignored, state.birthDates[target.person])
         }
         is PersonPageTarget.Unnamed -> {
             val cluster = state.clusters.unknownClusters.firstOrNull { it.id == target.cluster }
@@ -63,13 +69,19 @@ fun personPageFacts(state: PeopleClusterReviewState?, target: PersonPageTarget):
     }
 }
 
-/** Other named people the page may merge into, by name (hidden ones too). */
+/** Other named people the page may merge into, by name (hidden ones too, ignored ones never). */
 fun mergeCandidates(state: PeopleClusterReviewState?, target: PersonPageTarget): List<NativePersonAlbum> {
     if (state == null) return emptyList()
     val self = (target as? PersonPageTarget.Named)?.person
     return peopleAlbumsForGrant(state, state.permissionEpoch, state.sourceGeneration,
         includeHidden = true).filter { it.person != self }
 }
+
+/** #586: an ignored person whose name is exactly [name]. Nobody suggests them; typing the whole name does find them. */
+private fun ignoredNamed(state: PeopleClusterReviewState, target: PersonPageTarget, name: String) =
+    peopleAlbumsForGrant(state, state.permissionEpoch, state.sourceGeneration, ignoredOnly = true)
+        .firstOrNull { it.name.equals(name, ignoreCase = true) &&
+            it.person != (target as? PersonPageTarget.Named)?.person }
 
 /**
  * Names to suggest while typing: other people whose name starts with, then
@@ -113,7 +125,7 @@ fun personNaming(
         return PersonNaming.Invalid
     val existing = mergeCandidates(state, target).firstOrNull {
         it.name.equals(name, ignoreCase = true)
-    }
+    } ?: ignoredNamed(state, target, name)
     if (existing != null) return PersonNaming.OfferMerge(existing)
     return when (target) {
         is PersonPageTarget.Named ->
@@ -205,7 +217,7 @@ fun samePersonQuestion(
 ): SamePersonQuestion? {
     if (state == null) return null
     if (target is PersonPageTarget.Named) {
-        if (target.person !in state.names) return null
+        if (target.person !in state.names || target.person in state.ignored) return null
         val asked = SamePersonHypotheses.forPeople(state.clusters, setOf(target.person), limit = 1)
             .firstOrNull() ?: return null
         return SamePersonQuestion(asked.group, asked.groupFaces, asked.group.anchor)

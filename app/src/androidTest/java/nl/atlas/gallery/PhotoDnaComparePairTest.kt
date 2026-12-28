@@ -58,6 +58,7 @@ class PhotoDnaComparePairTest {
         compose.tap(compare)
         compose.waitForNode(hasTestTag("atlas-photo-counter") and hasText("1 of 2"))
         compose.waitForNode(hasContentDescription("Photo viewer: $left"))
+        compose.showViewerFullScreen()
         compose.onNodeWithTag("atlas-thumbnail-0").assertIsSelected()
         compose.onNodeWithTag("atlas-thumbnail-1")
             .assert(hasContentDescription(right, substring = true))

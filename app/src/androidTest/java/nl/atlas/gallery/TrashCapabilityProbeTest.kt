@@ -22,6 +22,8 @@ import android.provider.MediaStore
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import nl.atlas.gallery.testkit.awaitInputBuffer
+import nl.atlas.gallery.testkit.closeTestClip
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -61,7 +63,7 @@ class TrashCapabilityProbeTest {
         try {
             val sentinel = insert(false, "sentinel", null)
             val photo = insert(false, "photo", null)
-            encodeVideo(clip)
+            encodeVideoBounded(clip)
             val video = insert(true, "video", clip)
             for ((uri, isVideo) in listOf(photo to false, video to true)) {
                 record("fixture uri=$uri video=$isVideo")
@@ -225,6 +227,23 @@ class TrashCapabilityProbeTest {
         instrumentation.sendStatus(2, Bundle().apply { putString("stream", "ATLAS_TRASH1260 $message\n") })
     }
 
+    // #1971: a stalled software encoder must fail this test, not hang the shard.
+    // The encode runs on a daemon thread so a wedged native call cannot block exit.
+    private fun encodeVideoBounded(file: File) {
+        var failure: Throwable? = null
+        val worker = Thread({
+            try { encodeVideo(file) } catch (t: Throwable) { failure = t }
+        }, "trash1260-encode").apply { isDaemon = true }
+        worker.start()
+        worker.join(ENCODE_TIMEOUT_MS)
+        if (worker.isAlive) {
+            record("synthetic AVC encode exceeded ${ENCODE_TIMEOUT_MS}ms; failing before trash step")
+            worker.interrupt()
+            error("Synthetic AVC video encode timed out after ${ENCODE_TIMEOUT_MS}ms (#1971); trash step not reached")
+        }
+        failure?.let { throw it }
+    }
+
     // Same synthetic H.264 encoding contract as StoriesVideoJourneyTest (#21).
     private fun encodeVideo(file: File) {
         val frames = 30
@@ -271,29 +290,18 @@ class TrashCapabilityProbeTest {
             encoder.start()
             encoderStarted = true
             for (frame in 0 until frames) {
-                var input = encoder.dequeueInputBuffer(100_000L)
-                while (input < 0) {
-                    drain(false)
-                    input = encoder.dequeueInputBuffer(100_000L)
-                }
+                val input = encoder.awaitInputBuffer("frame $frame") { drain(false) }
                 requireNotNull(encoder.getInputImage(input)).use { fillYuv(it, frame < frames / 2) }
                 encoder.queueInputBuffer(input, 0, SIDE * SIDE * 3 / 2,
                     frame.toLong() * 1_000_000L / fps, 0)
                 drain(false)
             }
-            var input = encoder.dequeueInputBuffer(100_000L)
-            while (input < 0) {
-                drain(false)
-                input = encoder.dequeueInputBuffer(100_000L)
-            }
+            val input = encoder.awaitInputBuffer("end of stream") { drain(false) }
             encoder.queueInputBuffer(input, 0, 0, frames.toLong() * 1_000_000L / fps,
                 MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             drain(true)
         } finally {
-            if (muxerStarted) muxer.stop()
-            muxer.release()
-            if (encoderStarted) encoder.stop()
-            encoder.release()
+            closeTestClip(muxer, muxerStarted, encoder, encoderStarted)
         }
     }
 
@@ -309,5 +317,8 @@ class TrashCapabilityProbeTest {
     }
 
 
-    companion object { private const val SIDE = 240 }
+    companion object {
+        private const val SIDE = 240
+        private const val ENCODE_TIMEOUT_MS = 60_000L
+    }
 }

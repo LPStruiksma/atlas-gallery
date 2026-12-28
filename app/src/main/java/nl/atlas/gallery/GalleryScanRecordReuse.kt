@@ -73,6 +73,28 @@ internal class GalleryScanRecordReuse(previous: List<MediaRecord> = emptyList())
         val before = previousWithSameUri(fresh) ?: return fresh
         return if (before == fresh) { reused++; before } else fresh
     }
+
+    /**
+     * True when [rows] are the previous inventory's own objects, each once and none
+     * missing, in any order: a delta can have put the same library in another order.
+     * Judged on the final list, because [reused] also counts rows that were read
+     * twice or taken back (a page read that fell back, a denied media type).
+     */
+    fun isPrevious(rows: List<MediaRecord>): Boolean {
+        val ids = ids ?: return rows.isEmpty()
+        val records = records ?: return rows.isEmpty()
+        if (rows.size != records.size) return false
+        val seen = java.util.BitSet(records.size)
+        for (row in rows) {
+            var i = java.util.Arrays.binarySearch(ids, row.id)
+            if (i < 0) return false
+            while (i > 0 && ids[i - 1] == row.id) i--
+            while (i < ids.size && ids[i] == row.id && records[i] !== row) i++
+            if (i >= ids.size || ids[i] != row.id || seen.get(i)) return false
+            seen.set(i)
+        }
+        return true
+    }
 }
 
 /**

@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.ComposeTestRule
@@ -44,6 +45,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.S24DisplayRule
 import nl.atlas.gallery.benchmark.BenchmarkReport
+import nl.atlas.gallery.featuremedia.MicroThumbnails
 import nl.atlas.gallery.saveUiEvidence
 import nl.atlas.gallery.testkit.advanceVirtualTime
 import nl.atlas.gallery.testkit.awaitScreenStill
@@ -53,6 +55,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -75,6 +78,41 @@ class PinchCrossFlowEvidenceTest {
     private val compose = createAndroidComposeRule<ComponentActivity>()
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(compose)
+
+    /**
+     * #2144: the handover frames assume the micro-thumbnail tier is on, as it
+     * is with full media access. That tier is process-wide state, and a test
+     * that ran earlier in the same shard process may have switched it off
+     * (PerfGrid3FlingRecompositionAndroidTest's cleanup does): the light run
+     * then logged `micro=false ... no_room=86` and a 57.1 handover diff.
+     * Set it here so the result never depends on shard order.
+     */
+    @Before fun microThumbnailsOn() {
+        MicroThumbnails.applyGrant(images = true, videos = true, selected = false)
+    }
+
+    /** #2016: a handover crop without one pixel in both frames is no comparison, never a close one. */
+    @Test fun handoverComparisonRequiresSampledPixels() {
+        val black = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+        val similar = Bitmap.createBitmap(3, 3, Bitmap.Config.ARGB_8888)
+        try {
+            black.eraseColor(Color.BLACK)
+            similar.eraseColor(Color.BLACK)
+            assertEquals(0.0 to 0.0, handoverFrameDiff(black, similar, Rect(0f, 0f, 3f, 3f)))
+            assertEquals(0.0 to 0.0, handoverFrameDiff(black, similar, Rect(-2f, -2f, 5f, 5f)))
+            similar.eraseColor(Color.WHITE)
+            assertEquals(255.0 to 100.0, handoverFrameDiff(black, similar, Rect(0f, 0f, 3f, 3f)))
+            assertEquals("zero-width crop", null, handoverFrameDiff(black, similar, Rect(1f, 0f, 1f, 2f)))
+            assertEquals("zero-height crop", null, handoverFrameDiff(black, similar, Rect(0f, 1f, 2f, 1f)))
+            assertEquals("outside one bitmap", null, handoverFrameDiff(black, similar, Rect(3f, 0f, 4f, 2f)))
+            assertEquals("disjoint crop", null, handoverFrameDiff(black, similar, Rect(-3f, -3f, -1f, -1f)))
+            assertEquals("positive crop rounds to zero width", null,
+                handoverFrameDiff(black, similar, Rect(0.1f, 0f, 0.9f, 2f)))
+        } finally {
+            black.recycle()
+            similar.recycle()
+        }
+    }
 
     private val tile = SemanticsMatcher("timeline photo tile") {
         it.config.getOrElseNullable(SemanticsProperties.TestTag) { null }
@@ -720,12 +758,12 @@ private fun pinchWorkReport(kind: String, samples: List<PinchWorkSample>): JSONO
  * difference and % of pixels differing by more than 32, inside [area]
  * (every second pixel of every second row).
  */
-internal fun handoverFrameDiff(a: Bitmap, b: Bitmap, area: Rect): Pair<Double, Double> {
+internal fun handoverFrameDiff(a: Bitmap, b: Bitmap, area: Rect): Pair<Double, Double>? {
     val left = area.left.toInt().coerceAtLeast(0)
     val top = area.top.toInt().coerceAtLeast(0)
     val right = minOf(area.right.toInt(), a.width, b.width)
     val bottom = minOf(area.bottom.toInt(), a.height, b.height)
-    if (right <= left || bottom <= top) return -1.0 to -1.0
+    if (right <= left || bottom <= top) return null
     var sum = 0L; var over = 0L; var n = 0L
     val rowA = IntArray(right - left); val rowB = IntArray(right - left)
     for (y in top until bottom step 2) {
@@ -738,7 +776,7 @@ internal fun handoverFrameDiff(a: Bitmap, b: Bitmap, area: Rect): Pair<Double, D
             sum += d; if (d > 32) over++; n++
         }
     }
-    if (n == 0L) return -1.0 to -1.0
+    if (n == 0L) return null
     return BenchmarkReport.round1(sum.toDouble() / n) to BenchmarkReport.round1(100.0 * over / n)
 }
 
@@ -772,6 +810,11 @@ class PinchCrossFlowLandscapeEvidenceTest {
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule(landscape = true)).around(compose)
 
+    /** Same as [PinchCrossFlowEvidenceTest.microThumbnailsOn] (#2144). */
+    @Before fun microThumbnailsOn() {
+        MicroThumbnails.applyGrant(images = true, videos = true, selected = false)
+    }
+
     @Test fun landscapePinch() {
         InstrumentationRegistry.getInstrumentation().targetContext
             .getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE).edit().clear().commit()
@@ -796,10 +839,15 @@ class PinchCrossFlowLandscapeEvidenceTest {
                     viewKey = "flow1-land", catalogueEpoch = 12L)
             }
         }
-        compose.waitUntil(30_000L) {
-            compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,
-                "4 columns")).fetchSemanticsNodes().isNotEmpty()
-        }
+        // LAND-1: landscape keeps the logical density but fills the wider window,
+        // so the announced count is the measured one (more than the portrait 4).
+        fun announcedColumns(): Int? = compose.onAllNodes(SemanticsMatcher("announces a column count") {
+            it.config.getOrNull(SemanticsProperties.StateDescription)?.endsWith(" columns") == true
+        }).fetchSemanticsNodes().firstOrNull()
+            ?.config?.getOrNull(SemanticsProperties.StateDescription)
+            ?.removeSuffix(" columns")?.toIntOrNull()
+        compose.waitUntil(30_000L) { (announcedColumns() ?: 0) > 4 }
+        val landscapeColumns4 = announcedColumns()!!
         compose.awaitNeighboursPlanned()
         val grid = compose.onNodeWithTag("atlas-timeline-grid")
         val g = grid.fetchSemanticsNode().boundsInRoot
@@ -814,7 +862,8 @@ class PinchCrossFlowLandscapeEvidenceTest {
         saveUiEvidence("flow1-landscape-in-50.png")
         grid.performTouchInput { up(0); up(1) }
         compose.waitForIdle()
-        grid.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "7 columns"))
+        assertTrue("landscape level 7 must announce more than level 4 ($landscapeColumns4) and at least 7",
+            (announcedColumns() ?: 0).let { it > landscapeColumns4 && it >= 7 })
         saveUiEvidence("flow1-landscape-settled-7.png")
         assertTrue(abs(g.width - 2340f) < 2340f) // sanity: measured
     }

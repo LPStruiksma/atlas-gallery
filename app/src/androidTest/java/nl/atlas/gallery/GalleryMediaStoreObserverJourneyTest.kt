@@ -14,10 +14,13 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Log
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -25,6 +28,12 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import coil3.decode.DataSource
+import java.util.concurrent.ConcurrentLinkedQueue
+import nl.atlas.gallery.featuremedia.ThumbnailPipeline
+import nl.atlas.gallery.featuremedia.gridReadProbe
+import nl.atlas.gallery.testkit.captureWhole
+import nl.atlas.gallery.testkit.testShell
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -36,6 +45,7 @@ import org.junit.runner.RunWith
 import org.junit.runners.model.Statement
 import java.util.concurrent.TimeUnit
 import java.util.Collections
+import nl.atlas.gallery.featuregrid.TimelineAnchorPublication
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
@@ -64,10 +74,10 @@ class GalleryMediaStoreObserverJourneyTest {
             }
         }
     }
-    private val fixtures = SyntheticHeaderFixtures(sizes = List(72) { 48 to 48 })
+    private val fixtures = SyntheticHeaderFixtures(sizes = List(240) { 48 to 48 })
     private val compose = createAndroidComposeRule<MainActivity>()
     @get:Rule val chain: RuleChain = RuleChain.outerRule(emulatorOnly)
-        .around(S24DisplayRule()).around(fixtures).around(compose)
+        .around(S24DisplayRule()).around(PicturesTestStopRule("SMALL")).around(fixtures).around(compose)
 
     private val mediaTags = SemanticsMatcher("rendered timeline media tags") { node ->
         node.config.getOrElseNullable(SemanticsProperties.TestTag) { null }
@@ -95,26 +105,14 @@ class GalleryMediaStoreObserverJourneyTest {
         }
         resolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, trace)
         try {
-            compose.awaitThat("the 72 synthetic images published with full gallery access", timeoutMs = 90_000L) {
+            compose.awaitThat("the 240 synthetic images published with full gallery access", timeoutMs = 90_000L) {
                 val publication = vm.publishedInventory.value
                 !vm.busy.value && !publication.fromCache &&
                     publication.observedGrant?.images == true &&
                     publication.observedGrant?.videos == true &&
-                    publication.items.count { it.name.startsWith("IMG_HEADER_FIXTURE_") } >= 72
+                    publication.items.count { it.name.startsWith("IMG_HEADER_FIXTURE_") } >= 240
             }
-            // SORT-0 (#176): newest first is Date created + Descending; the
-            // sheet closes after each choice, so pick key and direction apart.
-            for (choice in listOf("atlas-media-sort-date_created",
-                    "atlas-media-sort-direction-descending")) {
-                compose.tap(hasTestTag("atlas-photos-sort"))
-                compose.awaitThat("sort option $choice in the sheet", timeoutMs = 10_000L) {
-                    compose.exists(hasTestTag(choice))
-                }
-                compose.tap(hasTestTag(choice))
-                compose.awaitThat("sort sheet closed after $choice", timeoutMs = 10_000L) {
-                    !compose.exists(hasTestTag("atlas-photos-sort-sheet"))
-                }
-            }
+            compose.sortNewestTakenFirst()
             compose.onNodeWithTag("atlas-timeline-grid").performScrollToIndex(0)
             compose.waitForIdle()
 
@@ -122,7 +120,7 @@ class GalleryMediaStoreObserverJourneyTest {
             // publication-only stopwatch masquerades as an on-screen result.
             val samples = ArrayList<Long>()
             repeat(5) { index ->
-                val (uri, writtenAt) = insertFictionalImage(resolver, index)
+                val (uri, writtenAt) = insertPerf10Image(resolver, index)
                 disposable += uri
                 val id = ContentUris.parseId(uri)
                 // MediaProvider may send a collection-wide callback instead of an
@@ -149,47 +147,85 @@ class GalleryMediaStoreObserverJourneyTest {
                 "flags=${observerTrace.map { it.first }.distinct().sorted()}")
             assertTrue("API35 must notify at least one exact image URI for the delta path",
                 exactNotifications > 0)
-            Log.i("ATLAS_PERF10", "event=insert_to_rendered samples_ms=$samples p50_ms=$medianMs")
-            assertTrue("API35 insert-to-rendered p50=$medianMs ms, samples=$samples; target <=1000 ms",
+            Log.i("ATLAS_PERF10", "event=insert_to_rendered stop=SMALL samples_ms=$samples p50_ms=$medianMs")
+            assertTrue("API35 SMALL insert-to-rendered p50=$medianMs ms, samples=$samples; target <=1000 ms",
                 medianMs <= 1_000L)
             saveUiEvidence("perf10-top-insert.png")
+            checkSmallReads(vm, resolver, disposable)
 
-            // A new item above an already scrolled viewport must not replace
-            // the first visible photo or shift its pixel position.
-            compose.onNodeWithTag("atlas-timeline-grid").performScrollToIndex(48)
-            compose.waitForIdle()
-            val anchoredTag = compose.onAllNodes(mediaTags).fetchSemanticsNodes()
-                .mapNotNull { it.config.getOrElseNullable(SemanticsProperties.TestTag) { null } }
-                .first()
-            val beforeY = compose.onNodeWithTag(anchoredTag)
-                .getUnclippedBoundsInRoot().top.value
-            saveUiEvidence("perf10-scrolled-before.png")
-            val (scrolledUri, _) = insertFictionalImage(resolver, 100)
-            disposable += scrolledUri
-            val scrolledId = ContentUris.parseId(scrolledUri)
-            compose.awaitThat("scrolled insertion published incrementally",
-                timeoutMs = 12_000L) {
+            // Exercise both a genuinely interior viewport and the bottom
+            // boundary. The previous 72-image SMALL fixture clamped index 48
+            // to the end, so it could not establish interior anchor behavior.
+            fun anchorSnapshot(stage: String): Pair<Float, Float> {
                 val pub = vm.publishedInventory.value
-                pub.incremental && pub.items.any { it.id == scrolledId }
+                val grid = compose.onNodeWithTag("atlas-timeline-grid").fetchSemanticsNode()
+                val scroll = requireNotNull(grid.config.getOrElseNullable(
+                    SemanticsProperties.VerticalScrollAxisRange) { null })
+                val position = scroll.value()
+                val maximum = scroll.maxValue()
+                val visible = compose.onAllNodes(mediaTags).fetchSemanticsNodes().map { node ->
+                    "${node.config.getOrElseNullable(SemanticsProperties.TestTag) { null }}:${node.boundsInRoot}"
+                }
+                Log.i("ATLAS_PERF10", "event=anchor_snapshot stage=$stage epoch=${pub.epoch} " +
+                    "items=${pub.items.size} incremental=${pub.incremental} grid=${grid.boundsInRoot} " +
+                    "scroll=$position max=$maximum visible=$visible")
+                return position to maximum
             }
-            // Await Compose's asynchronous sort and anchor re-plan, not merely
-            // the ViewModel flow emission.
-            compose.awaitThat("the same scrolled tile stays rendered",
-                timeoutMs = 12_000L) {
-                val nodes = compose.onAllNodes(mediaTags).fetchSemanticsNodes()
-                nodes.any { it.config.getOrElseNullable(SemanticsProperties.TestTag) { null } == anchoredTag }
+
+            fun insertAboveAnchor(stage: String, index: Int, boundary: Boolean): Uri {
+                compose.onNodeWithTag("atlas-timeline-grid").performScrollToIndex(index)
+                compose.waitForIdle()
+                val (scroll, maxScroll) = anchorSnapshot("$stage-before")
+                assertTrue("$stage must have actual backward runway: $scroll/$maxScroll", scroll > 1f)
+                if (boundary) {
+                    assertTrue("boundary must be at the actual end: $scroll/$maxScroll",
+                        abs(maxScroll - scroll) <= 1f)
+                } else {
+                    assertTrue("interior must have actual forward runway: $scroll/$maxScroll",
+                        maxScroll - scroll > 1f)
+                }
+                val anchoredTag = compose.onAllNodes(mediaTags).fetchSemanticsNodes()
+                    .mapNotNull { it.config.getOrElseNullable(SemanticsProperties.TestTag) { null } }
+                    .first()
+                val beforeY = compose.onNodeWithTag(anchoredTag)
+                    .getUnclippedBoundsInRoot().top.value
+                saveUiEvidence("perf10-$stage-before.png")
+                val beforeEpoch = vm.publishedInventory.value.epoch
+                val (uri, _) = insertPerf10Image(resolver, if (boundary) 101 else 100)
+                disposable += uri
+                val id = ContentUris.parseId(uri)
+                compose.awaitThat("$stage insertion published incrementally", timeoutMs = 12_000L) {
+                    val pub = vm.publishedInventory.value
+                    pub.epoch > beforeEpoch && pub.incremental && pub.items.any { it.id == id }
+                }
+                // The old node can still exist while sorting/packing. Require
+                // the actual mounted plan's publication, not just its tag.
+                compose.awaitThat("$stage new timeline plan and same tile rendered", timeoutMs = 12_000L) {
+                    val epoch = vm.publishedInventory.value.epoch
+                    compose.exists(hasTestTag("atlas-timeline-grid") and
+                        SemanticsMatcher.expectValue(TimelineAnchorPublication, epoch)) &&
+                        compose.exists(hasTestTag(anchoredTag))
+                }
+                compose.waitForIdle()
+                anchorSnapshot("$stage-after")
+                val afterY = compose.onNodeWithTag(anchoredTag)
+                    .getUnclippedBoundsInRoot().top.value
+                assertTrue("$stage: an inserted top item moved scrolled anchor $anchoredTag by ${afterY - beforeY}dp",
+                    abs(afterY - beforeY) <= 12f)
+                saveUiEvidence("perf10-$stage-after.png")
+                return uri
             }
-            compose.waitForIdle()
-            val afterY = compose.onNodeWithTag(anchoredTag)
-                .getUnclippedBoundsInRoot().top.value
-            assertTrue("An inserted top item moved scrolled anchor $anchoredTag by ${afterY - beforeY}dp",
-                abs(afterY - beforeY) <= 12f)
-            saveUiEvidence("perf10-scrolled-after.png")
+
+            val scrolledUri = insertAboveAnchor("scrolled", 120, boundary = false)
+            // The fixture spans months. At the end, inserting in the newest
+            // month shifts older rows together with the content extent, so the
+            // old bottom-area anchor remains attainable. Preserve its 12dp proof.
+            insertAboveAnchor("boundary", vm.publishedInventory.value.items.lastIndex, boundary = true)
 
             // Real provider generation filters after 50 pending->visible
             // changes; the final inventory must contain every unique ID.
             val burst = (200 until 250).map { index ->
-                insertFictionalImage(resolver, index).first.also(disposable::add)
+                insertPerf10Image(resolver, index).first.also(disposable::add)
             }
             val burstIds = burst.map(ContentUris::parseId).toSet()
             assertEquals(50, burstIds.size)
@@ -215,7 +251,7 @@ class GalleryMediaStoreObserverJourneyTest {
             // The new item and deletion must converge even when the owner
             // performs the resume check while no scan is active. The provider
             // may also have delivered a callback; either path is valid.
-            val noObserverUri = insertFictionalImage(resolver, 301).first
+            val noObserverUri = insertPerf10Image(resolver, 301).first
             disposable += noObserverUri
             val noObserverId = ContentUris.parseId(noObserverUri)
             compose.awaitThat("new image appears before resumed check",
@@ -232,7 +268,8 @@ class GalleryMediaStoreObserverJourneyTest {
 
             // A provider callback overlapping a manual full scan must queue
             // a bounded authoritative follow-up (not be silently dropped).
-            val epochBefore = vm.publishedInventory.value.epoch
+            // Counted by finished scans: the follow-up finds nothing new and publishes nothing (#2280).
+            val scanBefore = AtlasDiagnosticsRing.scans().lastOrNull()
             instrumentation.runOnMainSync {
                 vm.refresh()
                 // Issued on the main thread while the full scan owns busy;
@@ -242,7 +279,8 @@ class GalleryMediaStoreObserverJourneyTest {
             }
             compose.awaitThat("observer callback during busy scan gets a follow-up",
                 timeoutMs = 30_000L) {
-                !vm.busy.value && vm.publishedInventory.value.epoch >= epochBefore + 2L
+                !vm.busy.value && AtlasDiagnosticsRing.scans()
+                    .takeLastWhile { it !== scanBefore }.count { it.outcome == "SUCCESS" } >= 2
             }
             Log.i("ATLAS_PERF10", "event=busy_observer_followup published=true")
         } finally {
@@ -253,35 +291,263 @@ class GalleryMediaStoreObserverJourneyTest {
         }
     }
 
-    /** A tiny invented PNG. Timing starts AFTER IS_PENDING becomes visible. */
-    private fun insertFictionalImage(resolver: ContentResolver, index: Int): Pair<Uri, Long> {
-        val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME,
-                "IMG_PERF10_SYNTH_${SystemClock.elapsedRealtimeNanos()}_$index.png")
-            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/ATLAS-PERF10-Disposable/")
-            put(MediaStore.Images.Media.DATE_TAKEN, System.currentTimeMillis() + index)
-            put(MediaStore.MediaColumns.IS_PENDING, 1)
+    private fun visibleTileIds(): List<Long> = compose.onAllNodes(mediaTags, useUnmergedTree = true)
+        .fetchSemanticsNodes(atLeastOneRootRequired = false)
+        .sortedWith(compareBy({ it.boundsInRoot.top }, { it.boundsInRoot.left }))
+        .mapNotNull { it.config[SemanticsProperties.TestTag].removePrefix("atlas-timeline-media-").toLongOrNull() }
+        .distinct()
+
+    // Keep settling and shell I/O out of the five back-to-back latency samples.
+    private fun checkSmallReads(vm: GalleryViewModel, resolver: ContentResolver, disposable: MutableList<Uri>) {
+        val events = ConcurrentLinkedQueue<Pair<String, Long?>>()
+        val stats = ThumbnailPipeline.stats
+        gridReadProbe = { path, id, source ->
+            events.add(path to id)
+            if (source != null) events.add(source.name to id)
         }
-        val uri = requireNotNull(resolver.insert(
-            MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values))
         try {
-            val bitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
-            try {
-                bitmap.eraseColor(Color.rgb(index % 255, 90, 150))
-                requireNotNull(resolver.openOutputStream(uri)).use { stream ->
-                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream))
+            fun settle() {
+                compose.waitForIdle()
+                var count = events.size
+                var last = SystemClock.uptimeMillis()
+                compose.awaitThat("SMALL tile work quiet for 3 seconds", 60_000L) {
+                    if (events.size != count) {
+                        count = events.size
+                        last = SystemClock.uptimeMillis()
+                    }
+                    SystemClock.uptimeMillis() - last >= 3_000L
                 }
-            } finally {
-                bitmap.recycle()
             }
-            assertEquals(1, resolver.update(uri, ContentValues().apply {
-                put(MediaStore.MediaColumns.IS_PENDING, 0)
-            }, null, null))
-            return uri to SystemClock.elapsedRealtimeNanos()
-        } catch (error: Throwable) {
-            runCatching { resolver.delete(uri, null, null) }
-            throw error
+            settle()
+            val previous = ContentUris.parseId(disposable.last())
+            // Both phases are measured before the first failure is thrown: one run tells all.
+            val failures = mutableListOf<String>()
+            fun expect(message: String, ok: Boolean) { if (!ok) failures += message }
+            val newRed = 210 // Distinct from the five timed PNGs (red 0 through 4).
+            for (phase in listOf("unchanged", "insert")) {
+                val before = vm.publishedInventory.value
+                val marker = "small_reads_start phase=$phase at=${SystemClock.elapsedRealtimeNanos()}"
+                val disk = stats.diskHits.get()
+                events.clear()
+                val added = if (phase == "insert") {
+                    val uri = insertPerf10Image(resolver, newRed) { Log.i("ATLAS_PERF10", marker) }.first
+                    disposable += uri
+                    ContentUris.parseId(uri)
+                } else {
+                    Log.i("ATLAS_PERF10", marker)
+                    InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.refresh() }
+                    null
+                }
+                compose.awaitThat("SMALL $phase publication mounted", 12_000L) {
+                    val pub = vm.publishedInventory.value
+                    pub.epoch > before.epoch && compose.exists(hasTestTag("atlas-timeline-grid") and
+                        SemanticsMatcher.expectValue(TimelineAnchorPublication, pub.epoch)) &&
+                        (added == null || compose.exists(hasTestTag("atlas-timeline-media-$added")))
+                }
+                settle()
+                val after = vm.publishedInventory.value
+                val counts = events.groupingBy { it.first }.eachCount().withDefault { 0 }
+                // CI prints ATLAS_PERF10 only. Carry the synthetic scan and provider
+                // records into that stream. The marker excludes our PNG write.
+                val log = testShell("logcat -d -v threadtime -s ATLAS_PERF10:I ATLAS_SCAN:I MediaProvider:V")
+                assertTrue("missing logcat marker $marker", marker in log)
+                val uid = Regex("Uid: *${android.os.Process.myUid()}\\b")
+                val lines = log.substringAfter(marker).lineSequence().toList()
+                val opens = lines.filter { "Open with lower FS" in it && uid.containsMatchIn(it) }
+                lines.filter { "ATLAS_SCAN" in it || it in opens }.forEach { Log.i("ATLAS_PERF10", it) }
+                Log.i("ATLAS_PERF10", "event=small_reads phase=$phase epoch=${after.epoch} " +
+                    "incremental=${after.incremental} opens=${opens.size} " +
+                    "prefetch_sharp=${counts.getValue("prefetch_sharp")} prefetch_micro=${counts.getValue("prefetch_micro")} " +
+                    "neighbour_sharp=${counts.getValue("neighbour_sharp")} neighbour_micro=${counts.getValue("neighbour_micro")} " +
+                    "visible=${counts.getValue("visible")} coil_memory=${counts.getValue(DataSource.MEMORY_CACHE.name)} " +
+                    "coil_disk=${counts.getValue(DataSource.DISK.name)} micro_disk=${stats.diskHits.get() - disk}")
+                val warmed = events.filter { (path, _) -> path.startsWith("prefetch_") || path.startsWith("neighbour_") }
+                Log.i("ATLAS_PERF10", "event=small_reads_warmed phase=$phase tiles=$warmed " +
+                    "on_screen=${visibleTileIds()}")
+                if (added == null) {
+                    // A delta appends its new rows and a full scan reads them newest first, so
+                    // the raw lists may differ in order only (mergeGalleryMediaDelta).
+                    val old = before.items.toSet()
+                    val now = after.items.toSet()
+                    expect("refresh changed the inventory: gone=${old - now}, new=${now - old}, " +
+                        "sizes=${before.items.size}/${after.items.size}",
+                        old == now && before.items.size == after.items.size)
+                } else {
+                    // The timed samples accept full-scan fallback. This separate
+                    // measurement specifically needs the one-row delta path.
+                    expect("missing changed=0 delta: ${lines.filter { "ATLAS_SCAN" in it }}",
+                        lines.any { "ATLAS_SCAN" in it && "event=delta_published changed=0 " in it })
+                    expect("the inserted tile did not load", ("visible" to added) in events)
+                    for ((id, red) in listOf(added to newRed, previous to 4)) {
+                        val pixels = compose.onNodeWithTag("atlas-timeline-media-$id").captureWhole().toPixelMap()
+                        val center = pixels[pixels.width / 2, pixels.height / 2]
+                        expect("wrong picture on tile $id: $center", abs(center.red * 255 - red) <= 3 &&
+                            abs(center.green * 255 - 90) <= 3 && abs(center.blue * 255 - 150) <= 3)
+                    }
+                }
+                val reread = events.filter { (path, id) -> path == DataSource.DISK.name && id != added }
+                expect("unchanged sharp tiles read from disk on $phase: $reread", reread.isEmpty())
+                // What is on screen, or was read before, stays in memory. The look-ahead may read a photo
+                // beside the screen once: a row it had not reached, or the small copy of a tile that the
+                // new photo pushed off the screen. The new photo is read for its tile and its small copy.
+                val shown = visibleTileIds().toSet()
+                val idOf = after.items.associate { it.name to it.id }
+                val opened = opens.map { line -> line.substringAfterLast('/').substringBefore(". Uid") }
+                    .groupingBy { idOf[it] ?: it }.eachCount()
+                val beside = warmed.mapNotNull { it.second }.toSet() - shown
+                val wrong = opened.filter { (id, times) -> if (id == added) times > 2 else id !in beside || times > 1 }
+                expect("source opens on $phase that are not the new photo or one look-ahead: $wrong; all $opens; " +
+                    "warmed $warmed; on screen $shown", wrong.isEmpty())
+                if (added != null) expect("the new photo was not read: $opens", added in opened)
+            }
+            assertTrue(failures.joinToString("\n"), failures.isEmpty())
+        } finally {
+            gridReadProbe = null
+        }
+    }
+}
+
+private fun ComposeTestRule.sortNewestTakenFirst() {
+    // SORT-0 (#176): newest first is Date taken + Newest first. SORT-UI
+    // #1797: the key comes from the dropdown, the direction from the line.
+    tap(hasTestTag("atlas-photos-sort"))
+    awaitThat("Date taken in the sort dropdown", timeoutMs = 10_000L) {
+        exists(hasTestTag("atlas-media-sort-date_created"))
+    }
+    tap(hasTestTag("atlas-media-sort-date_created"))
+    awaitThat("sort dropdown closed", timeoutMs = 10_000L) {
+        !exists(hasTestTag("atlas-photos-sort-menu"))
+    }
+    if (exists(hasTestTag("atlas-photos-sort-direction") and
+            hasContentDescription("Oldest first", substring = true))) {
+        tap(hasTestTag("atlas-photos-sort-direction"))
+    }
+    awaitThat("order line reads Newest first", timeoutMs = 10_000L) {
+        exists(hasTestTag("atlas-photos-sort-direction") and
+            hasContentDescription("Newest first", substring = true))
+    }
+}
+
+/** Where the day rows are, in pixels: the header's height, the first heading's top and the scroll. */
+private data class TopOfRows(val headerHeight: Float, val firstHeadingTop: Float, val scroll: Float)
+
+private fun ComposeTestRule.topOfRows(): TopOfRows {
+    val rows = onNodeWithTag("atlas-ratio-gallery").fetchSemanticsNode()
+    return TopOfRows(
+        onNodeWithTag("atlas-scrolling-header", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.height,
+        // A row that is only prefetched is in the tree too, at the list's corner.
+        onAllNodesWithTag("atlas-day-heading", useUnmergedTree = true).fetchSemanticsNodes()
+            .filter { it.layoutInfo.isPlaced }.minOf { it.boundsInRoot.top },
+        rows.config[SemanticsProperties.VerticalScrollAxisRange].value())
+}
+
+/** A tiny invented PNG. Timing starts AFTER IS_PENDING becomes visible. */
+internal fun insertPerf10Image(
+    resolver: ContentResolver, index: Int, beforePublish: () -> Unit = {}
+): Pair<Uri, Long> {
+    val values = ContentValues().apply {
+        put(MediaStore.Images.Media.DISPLAY_NAME,
+            "IMG_PERF10_SYNTH_${SystemClock.elapsedRealtimeNanos()}_$index.png")
+        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+        put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/ATLAS-PERF10-Disposable/")
+        put(MediaStore.Images.Media.DATE_TAKEN, System.currentTimeMillis() + index)
+        put(MediaStore.MediaColumns.IS_PENDING, 1)
+    }
+    val uri = requireNotNull(resolver.insert(
+        MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values))
+    try {
+        val bitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
+        try {
+            bitmap.eraseColor(Color.rgb(index % 255, 90, 150))
+            requireNotNull(resolver.openOutputStream(uri)).use { stream ->
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream))
+            }
+        } finally {
+            bitmap.recycle()
+        }
+        beforePublish()
+        assertEquals(1, resolver.update(uri, ContentValues().apply {
+            put(MediaStore.MediaColumns.IS_PENDING, 0)
+        }, null, null))
+        return uri to SystemClock.elapsedRealtimeNanos()
+    } catch (error: Throwable) {
+        runCatching { resolver.delete(uri, null, null) }
+        throw error
+    }
+}
+
+/**
+ * PERF-10 (#139) insert-to-rendered target on the Pictures stop users open by
+ * default since #1439: MEDIUM real-shape day rows. Five invented PNGs, each
+ * timed from IS_PENDING=0 until its ratio tile is in the composed gallery.
+ */
+@RunWith(AndroidJUnit4::class)
+class GalleryMediaStoreObserverDefaultStopJourneyTest {
+    private val emulatorOnly = TestRule { base, _ ->
+        object : Statement() {
+            override fun evaluate() {
+                assumeTrue("PERF-10 writes disposable synthetic media only on API35 emulators",
+                    Build.VERSION.SDK_INT == 35 &&
+                        (Build.HARDWARE.contains("ranchu", true) ||
+                            Build.HARDWARE.contains("goldfish", true)) &&
+                        (Build.FINGERPRINT.contains("generic", true) ||
+                            Build.PRODUCT.contains("sdk", true)))
+                base.evaluate()
+            }
+        }
+    }
+    private val fixtures = SyntheticHeaderFixtures(sizes = List(240) { 48 to 48 })
+    private val compose = createAndroidComposeRule<MainActivity>()
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(emulatorOnly)
+        .around(S24DisplayRule()).around(PicturesTestStopRule("MEDIUM")).around(fixtures).around(compose)
+
+    @Test fun realInsertP50OnDefaultMediumRows() {
+        val resolver = InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
+        val vm = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
+        val disposable = mutableListOf<Uri>()
+        try {
+            compose.awaitThat("the 240 synthetic images published with full gallery access", timeoutMs = 90_000L) {
+                val publication = vm.publishedInventory.value
+                !vm.busy.value && !publication.fromCache &&
+                    publication.observedGrant?.images == true &&
+                    publication.observedGrant?.videos == true &&
+                    publication.items.count { it.name.startsWith("IMG_HEADER_FIXTURE_") } >= 240
+            }
+            compose.sortNewestTakenFirst()
+            compose.awaitThat("MEDIUM real-shape rows", timeoutMs = 20_000L) {
+                compose.onAllNodesWithTag("atlas-ratio-gallery").fetchSemanticsNodes().any {
+                    it.config.getOrElseNullable(SemanticsProperties.StateDescription) { null } ==
+                        "Medium rows, real shape"
+                }
+            }
+            compose.onNodeWithTag("atlas-ratio-gallery").performScrollToIndex(0)
+            compose.waitForIdle()
+            val top = compose.topOfRows()
+            Log.i("ATLAS_PERF10", "event=top_before stop=MEDIUM $top")
+            assertEquals("the rows are at their very top: $top", 0f, top.scroll, 0f)
+            val samples = ArrayList<Long>()
+            repeat(5) { index ->
+                val (uri, writtenAt) = insertPerf10Image(resolver, index)
+                disposable += uri
+                val id = ContentUris.parseId(uri)
+                compose.awaitThat("insert $index is in inventory and rendered in MEDIUM rows",
+                    timeoutMs = 12_000L) {
+                    vm.publishedInventory.value.items.any { it.id == id && !it.isVideo } &&
+                        compose.exists(hasTestTag("atlas-ratio-media-$id-photo"))
+                }
+                samples += TimeUnit.NANOSECONDS.toMillis(SystemClock.elapsedRealtimeNanos() - writtenAt)
+                // #1681: at the top the page stays at the top: the large header open, the first heading under it.
+                compose.waitForIdle()
+                val after = compose.topOfRows()
+                Log.i("ATLAS_PERF10", "event=top_after stop=MEDIUM insert=$index $after")
+                assertEquals("a new photo moved the page (insert $index)", top, after)
+            }
+            val medianMs = samples.sorted()[samples.size / 2]
+            Log.i("ATLAS_PERF10", "event=insert_to_rendered stop=MEDIUM samples_ms=$samples p50_ms=$medianMs")
+            assertTrue("API35 MEDIUM insert-to-rendered p50=$medianMs ms, samples=$samples; target <=1000 ms",
+                medianMs <= 1_000L)
+        } finally {
+            disposable.forEach { uri -> runCatching { resolver.delete(uri, null, null) } }
         }
     }
 }

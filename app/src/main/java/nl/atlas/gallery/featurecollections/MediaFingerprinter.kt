@@ -76,6 +76,13 @@ object MediaFingerprinter {
         return MediaFingerprint(ALGORITHM, view, sizeBytes, hex)
     }
 
+    /** The same fingerprint from bytes already in memory. */
+    fun of(bytes: ByteArray, view: MediaByteView): MediaFingerprint? =
+        fingerprint(bytes.size.toLong(), view, { offset, buffer, length ->
+            bytes.copyInto(buffer, 0, offset.toInt(), offset.toInt() + length)
+            length
+        })
+
     private fun longBytes(value: Long): ByteArray =
         ByteArray(8) { index -> (value ushr (56 - 8 * index)).toByte() }
 }

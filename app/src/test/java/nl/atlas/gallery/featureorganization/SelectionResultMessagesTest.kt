@@ -56,6 +56,15 @@ class SelectionResultMessagesTest {
         assertEquals("A newer result", restored.current!!.text)
     }
 
+    /** #1648: its buttons can't be saved, and a sentence without them is no offer. */
+    @Test fun anOfferIsNeverSaved() {
+        messages.show("Moved 1 item to Trash")
+        messages.show("Let Atlas delete without asking?", passing = true)
+        val saver = SelectionResultMessages.Saver
+        val snapshot = with(saver) { with(object : androidx.compose.runtime.saveable.SaverScope { override fun canBeSaved(value: Any) = true }) { save(messages) } }!!
+        assertNull(saver.restore(snapshot)!!.current)
+    }
+
     @Test fun expiryIsNotRefreshedByASecondSnapshot() {
         messages.show("Copy complete", SelectionResultDuration.SHORT)
         clock += 2_000L
@@ -73,6 +82,18 @@ class SelectionResultMessagesTest {
 
     @Test fun blankTextIsRefused() {
         assertThrows(IllegalArgumentException::class.java) { messages.show("  ") }
+        assertNull(messages.current)
+    }
+    @Test fun retryIsOneShotAndNeverAppliesToAnOrdinaryOrSupersededResult() {
+        messages.show("Location may be missing", retryMediaLocation = true)
+        val first = messages.current!!.generation
+        messages.show("Copy complete")
+        org.junit.Assert.assertFalse(messages.takeLocationRetry(first))
+        org.junit.Assert.assertFalse(messages.takeLocationRetry(messages.current!!.generation))
+        messages.show("Location may be missing", retryMediaLocation = true)
+        val second = messages.current!!.generation
+        org.junit.Assert.assertTrue(messages.takeLocationRetry(second))
+        org.junit.Assert.assertFalse(messages.takeLocationRetry(second))
         assertNull(messages.current)
     }
 }

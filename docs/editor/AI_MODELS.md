@@ -1,10 +1,8 @@
 # M5 editor AI model feasibility (EDIT-11)
 
-**Evidence date:** 2026-11-20. **Result:** catalogue and reproducibility scaffold only; every
-model result is **not measured**. No weight was downloaded, converted, or executed in this
-unit. Consequently there is no verified artifact SHA-256, exported size, operator result,
-12 MP latency, or quality score to report. This is not S24+ evidence and is not approval to
-ship any model.
+The [EDIT-11a provenance inventory](AI_MODEL_PROVENANCE.md) records upstream bytes and SHA-256
+for 12 candidates and retains ERRNet as pruned. All benchmark results remain **not measured**.
+No export, runtime, latency, quality or S24+ result is claimed. No model is approved to ship.
 
 The machine-readable source of truth is
 [`tools/editor_models/candidates.json`](../../tools/editor_models/candidates.json). It has
@@ -16,7 +14,7 @@ download/build unit.
 
 ## Candidate and evidence matrix
 
-| Capability | Candidate (original source) | Licence triage | Artifact SHA-256 / ONNX 1.23.2 CPU + XNNPACK / exported bytes | Host 12 MP tiled latency / quality |
+| Capability | Candidate (original source) | Licence triage | Benchmark artifact SHA-256 / ONNX 1.23.2 CPU + XNNPACK / exported bytes | Host 12 MP tiled latency / quality |
 |---|---|---|---|---|
 | Upscale ×2/×4 | [Real-ESRGAN x4plus](https://github.com/xinntao/Real-ESRGAN) | BSD-3-Clause repo; checkpoint grant not separately verified | **not measured** | **not measured** |
 | Upscale ×2/×4 | [SwinIR x2/x4](https://github.com/JingyunLiang/SwinIR) | Apache-2.0 repo; checkpoint grant not separately verified | **not measured** | **not measured** |
@@ -26,15 +24,13 @@ download/build unit.
 | Monocular depth | [MiDaS 3.1](https://github.com/isl-org/MiDaS) | MIT repo; backbone/checkpoint terms unresolved | **not measured** | **not measured** |
 | Shadow removal | [ShadowFormer](https://github.com/GuoLanqing/ShadowFormer) | licence/checkpoint grant unverified | **not measured** | **not measured** |
 | Shadow removal | [DC-ShadowNet](https://github.com/jinyeying/DC-ShadowNet-Hard-and-Soft-Shadow-Removal) | licence/checkpoint grant unverified | **not measured** | **not measured** |
-| Reflection removal | [ERRNet](https://github.com/Vandermode/ERRNet) | licence/checkpoint grant unverified | **not measured** | **not measured** |
-| Reflection removal | [IBCLN](https://github.com/JHL-HUST/IBCLN) | licence/checkpoint grant unverified | **not measured** | **not measured** |
+| Reflection removal | [ERRNet](https://github.com/Vandermode/ERRNet) (pruned) | MIT project, no separate checkpoint grant published | **not measured** | **not measured** |
+| Reflection removal | [IBCLN](https://github.com/JHL-HUST/IBCLN) | project licence only, training terms unresolved | **not measured** | **not measured** |
 | Tap/subject segmentation (#519 shared) | [MobileSAM](https://github.com/ChaoningZhang/MobileSAM) | Apache-2.0 repo; checkpoint provenance must be re-read | **not measured** | **not measured** |
 | Tap/subject segmentation (#519 shared) | [SAM 2 Tiny](https://github.com/facebookresearch/sam2) | Apache-2.0 repo/checkpoints subject to upstream terms | **not measured** | **not measured** |
 | Tap/subject segmentation (#519 shared) | [MediaPipe Interactive Segmenter](https://github.com/google-ai-edge/mediapipe) | Apache-2.0 framework; selected model needs its model card | **not measured** | **not measured** |
 
-No rows were added to `docs/identity-studio/LICENCES.md`: none of these artifacts was
-verified or selected, and subject segmentation is shared functionality rather than an
-Identity Studio model acquisition in this unit.
+Model selection and changes to `docs/identity-studio/LICENCES.md` remain with EDIT-11f.
 
 ## Reproducible collection protocol
 
@@ -48,7 +44,7 @@ python3 tools/editor_models/benchmark.py validate
 python3 tools/editor_models/benchmark.py report
 ```
 
-For each candidate, first pin an upstream commit/release and archive its licence/model card.
+For each active candidate, first pin an upstream commit/release and archive its licence/model card.
 Download only from that row's `artifact_url` into private storage, then replace `ID` and
 `FILE` below. The command hashes the bytes actually present; it does not bless their origin.
 
@@ -80,9 +76,7 @@ hash, representative input, provider options, and a CPU-vs-XNNPACK numerical com
 Unsupported operators, partition/fallback logs, output maximum/mean error, and exported bytes
 must be retained; conversion success alone is not model correctness.
 
-Current blocker: no checkpoint/ONNX artifacts were available to this unit, and no online
-weight download was attempted because checkpoint grants and provenance have not been cleared.
-Therefore exports and runtime probes could not truthfully be run.
+The upstream download receipts do not establish ONNX export or runtime compatibility.
 
 ### 3. Host-only 12 MP tiled latency
 
@@ -131,8 +125,9 @@ runtime, size, latency and quality gates.
    mandatory; pick neither until backbone/checkpoint terms and mobile graphs are verified.
 4. **Shadow removal:** ShadowFormer, then DC-ShadowNet. This is a paper-relevance ordering only;
    both are blocked first on an explicit checkpoint grant.
-5. **Reflection removal:** ERRNet, then IBCLN. This is a probe ordering only; both are blocked
-   on licence/provenance and likely export work.
+5. **Reflection removal:** IBCLN only. Its archive receipt establishes neither licence clearance
+   nor quality. The [Dev handoff](https://github.com/LPStruiksma/atlas-gallery/issues/876#issuecomment-8039966453)
+   recommended pruning ERRNet because OneDrive refused the download and IBCLN covers the same task.
 6. **Tap/subject segmentation:** MobileSAM, then MediaPipe Interactive Segmenter, then SAM 2
    Tiny. MobileSAM is the first size-oriented ONNX experiment; MediaPipe may be preferable if
    its model card and existing runtime route clear. This unit does not add a protected runtime
@@ -140,8 +135,8 @@ runtime, size, latency and quality gates.
 
 ## Suggested follow-up build units
 
-1. **EDIT-11a—provenance:** pin revisions, capture original licence/model cards and download
-   headers, hash real artifacts, and reject candidates without an explicit usable grant.
+1. **EDIT-11a—provenance:** 12 recorded, ERRNet pruned. Keep #877 and #879 gated until
+   the completion change merges and strict validation passes.
 2. **EDIT-11b—exports:** one isolated exporter per cleared candidate, deterministic containers,
    graph equivalence vectors, operator inventory, and exported-size evidence.
 3. **EDIT-11c—ORT harness:** CPU then Android XNNPACK session/partition tests on ORT 1.23.2;

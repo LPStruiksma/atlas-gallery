@@ -7,7 +7,8 @@ const src = readFileSync("app/src/main/java/nl/atlas/gallery/featuredesign/Atlas
 const design = readFileSync("app/src/main/java/nl/atlas/gallery/featuredesign/AtlasGalleryDesign.kt", "utf8");
 
 const rows = [
-  ["Ground", "FFFFFF", "000000"],
+  // EDITORIAL-0 #2027: the light ground is Editorial paper (EDITORIAL.md colour table).
+  ["Ground", "FBFBF8", "000000"],
   ["Surface", "F2F3F8", "14152A"],
   ["Ink", "0E1030", "F2F3F8"],
   ["InkSecondary", "5A5F7A", "9AA0B8"],

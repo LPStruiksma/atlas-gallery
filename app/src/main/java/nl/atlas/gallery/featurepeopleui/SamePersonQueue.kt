@@ -42,24 +42,42 @@ data class SamePersonQueueItem(
 fun samePersonSkipFingerprint(
     state: PeopleClusterReviewState, item: SamePersonQueueItem,
     scope: String = state.permissionEpoch
-): String? {
-    val unknown = state.clusters.unknownClusters.associateBy { it.id }
-    val subject = when (val side = item.subject) {
-        is PersonPageTarget.Unnamed -> unknown[side.cluster]?.members
-        is PersonPageTarget.Named -> {
-            if (side.person !in state.names || side.person in state.hidden) return null
-            state.clusters.reviews.confirmed.filterValues { it == side.person }.keys.toList()
-        }
-    } ?: return null
-    val other = unknown[item.other]?.members ?: return null
-    if (subject.size != item.subjectFaces || other.size != item.otherFaces) return null
-    fun members(ids: Collection<NativeFaceObservationId>) =
-        ids.map { it.localHex }.sorted().joinToString(",")
-    val bytes = ("same-person-skip-v1|" + scope + "|" + item.key +
-        "|subject:" + members(subject) + "|other:" + members(other))
-        .toByteArray(Charsets.UTF_8)
-    return MessageDigest.getInstance("SHA-256").digest(bytes)
-        .joinToString("") { "%02x".format(it) }
+): String? = SamePersonSkipTokens(state, scope).of(item)
+
+/**
+ * [samePersonSkipFingerprint] for many questions about one [state]. The screen asks for all of them on
+ * the main thread, so the library is gone through once here and not once per question (#2349). Not thread-safe.
+ */
+class SamePersonSkipTokens(private val state: PeopleClusterReviewState, private val scope: String) {
+    private val unknown by lazy(LazyThreadSafetyMode.NONE) { state.clusters.unknownClusters.associateBy { it.id } }
+    private val confirmed by lazy(LazyThreadSafetyMode.NONE) {
+        val people = HashMap<PersonKey, ArrayList<NativeFaceObservationId>>()
+        for ((face, person) in state.clusters.reviews.confirmed) people.getOrPut(person) { ArrayList() }.add(face)
+        for (faces in people.values) faces.sortBy { it.localHex }
+        people
+    }
+    private val tokens = HashMap<SamePersonQueueItem, String?>()
+
+    fun of(item: SamePersonQueueItem): String? = tokens.getOrPut(item) { make(item) }
+
+    private fun make(item: SamePersonQueueItem): String? {
+        val subject = when (val side = item.subject) {
+            is PersonPageTarget.Unnamed -> unknown[side.cluster]?.members?.sortedBy { it.localHex }
+            is PersonPageTarget.Named ->
+                if (state.asksAbout(side.person)) confirmed[side.person].orEmpty() else null
+        } ?: return null
+        val other = unknown[item.other]?.members ?: return null
+        if (subject.size != item.subjectFaces || other.size != item.otherFaces) return null
+        val digest = MessageDigest.getInstance("SHA-256")
+        fun add(text: String) = digest.update(text.toByteArray(Charsets.UTF_8))
+        fun members(sorted: List<NativeFaceObservationId>) =
+            sorted.forEachIndexed { i, face -> if (i > 0) add(","); add(face.localHex) }
+        add("same-person-skip-v1|" + scope + "|" + item.key + "|subject:")
+        members(subject)
+        add("|other:")
+        members(other.sortedBy { it.localHex })
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
 }
 
 /** [items] in asking order and how many questions are [open] in all (skipped ones included). */
@@ -68,8 +86,8 @@ data class SamePersonQueue(val items: List<SamePersonQueueItem>, val open: Int)
 /**
  * #580: every open "Same person?" question in one list, so the owner can
  * answer them in a row instead of opening each person's page. The questions
- * are the ones the pages ask ([samePersonQuestion]): hidden people ask
- * nothing. Order: the answer that would move the most faces first, then the
+ * are the ones the pages ask ([samePersonQuestion]): hidden and ignored
+ * people ask nothing. Order: the answer that would move the most faces first, then the
  * engine's own strength, so the largest loose pieces go first. [skipped]
  * questions ([SamePersonQueueItem.key]) are left out of [SamePersonQueue.items].
  * HUB-1B (#211): a question one of whose sides is marked "not one person"
@@ -157,7 +175,7 @@ class SamePersonQueueCursor(
 
     private fun prepare() {
         if (ready) return
-        val asking = state.names.keys.filterTo(HashSet()) { it !in state.hidden }
+        val asking = state.names.keys.filterTo(HashSet(), state::asksAbout)
         if (asking.isNotEmpty()) {
             people = SamePersonHypotheses.PeopleIndex.of(clusters, asking)
             confirmed = clusters.reviews.confirmed.entries.filter { it.key in clusters }
@@ -286,7 +304,7 @@ fun samePersonQueueStillAsks(live: PeopleClusterReviewState, item: SamePersonQue
     val sizes = live.clusters.unknownClusters.associate { it.id to it.members.size }
     if (sizes[item.other] != item.otherFaces) return false
     return when (val subject = item.subject) {
-        is PersonPageTarget.Named -> subject.person in live.names && subject.person !in live.hidden
+        is PersonPageTarget.Named -> live.asksAbout(subject.person)
         is PersonPageTarget.Unnamed -> sizes[subject.cluster] == item.subjectFaces
     }
 }

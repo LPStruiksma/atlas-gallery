@@ -26,7 +26,7 @@ internal object ThumbnailPipeline {
     /** Shortest side of a micro thumbnail in pixels (Samsung's small tier, T1/T8). */
     const val MICRO_PIXELS = 128
 
-    /** Micro-thumbnail counters (a few atomic adds per tile; read by the benchmark). */
+    /** Micro-thumbnail counters (a few atomic adds per tile; read by the benchmark and the speed test). */
     val stats = MicroThumbnailStats()
 
     /** Benchmark-only per-tile visibility probe; null in the app. */
@@ -70,12 +70,39 @@ internal class MicroThumbnailStats {
     val cancels = AtomicLong()
     val diskHitNanos = AtomicLong()
     val generateNanos = AtomicLong()
+
+    /** Of [generated] (and the warmer's): written to the store, so not made again (#2323). */
+    val kept = AtomicLong()
+
+    /** Tiles whose photo was in memory when they were first composed, and tiles that had to wait. */
+    val tilesReady = AtomicLong()
+    val tilesWaited = AtomicLong()
+
     fun reset() {
         diskHits.set(0); generated.set(0); failures.set(0); cancels.set(0)
         diskHitNanos.set(0); generateNanos.set(0)
+        kept.set(0); tilesReady.set(0); tilesWaited.set(0)
     }
+
+    /** The counters now, to tell later what one scroll did ([describeSince]). */
+    fun snapshot(): LongArray = longArrayOf(tilesReady.get(), tilesWaited.get(), diskHits.get(),
+        generated.get(), kept.get(), failures.get(), cancels.get(), generateNanos.get())
+
+    /**
+     * What the thumbnails of one scroll cost, for the speed test (#2323), e.g.
+     * `small thumbnails: 480 tiles had one ready, 12 waited; 520 read, 31 made (31 kept, 48.0 ms each), 0 failed, 9 no longer needed`.
+     */
+    fun describeSince(before: LongArray): String {
+        val now = snapshot()
+        fun d(i: Int) = now[i] - before[i]
+        val each = if (d(3) == 0L) "" else ", " + String.format(java.util.Locale.US, "%.1f", d(7) / 1e6 / d(3)) + " ms each"
+        return "small thumbnails: ${d(0)} tiles had one ready, ${d(1)} waited; ${d(2)} read, " +
+            "${d(3)} made (${d(4)} kept$each), ${d(5)} failed, ${d(6)} no longer needed"
+    }
+
     fun json(): org.json.JSONObject = org.json.JSONObject()
         .put("disk_hits", diskHits.get()).put("generated", generated.get())
+        .put("kept", kept.get()).put("tiles_ready", tilesReady.get()).put("tiles_waited", tilesWaited.get())
         .put("failures", failures.get()).put("cancels", cancels.get())
         .put("disk_hit_mean_ms", meanMs(diskHitNanos.get(), diskHits.get()))
         .put("generate_mean_ms", meanMs(generateNanos.get(), generated.get()))

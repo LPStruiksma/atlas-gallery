@@ -9,6 +9,14 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -26,11 +34,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -41,11 +47,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -65,6 +76,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import coil3.SingletonImageLoader
@@ -76,6 +88,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featuremedia.video.VideoScrubMath
 
@@ -86,7 +99,12 @@ import nl.atlas.gallery.featuremedia.video.VideoScrubMath
  * attaches; a detach from an older page never clears a newer one.
  */
 @Stable
-internal class ViewerVideoScrubBridge {
+internal class ViewerVideoScrubBridge(
+    /** Runs a block on the next display frame (Choreographer); tests pass their own. */
+    private val onNextFrame: (() -> Unit) -> Unit = { block ->
+        android.view.Choreographer.getInstance().postFrameCallback { block() }
+    }
+) {
     interface Controller {
         fun currentPositionMs(): Long
         fun beginScrub()
@@ -104,16 +122,56 @@ internal class ViewerVideoScrubBridge {
         private set
     private var controller: Controller? = null
     private var token = 0L
+    /** TIPS-1 (#1650): set by the viewer; called once when a scrub that really moved ends. */
+    var onScrubMoved: (() -> Unit)? = null
+    private var scrubMoved = false
+
+    /**
+     * #961 rev 4: the video the user folded the seeker back into its strip
+     * slot (tap outside, Back). Samsung `restoreFrameView`/`onFocusOut`. A
+     * newly landed video opens again, as does a press on its centred slot.
+     */
+    private var foldedUri by mutableStateOf<String?>(null)
+    val seekerOpen: Boolean get() = uri != null && foldedUri != uri
+    /** True while the seeker layer is on screen and can be folded by a tap outside. */
+    var seekerOnScreen by mutableStateOf(false)
+        internal set
+
+    /** VIDEO-1 (#580): landscape, the video whose held seek bar made room for the frames. */
+    private var framesUri by mutableStateOf<String?>(null)
+    val framesOpen: Boolean get() = uri != null && framesUri == uri
+    fun openFrames() { if (durationMs > 0L) framesUri = uri }
+    fun closeFrames() { framesUri = null }
+
+    fun foldSeeker(): Boolean {
+        val u = uri ?: return false
+        if (framesOpen) { closeFrames(); return true }
+        if (!seekerOnScreen || foldedUri == u) return false
+        foldedUri = u
+        return true
+    }
+
+    fun openSeeker() { foldedUri = null }
+
+    /**
+     * A neighbour the user tapped while the seeker was open: the seeker folds
+     * first, then the viewer moves there. Held here (not in the seeker layer)
+     * so the layer stays on screen until the move is made.
+     */
+    var pendingNeighbour by mutableStateOf<Int?>(null)
 
     fun attach(uri: String, controller: Controller): Long {
+        if (uri != this.uri) { foldedUri = null; pendingNeighbour = null; framesUri = null }
         this.uri = uri
         this.controller = controller
         scrubbing = false
+        cancelPendingSeek()
         return ++token
     }
 
     fun detach(token: Long) {
         if (token != this.token) return
+        cancelPendingSeek()
         uri = null
         controller = null
         durationMs = 0L
@@ -129,21 +187,42 @@ internal class ViewerVideoScrubBridge {
         val c = controller ?: return
         if (!scrubbing) {
             scrubbing = true
+            scrubMoved = false
             c.beginScrub()
         }
     }
 
+    // #961 rev 4: a finger or fling reports many positions per frame; the
+    // player gets only the newest one, once per display frame, so seeks never
+    // queue up behind each other (Samsung `visualSeekTo` per move, coalesced).
+    private var pendingSeekMs = -1L
+    private var seekPosted = false
+
+    private fun cancelPendingSeek() { pendingSeekMs = -1L }
+
     fun scrubTo(ms: Long) {
-        val c = controller ?: return
+        if (controller == null) return
+        if (scrubbing && ms != positionMs) scrubMoved = true
         positionMs = ms
-        c.scrubTo(ms)
+        pendingSeekMs = ms
+        if (!seekPosted) {
+            seekPosted = true
+            onNextFrame {
+                seekPosted = false
+                val pending = pendingSeekMs
+                pendingSeekMs = -1L
+                if (pending >= 0L && scrubbing) controller?.scrubTo(pending)
+            }
+        }
     }
 
     fun end(ms: Long) {
         val c = controller ?: return
+        cancelPendingSeek()
         positionMs = ms
         scrubbing = false
         c.endScrub(ms)
+        if (scrubMoved) { scrubMoved = false; onScrubMoved?.invoke() }
     }
 
     fun togglePlay() { controller?.togglePlay() }
@@ -163,29 +242,61 @@ internal val VIDEO_STRIP_ITEM_WIDTH = 48.dp
 internal val VIDEO_STRIP_TILE_WIDTH = 40.dp
 internal val VIDEO_STRIP_TILE_HEIGHT = 48.dp
 internal val VIDEO_STRIP_RADIUS = 8.dp
-private val VIDEO_STRIP_GAP = 4.dp
 private val VIDEO_PLAYHEAD_WIDTH = 2.dp
+
+/** DESIGN-8 (#142): a 1 dp black line around the white 2 dp ring, so it also reads on white media. */
+internal fun Modifier.viewerRingKeyline(radius: Dp): Modifier = drawBehind {
+    val line = 1.dp.toPx()
+    drawRoundRect(Color.Black, Offset(-line, -line), Size(size.width + 2 * line, size.height + 2 * line),
+        CornerRadius(radius.toPx() + line))
+}
+/** The expanded seeker sits this much higher than a resting strip tile, so the playhead line clears it. */
+private val VIDEO_SEEKER_LIFT = 4.dp
 private const val FRAME_TILE_PX_W = 112
 private const val FRAME_TILE_PX_H = 134
-private const val NEIGHBOURS_EACH_SIDE = 8
 private const val FRAME_STRIP_START_DELAY_MS = 700L
+/** Samsung `VIEW:V16`: the strip leads the playing video by 200 ms. */
+internal const val VIDEO_STRIP_PLAY_LEAD_MS = 200L
+/** Samsung `onViewTouch`: a press on the centred video slot opens the seeker 180 ms after DOWN. */
+internal const val VIDEO_SEEKER_PRESS_MS = 180L
+/**
+ * Open and fold duration. Samsung's `FilmStripViewHolderAnimation.toSeeker`
+ * timing is not in the decompiled set, so this is the strip's own 260 ms
+ * ease (SAMSUNG_PARITY_SPEC §1 V14).
+ */
+internal const val VIDEO_SEEKER_ANIM_MS = AtlasMotion.FILMSTRIP_TAP_MS
+internal val VideoSeekerEasing = AtlasMotion.FilmstripTapEase
+private const val SEEKER_LOG = "AtlasVideoSeeker"
 /** One retriever at a time across all viewer videos (open, decode, close never overlap). */
 private val frameStripWorker = Dispatchers.IO.limitedParallelism(1)
 
 /**
- * VIDEO-V2 (#961): the current video's filmstrip slot, expanded into one
+ * VIDEO-V2 (#961), rev 4: the current video's filmstrip slot grown in place
+ * into Samsung's seeker (`FilmStripVideoViewHolder.expandFrameView`): one
  * rounded run of frame tiles that slides under a fixed playhead at the strip
- * centre. Neighbour items ride along on both sides; tapping one selects it.
+ * centre, with the neighbouring strip items right beside it, sliding with it,
+ * exactly where the strip draws them. [expand] is 0 for the resting slot (this
+ * layer then looks like the strip under it, tile for tile) and 1 for the open
+ * seeker; opening and folding animate it, so the slot widens and the
+ * neighbours move aside rather than the strip being swapped.
+ *
  * Drag (and fling) seeks the video; the main view shows the real decoded frame.
+ * A tap outside the run (a neighbour, the empty strip, or the photo area via
+ * [ViewerVideoScrubBridge.foldSeeker]) and Back fold the seeker; a neighbour tap
+ * also moves to that item once the fold has run.
  */
 @Composable
 internal fun ViewerVideoFrameStrip(
     items: List<MediaRecord>,
     currentIndex: Int,
     bridge: ViewerVideoScrubBridge,
+    expand: Animatable<Float, AnimationVector1D>,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    thumbnailPixels: Int = 144
+    thumbnailPixels: Int = 144,
+    foldable: Boolean = true,
+    /** #580: in the landscape seek bar's place, opened by holding that bar. */
+    inBar: Boolean = false
 ) {
     val media = items[currentIndex]
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -202,19 +313,63 @@ internal fun ViewerVideoFrameStrip(
     var dragging by remember(media.uri) { mutableStateOf(false) }
     var lastTile by remember(media.uri) { mutableStateOf(-1) }
     val latestBridge by rememberUpdatedState(bridge)
+    val latestSelect by rememberUpdatedState(onSelect)
+    val open = if (inBar) bridge.framesOpen else !foldable || bridge.seekerOpen
+    val latestRunWidth by rememberUpdatedState(runWidthPx)
+    val latestDuration by rememberUpdatedState(duration)
+    val latestCount by rememberUpdatedState(count)
+    val latestOpen by rememberUpdatedState(open)
+
+    DisposableEffect(bridge) {
+        bridge.seekerOnScreen = true
+        onDispose { bridge.seekerOnScreen = false }
+    }
+    // Open on landing and on a press of the slot; fold on a tap outside or Back.
+    LaunchedEffect(media.uri, open) {
+        expand.animateTo(if (open) 1f else 0f,
+            AtlasMotion.rigid(VIDEO_SEEKER_ANIM_MS, VideoSeekerEasing))
+    }
+    androidx.activity.compose.BackHandler(enabled = foldable && open) { bridge.foldSeeker() }
+    fun foldThenSelect(index: Int) {
+        if (!foldable) { latestSelect(index); return }
+        latestBridge.pendingNeighbour = index
+        latestBridge.foldSeeker()
+    }
+    val pendingNeighbour = bridge.pendingNeighbour
+    LaunchedEffect(media.uri, pendingNeighbour) {
+        val target = pendingNeighbour ?: return@LaunchedEffect
+        // Let the fold run (the neighbours slide back to strip spacing), then
+        // move. The pending neighbour keeps this layer composed until then.
+        expand.animateTo(0f, AtlasMotion.rigid(
+            (VIDEO_SEEKER_ANIM_MS * expand.value).roundToInt().coerceAtLeast(1),
+            VideoSeekerEasing))
+        latestBridge.pendingNeighbour = null
+        latestSelect(target)
+    }
 
     // Follow playback while not touched: poll the player on main at display-ish
-    // cadence only while playing; paused video does no work.
+    // cadence only while playing; paused video does no work. While playing,
+    // the strip leads the picture by 200 ms, as Samsung's does.
     LaunchedEffect(media.uri, runWidthPx, duration) {
         if (duration <= 0L || runWidthPx <= 0f) return@LaunchedEffect
         offset.snapTo(VideoScrubMath.offsetForTime(latestBridge.livePositionMs(), runWidthPx, duration))
         while (true) {
-            if (!dragging && !latestBridge.scrubbing) {
-                val pos = latestBridge.livePositionMs()
+            // A scrub on the landscape seek bar moves the strip too (#142).
+            if (!dragging) {
+                val pos = if (latestBridge.scrubbing) latestBridge.positionMs else latestBridge.livePositionMs()
                 latestBridge.positionMs = pos
-                offset.snapTo(VideoScrubMath.offsetForTime(pos, runWidthPx, duration))
+                val shown = VideoScrubMath.stripLeadTime(pos, duration,
+                    latestBridge.playing && !latestBridge.scrubbing, VIDEO_STRIP_PLAY_LEAD_MS)
+                offset.snapTo(VideoScrubMath.offsetForTime(shown, runWidthPx, duration))
             }
-            delay(if (latestBridge.playing) 32L else 180L)
+            delay(if (latestBridge.playing || latestBridge.scrubbing) 32L else 180L)
+        }
+    }
+
+    // #580: the finger that opened the strip by holding still moves through it, frame by frame.
+    LaunchedEffect(media.uri, runWidthPx, duration) {
+        snapshotFlow { if (latestBridge.scrubbing && !dragging) latestBridge.positionMs else -1L }.collect { at ->
+            if (at >= 0L && duration > 0L) offset.snapTo(VideoScrubMath.offsetForTime(at, runWidthPx, duration))
         }
     }
 
@@ -272,100 +427,176 @@ internal fun ViewerVideoFrameStrip(
                 true
             }
         }
-        .pointerInput(media.uri, runWidthPx, duration) {
-            if (runWidthPx <= 0f || duration <= 0L) return@pointerInput
+        // Keyed on the video only. Emulator run 48457464454: with the run
+        // width, duration and open state as keys the detector restarted in
+        // the middle of a drag (a key changed after begin), which dropped the
+        // drag without onDragCancel and left the player in scrubbing mode at
+        // the start. Live values are read through state instead, and a
+        // detector that stops mid-drag ends the scrub where the run is.
+        .pointerInput(media.uri) {
             val tracker = VelocityTracker()
+            fun usable() = latestRunWidth > 0f && latestDuration > 0L && latestOpen
             fun seekAt(px: Float) {
-                val ms = VideoScrubMath.timeForOffset(px, runWidthPx, duration)
+                val ms = VideoScrubMath.timeForOffset(px, latestRunWidth, latestDuration)
                 latestBridge.scrubTo(ms)
-                val tile = VideoScrubMath.tileUnderPlayhead(px, runWidthPx, count)
+                val tile = VideoScrubMath.tileUnderPlayhead(px, latestRunWidth, latestCount)
                 if (lastTile >= 0 && tile != lastTile) {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
                 lastTile = tile
             }
-            detectHorizontalDragGestures(
-                onDragStart = {
-                    tracker.resetTracking()
-                    dragging = true
-                    lastTile = VideoScrubMath.tileUnderPlayhead(offset.value, runWidthPx, count)
-                    scope.launch { offset.stop() }
-                    latestBridge.begin()
-                },
-                onDragEnd = {
-                    val velocity = -tracker.calculateVelocity().x
-                    scope.launch {
-                        offset.updateBounds(0f, runWidthPx)
-                        if (kotlin.math.abs(velocity) > 300f) {
-                            offset.animateDecay(velocity, exponentialDecay(frictionMultiplier = 1.2f)) {
-                                seekAt(value)
-                            }
+            fun finish(reason: String) {
+                val ms = VideoScrubMath.timeForOffset(offset.value, latestRunWidth, latestDuration)
+                android.util.Log.i(SEEKER_LOG, "drag $reason at ${offset.value} px = $ms ms")
+                dragging = false
+                latestBridge.end(ms)
+            }
+            try {
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        if (!usable()) {
+                            android.util.Log.i(SEEKER_LOG, "drag refused: run $latestRunWidth px, " +
+                                "duration $latestDuration ms, open $latestOpen")
+                            return@detectHorizontalDragGestures
                         }
-                        val ms = VideoScrubMath.timeForOffset(offset.value, runWidthPx, duration)
-                        dragging = false
-                        latestBridge.end(ms)
-                    }
-                },
-                onDragCancel = {
-                    val ms = VideoScrubMath.timeForOffset(offset.value, runWidthPx, duration)
-                    dragging = false
-                    latestBridge.end(ms)
+                        tracker.resetTracking()
+                        dragging = true
+                        lastTile = VideoScrubMath.tileUnderPlayhead(offset.value, latestRunWidth, latestCount)
+                        android.util.Log.i(SEEKER_LOG, "drag start at ${offset.value} px, run " +
+                            "$latestRunWidth px, duration $latestDuration ms")
+                        scope.launch { offset.stop(); expand.snapTo(1f) }
+                        latestBridge.begin()
+                    },
+                    onDragEnd = {
+                        if (!dragging) return@detectHorizontalDragGestures
+                        val velocity = -tracker.calculateVelocity().x
+                        scope.launch {
+                            offset.updateBounds(0f, latestRunWidth)
+                            if (kotlin.math.abs(velocity) > 300f) {
+                                offset.animateDecay(velocity, exponentialDecay(frictionMultiplier = 1.2f)) {
+                                    seekAt(value)
+                                }
+                            }
+                            finish("end")
+                        }
+                    },
+                    onDragCancel = { if (dragging) finish("cancel") }
+                ) { change, dx ->
+                    if (!dragging) return@detectHorizontalDragGestures
+                    tracker.addPosition(change.uptimeMillis, change.position)
+                    change.consume()
+                    val next = VideoScrubMath.clampOffset(offset.value - dx, latestRunWidth)
+                    scope.launch { offset.snapTo(next) }
+                    seekAt(next)
                 }
-            ) { change, dx ->
-                tracker.addPosition(change.uptimeMillis, change.position)
-                change.consume()
-                val next = VideoScrubMath.clampOffset(offset.value - dx, runWidthPx)
-                scope.launch { offset.snapTo(next) }
-                seekAt(next)
+            } finally {
+                if (dragging && latestBridge.scrubbing) finish("detector stopped")
+            }
+        }
+        // A tap on the strip outside the run (not on a neighbour, whose click
+        // consumes it) folds the seeker back into its slot. Nothing here is
+        // consumed, so the drag above still sees every event (detectTapGestures
+        // would consume the down and starve it).
+        .pointerInput(media.uri, runWidthPx, foldable) {
+            if (!foldable) return@pointerInput
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                android.util.Log.i(SEEKER_LOG, "down at ${down.position} consumed=${down.isConsumed}")
+                val up = waitForUpOrCancellation()
+                if (up == null) {
+                    android.util.Log.i(SEEKER_LOG, "gesture left tap range (moved, consumed or out of bounds)")
+                    return@awaitEachGesture
+                }
+                if ((up.position - down.position).getDistance() > viewConfiguration.touchSlop)
+                    return@awaitEachGesture
+                val centre = size.width / 2f
+                val left = VideoScrubMath.seekerRunLeft(centre, tileWidthPx, offset.value, expand.value)
+                val width = VideoScrubMath.seekerRunWidth(tileWidthPx, runWidthPx, expand.value)
+                if (up.position.x < left || up.position.x > left + width) latestBridge.foldSeeker()
             }
         }
     ) {
         val centrePx = constraints.maxWidth / 2f
         val itemPx = with(density) { VIDEO_STRIP_ITEM_WIDTH.toPx() }
-        val gapPx = with(density) { VIDEO_STRIP_GAP.toPx() }
-        // The expanded run: frame tiles side by side, one rounded object.
-        Row(Modifier
-            .offset { IntOffset((centrePx - offset.value).roundToInt(), 0) }
+        val gapPx = itemPx - tileWidthPx
+        val liftPx = if (inBar) 0f else with(density) { VIDEO_SEEKER_LIFT.toPx() }
+        val neighboursEachSide = VideoScrubMath.neighboursToDraw(constraints.maxWidth.toFloat(), itemPx)
+        fun runLeft() = VideoScrubMath.seekerRunLeft(centrePx, tileWidthPx, offset.value, expand.value)
+        fun runWidth() = VideoScrubMath.seekerRunWidth(tileWidthPx, runWidthPx, expand.value)
+        fun lift() = -(liftPx * expand.value).roundToInt()
+        // The slot grown into the seeker: one rounded object whose width and
+        // place come from the layout phase only (no recomposition per frame).
+        Box(Modifier
             .align(Alignment.BottomStart)
-            .padding(bottom = 4.dp)
-            .width(VIDEO_STRIP_TILE_WIDTH * count)
-            .height(VIDEO_STRIP_TILE_HEIGHT)
+            .offset { IntOffset(runLeft().roundToInt(), lift()) }
+            .layout { measurable, room ->
+                val w = runWidth().roundToInt().coerceAtLeast(1)
+                val h = VIDEO_STRIP_TILE_HEIGHT.roundToPx()
+                val placeable = measurable.measure(Constraints.fixed(w, h))
+                // Never wider than its place (#580): Compose centres what is, and then the
+                // frame under the line belonged to another moment on a long video.
+                layout(w.coerceAtMost(room.maxWidth), h) { placeable.place(0, 0) }
+            }
+            .viewerRingKeyline(VIDEO_STRIP_RADIUS)
             .clip(RoundedCornerShape(VIDEO_STRIP_RADIUS))
             .background(AtlasTokens.Colors.Viewer.FilmstripTrack)
             .border(AtlasTokens.Sphere.Halo, AtlasTokens.Colors.Viewer.FilmstripRing,
                 RoundedCornerShape(VIDEO_STRIP_RADIUS))
             .testTag("atlas-video-frame-run")
         ) {
-            for (i in 0 until count) {
-                val frame = frames.getOrNull(i)
-                Box(Modifier.width(VIDEO_STRIP_TILE_WIDTH).fillMaxHeight()
-                    .testTag("atlas-video-frame-tile-$i")) {
-                    // Until its own frame lands a tile shows the video's strip
-                    // thumbnail, but only from memory: three more decodes of the
-                    // same file would compete with the player for a decoder.
-                    if (frame != null) Image(frame, contentDescription = null,
-                        modifier = Modifier.fillMaxSize().testTag("atlas-video-frame-image-$i"),
-                        contentScale = ContentScale.Crop)
-                    else StripCachedPreview(media, Modifier.fillMaxSize(), thumbnailPixels,
-                        decodeIfMissing = false)
+            // The frames stay at full size and the growing slot reveals them
+            // around the playhead, so the frame under it never moves while
+            // the seeker opens or folds.
+            Row(Modifier
+                .layout { measurable, constraints ->
+                    val placeable = measurable.measure(
+                        Constraints.fixed(runWidthPx.roundToInt().coerceAtLeast(1), constraints.maxHeight))
+                    layout(constraints.maxWidth, constraints.maxHeight) {
+                        val shift = (centrePx - offset.value) - runLeft()
+                        placeable.place(shift.roundToInt(), 0)
+                    }
+                }
+                .graphicsLayer { alpha = expand.value }
+            ) {
+                for (i in 0 until count) {
+                    val frame = frames.getOrNull(i)
+                    Box(Modifier.width(VIDEO_STRIP_TILE_WIDTH).fillMaxHeight()
+                        .testTag("atlas-video-frame-tile-$i")) {
+                        // Until its own frame lands a tile shows the video's strip
+                        // thumbnail, but only from memory: three more decodes of the
+                        // same file would compete with the player for a decoder.
+                        if (frame != null) Image(frame, contentDescription = null,
+                            modifier = Modifier.fillMaxSize().testTag("atlas-video-frame-image-$i"),
+                            contentScale = ContentScale.Crop)
+                        else StripCachedPreview(media, Modifier.fillMaxSize(), thumbnailPixels,
+                            decodeIfMissing = false)
+                    }
                 }
             }
+            // The resting slot's own look (thumbnail and play mark) fades as it widens.
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - expand.value }) {
+                StripCachedPreview(media, Modifier.fillMaxSize(), thumbnailPixels,
+                    decodeIfMissing = false)
+                androidx.compose.material3.Icon(
+                    androidx.compose.material.icons.Icons.Filled.PlayArrow, null,
+                    Modifier.align(Alignment.Center).size(14.dp), tint = Color.White)
+            }
         }
-        // Neighbours ride along with the run, at the normal strip spacing.
-        for (k in 1..NEIGHBOURS_EACH_SIDE) {
+        // Neighbours keep strip spacing on both sides of the slot and slide
+        // with it, as they do beside Samsung's widened item.
+        for (k in 1..neighboursEachSide) {
             for (side in intArrayOf(-1, 1)) {
                 val index = currentIndex + side * k
                 if (index !in items.indices) continue
                 val neighbour = items[index]
                 Box(Modifier
-                    .offset {
-                        val runLeft = centrePx - offset.value
-                        val x = if (side < 0) runLeft - gapPx - k * itemPx + (itemPx - tileWidthPx) / 2f
-                            else runLeft + runWidthPx + gapPx + (k - 1) * itemPx + (itemPx - tileWidthPx) / 2f
-                        IntOffset(x.roundToInt(), 0)
-                    }
                     .align(Alignment.BottomStart)
-                    .padding(bottom = 4.dp)
+                    .offset {
+                        val left = runLeft()
+                        val x = if (side < 0) left - k * itemPx
+                            else left + runWidth() + gapPx + (k - 1) * itemPx
+                        IntOffset(x.roundToInt(), lift())
+                    }
                     .size(VIDEO_STRIP_TILE_WIDTH, VIDEO_STRIP_TILE_HEIGHT)
                     .clip(RoundedCornerShape(VIDEO_STRIP_RADIUS))
                     .background(AtlasTokens.Colors.Viewer.FilmstripTrack)
@@ -373,7 +604,7 @@ internal fun ViewerVideoFrameStrip(
                     // under this layer, so these touch twins stay silent.
                     .testTag("atlas-video-strip-neighbour-$index")
                     .clearAndSetSemantics {}
-                    .clickable(role = Role.Button) { onSelect(index) }
+                    .clickable(role = Role.Button) { foldThenSelect(index) }
                 ) {
                     StripCachedPreview(neighbour, Modifier.fillMaxSize(), thumbnailPixels,
                         decodeIfMissing = true)
@@ -383,17 +614,12 @@ internal fun ViewerVideoFrameStrip(
                 }
             }
         }
-        // Fixed playhead: white line through the run with the lapis sphere above.
-        Box(Modifier.align(Alignment.TopCenter)
-            .padding(top = 2.dp)
-            .size(AtlasTokens.Sphere.Filmstrip)
-            .clip(CircleShape)
-            .background(AtlasTokens.Colors.Viewer.FilmstripSphere)
-            .testTag("atlas-video-playhead-sphere"))
+        // Fixed playhead: a white line that appears as the slot opens (no
+        // sphere: Lukas 2026-12-10 keeps the outline as the only mark).
         Box(Modifier.align(Alignment.BottomCenter)
-            .padding(bottom = 0.dp)
+            .graphicsLayer { alpha = expand.value }
             .width(VIDEO_PLAYHEAD_WIDTH)
-            .height(VIDEO_STRIP_TILE_HEIGHT + 8.dp)
+            .height(VIDEO_STRIP_TILE_HEIGHT + if (inBar) 4.dp else 8.dp)
             .clip(RoundedCornerShape(1.dp))
             .background(Color.White)
             .testTag("atlas-video-playhead"))
@@ -503,10 +729,9 @@ private val VIDEO_ROW_TARGET = 48.dp
 private val VIDEO_PILL_RADIUS = 22.dp
 
 /**
- * VIDEO-V2/V3 (#961): the video row when the filmstrip is the scrubber. Save
- * frame sits on the left (Samsung's place, left above the play control); the
- * compact play pill "▶ 0:08 / 0:22" sits in the centre. White on the viewer
- * scrim; no bars, labels or markers beyond these.
+ * VIDEO-V2 (#961): the video row when the filmstrip is the scrubber: the compact
+ * play pill "▶ 0:08 / 0:22" alone, white on the viewer scrim. Save frame is one
+ * of the named actions (#142).
  */
 @Composable
 internal fun ViewerVideoCompactRow(
@@ -515,45 +740,41 @@ internal fun ViewerVideoCompactRow(
     durationMs: Long,
     enabled: Boolean,
     onTogglePlay: () -> Unit,
-    onSaveFrame: (() -> Unit)?
+    modifier: Modifier = Modifier.fillMaxWidth()
 ) {
-    Box(Modifier.fillMaxWidth().height(VIDEO_ROW_TARGET).testTag("atlas-video-controls")) {
-        if (onSaveFrame != null) androidx.compose.material3.IconButton(
-            onClick = onSaveFrame,
-            enabled = enabled,
-            modifier = Modifier.align(Alignment.CenterStart)
-                .size(VIDEO_ROW_TARGET)
-                .clip(CircleShape)
-                .background(AtlasTokens.Colors.Viewer.Scrim)
-                .testTag("atlas-video-save-frame")
-        ) {
-            androidx.compose.material3.Icon(
-                androidx.compose.material.icons.Icons.Outlined.AddPhotoAlternate,
-                "Save frame as photo", tint = Color.White)
-        }
+    // In a narrow band play/pause stays a full 48 dp target and the timecode gives way.
+    BoxWithConstraints(modifier.height(VIDEO_ROW_TARGET).testTag("atlas-video-controls")) {
+        val showTimecode = maxWidth >= 156.dp
         Row(Modifier.align(Alignment.Center)
             .height(VIDEO_ROW_TARGET)
             .clip(RoundedCornerShape(VIDEO_PILL_RADIUS))
             .background(AtlasTokens.Colors.Viewer.Scrim)
-            .padding(end = 16.dp)
+            .then(if (showTimecode) Modifier.padding(end = 16.dp) else Modifier)
+            // The position stays readable (TalkBack, tests) where the band is too narrow for the timecode.
+            .semantics { stateDescription = "${viewerVideoTimecode(positionMs)} of ${viewerVideoTimecode(durationMs)}" }
             .testTag("atlas-video-play-pill"),
             verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.material3.IconButton(
-                onClick = onTogglePlay,
-                enabled = enabled,
-                modifier = Modifier.size(VIDEO_ROW_TARGET).testTag("atlas-video-play-pause")
-            ) {
-                androidx.compose.material3.Icon(
-                    if (playing) androidx.compose.material.icons.Icons.Filled.Pause
-                    else androidx.compose.material.icons.Icons.Filled.PlayArrow,
-                    if (playing) "Pause video" else "Play video", tint = Color.White)
-            }
-            androidx.compose.material3.Text(
+            ViewerPlayPause(playing, enabled, onTogglePlay)
+            if (showTimecode) androidx.compose.material3.Text(
                 "${viewerVideoTimecode(positionMs)} / ${viewerVideoTimecode(durationMs)}",
                 color = Color.White,
                 fontSize = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp),
                 modifier = Modifier.testTag("atlas-video-time"))
         }
+    }
+}
+
+@Composable
+internal fun ViewerPlayPause(playing: Boolean, enabled: Boolean, onTogglePlay: () -> Unit) {
+    androidx.compose.material3.IconButton(
+        onClick = onTogglePlay,
+        enabled = enabled,
+        modifier = Modifier.size(VIDEO_ROW_TARGET).testTag("atlas-video-play-pause")
+    ) {
+        androidx.compose.material3.Icon(
+            if (playing) androidx.compose.material.icons.Icons.Filled.Pause
+            else androidx.compose.material.icons.Icons.Filled.PlayArrow,
+            if (playing) "Pause video" else "Play video", tint = Color.White)
     }
 }
 

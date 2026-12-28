@@ -1,0 +1,13 @@
+# FIND-6 (#804): a search in Stories, the blank Search tab and Back (StoriesSearchJourneyTest).
+stories-804-typing-light-100
+stories-804-found-light-100
+stories-804-library-light-100
+stories-804-back-light-100
+stories-804-typing-dark-200
+stories-804-found-dark-200
+stories-804-library-dark-200
+stories-804-back-dark-200
+stories-804-typing-landscape
+stories-804-found-landscape
+stories-804-library-landscape
+stories-804-back-landscape

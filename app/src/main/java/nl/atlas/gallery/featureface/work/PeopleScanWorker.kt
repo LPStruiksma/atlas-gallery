@@ -124,6 +124,7 @@ suspend fun runPeopleScanBatch(
         null
     } ?: return null
     try {
+        PeopleWorkStage.now = PeopleWorkStage.FACES
         if (!safeToStep(session, thermalAllowed(), isStopped(), manualForeground)) {
             // Refused at its start (thermal, power, pause, stale scope): the
             // host decides whether a delayed retry keeps the run alive.
@@ -158,6 +159,7 @@ suspend fun runPeopleScanBatch(
         // The step checks the guard before any work and reports a hold, so a
         // run whose faces are done still comes back for its visual queue.
         val visualStageStartMs = SystemClock.elapsedRealtime()
+        PeopleWorkStage.now = PeopleWorkStage.VISUAL
         val visual: VisualScanResult? = session.visualStage?.run(guard)
         jobContext.ensureActive()
         if (visual != null) PerformanceSession.recordThroughput(
@@ -167,6 +169,7 @@ suspend fun runPeopleScanBatch(
         // Maintenance starts only after the normal face queue drains. Foreground
         // Scan now can run unplugged; legacy-quality backfill must never do so.
         if (!manualForeground && scan.stop == nl.atlas.gallery.featureface.FaceBatchStop.NO_PENDING) {
+            PeopleWorkStage.now = PeopleWorkStage.BACKFILL
             session.qualityBackfill?.run(guard)?.let(session::afterQualityBackfill)
         }
         jobContext.ensureActive()
@@ -184,8 +187,22 @@ suspend fun runPeopleScanBatch(
     } catch (_: java.io.IOException) {
         return null // provider disappeared; no stale retry
     } finally {
+        PeopleWorkStage.now = PeopleWorkStage.IDLE
         session.close()
     }
+}
+
+/**
+ * SPEED-TEST-4 (#2156): which stage of the shared People batch runs in this
+ * process right now, so a timed speed test step can say whether face finding
+ * or the visual index competed with it. Fixed words only.
+ */
+internal object PeopleWorkStage {
+    const val IDLE = "idle"
+    const val FACES = "faces"
+    const val VISUAL = "visual"
+    const val BACKFILL = "quality backfill"
+    @Volatile var now: String = IDLE
 }
 
 /**

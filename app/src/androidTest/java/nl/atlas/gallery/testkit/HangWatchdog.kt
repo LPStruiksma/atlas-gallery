@@ -67,7 +67,7 @@ class HangWatchdogRule(private val limitMs: Long = 120_000L) : TestRule {
 }
 
 /** Logs every live thread's full stack (test thread and main first) and the main queue. */
-private fun dumpAll(reason: String, testThread: Thread) {
+internal fun dumpAll(reason: String, testThread: Thread) {
     val stacks = Thread.getAllStackTraces()
     val main = Looper.getMainLooper().thread
     val ordered = listOf(testThread, main) +

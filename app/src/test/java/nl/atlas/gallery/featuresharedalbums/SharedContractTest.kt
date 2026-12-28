@@ -313,4 +313,32 @@ class SharedContractTest {
         session.beginRead(album)
         assertFalse(session.admitRecovered(next, recovered, album, "current"))
     }
+
+    @Test fun contributionRecoveryRequiresFreshScopeAndClearsPriorAuthority() {
+        val session = SharedSession()
+        session.switchAccount(alice)
+        session.publish(session.beginRead(album)!!, snapshot())
+        val original = session.command(album, Kind.CONTRIBUTE, "op", "10", Payload(listOf("one")))!!
+        val late = session.reserveTerminal(original, "manifest")!!
+        val authority = Authority(alice, album, "10", Role.OWNER, false, true, authorizedPayload = original.payload)
+        assertEquals(Decision.ALLOW, session.authorize(original, authority, mapOf("one" to true)))
+        session.invalidate(album, Availability.OFFLINE)
+        assertNull(session.rebindContribution(original, "manifest"))
+        session.publish(session.beginRead(album)!!, snapshot(revision = "11"))
+        assertNull(session.reserveTerminal(original, "manifest"))
+        assertNull(session.rebindContribution(original.copy(expectedRevision = "11"), "manifest"))
+        assertNull(session.rebindContribution(original, "different"))
+        val rebound = session.rebindContribution(original, "manifest")!!
+        assertEquals("10", rebound.expectedRevision)
+        assertFalse(session.admitOutcome(rebound))
+        val fresh = session.reserveTerminal(rebound, "manifest")!!
+        assertFalse(session.admitAuthorized(late, CommandOutcome(original, CommandStatus.SUCCEEDED, "11")))
+        val outcome = CommandOutcome(rebound, CommandStatus.SUCCEEDED, "11")
+        assertFalse(session.admitAuthorized(fresh, outcome))
+        assertTrue(session.admitRecovered(fresh, outcome, album, "11"))
+        assertFalse(session.admitRecovered(fresh, outcome, album, "11"))
+        assertFalse(session.admitOutcome(rebound))
+        session.switchAccount(bob)
+        assertNull(session.rebindContribution(original, "manifest"))
+    }
 }

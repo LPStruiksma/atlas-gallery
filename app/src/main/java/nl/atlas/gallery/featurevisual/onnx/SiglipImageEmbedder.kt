@@ -56,7 +56,7 @@ class SiglipModelIntegrityFailure(message: String) : IOException(message)
 
 /**
  * Joins the model's asset parts into one file under [dir], verifying the whole-file SHA-256
- * on every open. Fail closed: on any mismatch the file is deleted and
+ * on every open (unless the caller opts into reusing this process's verification). Fail closed: on any mismatch the file is deleted and
  * [SiglipModelIntegrityFailure] is thrown, so a bad file never reaches the runtime.
  * Pure `java.io`, so it runs in JVM tests with injected part streams.
  */
@@ -73,10 +73,23 @@ object SiglipModelFile {
         sha256: String = SiglipModel.SHA256,
         sizeBytes: Long = SiglipModel.SIZE_BYTES,
         fileName: String = SiglipModel.FILE_NAME,
+        /**
+         * PERF-SEARCH-1 (#2155): skip the whole-file re-hash when this process already
+         * verified this exact file (same path, size and modification time) against
+         * [sha256]. Off by default; the scene text tower opts in because it opens the
+         * 290 MB model once per warm window, not once per process.
+         */
+        reuseVerifiedInProcess: Boolean = false,
     ): File = synchronized(lock) {
         val target = File(dir, fileName)
         if (target.isFile) {
-            if (target.length() == sizeBytes && sha256Hex(target) == sha256) return target
+            val identity = Verified(target.absolutePath, target.length(), target.lastModified(), sha256)
+            if (reuseVerifiedInProcess && identity in verified && target.length() == sizeBytes) return target
+            if (target.length() == sizeBytes && sha256Hex(target) == sha256) {
+                verified += identity
+                return target
+            }
+            verified.removeAll { it.path == identity.path }
             target.delete()
         }
         if (!dir.isDirectory && !dir.mkdirs()) throw IOException("Cannot create model directory $dir")
@@ -107,6 +120,8 @@ object SiglipModelFile {
                 throw SiglipModelIntegrityFailure("Bundled image embedder does not match its SHA-256 pin")
             }
             if (!tmp.renameTo(target)) throw IOException("Cannot move model file into place at $target")
+            verified.removeAll { it.path == target.absolutePath }
+            verified += Verified(target.absolutePath, target.length(), target.lastModified(), sha256)
             return target
         } catch (error: Throwable) {
             tmp.delete()
@@ -117,10 +132,21 @@ object SiglipModelFile {
 
     /** Removes [dir] and the joined model in it, under the same lock as [materialize]. */
     fun delete(dir: File): Boolean = synchronized(lock) {
+        val prefix = dir.absolutePath + File.separator
+        verified.removeAll { it.path.startsWith(prefix) }
         dir.deleteRecursively() || !dir.exists()
     }
 
+    /** One file this process hashed and found equal to its pin; guarded by [lock]. */
+    private data class Verified(val path: String, val length: Long, val modified: Long, val sha256: String)
+    private val verified = HashSet<Verified>()
+
+    /** Number of whole-file hashes [materialize] ran in this process (tests and diagnostics). */
+    @Volatile var hashesRun: Int = 0
+        private set
+
     fun sha256Hex(file: File): String {
+        hashesRun++
         val digest = MessageDigest.getInstance("SHA-256")
         FileInputStream(file).use { input ->
             val buffer = ByteArray(1 shl 16)

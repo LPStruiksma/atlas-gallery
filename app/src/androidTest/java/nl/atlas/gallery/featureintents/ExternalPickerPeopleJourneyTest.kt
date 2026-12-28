@@ -111,8 +111,9 @@ class ExternalPickerPeopleJourneyTest(private val dark: Boolean) {
         compose.awaitThat("the people list again") { compose.exists(hasTestTag(ExternalPickerPeopleTags.row("ada"))) }
 
         compose.tap(hasTestTag(ExternalPickerTags.DONE))
-        assertEquals(Activity.RESULT_OK, scenario.result.resultCode)
-        assertSameItem(media.second, scenario.result.resultData!!.data)
+        val result = compose.awaitAnswer(scenario)
+        assertEquals(Activity.RESULT_OK, result.resultCode)
+        assertSameItem(media.second, result.resultData!!.data)
     }
 
     @Test fun noPeopleYetExplainsWhereTheyComeFrom() {
@@ -123,6 +124,6 @@ class ExternalPickerPeopleJourneyTest(private val dark: Boolean) {
         compose.awaitThat("the no-people state") { compose.exists(hasTestTag(ExternalPickerPeopleTags.EMPTY)) }
         compose.capture("picker-1477-people-empty-$theme")
         compose.tap(hasTestTag(ExternalPickerTags.CANCEL))
-        assertEquals(Activity.RESULT_CANCELED, scenario.result.resultCode)
+        assertEquals(Activity.RESULT_CANCELED, compose.awaitAnswer(scenario).resultCode)
     }
 }

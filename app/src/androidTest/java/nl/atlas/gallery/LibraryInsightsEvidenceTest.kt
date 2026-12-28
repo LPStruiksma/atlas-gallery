@@ -157,7 +157,12 @@ class LibraryInsightsEvidenceTest {
         show()
         compose.onNodeWithTag("atlas-insights-all-folders").performClick()
         compose.onNodeWithTag("atlas-insights-list").performScrollToNode(row("Café Ünï"))
+        // EDITORIAL-0 (#2027): the taller Editorial header leaves the list room to scroll
+        // the last folder to the top, so "All folders" stays in the list, just above it.
+        compose.onNodeWithTag("atlas-insights-list")
+            .performScrollToNode(hasTestTag("atlas-insights-all-folders"))
         compose.onNodeWithTag("atlas-insights-all-folders").assertIsDisplayed()
+        compose.onNode(row("Café Ünï")).assertExists()
         both("all-folders", scroll = {
             compose.onNodeWithTag("atlas-insights-list").performScrollToNode(row("Café Ünï"))
         })

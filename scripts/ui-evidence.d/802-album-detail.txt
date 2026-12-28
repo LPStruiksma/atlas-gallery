@@ -1,0 +1,7 @@
+# BRAND-V16 (#802): album detail count and Lapis app dialogs (BrandV16*EvidenceTest).
+brand-v16-802-dialog-light-font100-csv-replace
+brand-v16-802-dialog-dark-font100-csv-replace
+brand-v16-802-dialog-light-font200-csv-replace
+brand-v16-802-dialog-dark-font200-csv-replace
+brand-v16-802-album-detail-light-font200
+brand-v16-802-album-detail-dark-font200

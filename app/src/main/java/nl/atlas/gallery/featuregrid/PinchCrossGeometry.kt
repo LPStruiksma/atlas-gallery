@@ -9,6 +9,7 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.sqrt
 
 /*
  * FLOW-1 (#711): the pure maths of the two-layer grid pinch, JVM-tested in
@@ -149,11 +150,15 @@ internal data class LayerPose(val scale: Float, val translationX: Float, val tra
     }
 }
 
-/** The pose that draws [from] exactly onto [to] (square cells: width ratio is the scale). */
+/**
+ * The pose that draws [from] onto [to]. Equal shapes (two square levels, two
+ * real-shape day stops) land on it exactly. A real shape and its square crop
+ * (#1912) share the centre and the area, so neither jumps out of the other.
+ */
 internal fun poseOnto(from: Rect, to: Rect): LayerPose {
-    if (from.width <= 0f || !from.width.isFinite() || !to.width.isFinite()) return LayerPose.Identity
-    val scale = to.width / from.width
-    return LayerPose(scale, to.left - scale * from.left, to.top - scale * from.top)
+    val scale = sqrt((to.width / from.width) * (to.height / from.height))
+    if (from.width <= 0f || from.height <= 0f || !scale.isFinite()) return LayerPose.Identity
+    return LayerPose(scale, to.center.x - scale * from.center.x, to.center.y - scale * from.center.y)
 }
 
 internal fun lerpRect(a: Rect, b: Rect, t: Float): Rect = Rect(
@@ -170,15 +175,16 @@ internal fun scaleRectAbout(rect: Rect, pivot: Offset, factor: Float): Rect = Re
 /**
  * The visual position of a pinch, in density-level units: 0 = 3 columns,
  * 1 = 4, 2 = 7, 3 = 12 month, 4 = 28 year; values below 0 are the zoom past
- * 3 columns toward original-proportion rows (that destination is FLOW-2).
+ * 3 columns toward original-proportion rows. Where those rows are a level of
+ * the same ladder (#1912: Pictures and albums), it starts at [minLevel] -1.
  */
 internal data class CrossFrame(val lower: Int, val upper: Int, val fraction: Float, val beyondLarge: Float)
 
-internal fun crossFrame(position: Float, maxLevel: Int): CrossFrame {
+internal fun crossFrame(position: Float, maxLevel: Int, minLevel: Int = 0): CrossFrame {
     val v = if (position.isFinite()) position else 0f
-    if (v <= 0f) return CrossFrame(0, 0, 0f, if (v < 0f) -v else 0f)
+    if (v <= minLevel) return CrossFrame(minLevel, minLevel, 0f, minLevel - v)
     val clamped = min(v, maxLevel.toFloat())
-    val lower = floor(clamped).toInt().coerceIn(0, maxLevel)
+    val lower = floor(clamped).toInt().coerceIn(minLevel, maxLevel)
     val upper = min(lower + 1, maxLevel)
     val fraction = if (upper == lower) 0f else clamped - lower
     return CrossFrame(lower, upper, fraction, 0f)
@@ -189,13 +195,13 @@ internal const val CROSS_STOP_ZOOM = 1.5f
 
 /**
  * The anchor rectangle at [frame]: between its rest rectangles in the lower
- * and upper levels, and past 3 columns, the 3-column one enlarged about the
+ * and upper levels, and past the largest level, that one enlarged about the
  * finger focus (so the pinch keeps responding until it hands over to
  * original-proportion rows).
  */
 internal fun crossAnchorAt(frame: CrossFrame, restRect: (level: Int) -> Rect, focus: Offset): Rect {
     if (frame.beyondLarge > 0f) {
-        return scaleRectAbout(restRect(0), focus, CROSS_STOP_ZOOM.pow(frame.beyondLarge))
+        return scaleRectAbout(restRect(frame.lower), focus, CROSS_STOP_ZOOM.pow(frame.beyondLarge))
     }
     if (frame.lower == frame.upper) return restRect(frame.lower)
     return lerpRect(restRect(frame.lower), restRect(frame.upper), frame.fraction)

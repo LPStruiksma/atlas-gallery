@@ -3,20 +3,27 @@ package nl.atlas.gallery
 import android.Manifest
 import android.app.PendingIntent
 import android.content.ContentValues
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Parcel
 import android.os.Process
 import android.provider.MediaStore
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.featureorganization.BatchSelectionAction
+import nl.atlas.gallery.featureorganization.BatchShareLimit
 import nl.atlas.gallery.featureorganization.BatchTransferGate
 import nl.atlas.gallery.featureorganization.GalleryBatchSelection
+import nl.atlas.gallery.featureorganization.MAX_BATCH_SHARE_BYTES
+import nl.atlas.gallery.featureorganization.batchShareBytes
+import nl.atlas.gallery.featureorganization.batchShareIntent
+import nl.atlas.gallery.featureorganization.batchShareLimit
 import nl.atlas.gallery.featureorganization.gateBatchTransfer
 import nl.atlas.gallery.featureorganization.planBatchSelection
 import org.junit.Assert.assertEquals
@@ -56,10 +63,36 @@ class LargeSelectionCapabilityProbeTest {
             val plan = planBatchSelection(state, actions)
             val transfer = gateBatchTransfer(selection, false, true, true)
             record("policy n=$n enabled=${plan.actions} presented=${plan.presentedActions} transfer=$transfer")
-            assertEquals(n <= 200, BatchSelectionAction.TRASH in plan.actions)
-            assertEquals(n <= 500, BatchSelectionAction.SHARE in plan.actions)
-            assertEquals(if (n <= 500) BatchTransferGate.PROCEED else BatchTransferGate.TOO_MANY, transfer)
+            // #1196: only Share keeps a limit; the others go in as many rounds as they need.
+            assertEquals(if (n <= 500) actions else actions - BatchSelectionAction.SHARE, plan.actions.toSet())
+            assertEquals(BatchTransferGate.PROCEED, transfer)
             assertTrue(plan.presentedActions.containsAll(actions))
+        }
+    }
+
+    /**
+     * The largest share Atlas offers, as the message Android really carries: the
+     * share sheet with the items twice in it. Measured on this image, not
+     * estimated; the direct share of LIMIT-1A failed above about 515 KB. No share
+     * is sent, so this proves the size only, not a share sheet or a receiving app.
+     */
+    @Test fun theLargestShareFitsTheMeasuredMessageSize() {
+        val largest = Long.MAX_VALUE.toString() // as long as a MediaStore id can get
+        for (n in listOf(1, 100, 500)) {
+            val uris = (0 until n).map {
+                "${MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)}/$largest" }
+            val chooser = Intent.createChooser(batchShareIntent(uris, anyVideo = false, anyPhoto = true), null)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val parcel = Parcel.obtain()
+            val bytes = try {
+                parcel.writeParcelable(chooser, 0)
+                parcel.dataSize()
+            } finally { parcel.recycle() }
+            record("share n=$n chooserParcelBytes=$bytes estimate=${batchShareBytes(uris)}")
+            assertEquals(BatchShareLimit.NONE, batchShareLimit(uris))
+            assertTrue("the estimate ${batchShareBytes(uris)} is below the real $bytes at n=$n",
+                n == 1 || batchShareBytes(uris) >= bytes)
+            assertTrue("$n items take $bytes bytes", bytes <= MAX_BATCH_SHARE_BYTES)
         }
     }
 

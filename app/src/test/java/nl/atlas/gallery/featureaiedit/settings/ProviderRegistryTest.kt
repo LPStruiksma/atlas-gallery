@@ -14,13 +14,19 @@ class ProviderRegistryTest {
         ProviderRuntime.AtlasJobRunner
     })
 
-    @Test fun mainOffersBothHostedServicesThenCustom() {
+    @Test fun mainOffersBothHostedServicesThenAdvancedPresets() {
         val offered = ProviderRegistry.DEFAULT.offeredPresets()
-        assertEquals(listOf(ProviderKind.GEMINI, ProviderKind.FAL, ProviderKind.ATLAS_PROTOCOL), offered.map { it.kind })
-        assertEquals(listOf(false, false, true), offered.map { it.advanced })
+        assertEquals(
+            listOf(ProviderKind.GEMINI, ProviderKind.FAL, ProviderKind.RUNPOD, ProviderKind.ATLAS_PROTOCOL),
+            offered.map { it.kind }
+        )
+        assertEquals(listOf(false, false, true, true), offered.map { it.advanced })
         assertTrue(ProviderRegistry.DEFAULT.runtimeFor(ProviderProfile("g", "Google Gemini",
             ProviderRegistry.GEMINI_PRESET.baseUrl!!, ProviderAuthType.CUSTOM_HEADER, "x-goog-api-key",
             ProviderKind.GEMINI)) is ProviderRuntime.Adapter)
+        assertTrue(ProviderRegistry.DEFAULT.runtimeFor(ProviderProfile("r", "Your own GPU (RunPod)",
+            "https://api.runpod.ai/v2/ep_test/", ProviderAuthType.BEARER, "Authorization",
+            ProviderKind.RUNPOD)) is ProviderRuntime.Adapter)
         assertFalse(ProviderRegistry.DEFAULT.supports(null))
     }
 
@@ -40,10 +46,28 @@ class ProviderRegistryTest {
             ProviderRegistry.FAL_RUNTIME.create(fal.copy(modelId = "fal-ai/flux-pro/kontext"), inputs).id)
     }
 
-    @Test fun presetOrderIsGeminiFalThenCustomUnderAdvanced() {
-        assertEquals(listOf("Google Gemini", "fal.ai", "Custom server"),
+    @Test fun savedFalModelThatCannotBeResolvedIsNeverSwappedForAnotherBillableOne() {
+        val dir = java.nio.file.Files.createTempDirectory("reg-fal").toFile()
+        val offline = nl.atlas.gallery.featureaiedit.provider.hosted.fal.FalExchange { _, _, _ ->
+            nl.atlas.gallery.featureaiedit.network.EditHttpResult.Failed(
+                nl.atlas.gallery.featureaiedit.network.FailureCode.NETWORK, true)
+        }
+        val inputs = HostedInputs({ null }, { _, _ -> null }, dir,
+            falCatalog = nl.atlas.gallery.featureaiedit.provider.hosted.fal.FalCatalog(dir.resolve("c"), offline))
+        val fal = ProviderProfile("f", "fal.ai", ProviderRegistry.FAL_PRESET.baseUrl!!,
+            ProviderAuthType.KEY_SCHEME, "Authorization", ProviderKind.FAL, modelId = "acme/not-cached")
+        val provider = ProviderRegistry.FAL_RUNTIME.create(fal, inputs)
+        assertEquals("fal:acme/not-cached", provider.id)
+        assertTrue(provider.displayName.contains("unavailable"))
+        // The editor must be able to plan a request, so submit() reports the specific reason.
+        org.junit.Assert.assertNotNull(nl.atlas.gallery.featureaiedit.engine.OutputPlanner.plan(4000, 3000, provider.capabilities()))
+        dir.deleteRecursively()
+    }
+
+    @Test fun presetOrderIsGeminiFalThenRunPodAndCustomUnderAdvanced() {
+        assertEquals(listOf("Google Gemini", "fal.ai", "Your own GPU (RunPod)", "Custom server"),
             everything.offeredPresets().map { it.title })
-        assertEquals(listOf(false, false, true), everything.offeredPresets().map { it.advanced })
+        assertEquals(listOf(false, false, true, true), everything.offeredPresets().map { it.advanced })
     }
 
     @Test fun presetProfilesValidateExactlyAsCustomOnes() {
@@ -56,6 +80,11 @@ class ProviderRegistryTest {
             assertFalse(ProviderSettingsStore.valid(profile.copy(baseUrl = preset.baseUrl + "?k=1")))
             assertFalse(ProviderSettingsStore.valid(profile.copy(baseUrl = preset.baseUrl!!.trimEnd('/'))))
         }
+        val runpod = ProviderProfile("rp", "Your own GPU (RunPod)", "https://api.runpod.ai/v2/ep_123/",
+            ProviderAuthType.BEARER, "Authorization", ProviderKind.RUNPOD, "qwen-image-edit-2511")
+        assertTrue(ProviderSettingsStore.valid(runpod))
+        assertFalse(ProviderSettingsStore.valid(runpod.copy(baseUrl = "https://evil.example/v2/ep_123/")))
+        assertFalse(ProviderSettingsStore.valid(runpod.copy(authType = ProviderAuthType.NONE)))
         val custom = ProviderProfile("c", "Home", "https://editor.example/v1/", ProviderAuthType.BEARER)
         assertTrue(ProviderSettingsStore.valid(custom))
         assertFalse(ProviderSettingsStore.valid(custom.copy(baseUrl = "https://user@editor.example/v1/")))
@@ -84,6 +113,13 @@ class ProviderRegistryTest {
         // A fal profile stored with any other scheme fails closed instead of sending Bearer.
         for (other in listOf(ProviderAuthType.BEARER, ProviderAuthType.CUSTOM_HEADER, ProviderAuthType.NONE)) {
             assertNull(fal.copy(authType = other).authentication("k"))
+        }
+        val rp = ProviderProfile("r", ProviderRegistry.RUNPOD_PRESET.title, "https://api.runpod.ai/v2/ep_1/",
+            ProviderAuthType.BEARER, "Authorization", ProviderKind.RUNPOD)
+        assertEquals(EditHttpAuth.Bearer("k"), rp.authentication("k"))
+        assertNull(rp.authentication(null))
+        for (other in listOf(ProviderAuthType.NONE, ProviderAuthType.CUSTOM_HEADER, ProviderAuthType.KEY_SCHEME)) {
+            assertNull(rp.copy(authType = other).authentication("k"))
         }
         val none = ProviderProfile("n", "Open", "https://editor.example/v1/", ProviderAuthType.NONE)
         assertEquals(EditHttpAuth.None, none.authentication(null))

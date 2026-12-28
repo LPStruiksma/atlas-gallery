@@ -5,12 +5,15 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// #191 (parent #183): INTERNET exists only for explicitly user-initiated AI Edit.
+// #191 (parent #183): INTERNET exists for explicitly user-initiated AI Edit and, since
+// USAGE-2 (#2160), for the owner's opt-in daily usage upload to one private repository.
 // Background intelligence (scanner, People, visual index, search) stays on-device,
-// so no Kotlin source outside featureaiedit/ may reach the network.
+// so no Kotlin source outside those two packages may reach the network.
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const SRC = join(root, 'app/src/main/java');
 const ALLOWED_DIR = 'nl/atlas/gallery/featureaiedit/';
+const UPLOAD_DIR = 'nl/atlas/gallery/usageupload/';
+const UPLOAD_URL = 'https://api.github.com/repos/LPStruiksma/atlas-usage/contents/usage/';
 const SAFE_JAVA_NET = new Set(['URI', 'URLEncoder', 'URLDecoder', 'URISyntaxException']);
 
 // Any java.net use other than the pure string/URI helpers, including wildcard
@@ -49,7 +52,7 @@ export function offenders(srcRoot) {
   const out = [];
   for (const file of kotlinFiles(srcRoot)) {
     const rel = relative(srcRoot, file).split('\\').join('/');
-    if (rel.startsWith(ALLOWED_DIR)) continue;
+    if (rel.startsWith(ALLOWED_DIR) || rel.startsWith(UPLOAD_DIR)) continue;
     const hits = networkViolations(readFileSync(file, 'utf8'));
     if (hits.length) out.push(`${rel}: ${hits.join(', ')}`);
   }
@@ -62,8 +65,28 @@ test('manifest declares INTERNET with the AI Edit scope comment and no cleartext
   assert.match(manifest, /usesCleartextTraffic="false"/);
 });
 
-test('only featureaiedit/ sources may use the network', () => {
-  assert.deepEqual(offenders(SRC), [], `network use outside ${ALLOWED_DIR}`);
+test('only featureaiedit/ and usageupload/ sources may use the network', () => {
+  assert.deepEqual(offenders(SRC), [], `network use outside ${ALLOWED_DIR} and ${UPLOAD_DIR}`);
+});
+
+/** Every address literal in the usage upload package, and every place that opens one. */
+export function uploadScope(files) {
+  const code = files.map((text) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1'));
+  return {
+    addresses: code.flatMap((t) => [...t.matchAll(/"([a-z][a-z0-9+.-]*:\/\/[^"$]*)/gi)].map((m) => m[1])),
+    opened: code.flatMap((t) => [...t.matchAll(/(?<!\w)(?:URL|URI|URI\.create)\(([^)]*)\)/g)].map((m) => m[1])),
+  };
+}
+
+test('the usage upload talks only to the private usage folder, over one checked address', () => {
+  const files = kotlinFiles(join(SRC, UPLOAD_DIR)).map((f) => readFileSync(f, 'utf8'));
+  const { addresses, opened } = uploadScope(files);
+  // content://media is what the privacy filter looks for, not an address it opens.
+  assert.deepEqual(addresses.filter((a) => !a.startsWith('content://media')), [UPLOAD_URL]);
+  assert.deepEqual(opened, ['"$CONTENTS$day/$name"']);
+  assert.ok(files.some((t) => t.includes('instanceFollowRedirects = false')), 'a redirect could carry the key elsewhere');
+  const extra = uploadScope(['val a = URL("https://example.invalid/x")']);
+  assert.deepEqual(extra, { addresses: ['https://example.invalid/x'], opened: ['"https://example.invalid/x"'] });
 });
 
 test('the fence catches known bypasses outside featureaiedit/ and allows them inside', () => {

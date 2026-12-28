@@ -112,17 +112,19 @@ class AiEditUiEvidenceTest {
             insets.getInsets(WindowInsetsCompat.Type.ime()).bottom else 0
         val bounds = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInWindow
         val safeBottom = decor.height - maxOf(bars?.bottom ?: 0, imeBottom)
-        // Capture geometry at assertion time, not after ActivityScenario teardown (#1542).
+        // Capture both TRY_AGAIN and slab geometry before either can fail (#1542).
+        // A later failure hit the slab assertion, after the action tag had passed.
         // The assertion and 2 px tolerance below remain unchanged.
-        if (tag == "atlas-ai-edit-action-TRY_AGAIN") {
-            val slab = compose.onNodeWithTag("atlas-ai-edit-slab")
-                .fetchSemanticsNode().boundsInWindow
+        if (tag == "atlas-ai-edit-action-TRY_AGAIN" || tag == "atlas-ai-edit-slab") {
+            val slab = if (tag == "atlas-ai-edit-slab") bounds else
+                compose.onNodeWithTag("atlas-ai-edit-slab")
+                    .fetchSemanticsNode().boundsInWindow
             val screen = compose.onNodeWithTag("atlas-ai-edit-screen")
                 .fetchSemanticsNode().boundsInWindow
             val location = IntArray(2)
             decor.getLocationOnScreen(location)
             Log.i("ATLAS_AIE_INSETS",
-                "case=$evidenceCase action=$bounds slab=$slab screen=$screen " +
+                "case=$evidenceCase checkedTag=$tag bounds=$bounds slab=$slab screen=$screen " +
                     "decor=${decor.width}x${decor.height} decorAt=${location.contentToString()} " +
                     "systemBars=$bars cutout=${insets?.getInsets(WindowInsetsCompat.Type.displayCutout())} " +
                     "ime=${insets?.getInsets(WindowInsetsCompat.Type.ime())} " +
