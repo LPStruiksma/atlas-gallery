@@ -567,7 +567,7 @@ if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !=
       echo "::group::STRESS $stress_target run $stress_run logcat"
       timeout 30 adb logcat -d -v time -s ATLAS_TESTKIT:V ATLAS_PERF602:V ATLAS_PINCH:V ATLAS_GROUP_IME:V ATLAS_EDIT2:V \
         ATLAS_TOUCH1:V ATLAS_WINDOWS:V AtlasSystemWindows:V AtlasUiWait:E ImeTracker:I ATLAS_HANG:V ATLAS_SCALE:V ATLAS_FACE:V \
-        | tee "ui-evidence/perf-4d-logcat-shard${SHARD_INDEX}-run${stress_run}.txt" || true
+        | tee "ui-evidence/perf-4e-logcat-shard${SHARD_INDEX}-run${stress_run}.txt" || true
       echo "::endgroup::"
     done
   done < scripts/ci-opt-in/stress-classes

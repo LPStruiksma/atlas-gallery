@@ -1,2 +1,2 @@
-# PERF-4D #125 throwaway measurement head; never a PR
-1 nl.atlas.gallery.benchmark.FaceScanThroughputBenchmarkTest#measureSFaceThreadBudget
+# PERF-4E #125 throwaway measurement head; never a PR
+1 nl.atlas.gallery.benchmark.FaceScanThroughputBenchmarkTest#measureSFaceWorkerSpinning
