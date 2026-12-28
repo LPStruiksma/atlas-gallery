@@ -353,28 +353,22 @@ internal class FrameBudgetJourneys(
             }
             PEOPLE_TAB -> {
                 val category = collectionsCategory(act, "people") { awaitQuiet(rec, SETTLE_MS, 5_000L) }
-                var openMs = 0.0
-                val stats = measure(rec) {
-                    val t0 = SystemClock.elapsedRealtimeNanos()
-                    tap(node(category.tag) ?: category)
-                    awaitNode(TAG_PEOPLE_HOME, SETTLE_TIMEOUT_MS) ?: throw Skip("People did not open (no $TAG_PEOPLE_HOME)")
-                    openMs = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
+                measure(rec) {
+                    addNote(openPeople(tapCategory = { tap(node(category.tag) ?: category) }))
                 }
-                journeyNote = "People shown after ${String.format(java.util.Locale.US, "%.0f", openMs)} ms"
-                stats
             }
             PERSON_PAGE -> {
                 val category = collectionsCategory(act, "people") { awaitQuiet(rec, SETTLE_MS, 5_000L) }
-                tap(category)
-                awaitNode(TAG_PEOPLE_HOME, SETTLE_TIMEOUT_MS) ?: throw Skip("People did not open (no $TAG_PEOPLE_HOME)")
+                val opened = openPeople(tapCategory = { tap(category) })
+                addNote(opened)
                 awaitQuiet(rec, SETTLE_MS, 5_000L)
                 // The first person tile on screen, in People's own order.
                 val person = nodes().filter { it.tag == TAG_PERSON_TILE && it.bounds.width > 0f && it.bounds.height > 0f }
                     .minWithOrNull(compareBy<Node>({ it.bounds.top }, { it.bounds.left }))
-                    ?: throw Skip("no named people on the People page")
+                    ?: throw Skip("no named people on the People page; $opened")
                 tap(person)
-                awaitNode(TAG_PERSON_PAGE, SETTLE_TIMEOUT_MS) ?: throw Skip("person page did not open")
-                val grid = awaitNode(GRID_TAGS, 5_000L) ?: throw Skip("person page shows no photo grid")
+                awaitNode(TAG_PERSON_PAGE, SETTLE_TIMEOUT_MS) ?: throw Skip("person page did not open; $opened")
+                val grid = awaitNode(GRID_TAGS, 5_000L) ?: throw Skip("person page shows no photo grid; $opened")
                 measure(rec) {
                     repeat(2) {
                         swipe(grid, from = .8f, to = .2f, vertical = true, durationMs = 120L)
@@ -410,6 +404,27 @@ internal class FrameBudgetJourneys(
             }
             else -> throw Skip("unknown journey $id")
         }
+
+    /** Time from the category tap through restoration. Only the home tag means content is ready. */
+    internal suspend fun openPeople(
+        tapCategory: suspend () -> Unit,
+        tags: () -> List<String> = { nodes().map { it.tag } },
+        clockMs: () -> Long = { SystemClock.elapsedRealtime() },
+        sleep: suspend (Long) -> Unit = { delay(it) }
+    ): String {
+        val start = clockMs()
+        tapCategory()
+        while (true) {
+            val shown = tags()
+            val elapsed = clockMs() - start
+            if (TAG_PEOPLE_HOME in shown) return "People shown after $elapsed ms"
+            if (elapsed >= PEOPLE_HOME_TIMEOUT_MS) {
+                throw Skip("People did not open (no $TAG_PEOPLE_HOME) after $elapsed ms " +
+                    "(restoring=${TAG_PEOPLE_RESTORING in shown})")
+            }
+            sleep(minOf(POLL_MS, PEOPLE_HOME_TIMEOUT_MS - elapsed))
+        }
+    }
 
     private fun need(have: Int, needs: Int) {
         if (have < needs) throw Skip("too few photos ($have, needs $needs)")
@@ -973,6 +988,7 @@ internal class FrameBudgetJourneys(
 
         private const val SETTLE_MS = 400L
         private const val SETTLE_TIMEOUT_MS = 10_000L
+        private const val PEOPLE_HOME_TIMEOUT_MS = 30_000L
         private const val CLOSE_TIMEOUT_MS = 3_000L
         private const val HIDE_DETAILS_TAPS = 3
         private const val TO_TOP_TRIES = 6
@@ -1005,6 +1021,7 @@ internal class FrameBudgetJourneys(
         private const val TAG_COLLECTIONS_LIST = "atlas-collections-list"
         private val COLLECTIONS_LISTS = setOf(TAG_COLLECTIONS_LIST, "atlas-collections-landing")
         private const val TAG_PEOPLE_HOME = "atlas-people-home"
+        private const val TAG_PEOPLE_RESTORING = "atlas-people-restoring"
         private const val TAG_PERSON_TILE = "atlas-native-person-album"
         private const val TAG_PERSON_PAGE = "atlas-person-page"
         private const val TAG_STORIES_GRID = "atlas-stories-grid"
