@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'none'">
+<title>Atlas · Interaction lab</title>
+<link rel="stylesheet" href="lab.css">
+<header>
+  <div class="signature"><svg viewBox="0 0 108 108" aria-hidden="true"><circle cx="54" cy="40" r="15" fill="white"/><path d="M30 84L54 60L78 84" stroke="white" fill="none" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg> Atlas <span>Interaction lab</span></div>
+  <a href="#review">Test notes ↓</a>
+</header>
+<main>
+  <section id="stage" aria-label="Interactive gallery specimen">
+    <div id="device">
+      <div id="phone"></div>
+      <img alt="Local comparison layer" id="compare" hidden>
+    </div>
+    <div class="caption"><span id="dimensions"></span> <span>Editorial C</span></div>
+  </section>
+  <section id="review">
+    <div class="topline">Gallery behaviour <span id="step"></span></div>
+    <h1 id="heading"></h1>
+    <p id="prompt"></p>
+    <nav><button id="prev" aria-label="Previous test">←</button><select id="routes" aria-label="Choose a test"></select><button id="next" aria-label="Next test">→</button></nav>
+    <div id="contract"></div>
+    <div class="bar"><button id="restart">Replay setup</button><button id="theme" aria-pressed="false">Dark</button><button id="scale" aria-pressed="false">200% text</button><button id="reduce" aria-pressed="false">Cut motion</button></div>
+    <div class="block">
+      <h2>Live state</h2>
+      <output id="metrics"></output>
+      <p class="fine" id="source"></p>
+    </div>
+    <details id="layer"><summary>Compare a capture</summary>
+      <p>Choose a synthetic phone screenshot with matching aspect ratio. Adjust the blend to check alignment. The file stays in this tab, outside the report.</p>
+      <div class="bar"><button id="reference" aria-pressed="false">360 × 780 frame</button></div>
+      <input id="upload" type="file" accept="image/png,image/webp,image/jpeg">
+      <div class="bar"><label>Blend <input id="opacity" type="range" min="0" max="100" value="50"></label><button id="clear">Remove</button></div><output id="ratio"></output>
+    </details>
+    <details open><summary>Record a check <span id="total"></span></summary>
+      <div class="bar" id="rating"><button>Untested</button><button>Matches</button><button>Differs</button></div>
+      <textarea id="notes" placeholder="Build, device, what changed…" aria-label="Observation"></textarea>
+      <button id="download">Save review JSON ↓</button>
+    </details>
+    <p class="fine">Synthetic library · browser reference only. Ratings describe your comparison. Nothing is sent or saved until you download. Reloading clears all notes. Native media writes, system bars, haptics, decoding and Android frame timing require separate proof.</p>
+    <a href="#stage">Back to gallery ↑</a>
+  </section>
+</main>
+<script src="lab.js"></script>
+</html>
