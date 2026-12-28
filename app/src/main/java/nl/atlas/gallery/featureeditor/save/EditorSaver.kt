@@ -13,6 +13,7 @@ import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -170,15 +171,7 @@ internal class EditorSaver(
     suspend fun openSource(uri: Uri): OpenedEditorSource = withContext(Dispatchers.IO) {
         mutex.withLock {
             recoverBlocking()
-            val identity = mediaIdentity(uri)
-            val version = sourceRowVersion(uri)
-            val readable = readPlain(uri)
-            val original = readOriginalOrNull(uri)
-            val readableSha = EditorSaveStore.sha256(readable)
-            check(mediaIdentity(uri) == identity && sourceRowVersion(uri) == version &&
-                EditorSaveStore.sha256(readPlain(uri)) == readableSha) {
-                "Media changed while opening editor source"
-            }
+            val (identity, version, readable, original, readableSha) = settledSource(uri)
             val current = original ?: readable
             val record = store.entry(uri.toString())
             check(record == null || record.state == EditorSaveStore.State.COMMITTED) {
@@ -851,6 +844,38 @@ internal class EditorSaver(
         }
     }
 
+    private data class SourceRead(
+        val identity: String, val version: String, val readable: ByteArray, val original: ByteArray?,
+        val readableSha: String,
+    )
+
+    /**
+     * The photo and its MediaStore row, read while neither changed. Android scans a photo once more
+     * just after it was written and stamps its row again, so an open straight after a Save can meet
+     * that. A read that saw a change is thrown away and done again; a photo that keeps changing is
+     * still refused.
+     */
+    private suspend fun settledSource(uri: Uri): SourceRead {
+        repeat(OPEN_READS) { attempt ->
+            if (attempt > 0) delay(OPEN_READ_AGAIN_MILLIS)
+            val identity = mediaIdentity(uri)
+            val version = sourceRowVersion(uri)
+            val readable = readPlain(uri)
+            val original = readOriginalOrNull(uri)
+            val readableSha = EditorSaveStore.sha256(readable)
+            val identityAfter = mediaIdentity(uri)
+            val versionAfter = sourceRowVersion(uri)
+            val shaAfter = EditorSaveStore.sha256(readPlain(uri))
+            if (identityAfter == identity && versionAfter == version && shaAfter == readableSha) {
+                return SourceRead(identity, version, readable, original, readableSha)
+            }
+            Log.w("AtlasEditor", "Photo changed while opening, read ${attempt + 1} of $OPEN_READS: " +
+                "row $version -> $versionAfter, same item ${identityAfter == identity}, " +
+                "same bytes ${shaAfter == readableSha}")
+        }
+        error("Media changed while opening editor source")
+    }
+
     private fun sourceRowVersion(uri: Uri): String {
         val columns = mutableListOf(MediaStore.Images.Media.DATE_MODIFIED, MediaStore.Images.Media.SIZE)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) columns += MediaStore.Images.Media.GENERATION_MODIFIED
@@ -926,6 +951,8 @@ internal class EditorSaver(
     companion object {
         private val mutex = Mutex()
         private const val JPEG_QUALITY = 95
+        private const val OPEN_READS = 5
+        private const val OPEN_READ_AGAIN_MILLIS = 100L
 
         private val excludedTags = setOf(
             ExifInterface.TAG_ORIENTATION, ExifInterface.TAG_IMAGE_WIDTH, ExifInterface.TAG_IMAGE_LENGTH,
