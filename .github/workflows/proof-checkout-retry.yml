@@ -1,0 +1,59 @@
+# Temporary proof for #2459 on a branch that is never merged: the first checkout talks to an
+# address that never answers, so its own time limit has to end it and the retry has to take over.
+name: Proof checkout retry
+on:
+  push:
+    branches: [claude/proof-2459-checkout-retry]
+permissions:
+  contents: read
+jobs:
+  second-try-takes-over:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          ref: ${{ github.sha }}
+          github-server-url: https://192.0.2.1
+          token: not-a-token
+          persist-credentials: false
+      - name: Retry checkout
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 3
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: What the job has now
+        run: |
+          echo "first try: outcome=${{ steps.checkout.outcome }} conclusion=${{ steps.checkout.conclusion }}"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git status --short | head
+          test -f app/build.gradle.kts -o -f app/build.gradle
+  second-try-fails-too:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          ref: ${{ github.sha }}
+          github-server-url: https://192.0.2.1
+          token: not-a-token
+          persist-credentials: false
+      - name: Retry checkout
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        timeout-minutes: 1
+        with:
+          ref: ${{ github.sha }}
+          github-server-url: https://192.0.2.1
+          token: not-a-token
+          persist-credentials: false
+      - name: Must not run
+        run: echo "REACHED"
