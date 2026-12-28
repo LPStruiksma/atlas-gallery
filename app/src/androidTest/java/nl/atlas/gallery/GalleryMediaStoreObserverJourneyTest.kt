@@ -14,6 +14,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Log
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -27,6 +28,12 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import coil3.decode.DataSource
+import java.util.concurrent.ConcurrentLinkedQueue
+import nl.atlas.gallery.featuremedia.ThumbnailPipeline
+import nl.atlas.gallery.featuremedia.gridReadProbe
+import nl.atlas.gallery.testkit.captureWhole
+import nl.atlas.gallery.testkit.testShell
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -141,12 +148,10 @@ class GalleryMediaStoreObserverJourneyTest {
             assertTrue("API35 must notify at least one exact image URI for the delta path",
                 exactNotifications > 0)
             Log.i("ATLAS_PERF10", "event=insert_to_rendered stop=SMALL samples_ms=$samples p50_ms=$medianMs")
-            // #1439: Pictures no longer has a four-column square stop; this anchor journey
-            // needs square tiles, so it runs at the seven-column SMALL stop, where every
-            // delta reopens about 100 visible tiles (#1820) and p50 is 0.7-1.6 s on CI.
-            // The 1 s target is asserted on the default MEDIUM stop by
-            // GalleryMediaStoreObserverDefaultStopJourneyTest; SMALL is recorded only.
+            assertTrue("API35 SMALL insert-to-rendered p50=$medianMs ms, samples=$samples; target <=1000 ms",
+                medianMs <= 1_000L)
             saveUiEvidence("perf10-top-insert.png")
+            checkSmallReads(vm, resolver, disposable)
 
             // Exercise both a genuinely interior viewport and the bottom
             // boundary. The previous 72-image SMALL fixture clamped index 48
@@ -285,6 +290,121 @@ class GalleryMediaStoreObserverJourneyTest {
             }
         }
     }
+
+    private fun visibleTileIds(): List<Long> = compose.onAllNodes(mediaTags, useUnmergedTree = true)
+        .fetchSemanticsNodes(atLeastOneRootRequired = false)
+        .sortedWith(compareBy({ it.boundsInRoot.top }, { it.boundsInRoot.left }))
+        .mapNotNull { it.config[SemanticsProperties.TestTag].removePrefix("atlas-timeline-media-").toLongOrNull() }
+        .distinct()
+
+    // Keep settling and shell I/O out of the five back-to-back latency samples.
+    private fun checkSmallReads(vm: GalleryViewModel, resolver: ContentResolver, disposable: MutableList<Uri>) {
+        val events = ConcurrentLinkedQueue<Pair<String, Long?>>()
+        val stats = ThumbnailPipeline.stats
+        gridReadProbe = { path, id, source ->
+            events.add(path to id)
+            if (source != null) events.add(source.name to id)
+        }
+        try {
+            fun settle() {
+                compose.waitForIdle()
+                var count = events.size
+                var last = SystemClock.uptimeMillis()
+                compose.awaitThat("SMALL tile work quiet for 3 seconds", 60_000L) {
+                    if (events.size != count) {
+                        count = events.size
+                        last = SystemClock.uptimeMillis()
+                    }
+                    SystemClock.uptimeMillis() - last >= 3_000L
+                }
+            }
+            settle()
+            val previous = ContentUris.parseId(disposable.last())
+            // Both phases are measured before the first failure is thrown: one run tells all.
+            val failures = mutableListOf<String>()
+            fun expect(message: String, ok: Boolean) { if (!ok) failures += message }
+            val newRed = 210 // Distinct from the five timed PNGs (red 0 through 4).
+            for (phase in listOf("unchanged", "insert")) {
+                val before = vm.publishedInventory.value
+                val marker = "small_reads_start phase=$phase at=${SystemClock.elapsedRealtimeNanos()}"
+                val disk = stats.diskHits.get()
+                events.clear()
+                val added = if (phase == "insert") {
+                    val uri = insertPerf10Image(resolver, newRed) { Log.i("ATLAS_PERF10", marker) }.first
+                    disposable += uri
+                    ContentUris.parseId(uri)
+                } else {
+                    Log.i("ATLAS_PERF10", marker)
+                    InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.refresh() }
+                    null
+                }
+                compose.awaitThat("SMALL $phase publication mounted", 12_000L) {
+                    val pub = vm.publishedInventory.value
+                    pub.epoch > before.epoch && compose.exists(hasTestTag("atlas-timeline-grid") and
+                        SemanticsMatcher.expectValue(TimelineAnchorPublication, pub.epoch)) &&
+                        (added == null || compose.exists(hasTestTag("atlas-timeline-media-$added")))
+                }
+                settle()
+                val after = vm.publishedInventory.value
+                val counts = events.groupingBy { it.first }.eachCount().withDefault { 0 }
+                // CI prints ATLAS_PERF10 only. Carry the synthetic scan and provider
+                // records into that stream. The marker excludes our PNG write.
+                val log = testShell("logcat -d -v threadtime -s ATLAS_PERF10:I ATLAS_SCAN:I MediaProvider:V")
+                assertTrue("missing logcat marker $marker", marker in log)
+                val uid = Regex("Uid: *${android.os.Process.myUid()}\\b")
+                val lines = log.substringAfter(marker).lineSequence().toList()
+                val opens = lines.filter { "Open with lower FS" in it && uid.containsMatchIn(it) }
+                lines.filter { "ATLAS_SCAN" in it || it in opens }.forEach { Log.i("ATLAS_PERF10", it) }
+                Log.i("ATLAS_PERF10", "event=small_reads phase=$phase epoch=${after.epoch} " +
+                    "incremental=${after.incremental} opens=${opens.size} " +
+                    "prefetch_sharp=${counts.getValue("prefetch_sharp")} prefetch_micro=${counts.getValue("prefetch_micro")} " +
+                    "neighbour_sharp=${counts.getValue("neighbour_sharp")} neighbour_micro=${counts.getValue("neighbour_micro")} " +
+                    "visible=${counts.getValue("visible")} coil_memory=${counts.getValue(DataSource.MEMORY_CACHE.name)} " +
+                    "coil_disk=${counts.getValue(DataSource.DISK.name)} micro_disk=${stats.diskHits.get() - disk}")
+                val warmed = events.filter { (path, _) -> path.startsWith("prefetch_") || path.startsWith("neighbour_") }
+                Log.i("ATLAS_PERF10", "event=small_reads_warmed phase=$phase tiles=$warmed " +
+                    "on_screen=${visibleTileIds()}")
+                if (added == null) {
+                    // A delta appends its new rows and a full scan reads them newest first, so
+                    // the raw lists may differ in order only (mergeGalleryMediaDelta).
+                    val old = before.items.toSet()
+                    val now = after.items.toSet()
+                    expect("refresh changed the inventory: gone=${old - now}, new=${now - old}, " +
+                        "sizes=${before.items.size}/${after.items.size}",
+                        old == now && before.items.size == after.items.size)
+                } else {
+                    // The timed samples accept full-scan fallback. This separate
+                    // measurement specifically needs the one-row delta path.
+                    expect("missing changed=0 delta: ${lines.filter { "ATLAS_SCAN" in it }}",
+                        lines.any { "ATLAS_SCAN" in it && "event=delta_published changed=0 " in it })
+                    expect("the inserted tile did not load", ("visible" to added) in events)
+                    for ((id, red) in listOf(added to newRed, previous to 4)) {
+                        val pixels = compose.onNodeWithTag("atlas-timeline-media-$id").captureWhole().toPixelMap()
+                        val center = pixels[pixels.width / 2, pixels.height / 2]
+                        expect("wrong picture on tile $id: $center", abs(center.red * 255 - red) <= 3 &&
+                            abs(center.green * 255 - 90) <= 3 && abs(center.blue * 255 - 150) <= 3)
+                    }
+                }
+                val reread = events.filter { (path, id) -> path == DataSource.DISK.name && id != added }
+                expect("unchanged sharp tiles read from disk on $phase: $reread", reread.isEmpty())
+                // What is on screen, or was read before, stays in memory. The look-ahead may read a photo
+                // beside the screen once: a row it had not reached, or the small copy of a tile that the
+                // new photo pushed off the screen. The new photo is read for its tile and its small copy.
+                val shown = visibleTileIds().toSet()
+                val idOf = after.items.associate { it.name to it.id }
+                val opened = opens.map { line -> line.substringAfterLast('/').substringBefore(". Uid") }
+                    .groupingBy { idOf[it] ?: it }.eachCount()
+                val beside = warmed.mapNotNull { it.second }.toSet() - shown
+                val wrong = opened.filter { (id, times) -> if (id == added) times > 2 else id !in beside || times > 1 }
+                expect("source opens on $phase that are not the new photo or one look-ahead: $wrong; all $opens; " +
+                    "warmed $warmed; on screen $shown", wrong.isEmpty())
+                if (added != null) expect("the new photo was not read: $opens", added in opened)
+            }
+            assertTrue(failures.joinToString("\n"), failures.isEmpty())
+        } finally {
+            gridReadProbe = null
+        }
+    }
 }
 
 private fun ComposeTestRule.sortNewestTakenFirst() {
@@ -322,7 +442,9 @@ private fun ComposeTestRule.topOfRows(): TopOfRows {
 }
 
 /** A tiny invented PNG. Timing starts AFTER IS_PENDING becomes visible. */
-internal fun insertPerf10Image(resolver: ContentResolver, index: Int): Pair<Uri, Long> {
+internal fun insertPerf10Image(
+    resolver: ContentResolver, index: Int, beforePublish: () -> Unit = {}
+): Pair<Uri, Long> {
     val values = ContentValues().apply {
         put(MediaStore.Images.Media.DISPLAY_NAME,
             "IMG_PERF10_SYNTH_${SystemClock.elapsedRealtimeNanos()}_$index.png")
@@ -343,6 +465,7 @@ internal fun insertPerf10Image(resolver: ContentResolver, index: Int): Pair<Uri,
         } finally {
             bitmap.recycle()
         }
+        beforePublish()
         assertEquals(1, resolver.update(uri, ContentValues().apply {
             put(MediaStore.MediaColumns.IS_PENDING, 0)
         }, null, null))
