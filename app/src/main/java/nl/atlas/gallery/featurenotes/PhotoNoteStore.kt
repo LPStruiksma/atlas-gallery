@@ -16,6 +16,7 @@ import nl.atlas.gallery.featurecollections.MediaCatalogueScope
 import nl.atlas.gallery.featurecollections.MediaFingerprint
 import nl.atlas.gallery.featurecollections.MediaRef
 import nl.atlas.gallery.featurecollections.MediaRefDrift
+import nl.atlas.gallery.featurecollections.MediaRefEvidence
 import nl.atlas.gallery.featurecollections.MediaRefReason
 import nl.atlas.gallery.featurecollections.MediaRefResolution
 import nl.atlas.gallery.featurecollections.MediaRefResolver
@@ -306,7 +307,12 @@ class PhotoNoteStore(
         buildList(candidates.size) {
             for (index in candidates.indices) {
                 val resolution = resolutions[index]
-                if (resolution.isResolved) add(ResolvedPhotoNote.from(candidates[index], resolution))
+                // A catalogue of one cannot establish uniqueness across the library.
+                when (resolution.evidence) {
+                    MediaRefEvidence.ROW, MediaRefEvidence.ROW_CONFIRMED, MediaRefEvidence.FINGERPRINT ->
+                        add(ResolvedPhotoNote.from(candidates[index], resolution))
+                    else -> continue
+                }
             }
         }
     }
@@ -319,11 +325,12 @@ class PhotoNoteStore(
         readNoteByUid(readableDatabase, uid)
     }
 
-    fun notes(): List<StoredPhotoNote> = withRecovery {
-        readableDatabase.rawQuery("SELECT $NOTE_COLUMNS FROM photo_notes n ORDER BY n.id", null).use { c ->
+    fun notes(): List<StoredPhotoNote> = withRecovery { readNotes(readableDatabase) }
+
+    private fun readNotes(db: SQLiteDatabase): List<StoredPhotoNote> =
+        db.rawQuery("SELECT $NOTE_COLUMNS FROM photo_notes n ORDER BY n.id", null).use { c ->
             buildList(c.count) { while (c.moveToNext()) add(storedNote(c)) }
         }
-    }
 
     /** Memories whose photo is currently unknown ([MediaRefState.AMBIGUOUS]), newest changed first. */
     fun unknownNotes(): List<StoredPhotoNote> = withRecovery {
@@ -432,6 +439,7 @@ class PhotoNoteStore(
      * Resolves every stored memory against [catalogue] via [MediaRefResolver],
      * persists state/hint updates via [applyResolutions], and returns the resolved
      * results (including [ResolvedPhotoNote.candidates] for `PHOTO_UNKNOWN`).
+     * Omits memories removed or reassigned while the resolver was running.
      */
     fun resolveAll(
         catalogue: List<MediaRecord>,
@@ -451,12 +459,7 @@ class PhotoNoteStore(
             currentView = currentView,
             lastLive = stored.mapNotNullTo(HashSet()) { n -> n.uid.takeIf { n.state == MediaRefState.LIVE } }
         )
-        applyResolutions(stored, resolutions)
-        val refreshedById = notes().associateBy { it.id }
-        stored.indices.map { index ->
-            val current = refreshedById[stored[index].id] ?: stored[index]
-            ResolvedPhotoNote.from(current, resolutions[index])
-        }
+        applyAndCollectResolutions(stored, resolutions).second
     }
 
     /**
@@ -470,14 +473,26 @@ class PhotoNoteStore(
      * - Two memories that resolve to the same photo are both kept; text is never
      *   dropped or merged away.
      */
-    fun applyResolutions(stored: List<StoredPhotoNote>, resolutions: List<MediaRefResolution>): Int {
+    fun applyResolutions(stored: List<StoredPhotoNote>, resolutions: List<MediaRefResolution>): Int =
+        applyAndCollectResolutions(stored, resolutions).first
+
+    private fun applyAndCollectResolutions(
+        stored: List<StoredPhotoNote>,
+        resolutions: List<MediaRefResolution>
+    ): Pair<Int, List<ResolvedPhotoNote>> {
         require(stored.size == resolutions.size) { "One resolution per stored photo note" }
         return withRecovery {
             transaction { db ->
+                // Check the link under the write lock. Assignment preserves the text timestamps.
+                val currentById = readNotes(db).associateBy { it.id }
+                val results = ArrayList<ResolvedPhotoNote>(stored.size)
                 var changed = 0
                 for (index in stored.indices) {
                     val before = stored[index]
+                    val current = currentById[before.id] ?: continue
+                    if (current.ref != before.ref || current.state != before.state || current.reason != before.reason) continue
                     val resolution = resolutions[index]
+                    var result = current
                     val record = resolution.record
                     if (record == null) {
                         if (before.state != resolution.state || before.reason != resolution.reason ||
@@ -493,8 +508,14 @@ class PhotoNoteStore(
                                 "id=?",
                                 arrayOf(before.id.toString())
                             )
+                            result = current.copy(
+                                ref = current.ref.copy(binding = null),
+                                state = resolution.state,
+                                reason = resolution.reason
+                            )
                             changed++
                         }
+                        results.add(ResolvedPhotoNote.from(result, resolution))
                         continue
                     }
                     val own = resolution.ownWrite
@@ -519,10 +540,12 @@ class PhotoNoteStore(
                                 arrayOf<Any>(before.id, own.sha256Hex)
                             )
                         }
+                        result = current.copy(ref = effective, state = MediaRefState.LIVE, reason = null)
                         changed++
                     }
+                    results.add(ResolvedPhotoNote.from(result, resolution))
                 }
-                changed
+                changed to results
             }
         }
     }
