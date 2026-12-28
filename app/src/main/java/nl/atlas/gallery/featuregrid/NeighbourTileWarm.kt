@@ -12,6 +12,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuremedia.MicroThumbnails
+import nl.atlas.gallery.featuremedia.gridReadProbe
 import nl.atlas.gallery.mediaPreviewRequest
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -158,11 +159,13 @@ private class TileWarm(private val context: Context, private val epoch: Long, pr
         scope.launch {
             gate.withPermit {
                 if (micro) {
+                    gridReadProbe?.invoke("neighbour_micro", media.id, null)
                     val copy = MicroThumbnails.loadFor(media, epoch, pixels, generate = !onlyStored)
                     (if (copy != null) loads else missed).incrementAndGet()
                 } else {
                     val cache = loader.memoryCache
                     if (cache != null && warmCacheHasRoom(cache.size, cache.maxSize)) {
+                        gridReadProbe?.invoke("neighbour_sharp", media.id, null)
                         loader.execute(mediaPreviewRequest(context, media, pixels, epoch))
                         loads.incrementAndGet()
                     } else noRoom.incrementAndGet()
