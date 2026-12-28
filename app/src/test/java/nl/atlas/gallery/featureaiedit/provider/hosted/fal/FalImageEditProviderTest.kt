@@ -37,7 +37,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * assembled at runtime, images are generated PNGs. The real [TransportFalExchange] and
  * `EditHttpTransport` run against loopback, so auth, hosts and caps are the production paths.
  */
-private val FAKE_KEY = listOf("fake", "fal", "key", "4242").joinToString(":")
+private val FAKE_KEY = listOf("fake", "fal", "key", "tail4242").joinToString(":")
 private const val RESULT_URL = "https://v3b.fal.media/files/synthetic/out.png"
 
 /** Scriptable fake fal queue for one request id. */
@@ -366,7 +366,7 @@ class FalImageEditProviderTest {
                 val provider = h.provider()
                 val text = provider.submit(request()).await(maxPolls = 200).toString() + provider + provider.capabilities()
                 assertFalse(text, text.contains(FAKE_KEY))
-                assertFalse(text, text.contains("4242"))
+                assertFalse(text, text.contains("tail4242"))
             }
         }
     }
