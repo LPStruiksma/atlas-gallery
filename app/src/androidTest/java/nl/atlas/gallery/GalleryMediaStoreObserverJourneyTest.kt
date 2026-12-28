@@ -17,7 +17,6 @@ import android.util.Log
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -33,6 +32,7 @@ import coil3.decode.DataSource
 import java.util.concurrent.ConcurrentLinkedQueue
 import nl.atlas.gallery.featuremedia.ThumbnailPipeline
 import nl.atlas.gallery.featuremedia.gridReadProbe
+import nl.atlas.gallery.testkit.captureWhole
 import nl.atlas.gallery.testkit.testShell
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -291,6 +291,12 @@ class GalleryMediaStoreObserverJourneyTest {
         }
     }
 
+    private fun visibleTileIds(): List<Long> = compose.onAllNodes(mediaTags, useUnmergedTree = true)
+        .fetchSemanticsNodes(atLeastOneRootRequired = false)
+        .sortedWith(compareBy({ it.boundsInRoot.top }, { it.boundsInRoot.left }))
+        .mapNotNull { it.config[SemanticsProperties.TestTag].removePrefix("atlas-timeline-media-").toLongOrNull() }
+        .distinct()
+
     // Keep settling and shell I/O out of the five back-to-back latency samples.
     private fun checkSmallReads(vm: GalleryViewModel, resolver: ContentResolver, disposable: MutableList<Uri>) {
         val events = ConcurrentLinkedQueue<Pair<String, Long?>>()
@@ -314,6 +320,9 @@ class GalleryMediaStoreObserverJourneyTest {
             }
             settle()
             val previous = ContentUris.parseId(disposable.last())
+            // Both phases are measured before the first failure is thrown: one run tells all.
+            val failures = mutableListOf<String>()
+            fun expect(message: String, ok: Boolean) { if (!ok) failures += message }
             val newRed = 210 // Distinct from the five timed PNGs (red 0 through 4).
             for (phase in listOf("unchanged", "insert")) {
                 val before = vm.publishedInventory.value
@@ -352,26 +361,37 @@ class GalleryMediaStoreObserverJourneyTest {
                     "neighbour_sharp=${counts.getValue("neighbour_sharp")} neighbour_micro=${counts.getValue("neighbour_micro")} " +
                     "visible=${counts.getValue("visible")} coil_memory=${counts.getValue(DataSource.MEMORY_CACHE.name)} " +
                     "coil_disk=${counts.getValue(DataSource.DISK.name)} micro_disk=${stats.diskHits.get() - disk}")
+                val warmed = events.filter { (path, _) -> path.startsWith("prefetch_") || path.startsWith("neighbour_") }
+                Log.i("ATLAS_PERF10", "event=small_reads_warmed phase=$phase tiles=$warmed " +
+                    "on_screen=${visibleTileIds()}")
                 if (added == null) {
-                    assertTrue("refresh changed the inventory", before.items == after.items)
+                    // A delta appends its new rows and a full scan reads them newest first, so
+                    // the raw lists may differ in order only (mergeGalleryMediaDelta).
+                    val old = before.items.toSet()
+                    val now = after.items.toSet()
+                    expect("refresh changed the inventory: gone=${old - now}, new=${now - old}, " +
+                        "sizes=${before.items.size}/${after.items.size}",
+                        old == now && before.items.size == after.items.size)
                 } else {
                     // The timed samples accept full-scan fallback. This separate
                     // measurement specifically needs the one-row delta path.
-                    assertTrue("missing changed=0 delta: ${lines.filter { "ATLAS_SCAN" in it }}",
+                    expect("missing changed=0 delta: ${lines.filter { "ATLAS_SCAN" in it }}",
                         lines.any { "ATLAS_SCAN" in it && "event=delta_published changed=0 " in it })
-                    assertTrue("the inserted tile did not load", ("visible" to added) in events)
+                    expect("the inserted tile did not load", ("visible" to added) in events)
                     for ((id, red) in listOf(added to newRed, previous to 4)) {
-                        val pixels = compose.onNodeWithTag("atlas-timeline-media-$id").captureToImage().toPixelMap()
+                        val pixels = compose.onNodeWithTag("atlas-timeline-media-$id").captureWhole().toPixelMap()
                         val center = pixels[pixels.width / 2, pixels.height / 2]
-                        assertTrue("wrong picture on tile $id: $center", abs(center.red * 255 - red) <= 3 &&
+                        expect("wrong picture on tile $id: $center", abs(center.red * 255 - red) <= 3 &&
                             abs(center.green * 255 - 90) <= 3 && abs(center.blue * 255 - 150) <= 3)
                     }
                 }
                 val reread = events.filter { (path, id) -> path == DataSource.DISK.name && id != added }
-                assertTrue("unchanged sharp tiles read from disk on $phase: $reread", reread.isEmpty())
-                assertEquals("source opens on $phase: $opens", if (added == null) 0 else 1, opens.size)
-                assertTrue("an unchanged fixture reopened: $opens", opens.none { "IMG_HEADER_FIXTURE_" in it })
+                expect("unchanged sharp tiles read from disk on $phase: $reread", reread.isEmpty())
+                expect("source opens on $phase, expected ${if (added == null) 0 else 1}: $opens; warmed $warmed",
+                    opens.size == if (added == null) 0 else 1)
+                expect("an unchanged fixture reopened on $phase: $opens", opens.none { "IMG_HEADER_FIXTURE_" in it })
             }
+            assertTrue(failures.joinToString("\n"), failures.isEmpty())
         } finally {
             gridReadProbe = null
         }

@@ -205,6 +205,7 @@ Emulator, the real Pictures screen of 24 drawn photos, one photo added (`Library
 |---|---|---:|---|
 | [16d38c5d before #1959](https://github.com/LPStruiksma/atlas-gallery/actions/runs/48460881116) | 1555, 579, 2288, 2153, 611 | 1555 | 97–106 |
 | [1342204d after #1959 and #1641, shard 2](https://github.com/LPStruiksma/atlas-gallery/actions/runs/52049308613/job/160937464096) | 347, 372, 324, 345, 334 | 345 | Provider lines absent from the job log |
+| [de48f01a, shard 2](https://github.com/LPStruiksma/atlas-gallery/actions/runs/52120422705/job/161166005853) | 282, 329, 333, 321, 292 | 321 | Refresh of an unchanged library: 2, both started by the look-ahead (`prefetch_sharp`); all 70 tiles on screen came from memory. The insert was not reached |
 
 The decoded-picture key change in #1959 is described above. The later timing meets the target. It cannot establish the seven-column source count.
 

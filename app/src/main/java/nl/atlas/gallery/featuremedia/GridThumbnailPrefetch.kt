@@ -168,11 +168,9 @@ private suspend fun warmAhead(
             if (packed in settled || jobs.containsKey(packed)) continue
             settled += packed
             val work = workFor(slotOf(packed), sharpOf(packed)) ?: continue
+            gridReadProbe?.invoke(if (sharpOf(packed)) "prefetch_sharp" else "prefetch_micro", mediaAt(slotOf(packed))?.id, null)
             jobs[packed] = launch {
-                try {
-                    gridReadProbe?.invoke(if (sharpOf(packed)) "prefetch_sharp" else "prefetch_micro", null, null)
-                    work()
-                } finally {
+                try { work() } finally {
                     // A cancelled load must not drop the newer one for the same slot.
                     if (jobs[packed] === coroutineContext[Job]) {
                         jobs.remove(packed)
