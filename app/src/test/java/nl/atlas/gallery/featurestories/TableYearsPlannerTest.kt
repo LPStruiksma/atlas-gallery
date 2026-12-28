@@ -54,6 +54,16 @@ class TableYearsPlannerTest {
         assertEquals(MonthDay.of(1, 1), table.titleDate)
     }
 
+    @Test fun oneTurnOfTheYearIsOneYearAndTwoInOneCalendarYearAreTwo() {
+        // Dinner on 31 December and lunch the next day, two turns of the year: not three years.
+        val twice = listOf(photo(2021, 31), photo(2022, 1, 1), photo(2022, 31), photo(2023, 1, 1))
+        assertEquals(0, plan(twice).found)
+        assertEquals(1, plan(twice + photo(2023, 31)).found)
+        // 1 January 2021 and 31 December 2021 stand in one calendar year, but are two times.
+        val table = plan(listOf(photo(2021, 1, 1), photo(2021, 31), photo(2023, 1, 1))).gatherings.single()
+        assertEquals(listOf(2020, 2021, 2022), table.rows.map { it.year })
+    }
+
     @Test fun separatePhotosAcrossMidnightMakeOneEveningButBreakfastIsSeparate() {
         val input = years.flatMap {
             listOf(photo(it, 31, hour = 23, names = trio.take(2)),

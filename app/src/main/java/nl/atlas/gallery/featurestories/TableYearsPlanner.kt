@@ -19,6 +19,7 @@ data class TableCandidate(
 
 data class TablePerson(val key: String, val name: String)
 data class TableShot(val key: String, val face: YearsFace)
+/** [year] is the year in which the gathering began: 1 January 2021 beside 31 December is a row of 2020. */
 data class TableRow(val year: Int, val cells: List<TableShot?>)
 data class TableGathering(val titleDate: MonthDay, val people: List<TablePerson>, val rows: List<TableRow>)
 data class TableYearsPlan(val gatherings: List<TableGathering>, val tooFewYears: Int, val tooFewPeople: Int) {
@@ -49,11 +50,14 @@ object TableYearsPlanner {
         }
     }
 
+    /** An evening in the seven days that are looked at; past 1 January it still belongs to the [year] the days began in. */
+    private data class Turn(val year: Int, val evening: Evening)
+
     fun plan(candidates: List<TableCandidate>, zone: ZoneId, checkpoint: () -> Unit = {}): TableYearsPlan {
         val events = evenings(candidates, zone, checkpoint)
         val dates = events.groupBy { MonthDay.from(it.date) }.toSortedMap()
         val days = dates.keys.toList()
-        val matches = mutableSetOf<List<Evening>>()
+        val matches = mutableSetOf<List<Turn>>()
         var tooFewYears = 0
         var tooFewPeople = 0
 
@@ -66,12 +70,14 @@ object TableYearsPlanner {
             val last = days[end % span]
             val previous = days[(i + span - 1) % span]
             if (previous != last && distance(previous, last) <= 7) continue
-            val window = (i..end).flatMap { dates.getValue(days[it % span]) }
-            if (window.map { it.date.year }.distinct().size < MIN_YEARS) {
+            val window = (i..end).flatMap { at ->
+                dates.getValue(days[at % span]).map { Turn(if (at < span) it.date.year else it.date.year - 1, it) }
+            }
+            if (window.map { it.year }.distinct().size < MIN_YEARS) {
                 tooFewYears++
                 continue
             }
-            val eligible = window.filter { it.people.size >= MIN_PEOPLE }
+            val eligible = window.filter { it.evening.people.size >= MIN_PEOPLE }
             if (!findGroups(eligible, null, MIN_PEOPLE, matches, checkpoint)) tooFewPeople++
         }
 
@@ -80,8 +86,8 @@ object TableYearsPlanner {
         val gatherings = mutableListOf<TableGathering>()
         for (group in matches.sortedByDescending { it.size }) {
             checkpoint()
-            if (group.any { it in used }) continue
-            used.addAll(group)
+            if (group.any { it.evening in used }) continue
+            group.mapTo(used) { it.evening }
             gatherings += table(group)
         }
         return TableYearsPlan(gatherings, tooFewYears, tooFewPeople)
@@ -123,26 +129,26 @@ object TableYearsPlanner {
      * only the first key at this depth, since the remaining keys can still follow it.
      */
     private fun findGroups(
-        events: List<Evening>, after: String?, needed: Int,
-        matches: MutableSet<List<Evening>>, checkpoint: () -> Unit
+        events: List<Turn>, after: String?, needed: Int,
+        matches: MutableSet<List<Turn>>, checkpoint: () -> Unit
     ): Boolean {
         checkpoint()
-        if (events.map { it.date.year }.distinct().size < MIN_YEARS) return false
+        if (events.map { it.year }.distinct().size < MIN_YEARS) return false
         if (needed == 0) {
             // One event per year. Prefer the fullest group, then the earliest event.
-            matches += events.groupBy { it.date.year }.toSortedMap().values.map { year ->
-                year.minWith(compareByDescending<Evening> { it.people.size }.thenBy { it.start })
+            matches += events.groupBy { it.year }.toSortedMap().values.map { year ->
+                year.minWith(compareByDescending<Turn> { it.evening.people.size }.thenBy { it.evening.start })
             }
             return true
         }
-        val attendance = sortedMapOf<String, MutableList<Evening>>()
+        val attendance = sortedMapOf<String, MutableList<Turn>>()
         for (event in events) {
-            for (key in event.people.keys) {
+            for (key in event.evening.people.keys) {
                 if (after == null || key > after) attendance.getOrPut(key) { mutableListOf() }.add(event)
             }
         }
         var found = false
-        val seen = hashSetOf<List<Evening>>()
+        val seen = hashSetOf<List<Turn>>()
         for ((key, own) in attendance) {
             if (own.size >= MIN_YEARS && seen.add(own) &&
                 findGroups(own, key, needed - 1, matches, checkpoint)) found = true
@@ -150,15 +156,16 @@ object TableYearsPlanner {
         return found
     }
 
-    private fun table(group: List<Evening>): TableGathering {
+    private fun table(turns: List<Turn>): TableGathering {
+        val group = turns.map { it.evening }
         val appearances = group.flatMap { it.people.keys }.groupingBy { it }.eachCount()
         val first = mutableMapOf<String, Appearance>()
         for (event in group) for ((key, person) in event.people) first.putIfAbsent(key, person)
         val people = first.map { (key, person) -> TablePerson(key, person.name) }
             .sortedWith(compareByDescending<TablePerson> { appearances.getValue(it.key) }
                 .thenBy { first.getValue(it.key).first }.thenBy { it.name }.thenBy { it.key })
-        val rows = group.map { event ->
-            TableRow(event.date.year, people.map { event.people[it.key]?.best })
+        val rows = turns.map { turn ->
+            TableRow(turn.year, people.map { turn.evening.people[it.key]?.best })
         }
         val dates = group.map { MonthDay.from(it.date) }
         val start = dates.first { day -> dates.all { distance(day, it) <= 7 } }
