@@ -349,10 +349,15 @@ fi  # run_upgrade
 
 # Preserve whatever screenshots exist if any subsequent emulator phase fails.
 evidence_pulled=0
+codec_watch_pid=""
 pull_evidence_on_exit() {
   local status=$?
   local pull_exit=0
   trap - EXIT
+  if [[ -n "${codec_watch_pid:-}" ]]; then
+    kill "$codec_watch_pid" || true
+    wait "$codec_watch_pid" || echo "Codec watcher exit=$?"
+  fi
   if [[ "$evidence_pulled" != "1" ]]; then
     echo "::group::UI evidence pull on exit (status $status)"
     bash scripts/ci_ui_evidence.sh pull-on-exit || pull_exit=$?
@@ -929,6 +934,10 @@ emulator_profile_1635() {
 keyboard_health_440 || exit 1
 # Register baseline on every shard, retaining the #1354 observer on shard 1.
 shard_args+=(-Pandroid.testInstrumentationRunnerArguments.listener="$LISTENER")
+if [[ "$PHASES" == "suite" ]]; then
+  python3 scripts/ci_codec_watch.py "ui-evidence/codec-shard$SHARD_INDEX.txt" &
+  codec_watch_pid=$!
+fi
 emulator_profile_1635
 display_boundary_1354_start
 display_startup_1354 before-set
@@ -941,6 +950,18 @@ gradle :app:connectedDebugAndroidTest "${shard_args[@]}" \
 launcher_anr_report_1110 "after the suite"
 display_boundary_1354_stop
 s24_display_968 reset
+if [[ "$PHASES" == "suite" ]]; then
+  if kill -0 "$codec_watch_pid" 2>/dev/null; then kill "$codec_watch_pid" || true; fi
+  codec_status=0
+  wait "$codec_watch_pid" || codec_status=$?
+  codec_watch_pid=""
+  # Only confirmed starvation skips isolated tests and diagnostic retries.
+  if [[ "$codec_status" == 42 ]]; then
+    if [[ "$connected_status" != 0 ]]; then exit "$connected_status"; fi
+    exit 42
+  fi
+  if [[ "$codec_status" != 0 ]]; then echo "::warning::Codec watcher exited $codec_status"; fi
+fi
 fresh_process_1040() {
   # Runs on the emulator's own display (these tests have no UI or display rule).
   # A second connectedDebugAndroidTest replaces the first run's results, so park
