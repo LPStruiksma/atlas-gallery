@@ -1,0 +1,2584 @@
+{
+  "viewport_px": {
+    "width": 1080,
+    "height": 2340
+  },
+  "viewport_dp": {
+    "width": 360,
+    "height": 780,
+    "density": 3
+  },
+  "insets_dp": {
+    "status_bar": 36,
+    "gesture_nav": 24
+  },
+  "fonts_bundled": {
+    "display": "app/src/main/res/font/funnel_display.ttf",
+    "sans": "app/src/main/res/font/funnel_sans.ttf"
+  },
+  "calendar_bins": {
+    "2025": {
+      "count": 53,
+      "week_16": "14 to 20 April",
+      "week_29": "14 to 20 July",
+      "week_35": "25 to 31 August",
+      "week_43": "20 to 26 October",
+      "total_photos": 4820
+    },
+    "2024": {
+      "count": 53,
+      "week_29": "15 to 21 July",
+      "total_photos": 3914
+    },
+    "2023": {
+      "count": 53,
+      "total_photos": 0
+    }
+  },
+  "frames": {
+    "01-idle": {
+      "theme": "light",
+      "font_scale": 1.0,
+      "fonts_loaded": [
+        {
+          "family": "Funnel Display",
+          "weight": "300 800",
+          "status": "loaded"
+        },
+        {
+          "family": "Funnel Sans",
+          "weight": "300 800",
+          "status": "loaded"
+        }
+      ],
+      "dom_dp": {
+        "nav-slab": {
+          "x": 42,
+          "y": 692,
+          "width": 214,
+          "height": 52,
+          "bottom": 744,
+          "right": 256,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 3
+        },
+        "nav-search": {
+          "x": 266,
+          "y": 692,
+          "width": 52,
+          "height": 52,
+          "bottom": 744,
+          "right": 318,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 3
+        },
+        "idle-thumb": {
+          "x": 304,
+          "y": 385,
+          "width": 46,
+          "height": 46,
+          "bottom": 431,
+          "right": 350,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 12,
+          "font_weight": "600",
+          "approx_lines": 1
+        }
+      },
+      "layout_checks": {
+        "idle-thumb_size_inset": {
+          "w_dp": 46,
+          "h_dp": 46,
+          "bottom_dp": 431,
+          "max_bottom_dp": 756,
+          "pass": true
+        }
+      },
+      "pixel_contrast": {
+        "idle-thumb": {
+          "fg_token": "on_brand",
+          "fg_hex": "#FFFFFF",
+          "min_wcag_ratio": 8.36,
+          "threshold": 4.5,
+          "pass": true
+        }
+      }
+    },
+    "02-open-light": {
+      "theme": "light",
+      "font_scale": 1.0,
+      "fonts_loaded": [
+        {
+          "family": "Funnel Display",
+          "weight": "300 800",
+          "status": "loaded"
+        },
+        {
+          "family": "Funnel Sans",
+          "weight": "300 800",
+          "status": "loaded"
+        }
+      ],
+      "dom_dp": {
+        "ridge-header": {
+          "x": 20,
+          "y": 50,
+          "width": 268,
+          "height": 76.55,
+          "bottom": 126.55,
+          "right": 288,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 4
+        },
+        "ridge-year": {
+          "x": 20,
+          "y": 50,
+          "width": 268,
+          "height": 54.08,
+          "bottom": 104.08,
+          "right": 288,
+          "font_family": "\"Funnel Display\"",
+          "font_size_sp": 52,
+          "font_weight": "700",
+          "approx_lines": 1
+        },
+        "ridge-sub": {
+          "x": 20,
+          "y": 108.08,
+          "width": 268,
+          "height": 18.47,
+          "bottom": 126.55,
+          "right": 288,
+          "font_family": "\"Funnel Sans\"",
+          "font_size_sp": 14,
+          "font_weight": "400",
+          "approx_lines": 1
+        },
+        "peak-16": {
+          "x": 209.61,
+          "y": 276.76,
+          "width": 61,
+          "height": 40.08,
+          "bottom": 316.84,
+          "right": 270.61,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "peak-43": {
+          "x": 208,
+          "y": 552.26,
+          "width": 70,
+          "height": 25.08,
+          "bottom": 577.34,
+          "right": 278,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "active-callout": {
+          "x": 20,
+          "y": 387.41,
+          "width": 205,
+          "height": 76.77,
+          "bottom": 464.18,
+          "right": 225,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "active-sphere": {
+          "x": 235,
+          "y": 402.8,
+          "width": 46,
+          "height": 46,
+          "bottom": 448.8,
+          "right": 281,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 2
+        },
+        "year-switcher": {
+          "x": 114,
+          "y": 694,
+          "width": 226,
+          "height": 48,
+          "bottom": 742,
+          "right": 340,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 3
+        },
+        "year-pill-2023": {
+          "x": 114,
+          "y": 694,
+          "width": 70,
+          "height": 48,
+          "bottom": 742,
+          "right": 184,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 3
+        },
+        "year-pill-2024": {
+          "x": 192,
+          "y": 694,
+          "width": 70,
+          "height": 48,
+          "bottom": 742,
+          "right": 262,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 3
+        },
+        "year-pill-2025": {
+          "x": 270,
+          "y": 694,
+          "width": 70,
+          "height": 48,
+          "bottom": 742,
+          "right": 340,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 3
+        }
+      },
+      "layout_checks": {
+        "ridge-header_below_status": {
+          "y_dp": 50,
+          "min_dp": 36,
+          "pass": true
+        },
+        "year-pill-2023_size_inset": {
+          "w_dp": 70,
+          "h_dp": 48,
+          "bottom_dp": 742,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "year-pill-2024_size_inset": {
+          "w_dp": 70,
+          "h_dp": 48,
+          "bottom_dp": 742,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "year-pill-2025_size_inset": {
+          "w_dp": 70,
+          "h_dp": 48,
+          "bottom_dp": 742,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "callout_clearances_dp": {
+          "to_header": 260.86,
+          "to_year_switcher": 229.82,
+          "to_sphere": 10,
+          "pass": true
+        },
+        "min_peak_center_spacing_dp": {
+          "value": 268.0,
+          "min_dp": 48.0,
+          "pass": true
+        }
+      },
+      "pixel_contrast": {
+        "ridge-year": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 17.84,
+          "threshold": 3.0,
+          "pass": true
+        },
+        "ridge-sub": {
+          "fg_token": "ink2",
+          "fg_hex": "#5A5F7A",
+          "min_wcag_ratio": 6.04,
+          "threshold": 4.5,
+          "pass": true
+        },
+        "peak-16": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 17.81,
+          "threshold": 4.5,
+          "pass": true
+        },
+        "peak-43": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 17.85,
+          "threshold": 4.5,
+          "pass": true
+        },
+        "active-callout": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 18.49,
+          "threshold": 4.5,
+          "pass": true
+        },
+        "year-pill-2025": {
+          "fg_token": "pill_active_fg",
+          "fg_hex": "#FBFBF8",
+          "min_wcag_ratio": 17.84,
+          "threshold": 4.5,
+          "pass": true
+        },
+        "year-pill-2024": {
+          "fg_token": "pill_idle_fg",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 17.84,
+          "threshold": 4.5,
+          "pass": true
+        }
+      }
+    },
+    "03-crowded-peaks": {
+      "theme": "light",
+      "font_scale": 1.0,
+      "fonts_loaded": [
+        {
+          "family": "Funnel Display",
+          "weight": "300 800",
+          "status": "loaded"
+        },
+        {
+          "family": "Funnel Sans",
+          "weight": "300 800",
+          "status": "loaded"
+        }
+      ],
+      "dom_dp": {
+        "ridge-header": {
+          "x": 20,
+          "y": 50,
+          "width": 268,
+          "height": 76.55,
+          "bottom": 126.55,
+          "right": 288,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 4
+        },
+        "ridge-year": {
+          "x": 20,
+          "y": 50,
+          "width": 268,
+          "height": 54.08,
+          "bottom": 104.08,
+          "right": 288,
+          "font_family": "\"Funnel Display\"",
+          "font_size_sp": 52,
+          "font_weight": "700",
+          "approx_lines": 1
+        },
+        "ridge-sub": {
+          "x": 20,
+          "y": 108.08,
+          "width": 268,
+          "height": 18.47,
+          "bottom": 126.55,
+          "right": 288,
+          "font_family": "\"Funnel Sans\"",
+          "font_size_sp": 14,
+          "font_weight": "400",
+          "approx_lines": 1
+        },
+        "peak-16": {
+          "x": 209.61,
+          "y": 276.76,
+          "width": 61,
+          "height": 40.08,
+          "bottom": 316.84,
+          "right": 270.61,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "peak-29": {
+          "x": 171,
+          "y": 405.76,
+          "width": 77,
+          "height": 40.08,
+          "bottom": 445.84,
+          "right": 248,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "peak-35": {
+          "x": 200.11,
+          "y": 465.35,
+          "width": 82,
+          "height": 40.08,
+          "bottom": 505.43,
+          "right": 282.11,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "active-callout": {
+          "x": 20,
+          "y": 526.41,
+          "width": 235,
+          "height": 76.77,
+          "bottom": 603.18,
+          "right": 255,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "active-sphere": {
+          "x": 265,
+          "y": 541.8,
+          "width": 46,
+          "height": 46,
+          "bottom": 587.8,
+          "right": 311,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 2
+        },
+        "year-switcher": {
+          "x": 114,
+          "y": 694,
+          "width": 226,
+          "height": 48,
+          "bottom": 742,
+          "right": 340,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 3
+        },
+        "year-pill-2023": {
+          "x": 114,
+          "y": 694,
+          "width": 70,
+          "height": 48,
+          "bottom": 742,
+          "right": 184,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 3
+        },
+        "year-pill-2024": {
+          "x": 192,
+          "y": 694,
+          "width": 70,
+          "height": 48,
+          "bottom": 742,
+          "right": 262,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 3
+        },
+        "year-pill-2025": {
+          "x": 270,
+          "y": 694,
+          "width": 70,
+          "height": 48,
+          "bottom": 742,
+          "right": 340,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 3
+        }
+      },
+      "layout_checks": {
+        "ridge-header_below_status": {
+          "y_dp": 50,
+          "min_dp": 36,
+          "pass": true
+        },
+        "year-pill-2023_size_inset": {
+          "w_dp": 70,
+          "h_dp": 48,
+          "bottom_dp": 742,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "year-pill-2024_size_inset": {
+          "w_dp": 70,
+          "h_dp": 48,
+          "bottom_dp": 742,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "year-pill-2025_size_inset": {
+          "w_dp": 70,
+          "h_dp": 48,
+          "bottom_dp": 742,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "callout_clearances_dp": {
+          "to_header": 399.86,
+          "to_year_switcher": 90.82,
+          "to_sphere": 10,
+          "pass": true
+        },
+        "min_peak_center_spacing_dp": {
+          "value": 59.59,
+          "min_dp": 48.0,
+          "pass": true
+        }
+      },
+      "pixel_contrast": {
+        "ridge-year": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 17.84,
+          "threshold": 3.0,
+          "pass": true
+        },
+        "peak-16": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 17.38,
+          "threshold": 4.5,
+          "pass": true
+        },
+        "peak-29": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 17.25,
+          "threshold": 4.5,
+          "pass": true
+        },
+        "peak-35": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 17.24,
+          "threshold": 4.5,
+          "pass": true
+        },
+        "active-callout": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 18.49,
+          "threshold": 4.5,
+          "pass": true
+        }
+      }
+    },
+    "04-drag-week28": {
+      "theme": "light",
+      "font_scale": 1.0,
+      "fonts_loaded": [
+        {
+          "family": "Funnel Display",
+          "weight": "300 800",
+          "status": "loaded"
+        },
+        {
+          "family": "Funnel Sans",
+          "weight": "300 800",
+          "status": "loaded"
+        }
+      ],
+      "dom_dp": {
+        "ridge-header": {
+          "x": 20,
+          "y": 50,
+          "width": 268,
+          "height": 76.55,
+          "bottom": 126.55,
+          "right": 288,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 4
+        },
+        "ridge-year": {
+          "x": 20,
+          "y": 50,
+          "width": 268,
+          "height": 54.08,
+          "bottom": 104.08,
+          "right": 288,
+          "font_family": "\"Funnel Display\"",
+          "font_size_sp": 52,
+          "font_weight": "700",
+          "approx_lines": 1
+        },
+        "ridge-sub": {
+          "x": 20,
+          "y": 108.08,
+          "width": 268,
+          "height": 18.47,
+          "bottom": 126.55,
+          "right": 288,
+          "font_family": "\"Funnel Sans\"",
+          "font_size_sp": 14,
+          "font_weight": "400",
+          "approx_lines": 1
+        },
+        "peak-29": {
+          "x": 171,
+          "y": 405.76,
+          "width": 77,
+          "height": 40.08,
+          "bottom": 445.84,
+          "right": 248,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "peak-35": {
+          "x": 182.81,
+          "y": 465.35,
+          "width": 90,
+          "height": 40.08,
+          "bottom": 505.43,
+          "right": 272.81,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "peak-43": {
+          "x": 208,
+          "y": 552.26,
+          "width": 70,
+          "height": 25.08,
+          "bottom": 577.34,
+          "right": 278,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "active-callout": {
+          "x": 20,
+          "y": 258.41,
+          "width": 227.59,
+          "height": 76.77,
+          "bottom": 335.18,
+          "right": 247.59,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "active-sphere": {
+          "x": 257.59,
+          "y": 273.8,
+          "width": 46,
+          "height": 46,
+          "bottom": 319.8,
+          "right": 303.59,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 2
+        },
+        "year-switcher": {
+          "x": 114,
+          "y": 694,
+          "width": 226,
+          "height": 48,
+          "bottom": 742,
+          "right": 340,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 3
+        },
+        "year-pill-2023": {
+          "x": 114,
+          "y": 694,
+          "width": 70,
+          "height": 48,
+          "bottom": 742,
+          "right": 184,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 3
+        },
+        "year-pill-2024": {
+          "x": 192,
+          "y": 694,
+          "width": 70,
+          "height": 48,
+          "bottom": 742,
+          "right": 262,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 3
+        },
+        "year-pill-2025": {
+          "x": 270,
+          "y": 694,
+          "width": 70,
+          "height": 48,
+          "bottom": 742,
+          "right": 340,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 3
+        }
+      },
+      "layout_checks": {
+        "ridge-header_below_status": {
+          "y_dp": 50,
+          "min_dp": 36,
+          "pass": true
+        },
+        "year-pill-2023_size_inset": {
+          "w_dp": 70,
+          "h_dp": 48,
+          "bottom_dp": 742,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "year-pill-2024_size_inset": {
+          "w_dp": 70,
+          "h_dp": 48,
+          "bottom_dp": 742,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "year-pill-2025_size_inset": {
+          "w_dp": 70,
+          "h_dp": 48,
+          "bottom_dp": 742,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "callout_clearances_dp": {
+          "to_header": 131.86,
+          "to_year_switcher": 358.82,
+          "to_sphere": 10.0,
+          "pass": true
+        },
+        "min_peak_center_spacing_dp": {
+          "value": 59.59,
+          "min_dp": 48.0,
+          "pass": true
+        }
+      },
+      "pixel_contrast": {
+        "active-callout": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 18.49,
+          "threshold": 4.5,
+          "pass": true
+        },
+        "peak-29": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 17.84,
+          "threshold": 4.5,
+          "pass": true
+        },
+        "peak-35": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 17.28,
+          "threshold": 4.5,
+          "pass": true
+        },
+        "peak-43": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 17.77,
+          "threshold": 4.5,
+          "pass": true
+        }
+      }
+    },
+    "05-release": {
+      "theme": "light",
+      "font_scale": 1.0,
+      "fonts_loaded": [
+        {
+          "family": "Funnel Display",
+          "weight": "300 800",
+          "status": "loaded"
+        },
+        {
+          "family": "Funnel Sans",
+          "weight": "300 800",
+          "status": "loaded"
+        }
+      ],
+      "dom_dp": {
+        "nav-slab": {
+          "x": 42,
+          "y": 692,
+          "width": 214,
+          "height": 52,
+          "bottom": 744,
+          "right": 256,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 3
+        },
+        "nav-search": {
+          "x": 266,
+          "y": 692,
+          "width": 52,
+          "height": 52,
+          "bottom": 744,
+          "right": 318,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 3
+        },
+        "idle-thumb": {
+          "x": 304,
+          "y": 273,
+          "width": 46,
+          "height": 46,
+          "bottom": 319,
+          "right": 350,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 12,
+          "font_weight": "600",
+          "approx_lines": 1
+        }
+      },
+      "layout_checks": {
+        "idle-thumb_size_inset": {
+          "w_dp": 46,
+          "h_dp": 46,
+          "bottom_dp": 319,
+          "max_bottom_dp": 756,
+          "pass": true
+        }
+      },
+      "pixel_contrast": {
+        "idle-thumb": {
+          "fg_token": "on_brand",
+          "fg_hex": "#FFFFFF",
+          "min_wcag_ratio": 8.36,
+          "threshold": 4.5,
+          "pass": true
+        }
+      }
+    },
+    "06-switch-2024": {
+      "theme": "light",
+      "font_scale": 1.0,
+      "fonts_loaded": [
+        {
+          "family": "Funnel Display",
+          "weight": "300 800",
+          "status": "loaded"
+        },
+        {
+          "family": "Funnel Sans",
+          "weight": "300 800",
+          "status": "loaded"
+        }
+      ],
+      "dom_dp": {
+        "ridge-header": {
+          "x": 20,
+          "y": 50,
+          "width": 268,
+          "height": 76.55,
+          "bottom": 126.55,
+          "right": 288,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 4
+        },
+        "ridge-year": {
+          "x": 20,
+          "y": 50,
+          "width": 268,
+          "height": 54.08,
+          "bottom": 104.08,
+          "right": 288,
+          "font_family": "\"Funnel Display\"",
+          "font_size_sp": 52,
+          "font_weight": "700",
+          "approx_lines": 1
+        },
+        "ridge-sub": {
+          "x": 20,
+          "y": 108.08,
+          "width": 268,
+          "height": 18.47,
+          "bottom": 126.55,
+          "right": 288,
+          "font_family": "\"Funnel Sans\"",
+          "font_size_sp": 14,
+          "font_weight": "400",
+          "approx_lines": 1
+        },
+        "peak-7": {
+          "x": 195.61,
+          "y": 187.46,
+          "width": 69,
+          "height": 40.08,
+          "bottom": 227.54,
+          "right": 264.61,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "peak-42": {
+          "x": 208.7,
+          "y": 534.76,
+          "width": 65,
+          "height": 40.08,
+          "bottom": 574.84,
+          "right": 273.7,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "active-callout": {
+          "x": 20,
+          "y": 387.41,
+          "width": 205,
+          "height": 76.77,
+          "bottom": 464.18,
+          "right": 225,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "active-sphere": {
+          "x": 235,
+          "y": 402.8,
+          "width": 46,
+          "height": 46,
+          "bottom": 448.8,
+          "right": 281,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 2
+        },
+        "year-switcher": {
+          "x": 114,
+          "y": 694,
+          "width": 226,
+          "height": 48,
+          "bottom": 742,
+          "right": 340,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 3
+        },
+        "year-pill-2023": {
+          "x": 114,
+          "y": 694,
+          "width": 70,
+          "height": 48,
+          "bottom": 742,
+          "right": 184,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 3
+        },
+        "year-pill-2024": {
+          "x": 192,
+          "y": 694,
+          "width": 70,
+          "height": 48,
+          "bottom": 742,
+          "right": 262,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 3
+        },
+        "year-pill-2025": {
+          "x": 270,
+          "y": 694,
+          "width": 70,
+          "height": 48,
+          "bottom": 742,
+          "right": 340,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 3
+        }
+      },
+      "layout_checks": {
+        "ridge-header_below_status": {
+          "y_dp": 50,
+          "min_dp": 36,
+          "pass": true
+        },
+        "year-pill-2023_size_inset": {
+          "w_dp": 70,
+          "h_dp": 48,
+          "bottom_dp": 742,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "year-pill-2024_size_inset": {
+          "w_dp": 70,
+          "h_dp": 48,
+          "bottom_dp": 742,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "year-pill-2025_size_inset": {
+          "w_dp": 70,
+          "h_dp": 48,
+          "bottom_dp": 742,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "callout_clearances_dp": {
+          "to_header": 260.86,
+          "to_year_switcher": 229.82,
+          "to_sphere": 10,
+          "pass": true
+        },
+        "min_peak_center_spacing_dp": {
+          "value": 347.3,
+          "min_dp": 48.0,
+          "pass": true
+        }
+      },
+      "pixel_contrast": {
+        "ridge-year": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 17.84,
+          "threshold": 3.0,
+          "pass": true
+        },
+        "active-callout": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 18.49,
+          "threshold": 4.5,
+          "pass": true
+        },
+        "peak-7": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 17.85,
+          "threshold": 4.5,
+          "pass": true
+        },
+        "peak-42": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 17.85,
+          "threshold": 4.5,
+          "pass": true
+        },
+        "year-pill-2024": {
+          "fg_token": "pill_active_fg",
+          "fg_hex": "#FBFBF8",
+          "min_wcag_ratio": 17.84,
+          "threshold": 4.5,
+          "pass": true
+        }
+      }
+    },
+    "07-empty": {
+      "theme": "light",
+      "font_scale": 1.0,
+      "fonts_loaded": [
+        {
+          "family": "Funnel Display",
+          "weight": "300 800",
+          "status": "loaded"
+        },
+        {
+          "family": "Funnel Sans",
+          "weight": "300 800",
+          "status": "loaded"
+        }
+      ],
+      "dom_dp": {
+        "ridge-header": {
+          "x": 20,
+          "y": 50,
+          "width": 268,
+          "height": 76.55,
+          "bottom": 126.55,
+          "right": 288,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 4
+        },
+        "ridge-year": {
+          "x": 20,
+          "y": 50,
+          "width": 268,
+          "height": 54.08,
+          "bottom": 104.08,
+          "right": 288,
+          "font_family": "\"Funnel Display\"",
+          "font_size_sp": 52,
+          "font_weight": "700",
+          "approx_lines": 1
+        },
+        "ridge-sub": {
+          "x": 20,
+          "y": 108.08,
+          "width": 268,
+          "height": 18.47,
+          "bottom": 126.55,
+          "right": 288,
+          "font_family": "\"Funnel Sans\"",
+          "font_size_sp": 14,
+          "font_weight": "400",
+          "approx_lines": 1
+        },
+        "empty-message": {
+          "x": 20,
+          "y": 340,
+          "width": 276,
+          "height": 56,
+          "bottom": 396,
+          "right": 296,
+          "font_family": "\"Funnel Display\"",
+          "font_size_sp": 22,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "year-switcher": {
+          "x": 114,
+          "y": 694,
+          "width": 226,
+          "height": 48,
+          "bottom": 742,
+          "right": 340,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 3
+        },
+        "year-pill-2023": {
+          "x": 114,
+          "y": 694,
+          "width": 70,
+          "height": 48,
+          "bottom": 742,
+          "right": 184,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 3
+        },
+        "year-pill-2024": {
+          "x": 192,
+          "y": 694,
+          "width": 70,
+          "height": 48,
+          "bottom": 742,
+          "right": 262,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 3
+        },
+        "year-pill-2025": {
+          "x": 270,
+          "y": 694,
+          "width": 70,
+          "height": 48,
+          "bottom": 742,
+          "right": 340,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 3
+        }
+      },
+      "layout_checks": {
+        "ridge-header_below_status": {
+          "y_dp": 50,
+          "min_dp": 36,
+          "pass": true
+        },
+        "year-pill-2023_size_inset": {
+          "w_dp": 70,
+          "h_dp": 48,
+          "bottom_dp": 742,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "year-pill-2024_size_inset": {
+          "w_dp": 70,
+          "h_dp": 48,
+          "bottom_dp": 742,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "year-pill-2025_size_inset": {
+          "w_dp": 70,
+          "h_dp": 48,
+          "bottom_dp": 742,
+          "max_bottom_dp": 756,
+          "pass": true
+        }
+      },
+      "pixel_contrast": {
+        "ridge-year": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 17.84,
+          "threshold": 3.0,
+          "pass": true
+        },
+        "empty-message": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 14.32,
+          "threshold": 4.5,
+          "pass": true
+        },
+        "year-pill-2023": {
+          "fg_token": "pill_active_fg",
+          "fg_hex": "#FBFBF8",
+          "min_wcag_ratio": 17.84,
+          "threshold": 4.5,
+          "pass": true
+        },
+        "year-pill-2025": {
+          "fg_token": "pill_idle_fg",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 17.84,
+          "threshold": 4.5,
+          "pass": true
+        }
+      }
+    },
+    "08-open-dark": {
+      "theme": "dark",
+      "font_scale": 1.0,
+      "fonts_loaded": [
+        {
+          "family": "Funnel Display",
+          "weight": "300 800",
+          "status": "loaded"
+        },
+        {
+          "family": "Funnel Sans",
+          "weight": "300 800",
+          "status": "loaded"
+        }
+      ],
+      "dom_dp": {
+        "ridge-header": {
+          "x": 20,
+          "y": 50,
+          "width": 268,
+          "height": 76.55,
+          "bottom": 126.55,
+          "right": 288,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 4
+        },
+        "ridge-year": {
+          "x": 20,
+          "y": 50,
+          "width": 268,
+          "height": 54.08,
+          "bottom": 104.08,
+          "right": 288,
+          "font_family": "\"Funnel Display\"",
+          "font_size_sp": 52,
+          "font_weight": "700",
+          "approx_lines": 1
+        },
+        "ridge-sub": {
+          "x": 20,
+          "y": 108.08,
+          "width": 268,
+          "height": 18.47,
+          "bottom": 126.55,
+          "right": 288,
+          "font_family": "\"Funnel Sans\"",
+          "font_size_sp": 14,
+          "font_weight": "400",
+          "approx_lines": 1
+        },
+        "peak-16": {
+          "x": 209.61,
+          "y": 276.76,
+          "width": 61,
+          "height": 40.08,
+          "bottom": 316.84,
+          "right": 270.61,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "peak-43": {
+          "x": 208,
+          "y": 552.26,
+          "width": 70,
+          "height": 25.08,
+          "bottom": 577.34,
+          "right": 278,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "active-callout": {
+          "x": 20,
+          "y": 387.41,
+          "width": 205,
+          "height": 76.77,
+          "bottom": 464.18,
+          "right": 225,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "active-sphere": {
+          "x": 235,
+          "y": 402.8,
+          "width": 46,
+          "height": 46,
+          "bottom": 448.8,
+          "right": 281,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 2
+        },
+        "year-switcher": {
+          "x": 114,
+          "y": 694,
+          "width": 226,
+          "height": 48,
+          "bottom": 742,
+          "right": 340,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 3
+        },
+        "year-pill-2023": {
+          "x": 114,
+          "y": 694,
+          "width": 70,
+          "height": 48,
+          "bottom": 742,
+          "right": 184,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 3
+        },
+        "year-pill-2024": {
+          "x": 192,
+          "y": 694,
+          "width": 70,
+          "height": 48,
+          "bottom": 742,
+          "right": 262,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 3
+        },
+        "year-pill-2025": {
+          "x": 270,
+          "y": 694,
+          "width": 70,
+          "height": 48,
+          "bottom": 742,
+          "right": 340,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 3
+        }
+      },
+      "layout_checks": {
+        "ridge-header_below_status": {
+          "y_dp": 50,
+          "min_dp": 36,
+          "pass": true
+        },
+        "year-pill-2023_size_inset": {
+          "w_dp": 70,
+          "h_dp": 48,
+          "bottom_dp": 742,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "year-pill-2024_size_inset": {
+          "w_dp": 70,
+          "h_dp": 48,
+          "bottom_dp": 742,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "year-pill-2025_size_inset": {
+          "w_dp": 70,
+          "h_dp": 48,
+          "bottom_dp": 742,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "callout_clearances_dp": {
+          "to_header": 260.86,
+          "to_year_switcher": 229.82,
+          "to_sphere": 10,
+          "pass": true
+        },
+        "min_peak_center_spacing_dp": {
+          "value": 268.0,
+          "min_dp": 48.0,
+          "pass": true
+        }
+      },
+      "pixel_contrast": {
+        "ridge-year": {
+          "fg_token": "ink",
+          "fg_hex": "#F2F3F8",
+          "min_wcag_ratio": 18.95,
+          "threshold": 3.0,
+          "pass": true
+        },
+        "ridge-sub": {
+          "fg_token": "ink2",
+          "fg_hex": "#9AA0B8",
+          "min_wcag_ratio": 8.09,
+          "threshold": 4.5,
+          "pass": true
+        },
+        "peak-16": {
+          "fg_token": "ink",
+          "fg_hex": "#F2F3F8",
+          "min_wcag_ratio": 17.86,
+          "threshold": 4.5,
+          "pass": true
+        },
+        "peak-43": {
+          "fg_token": "ink",
+          "fg_hex": "#F2F3F8",
+          "min_wcag_ratio": 18.89,
+          "threshold": 4.5,
+          "pass": true
+        },
+        "active-callout": {
+          "fg_token": "ink",
+          "fg_hex": "#F2F3F8",
+          "min_wcag_ratio": 16.19,
+          "threshold": 4.5,
+          "pass": true
+        },
+        "year-pill-2025": {
+          "fg_token": "pill_active_fg",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 16.69,
+          "threshold": 4.5,
+          "pass": true
+        },
+        "year-pill-2024": {
+          "fg_token": "pill_idle_fg",
+          "fg_hex": "#F2F3F8",
+          "min_wcag_ratio": 16.19,
+          "threshold": 4.5,
+          "pass": true
+        }
+      }
+    },
+    "09-large-type": {
+      "theme": "light",
+      "font_scale": 2.0,
+      "fonts_loaded": [
+        {
+          "family": "Funnel Display",
+          "weight": "300 800",
+          "status": "loaded"
+        },
+        {
+          "family": "Funnel Sans",
+          "weight": "300 800",
+          "status": "loaded"
+        }
+      ],
+      "dom_dp": {
+        "ridge-header": {
+          "x": 20,
+          "y": 50,
+          "width": 268,
+          "height": 138.47,
+          "bottom": 188.47,
+          "right": 288,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 7
+        },
+        "ridge-year": {
+          "x": 20,
+          "y": 50,
+          "width": 268,
+          "height": 60.56,
+          "bottom": 110.56,
+          "right": 288,
+          "font_family": "\"Funnel Display\"",
+          "font_size_sp": 58.24,
+          "font_weight": "700",
+          "approx_lines": 1
+        },
+        "ridge-sub": {
+          "x": 20,
+          "y": 114.56,
+          "width": 268,
+          "height": 73.91,
+          "bottom": 188.47,
+          "right": 288,
+          "font_family": "\"Funnel Sans\"",
+          "font_size_sp": 28,
+          "font_weight": "400",
+          "approx_lines": 2
+        },
+        "peak-11": {
+          "x": 215.81,
+          "y": 264.61,
+          "width": 98,
+          "height": 42.16,
+          "bottom": 306.77,
+          "right": 313.81,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 28,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "active-callout": {
+          "x": 20,
+          "y": 315.5,
+          "width": 225,
+          "height": 256,
+          "bottom": 571.5,
+          "right": 245,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 30.67,
+          "font_weight": "600",
+          "approx_lines": 3
+        },
+        "active-sphere": {
+          "x": 255,
+          "y": 420.5,
+          "width": 46,
+          "height": 46,
+          "bottom": 466.5,
+          "right": 301,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 2
+        },
+        "year-switcher": {
+          "x": 136,
+          "y": 694,
+          "width": 204,
+          "height": 48,
+          "bottom": 742,
+          "right": 340,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 3
+        },
+        "year-pill-2024": {
+          "x": 136,
+          "y": 694,
+          "width": 98,
+          "height": 48,
+          "bottom": 742,
+          "right": 234,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 28,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "year-pill-2025": {
+          "x": 242,
+          "y": 694,
+          "width": 98,
+          "height": 48,
+          "bottom": 742,
+          "right": 340,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 28,
+          "font_weight": "600",
+          "approx_lines": 1
+        }
+      },
+      "layout_checks": {
+        "ridge-header_below_status": {
+          "y_dp": 50,
+          "min_dp": 36,
+          "pass": true
+        },
+        "year-pill-2024_size_inset": {
+          "w_dp": 98,
+          "h_dp": 48,
+          "bottom_dp": 742,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "year-pill-2025_size_inset": {
+          "w_dp": 98,
+          "h_dp": 48,
+          "bottom_dp": 742,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "callout_clearances_dp": {
+          "to_header": 127.03,
+          "to_year_switcher": 122.5,
+          "to_sphere": 10,
+          "pass": true
+        }
+      },
+      "pixel_contrast": {
+        "ridge-year": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 17.84,
+          "threshold": 3.0,
+          "pass": true
+        },
+        "ridge-sub": {
+          "fg_token": "ink2",
+          "fg_hex": "#5A5F7A",
+          "min_wcag_ratio": 6.04,
+          "threshold": 3.0,
+          "pass": true
+        },
+        "peak-11": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 17.7,
+          "threshold": 3.0,
+          "pass": true
+        },
+        "active-callout": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 18.49,
+          "threshold": 3.0,
+          "pass": true
+        },
+        "year-pill-2025": {
+          "fg_token": "pill_active_fg",
+          "fg_hex": "#FBFBF8",
+          "min_wcag_ratio": 17.84,
+          "threshold": 3.0,
+          "pass": true
+        },
+        "year-pill-2024": {
+          "fg_token": "pill_idle_fg",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 17.84,
+          "threshold": 3.0,
+          "pass": true
+        }
+      }
+    },
+    "09b-large-type-dark": {
+      "theme": "dark",
+      "font_scale": 2.0,
+      "fonts_loaded": [
+        {
+          "family": "Funnel Display",
+          "weight": "300 800",
+          "status": "loaded"
+        },
+        {
+          "family": "Funnel Sans",
+          "weight": "300 800",
+          "status": "loaded"
+        }
+      ],
+      "dom_dp": {
+        "ridge-header": {
+          "x": 20,
+          "y": 50,
+          "width": 268,
+          "height": 138.47,
+          "bottom": 188.47,
+          "right": 288,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 7
+        },
+        "ridge-year": {
+          "x": 20,
+          "y": 50,
+          "width": 268,
+          "height": 60.56,
+          "bottom": 110.56,
+          "right": 288,
+          "font_family": "\"Funnel Display\"",
+          "font_size_sp": 58.24,
+          "font_weight": "700",
+          "approx_lines": 1
+        },
+        "ridge-sub": {
+          "x": 20,
+          "y": 114.56,
+          "width": 268,
+          "height": 73.91,
+          "bottom": 188.47,
+          "right": 288,
+          "font_family": "\"Funnel Sans\"",
+          "font_size_sp": 28,
+          "font_weight": "400",
+          "approx_lines": 2
+        },
+        "peak-11": {
+          "x": 215.81,
+          "y": 264.61,
+          "width": 98,
+          "height": 42.16,
+          "bottom": 306.77,
+          "right": 313.81,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 28,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "active-callout": {
+          "x": 20,
+          "y": 315.5,
+          "width": 225,
+          "height": 256,
+          "bottom": 571.5,
+          "right": 245,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 30.67,
+          "font_weight": "600",
+          "approx_lines": 3
+        },
+        "active-sphere": {
+          "x": 255,
+          "y": 420.5,
+          "width": 46,
+          "height": 46,
+          "bottom": 466.5,
+          "right": 301,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 2
+        },
+        "year-switcher": {
+          "x": 136,
+          "y": 694,
+          "width": 204,
+          "height": 48,
+          "bottom": 742,
+          "right": 340,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 3
+        },
+        "year-pill-2024": {
+          "x": 136,
+          "y": 694,
+          "width": 98,
+          "height": 48,
+          "bottom": 742,
+          "right": 234,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 28,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "year-pill-2025": {
+          "x": 242,
+          "y": 694,
+          "width": 98,
+          "height": 48,
+          "bottom": 742,
+          "right": 340,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 28,
+          "font_weight": "600",
+          "approx_lines": 1
+        }
+      },
+      "layout_checks": {
+        "ridge-header_below_status": {
+          "y_dp": 50,
+          "min_dp": 36,
+          "pass": true
+        },
+        "year-pill-2024_size_inset": {
+          "w_dp": 98,
+          "h_dp": 48,
+          "bottom_dp": 742,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "year-pill-2025_size_inset": {
+          "w_dp": 98,
+          "h_dp": 48,
+          "bottom_dp": 742,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "callout_clearances_dp": {
+          "to_header": 127.03,
+          "to_year_switcher": 122.5,
+          "to_sphere": 10,
+          "pass": true
+        }
+      },
+      "pixel_contrast": {
+        "ridge-year": {
+          "fg_token": "ink",
+          "fg_hex": "#F2F3F8",
+          "min_wcag_ratio": 18.95,
+          "threshold": 3.0,
+          "pass": true
+        },
+        "ridge-sub": {
+          "fg_token": "ink2",
+          "fg_hex": "#9AA0B8",
+          "min_wcag_ratio": 8.09,
+          "threshold": 3.0,
+          "pass": true
+        },
+        "peak-11": {
+          "fg_token": "ink",
+          "fg_hex": "#F2F3F8",
+          "min_wcag_ratio": 17.89,
+          "threshold": 3.0,
+          "pass": true
+        },
+        "active-callout": {
+          "fg_token": "ink",
+          "fg_hex": "#F2F3F8",
+          "min_wcag_ratio": 16.19,
+          "threshold": 3.0,
+          "pass": true
+        },
+        "year-pill-2025": {
+          "fg_token": "pill_active_fg",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 16.69,
+          "threshold": 3.0,
+          "pass": true
+        },
+        "year-pill-2024": {
+          "fg_token": "pill_idle_fg",
+          "fg_hex": "#F2F3F8",
+          "min_wcag_ratio": 16.19,
+          "threshold": 3.0,
+          "pass": true
+        }
+      }
+    },
+    "10-talkback": {
+      "theme": "light",
+      "font_scale": 1.0,
+      "fonts_loaded": [
+        {
+          "family": "Funnel Display",
+          "weight": "300 800",
+          "status": "loaded"
+        },
+        {
+          "family": "Funnel Sans",
+          "weight": "300 800",
+          "status": "loaded"
+        }
+      ],
+      "dom_dp": {
+        "tb-header": {
+          "x": 0,
+          "y": 36,
+          "width": 360,
+          "height": 82.78,
+          "bottom": 118.78,
+          "right": 360,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 4
+        },
+        "tb-title": {
+          "x": 20,
+          "y": 48,
+          "width": 244,
+          "height": 33.59,
+          "bottom": 81.59,
+          "right": 264,
+          "font_family": "\"Funnel Display\"",
+          "font_size_sp": 30,
+          "font_weight": "700",
+          "approx_lines": 1
+        },
+        "tb-close": {
+          "x": 274,
+          "y": 48,
+          "width": 66,
+          "height": 48,
+          "bottom": 96,
+          "right": 340,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 3
+        },
+        "tb-years": {
+          "x": 0,
+          "y": 118.78,
+          "width": 360,
+          "height": 72,
+          "bottom": 190.78,
+          "right": 360,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 4
+        },
+        "tb-year-2023": {
+          "x": 20,
+          "y": 130.78,
+          "width": 68,
+          "height": 48,
+          "bottom": 178.78,
+          "right": 88,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 3
+        },
+        "tb-year-2024": {
+          "x": 96,
+          "y": 130.78,
+          "width": 68,
+          "height": 48,
+          "bottom": 178.78,
+          "right": 164,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 3
+        },
+        "tb-year-2025": {
+          "x": 172,
+          "y": 130.78,
+          "width": 68,
+          "height": 48,
+          "bottom": 178.78,
+          "right": 240,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 3
+        },
+        "tb-list": {
+          "x": 0,
+          "y": 190.78,
+          "width": 360,
+          "height": 565.22,
+          "bottom": 756,
+          "right": 360,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "row-apr-lisbon": {
+          "x": 0,
+          "y": 194.78,
+          "width": 360,
+          "height": 73,
+          "bottom": 267.78,
+          "right": 360,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "row-may": {
+          "x": 0,
+          "y": 267.78,
+          "width": 360,
+          "height": 73,
+          "bottom": 340.78,
+          "right": 360,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "row-jul-alps": {
+          "x": 0,
+          "y": 340.78,
+          "width": 360,
+          "height": 73,
+          "bottom": 413.78,
+          "right": 360,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "row-july-santorini": {
+          "x": 0,
+          "y": 413.78,
+          "width": 360,
+          "height": 73,
+          "bottom": 486.78,
+          "right": 360,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "row-aug-garda": {
+          "x": 0,
+          "y": 486.78,
+          "width": 360,
+          "height": 73,
+          "bottom": 559.78,
+          "right": 360,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "row-oct": {
+          "x": 0,
+          "y": 559.78,
+          "width": 360,
+          "height": 73,
+          "bottom": 632.78,
+          "right": 360,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "600",
+          "approx_lines": 1
+        }
+      },
+      "layout_checks": {
+        "tb-header_below_status": {
+          "y_dp": 36,
+          "min_dp": 36,
+          "pass": true
+        },
+        "tb-close_size_inset": {
+          "w_dp": 66,
+          "h_dp": 48,
+          "bottom_dp": 96,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "tb-year-2023_size_inset": {
+          "w_dp": 68,
+          "h_dp": 48,
+          "bottom_dp": 178.78,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "tb-year-2024_size_inset": {
+          "w_dp": 68,
+          "h_dp": 48,
+          "bottom_dp": 178.78,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "tb-year-2025_size_inset": {
+          "w_dp": 68,
+          "h_dp": 48,
+          "bottom_dp": 178.78,
+          "max_bottom_dp": 756,
+          "pass": true
+        }
+      },
+      "pixel_contrast": {
+        "tb-title": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 17.84,
+          "threshold": 3.0,
+          "pass": true
+        },
+        "tb-close": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 17.84,
+          "threshold": 4.5,
+          "pass": true
+        },
+        "row-july-santorini": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 16.69,
+          "threshold": 4.5,
+          "pass": true
+        },
+        "row-apr-lisbon": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 17.84,
+          "threshold": 4.5,
+          "pass": true
+        }
+      }
+    },
+    "11-talkback-large": {
+      "theme": "light",
+      "font_scale": 2.0,
+      "fonts_loaded": [
+        {
+          "family": "Funnel Display",
+          "weight": "300 800",
+          "status": "loaded"
+        },
+        {
+          "family": "Funnel Sans",
+          "weight": "300 800",
+          "status": "loaded"
+        }
+      ],
+      "dom_dp": {
+        "tb-header": {
+          "x": 0,
+          "y": 36,
+          "width": 360,
+          "height": 202.47,
+          "bottom": 238.47,
+          "right": 360,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 11
+        },
+        "tb-title": {
+          "x": 20,
+          "y": 48,
+          "width": 209,
+          "height": 98.69,
+          "bottom": 146.69,
+          "right": 229,
+          "font_family": "\"Funnel Display\"",
+          "font_size_sp": 44.06,
+          "font_weight": "700",
+          "approx_lines": 2
+        },
+        "tb-close": {
+          "x": 239,
+          "y": 48,
+          "width": 101,
+          "height": 48,
+          "bottom": 96,
+          "right": 340,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 28,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "tb-years": {
+          "x": 0,
+          "y": 238.47,
+          "width": 360,
+          "height": 72,
+          "bottom": 310.47,
+          "right": 360,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 4
+        },
+        "tb-year-2024": {
+          "x": 20,
+          "y": 250.47,
+          "width": 94,
+          "height": 48,
+          "bottom": 298.47,
+          "right": 114,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 28,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "tb-year-2025": {
+          "x": 122,
+          "y": 250.47,
+          "width": 94,
+          "height": 48,
+          "bottom": 298.47,
+          "right": 216,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 28,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "tb-list": {
+          "x": 0,
+          "y": 310.47,
+          "width": 360,
+          "height": 445.53,
+          "bottom": 756,
+          "right": 360,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 30.67,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "row-jul-alps": {
+          "x": 0,
+          "y": 314.47,
+          "width": 360,
+          "height": 135.13,
+          "bottom": 449.59,
+          "right": 360,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 30.67,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "row-july-santorini": {
+          "x": 0,
+          "y": 449.59,
+          "width": 360,
+          "height": 135.13,
+          "bottom": 584.72,
+          "right": 360,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 30.67,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "row-aug-garda": {
+          "x": 0,
+          "y": 584.72,
+          "width": 360,
+          "height": 173.16,
+          "bottom": 757.88,
+          "right": 360,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 30.67,
+          "font_weight": "600",
+          "approx_lines": 2
+        }
+      },
+      "layout_checks": {
+        "tb-header_below_status": {
+          "y_dp": 36,
+          "min_dp": 36,
+          "pass": true
+        },
+        "tb-close_size_inset": {
+          "w_dp": 101,
+          "h_dp": 48,
+          "bottom_dp": 96,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "tb-year-2024_size_inset": {
+          "w_dp": 94,
+          "h_dp": 48,
+          "bottom_dp": 298.47,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "tb-year-2025_size_inset": {
+          "w_dp": 94,
+          "h_dp": 48,
+          "bottom_dp": 298.47,
+          "max_bottom_dp": 756,
+          "pass": true
+        }
+      },
+      "pixel_contrast": {
+        "tb-title": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 17.84,
+          "threshold": 3.0,
+          "pass": true
+        },
+        "tb-close": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 17.84,
+          "threshold": 3.0,
+          "pass": true
+        },
+        "row-july-santorini": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 16.69,
+          "threshold": 3.0,
+          "pass": true
+        },
+        "row-jul-alps": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 17.84,
+          "threshold": 3.0,
+          "pass": true
+        }
+      }
+    },
+    "12-motion-off": {
+      "theme": "light",
+      "font_scale": 1.0,
+      "fonts_loaded": [
+        {
+          "family": "Funnel Display",
+          "weight": "300 800",
+          "status": "loaded"
+        },
+        {
+          "family": "Funnel Sans",
+          "weight": "300 800",
+          "status": "loaded"
+        }
+      ],
+      "dom_dp": {
+        "ridge-header": {
+          "x": 20,
+          "y": 50,
+          "width": 268,
+          "height": 76.55,
+          "bottom": 126.55,
+          "right": 288,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 4
+        },
+        "ridge-year": {
+          "x": 20,
+          "y": 50,
+          "width": 268,
+          "height": 54.08,
+          "bottom": 104.08,
+          "right": 288,
+          "font_family": "\"Funnel Display\"",
+          "font_size_sp": 52,
+          "font_weight": "700",
+          "approx_lines": 1
+        },
+        "ridge-sub": {
+          "x": 20,
+          "y": 108.08,
+          "width": 268,
+          "height": 18.47,
+          "bottom": 126.55,
+          "right": 288,
+          "font_family": "\"Funnel Sans\"",
+          "font_size_sp": 14,
+          "font_weight": "400",
+          "approx_lines": 1
+        },
+        "peak-16": {
+          "x": 209.61,
+          "y": 276.76,
+          "width": 61,
+          "height": 40.08,
+          "bottom": 316.84,
+          "right": 270.61,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "peak-43": {
+          "x": 208,
+          "y": 552.26,
+          "width": 70,
+          "height": 25.08,
+          "bottom": 577.34,
+          "right": 278,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "active-callout": {
+          "x": 20,
+          "y": 387.41,
+          "width": 205,
+          "height": 76.77,
+          "bottom": 464.18,
+          "right": 225,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "600",
+          "approx_lines": 1
+        },
+        "active-sphere": {
+          "x": 235,
+          "y": 402.8,
+          "width": 46,
+          "height": 46,
+          "bottom": 448.8,
+          "right": 281,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 2
+        },
+        "year-switcher": {
+          "x": 114,
+          "y": 694,
+          "width": 226,
+          "height": 48,
+          "bottom": 742,
+          "right": 340,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 16,
+          "font_weight": "400",
+          "approx_lines": 3
+        },
+        "year-pill-2023": {
+          "x": 114,
+          "y": 694,
+          "width": 70,
+          "height": 48,
+          "bottom": 742,
+          "right": 184,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 3
+        },
+        "year-pill-2024": {
+          "x": 192,
+          "y": 694,
+          "width": 70,
+          "height": 48,
+          "bottom": 742,
+          "right": 262,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 3
+        },
+        "year-pill-2025": {
+          "x": 270,
+          "y": 694,
+          "width": 70,
+          "height": 48,
+          "bottom": 742,
+          "right": 340,
+          "font_family": "\"Funnel Sans\", sans-serif",
+          "font_size_sp": 14,
+          "font_weight": "600",
+          "approx_lines": 3
+        }
+      },
+      "layout_checks": {
+        "ridge-header_below_status": {
+          "y_dp": 50,
+          "min_dp": 36,
+          "pass": true
+        },
+        "year-pill-2023_size_inset": {
+          "w_dp": 70,
+          "h_dp": 48,
+          "bottom_dp": 742,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "year-pill-2024_size_inset": {
+          "w_dp": 70,
+          "h_dp": 48,
+          "bottom_dp": 742,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "year-pill-2025_size_inset": {
+          "w_dp": 70,
+          "h_dp": 48,
+          "bottom_dp": 742,
+          "max_bottom_dp": 756,
+          "pass": true
+        },
+        "callout_clearances_dp": {
+          "to_header": 260.86,
+          "to_year_switcher": 229.82,
+          "to_sphere": 10,
+          "pass": true
+        },
+        "min_peak_center_spacing_dp": {
+          "value": 268.0,
+          "min_dp": 48.0,
+          "pass": true
+        }
+      },
+      "pixel_contrast": {
+        "ridge-year": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 17.84,
+          "threshold": 3.0,
+          "pass": true
+        },
+        "active-callout": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 18.49,
+          "threshold": 4.5,
+          "pass": true
+        },
+        "peak-16": {
+          "fg_token": "ink",
+          "fg_hex": "#0E1030",
+          "min_wcag_ratio": 17.81,
+          "threshold": 4.5,
+          "pass": true
+        }
+      }
+    }
+  }
+}
