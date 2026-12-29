@@ -57,12 +57,22 @@ data class PersonGroupState(val members: Map<String, PersonGroups> = emptyMap())
         if (source == destination) return this
         val from = members[source] ?: return copy(members = members - source)
         val to = members[destination] ?: PersonGroups()
+        val keptRelationship = to.relationship ?: from.relationship
         val combined = PersonGroups(
-            relationship = to.relationship ?: from.relationship,
-            groups = unionLabels(to.groups, from.groups,
-                listOfNotNull(from.relationship).filter { to.relationship != null })
+            relationship = keptRelationship,
+            groups = unionLabels(
+                to.groups,
+                from.groups,
+                listOfNotNull(from.relationship).filter {
+                    to.relationship != null && groupLabelKey(it) != groupLabelKey(to.relationship)
+                }
+            )
         )
-        return copy(members = (members - source) + (destination to combined))
+        val remaining = members - source
+        return copy(
+            members = if (combined == PersonGroups()) remaining - destination
+            else remaining + (destination to combined)
+        )
     }
 
     fun delete(personKey: String): PersonGroupState = copy(members = members - personKey)

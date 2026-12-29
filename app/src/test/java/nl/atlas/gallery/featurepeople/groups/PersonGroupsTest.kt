@@ -280,4 +280,16 @@ class PersonGroupsTest {
         assertEquals(prior, change.undo(change.after, setOf("person")).members["person"])
     }
 
+    @Test fun mergeSameRelationshipDoesNotDuplicateIntoGroups() {
+        val initial = PersonGroupState(mapOf(
+            "from" to PersonGroups("family", setOf("Chess")),
+            "to" to PersonGroups("Family", setOf("Alumni"))
+        ))
+        val merged = initial.merge("from", "to")
+        assertFalse("from" in merged.members)
+        assertEquals("Family", merged.members["to"]?.relationship)
+        assertEquals(setOf("Alumni", "Chess"), merged.members["to"]?.groups)
+    }
+
 }
+

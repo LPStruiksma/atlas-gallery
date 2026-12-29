@@ -23,6 +23,7 @@ class PersonGroupFileStore(private val file: File) {
      * A failed write never deletes the existing file; the caller must surface the error.
      */
     fun write(state: PersonGroupState) {
+        val encoded = PersonGroupCodec.encode(state)
         val parent = file.absoluteFile.parentFile
             ?: throw IOException("Group file has no parent: ${file.path}")
         if (!parent.isDirectory && !parent.mkdirs()) {
@@ -30,7 +31,7 @@ class PersonGroupFileStore(private val file: File) {
         }
         val tmp = File.createTempFile(".person-groups-", ".tmp", parent)
         try {
-            tmp.writeText(PersonGroupCodec.encode(state), StandardCharsets.UTF_8)
+            tmp.writeText(encoded, StandardCharsets.UTF_8)
             try {
                 Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE,
                     StandardCopyOption.REPLACE_EXISTING)
@@ -58,7 +59,9 @@ object PersonGroupCodec {
     fun encode(state: PersonGroupState): String = buildString {
         append(HEADER).append('\n')
         for ((key, membership) in state.members.toSortedMap()) {
-            require(key.isNotBlank() && key.none(Character::isISOControl))
+            require(key.isNotBlank() && key.none(Character::isISOControl)) {
+                "Invalid person key for persistence"
+            }
             append(token(key)).append('\t')
             append(membership.relationship?.let(::token) ?: NONE).append('\t')
             require(membership.groups.map(::groupLabelKey).distinct().size == membership.groups.size) {
@@ -79,14 +82,18 @@ object PersonGroupCodec {
             require(line.isNotEmpty()) { "Empty person-group entry at line ${index + 2}" }
             try {
                 val fields = line.split('\t')
-                require(fields.size >= 3)
+                require(fields.size >= 3) { "Expected at least 3 tab-separated fields, got ${fields.size}" }
                 val count = fields[2].toInt()
-                require(count >= 0 && fields.size == count + 3)
+                require(count >= 0 && fields.size == count + 3) {
+                    "Group count $count does not match ${fields.size - 3} group tokens"
+                }
                 val key = untoken(fields[0])
-                require(key.isNotBlank() && key.none(Character::isISOControl))
+                require(key.isNotBlank() && key.none(Character::isISOControl)) {
+                    "Invalid persisted person key"
+                }
                 val relation = if (fields[1] == NONE) null else untoken(fields[1])
                 val groups = fields.drop(3).map(::untoken)
-                require(groups.size == groups.toSet().size)
+                require(groups.size == groups.toSet().size) { "Duplicate group label" }
                 require(groups.map(::groupLabelKey).distinct().size == groups.size) {
                     "Duplicate normalized group label"
                 }

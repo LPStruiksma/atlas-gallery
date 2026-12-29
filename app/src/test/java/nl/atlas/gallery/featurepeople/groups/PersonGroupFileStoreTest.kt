@@ -80,7 +80,7 @@ class PersonGroupFileStoreTest {
             // identity rather than replace the committed snapshot with a partial encode.
             val invalid = PersonGroupState(mapOf(
                 "valid-key" to PersonGroups(groups = setOf("Family")),
-                "bad\\nkey" to PersonGroups(relationship = "Friend")
+                "bad\nkey" to PersonGroups(relationship = "Friend")
             ))
             try {
                 store.write(invalid)
@@ -171,4 +171,64 @@ class PersonGroupFileStoreTest {
             directory.deleteRecursively()
         }
     }
+
+    @Test fun damagedEmptyOrCorruptPayloadDoesNotReturnEmptyAndRecoversOnFreshWrite() {
+        val directory = Files.createTempDirectory("atlas-groups").toFile()
+        try {
+            val file = directory.resolve("groups.txt")
+            val store = PersonGroupFileStore(file)
+            for (damaged in listOf(
+                "",
+                "atlas-person-groups-v1\n!!!not-base64!!!\t-\t0\n",
+                "atlas-person-groups-v1\ncGVyc29u\t-\t2\tRmFtaWx5\n"
+            )) {
+                file.writeText(damaged)
+                try {
+                    store.read()
+                    fail("Damaged file must fail explicitly instead of returning empty state")
+                } catch (expected: IllegalArgumentException) {
+                    assertTrue(expected.message!!.isNotBlank())
+                    assertEquals(damaged, file.readText())
+                }
+            }
+            val recovered = PersonGroupState(mapOf(
+                "p1" to PersonGroups("Family", setOf("Amsterdam"))
+            ))
+            store.write(recovered)
+            assertEquals(recovered, PersonGroupFileStore(file).read())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test fun mergedPeopleKeepBothGroupsAndDeletedPersonLeavesNoneAcrossRestart() {
+        val directory = Files.createTempDirectory("atlas-groups").toFile()
+        try {
+            val file = directory.resolve("people/groups.txt")
+            val initial = PersonGroupState(mapOf(
+                "source" to PersonGroups("Colleague", setOf("University", "Chess")),
+                "target" to PersonGroups("Friend", setOf("Hiking", "university")),
+                "other" to PersonGroups("Family")
+            ))
+            PersonGroupFileStore(file).write(initial)
+
+            val merged = PersonGroupFileStore(file).read().merge("source", "target")
+            PersonGroupFileStore(file).write(merged)
+
+            val afterRestart = PersonGroupFileStore(file).read()
+            assertFalse("source" in afterRestart.members)
+            assertEquals("Friend", afterRestart.members["target"]?.relationship)
+            assertEquals(setOf("Hiking", "university", "Chess", "Colleague"), afterRestart.members["target"]?.groups)
+            assertEquals(PersonGroups("Family"), afterRestart.members["other"])
+
+            val deleted = afterRestart.delete("target")
+            PersonGroupFileStore(file).write(deleted)
+            val afterDeleteRestart = PersonGroupFileStore(file).read()
+            assertFalse("target" in afterDeleteRestart.members)
+            assertEquals(setOf("other"), afterDeleteRestart.members.keys)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
 }
+
