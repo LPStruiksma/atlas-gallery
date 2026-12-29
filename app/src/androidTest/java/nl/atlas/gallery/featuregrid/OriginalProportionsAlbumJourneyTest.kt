@@ -345,6 +345,7 @@ private fun checkVisibleTiles(
             while (!settled) {
                 try {
                     compose.waitUntil(5_000L) {
+                        Thread.sleep(60L) // stress proof for #2390, throwaway branch only
                         // #1839: a tile that is out of the tree may come back. Keep
                         // waiting for it; the 30 s limit still fails one that does not.
                         val pixels = try {
@@ -457,6 +458,7 @@ private fun nudgeGalleryFrame(compose: ComposeTestRule) {
  * there (run 51783142527, shard 1: tile 11).
  */
 private fun letTheScrollHandleGo(compose: ComposeTestRule) {
+    if (compose.mainClock.currentTime >= 0L) return // as before the repair, throwaway branch only
     compose.mainClock.advanceTimeBy(2_000L)
     compose.waitForIdle()
 }
