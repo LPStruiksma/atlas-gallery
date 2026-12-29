@@ -69,7 +69,24 @@ class MediaThumbnailBenchmarkTest {
 
     private class Fixture(val kind: String, val video: Boolean, val bytes: () -> ByteArray, val mime: String, val ext: String)
 
-    private class Op(val width: Int, val height: Int, val source: String)
+    private class Op(
+        val width: Int,
+        val height: Int,
+        val source: String,
+        val config: String,
+        val qualityNote: String
+    )
+
+    private class ArmMeasurement(
+        val p50Ns: Long,
+        val p95Ns: Long,
+        val outWidth: Int,
+        val outHeight: Int,
+        val config: String,
+        val source: String,
+        val qualityNote: String,
+        val jpegQuality: Int? = null
+    )
 
     @Test fun compareOriginalDecodeVsStoredMidSizeVsProvider() {
         // Default Android emulator acceptance MUST NOT create fixtures or
@@ -103,29 +120,46 @@ class MediaThumbnailBenchmarkTest {
             Fixture("video_1080p", true, { videoBytes(1920, 1080, testDir) }, "video/mp4", "mp4"),
             Fixture("video_4k", true, { videoBytes(3840, 2160, testDir) }, "video/mp4", "mp4")
         )
-        // type -> arm -> p50/p95 in ns, only for fully measured arms
-        val measured = LinkedHashMap<String, Map<String, Pair<Long, Long>>>()
+        // type -> arm -> measurement, only when every applicable arm is measured and comparable
+        val measured = LinkedHashMap<String, Map<String, ArmMeasurement>>()
         val unmeasured = ArrayList<String>()
+        val missingArmsByType = JSONObject()
+        val comparabilityMismatchesByType = JSONObject()
+        val incompleteDetails = JSONObject()
         try {
             for ((index, fixture) in fixtures.withIndex()) {
-                val bytes = try { fixture.bytes() } catch (t: Throwable) {
-                    logRow(JSONObject().put("type", fixture.kind).put("status", "unsupported")
-                        .put("diagnostic", diagnostic(t)))
-                    unmeasured += fixture.kind
-                    continue
-                }
                 val arms = if (fixture.video) listOf("original_384", "stored_384", "provider_384")
                     else listOf("original_384", "stored_384")
+                val bytes = try { fixture.bytes() } catch (t: Throwable) {
+                    val trace = diagnostic(t)
+                    Log.w(TAG, "fixture ${fixture.kind} unsupported", t)
+                    logRow(JSONObject().put("type", fixture.kind).put("status", "unsupported")
+                        .put("diagnostic", trace))
+                    unmeasured += fixture.kind
+                    missingArmsByType.put(fixture.kind, org.json.JSONArray(arms))
+                    incompleteDetails.put(fixture.kind, JSONObject()
+                        .put("reason", "fixture_unsupported")
+                        .put("missing_arms", org.json.JSONArray(arms))
+                        .put("diagnostic", trace))
+                    continue
+                }
                 // Counterbalance arm order across types.
                 val sequence = if (index % 2 == 0) arms else arms.reversed()
-                val results = LinkedHashMap<String, Pair<Long, Long>>()
+                val results = LinkedHashMap<String, ArmMeasurement>()
+                val armFailureReasons = LinkedHashMap<String, String>()
+                var observedSourceDims: Pair<Int, Int>? = null
                 for (arm in sequence) {
                     val uri = try { insert(fixture, bytes).also(disposable::add) } catch (t: Throwable) {
+                        val trace = diagnostic(t)
+                        Log.w(TAG, "insert failed for ${fixture.kind} arm $arm", t)
                         logRow(JSONObject().put("type", fixture.kind).put("arm", arm)
-                            .put("status", "unsupported").put("diagnostic", "insert: " + diagnostic(t)))
+                            .put("status", "unsupported").put("diagnostic", "insert failed:\n$trace"))
+                        armFailureReasons[arm] = "insert_failed"
                         continue
                     }
                     val sourceBytes = bytes.size.toLong()
+                    val (dimsPair, dimsError) = sourceDims(uri, fixture)
+                    if (dimsPair != null && observedSourceDims == null) observedSourceDims = dimsPair
                     val request = ImageRequest.Builder(context).data(uri).size(tier.width, tier.height)
                         .memoryCachePolicy(CachePolicy.DISABLED).diskCachePolicy(CachePolicy.DISABLED)
                         .crossfade(false).build()
@@ -135,27 +169,94 @@ class MediaThumbnailBenchmarkTest {
                         "original_384" -> { { coilDecode(loader, request, uri, fixture) } }
                         "provider_384" -> { {
                             val bitmap = resolver.loadThumbnail(uri, tier, null)
-                            Op(bitmap.width, bitmap.height, "provider").also { bitmap.recycle() }
+                            try {
+                                check(bitmap.width > 0 && bitmap.height > 0) {
+                                    "provider_384 returned non-positive dims ${bitmap.width}x${bitmap.height}"
+                                }
+                                Op(
+                                    bitmap.width,
+                                    bitmap.height,
+                                    "provider",
+                                    bitmap.config?.name ?: "NULL_CONFIG",
+                                    "provider_loadThumbnail"
+                                )
+                            } finally {
+                                bitmap.recycle()
+                            }
                         } }
                         else -> {
-                            // Derivative creation, timed apart from the reads.
+                            // Derivative creation, timed apart from the reads and isolated per arm.
                             val file = File(testDir, fixture.kind + "_384.jpg")
                             val started = System.nanoTime()
-                            val result = runBlocking { loader.execute(request) }
-                            check(result is SuccessResult) { "derive decode failed: " + (result as? ErrorResult)?.throwable }
-                            val bitmap = (result.image as? BitmapImage)?.bitmap ?: error("derive: not a bitmap image")
-                            file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, DERIVATIVE_QUALITY, it)) }
-                            deriveMs = (System.nanoTime() - started) / 1e6
-                            storedBytes = file.length()
-                            val dw = bitmap.width
-                            val dh = bitmap.height
+                            val derived: Pair<Int, Int> = try {
+                                val result = runBlocking { loader.execute(request) }
+                                if (result !is SuccessResult) {
+                                    val err = (result as? ErrorResult)?.throwable
+                                    throw IllegalStateException(
+                                        "derive decode failed for ${fixture.kind}: ${result.javaClass.name}",
+                                        err
+                                    )
+                                }
+                                check(result.dataSource != DataSource.MEMORY_CACHE && result.dataSource != DataSource.MEMORY) {
+                                    "derive hit memory cache (${result.dataSource.name}) instead of original source"
+                                }
+                                val bitmap = (result.image as? BitmapImage)?.bitmap
+                                    ?: throw IllegalStateException("derive: not a BitmapImage (${result.image.javaClass.name})")
+                                check(bitmap.width > 0 && bitmap.height > 0) {
+                                    "derive returned non-positive dims ${bitmap.width}x${bitmap.height}"
+                                }
+                                val softwareBitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                                    bitmap.config == Bitmap.Config.HARDWARE) {
+                                    checkNotNull(bitmap.copy(Bitmap.Config.ARGB_8888, false)) {
+                                        "derive: failed to copy HARDWARE bitmap to ARGB_8888 for JPEG compression"
+                                    }
+                                } else bitmap
+                                try {
+                                    file.outputStream().use {
+                                        check(softwareBitmap.compress(Bitmap.CompressFormat.JPEG, DERIVATIVE_QUALITY, it)) {
+                                            "derive: Bitmap.compress(JPEG, q=$DERIVATIVE_QUALITY) returned false"
+                                        }
+                                    }
+                                } finally {
+                                    if (softwareBitmap !== bitmap) softwareBitmap.recycle()
+                                }
+                                deriveMs = (System.nanoTime() - started) / 1e6
+                                storedBytes = file.length()
+                                check(storedBytes > 0L) { "derive wrote 0-byte JPEG file ${file.name}" }
+                                bitmap.width to bitmap.height
+                            } catch (t: Throwable) {
+                                deriveMs = (System.nanoTime() - started) / 1e6
+                                val trace = diagnostic(t)
+                                Log.w(TAG, "stored_384 derive failed for ${fixture.kind}", t)
+                                val failRow = JSONObject().put("type", fixture.kind).put("arm", arm)
+                                    .put("status", "derive_failed").put("source_bytes", sourceBytes)
+                                    .put("derive_ms", round2(deriveMs))
+                                    .put("derive_jpeg_quality", DERIVATIVE_QUALITY)
+                                    .put("diagnostic", trace)
+                                dimsPair?.let { failRow.put("source_dims", "${it.first}x${it.second}") }
+                                dimsError?.let { failRow.put("source_dims_diagnostic", it) }
+                                logRow(failRow)
+                                armFailureReasons[arm] = "derive_failed"
+                                continue
+                            }
+                            val (dw, dh) = derived
                             val read: () -> Op = {
                                 val decoded = BitmapFactory.decodeFile(file.absolutePath)
                                     ?: error("stored derivative failed to decode")
-                                check(decoded.width == dw && decoded.height == dh) {
-                                    "stored dims " + decoded.width + "x" + decoded.height + " != " + dw + "x" + dh
+                                try {
+                                    check(decoded.width == dw && decoded.height == dh) {
+                                        "stored dims ${decoded.width}x${decoded.height} != derived ${dw}x${dh}"
+                                    }
+                                    Op(
+                                        decoded.width,
+                                        decoded.height,
+                                        "stored_file",
+                                        decoded.config?.name ?: "NULL_CONFIG",
+                                        "jpeg_q$DERIVATIVE_QUALITY"
+                                    )
+                                } finally {
+                                    decoded.recycle()
                                 }
-                                Op(decoded.width, decoded.height, "stored_file").also { decoded.recycle() }
                             }
                             read
                         }
@@ -170,6 +271,7 @@ class MediaThumbnailBenchmarkTest {
                     val samples = ArrayList<Long>()
                     var failures = 0
                     val diag = ArrayList<String>()
+                    var firstOp: Op? = null
                     var last: Op? = null
                     var attempts = 0
                     while (samples.size < WARM + 1 && attempts < MAX_ATTEMPTS) {
@@ -178,6 +280,19 @@ class MediaThumbnailBenchmarkTest {
                         try {
                             val done = op()
                             val elapsed = System.nanoTime() - before
+                            check(done.width > 0 && done.height > 0) {
+                                "arm $arm produced non-positive dims ${done.width}x${done.height}"
+                            }
+                            val baseline = firstOp
+                            if (baseline != null) {
+                                check(done.width == baseline.width && done.height == baseline.height &&
+                                    done.config == baseline.config) {
+                                    "arm $arm output drifted from ${baseline.width}x${baseline.height}/${baseline.config} " +
+                                        "to ${done.width}x${done.height}/${done.config}"
+                                }
+                            } else {
+                                firstOp = done
+                            }
                             if (elapsed > 0L) { samples += elapsed; last = done }
                         } catch (t: Throwable) {
                             failures++
@@ -187,37 +302,96 @@ class MediaThumbnailBenchmarkTest {
                     }
                     row.put("attempts", attempts).put("failed", failures)
                         .put("diagnostics", org.json.JSONArray(diag))
-                    last?.let { row.put("out_dims", it.width.toString() + "x" + it.height).put("source", it.source) }
-                    sourceDims(uri, fixture)?.let { row.put("source_dims", it) }
-                    if (samples.size == WARM + 1) {
+                    last?.let {
+                        row.put("out_dims", "${it.width}x${it.height}")
+                            .put("out_width", it.width).put("out_height", it.height)
+                            .put("out_config", it.config)
+                            .put("source", it.source)
+                            .put("quality_note", it.qualityNote)
+                    }
+                    dimsPair?.let { row.put("source_dims", "${it.first}x${it.second}") }
+                    dimsError?.let { row.put("source_dims_diagnostic", it) }
+                    if (samples.size == WARM + 1 && last != null) {
                         val stats = summarizeThumbnailBenchmark(samples)
                         row.put("status", "measured").put("first_ms", nsMs(stats.firstNs))
                             .put("warm_count", stats.warmCount).put("p50_ms", nsMs(stats.warmP50Ns))
                             .put("p95_ms", nsMs(stats.warmP95Ns))
-                        results[arm] = stats.warmP50Ns to stats.warmP95Ns
+                        results[arm] = ArmMeasurement(
+                            p50Ns = stats.warmP50Ns,
+                            p95Ns = stats.warmP95Ns,
+                            outWidth = last.width,
+                            outHeight = last.height,
+                            config = last.config,
+                            source = last.source,
+                            qualityNote = last.qualityNote,
+                            jpegQuality = if (arm == "stored_384") DERIVATIVE_QUALITY else null
+                        )
                     } else {
                         row.put("status", "insufficient").put("successes", samples.size)
+                        armFailureReasons[arm] = "insufficient_samples(${samples.size}/${WARM + 1})"
                     }
                     logRow(row)
                 }
-                val original = results["original_384"]
-                val stored = results["stored_384"]
-                if (original == null || stored == null) { unmeasured += fixture.kind; continue }
+                val missingArms = arms.filter { it !in results }
+                val comparabilityIssues = validateArmComparability(fixture, results, observedSourceDims)
+                val armOutputs = JSONObject().apply {
+                    results.forEach { (armName, m) ->
+                        put(armName, JSONObject()
+                            .put("out_dims", "${m.outWidth}x${m.outHeight}")
+                            .put("config", m.config)
+                            .put("quality_note", m.qualityNote))
+                    }
+                }
+                if (missingArms.isNotEmpty() || comparabilityIssues.isNotEmpty()) {
+                    unmeasured += fixture.kind
+                    if (missingArms.isNotEmpty()) {
+                        missingArmsByType.put(fixture.kind, org.json.JSONArray(missingArms))
+                    }
+                    if (comparabilityIssues.isNotEmpty()) {
+                        comparabilityMismatchesByType.put(fixture.kind, org.json.JSONArray(comparabilityIssues))
+                    }
+                    incompleteDetails.put(fixture.kind, JSONObject()
+                        .put("missing_arms", org.json.JSONArray(missingArms))
+                        .put("arm_failure_reasons", JSONObject(armFailureReasons as Map<*, *>))
+                        .put("comparability_issues", org.json.JSONArray(comparabilityIssues))
+                        .put("arm_outputs", armOutputs))
+                    logRow(JSONObject().put("type", fixture.kind).put("comparison", "original_vs_stored")
+                        .put("status", "incomplete")
+                        .put("comparable", comparabilityIssues.isEmpty())
+                        .put("missing_arms", org.json.JSONArray(missingArms))
+                        .put("comparability_issues", org.json.JSONArray(comparabilityIssues))
+                        .put("arm_outputs", armOutputs))
+                    continue
+                }
+                val original = results.getValue("original_384")
+                val stored = results.getValue("stored_384")
                 measured[fixture.kind] = results
-                val r50 = original.first.toDouble() / stored.first
-                val r95 = original.second.toDouble() / stored.second
+                val r50 = original.p50Ns.toDouble() / stored.p50Ns
+                val r95 = original.p95Ns.toDouble() / stored.p95Ns
+                val storedExceeds2x = r50 > 2.0 || r95 > 2.0
+                val provider = results["provider_384"]
+                val providerExceeds2x = provider != null &&
+                    (original.p50Ns.toDouble() / provider.p50Ns > 2.0 ||
+                        original.p95Ns.toDouble() / provider.p95Ns > 2.0)
                 val row = JSONObject().put("type", fixture.kind).put("comparison", "original_vs_stored")
+                    .put("status", "measured").put("comparable", true)
                     .put("ratio_p50", round2(r50)).put("ratio_p95", round2(r95))
-                    .put("exceeds_2x", r50 > 2.0 || r95 > 2.0)
-                results["provider_384"]?.let {
-                    row.put("original_over_provider_p50", round2(original.first.toDouble() / it.first))
-                        .put("original_over_provider_p95", round2(original.second.toDouble() / it.second))
+                    .put("exceeds_2x_stored", storedExceeds2x)
+                    .put("exceeds_2x", storedExceeds2x || providerExceeds2x)
+                    .put("arm_outputs", armOutputs)
+                if (provider != null) {
+                    row.put("original_over_provider_p50", round2(original.p50Ns.toDouble() / provider.p50Ns))
+                        .put("original_over_provider_p95", round2(original.p95Ns.toDouble() / provider.p95Ns))
+                        .put("exceeds_2x_provider", providerExceeds2x)
                 }
                 logRow(row)
             }
             val exceeding = measured.filter { (_, arms) ->
-                val o = arms.getValue("original_384"); val s = arms.getValue("stored_384")
-                o.first > 2.0 * s.first || o.second > 2.0 * s.second
+                val o = arms.getValue("original_384")
+                val s = arms.getValue("stored_384")
+                val p = arms["provider_384"]
+                o.p50Ns > 2.0 * s.p50Ns || o.p95Ns > 2.0 * s.p95Ns ||
+                    (p != null && (o.p50Ns > 2.0 * p.p50Ns || o.p95Ns > 2.0 * p.p95Ns))
             }.keys
             val decision = when {
                 exceeding.isNotEmpty() -> "exceeds_2x"
@@ -227,50 +401,126 @@ class MediaThumbnailBenchmarkTest {
             Log.i(TAG, JSONObject().put("bench", "media_thumbnail_decision").put("decision", decision)
                 .put("exceeding_types", org.json.JSONArray(exceeding.toList()))
                 .put("unmeasured_types", org.json.JSONArray(unmeasured))
-                .put("measured_types", org.json.JSONArray(measured.keys.toList())).toString())
+                .put("measured_types", org.json.JSONArray(measured.keys.toList()))
+                .put("missing_arms", missingArmsByType)
+                .put("comparability_mismatches", comparabilityMismatchesByType)
+                .put("incomplete_details", incompleteDetails).toString())
             // Missing measurements cannot establish no gain, but an all-skipped
             // run must not pass as evidence either.
-            assertTrue("no fixture type produced a valid original-vs-stored measurement",
+            assertTrue("no fixture type produced a complete, comparable measurement",
                 measured.isNotEmpty())
         } finally {
-            disposable.forEach { uri -> runCatching { resolver.delete(uri, null, null) } }
+            disposable.forEach { uri ->
+                runCatching { resolver.delete(uri, null, null) }
+                    .onFailure { Log.w(TAG, "cleanup delete failed for $uri", it) }
+            }
             testDir.listFiles()?.forEach { it.delete() }
             testDir.delete()
         }
     }
 
+    private fun validateArmComparability(
+        fixture: Fixture,
+        results: Map<String, ArmMeasurement>,
+        sourceDims: Pair<Int, Int>?
+    ): List<String> {
+        val issues = ArrayList<String>()
+        val orig = results["original_384"] ?: return issues
+        if (!isFullColorConfig(orig.config)) {
+            issues += "original_384 non-full-color config ${orig.config}"
+        }
+        if (sourceDims != null && sourceDims.first > 0 && sourceDims.second > 0) {
+            val expectedLongEdge = minOf(tier.width, maxOf(sourceDims.first, sourceDims.second))
+            val origLongEdge = maxOf(orig.outWidth, orig.outHeight)
+            if (origLongEdge < (expectedLongEdge * 0.95).toInt()) {
+                issues += "original_384 output ${orig.outWidth}x${orig.outHeight} below requested tier ${tier.width}px"
+            }
+        }
+        val stored = results["stored_384"]
+        if (stored != null) {
+            if (stored.outWidth != orig.outWidth || stored.outHeight != orig.outHeight) {
+                issues += "stored_384 dims ${stored.outWidth}x${stored.outHeight} != original_384 ${orig.outWidth}x${orig.outHeight}"
+            }
+            if (!isFullColorConfig(stored.config)) {
+                issues += "stored_384 non-full-color config ${stored.config}"
+            }
+            if ((stored.jpegQuality ?: 0) < DERIVATIVE_QUALITY) {
+                issues += "stored_384 jpeg quality ${stored.jpegQuality} < $DERIVATIVE_QUALITY"
+            }
+        }
+        val provider = results["provider_384"]
+        if (fixture.video && provider != null) {
+            if (!isFullColorConfig(provider.config)) {
+                issues += "provider_384 non-full-color config ${provider.config}"
+            }
+            val minW = (orig.outWidth * 0.98).toInt().coerceAtLeast(1)
+            val minH = (orig.outHeight * 0.98).toInt().coerceAtLeast(1)
+            val maxW = (orig.outWidth * 1.5).toInt().coerceAtLeast(orig.outWidth)
+            val maxH = (orig.outHeight * 1.5).toInt().coerceAtLeast(orig.outHeight)
+            if (provider.outWidth < minW || provider.outHeight < minH) {
+                issues += "provider_384 lower resolution than original_384: " +
+                    "${provider.outWidth}x${provider.outHeight} vs ${orig.outWidth}x${orig.outHeight}"
+            } else if (provider.outWidth > maxW || provider.outHeight > maxH) {
+                issues += "provider_384 exceeds comparable tier size of original_384: " +
+                    "${provider.outWidth}x${provider.outHeight} vs ${orig.outWidth}x${orig.outHeight}"
+            }
+            val origAspect = orig.outWidth.toDouble() / orig.outHeight.coerceAtLeast(1)
+            val providerAspect = provider.outWidth.toDouble() / provider.outHeight.coerceAtLeast(1)
+            val aspectRelDiff = kotlin.math.abs(providerAspect - origAspect) / origAspect
+            if (aspectRelDiff > 0.05) {
+                issues += "provider_384 aspect ratio differs from original_384: " +
+                    "${provider.outWidth}x${provider.outHeight} vs ${orig.outWidth}x${orig.outHeight}"
+            }
+        }
+        return issues
+    }
+
+    private fun isFullColorConfig(config: String): Boolean =
+        config == "ARGB_8888" || config == "HARDWARE" || config == "RGBA_F16" || config == "RGBA_1010102"
+
     private fun coilDecode(loader: coil3.ImageLoader, request: ImageRequest, uri: Uri, fixture: Fixture): Op {
         val result = runBlocking { loader.execute(request) }
         // Coil returns ErrorResult as a value. Do NOT misreport a fast failed
         // decode as a PASS, nor a memory-cache hit as an original decode.
-        if (result !is SuccessResult) throw IllegalStateException(
-            "Coil " + fixture.kind + " did not decode: " + (result as? ErrorResult)?.throwable)
+        if (result !is SuccessResult) {
+            val err = (result as? ErrorResult)?.throwable
+            throw IllegalStateException("Coil ${fixture.kind} did not decode: ${result.javaClass.name}", err)
+        }
         check(result.dataSource != DataSource.MEMORY_CACHE && result.dataSource != DataSource.MEMORY) {
             "memory cache hit masquerading as original decode"
         }
-        return Op(result.image.width, result.image.height, "original:" + result.dataSource.name)
+        val bitmapConfig = (result.image as? BitmapImage)?.bitmap?.config?.name
+            ?: "IMAGE:${result.image.javaClass.name}"
+        return Op(result.image.width, result.image.height, "original:" + result.dataSource.name, bitmapConfig, "coil_original")
     }
 
-    private fun sourceDims(uri: Uri, fixture: Fixture): String? = runCatching {
-        if (fixture.video) {
+    private fun sourceDims(uri: Uri, fixture: Fixture): Pair<Pair<Int, Int>?, String?> = try {
+        val dims = if (fixture.video) {
             val retriever = MediaMetadataRetriever()
             try {
                 retriever.setDataSource(context, uri)
-                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH) + "x" +
-                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
+                val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
+                if (w != null && h != null && w > 0 && h > 0) w to h else null
             } finally { retriever.release() }
         } else {
             val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-            if (options.outWidth > 0) options.outWidth.toString() + "x" + options.outHeight else null
+            if (options.outWidth > 0 && options.outHeight > 0) options.outWidth to options.outHeight else null
         }
-    }.getOrNull()
+        dims to null
+    } catch (t: Throwable) {
+        null to diagnostic(t)
+    }
 
     private fun logRow(row: JSONObject) { Log.i(TAG, row.put("bench", "media_thumbnail").toString()) }
 
-    private fun diagnostic(t: Throwable): String =
-        generateSequence(t) { it.cause }
-            .joinToString(" <- ") { "${it.javaClass.simpleName}: ${it.message ?: "(no message)"}" }
+    /** Full untruncated exception record with class, message, cause chain, suppressed and stack traces (R-SAFE-05). */
+    private fun diagnostic(t: Throwable): String {
+        val sw = java.io.StringWriter()
+        t.printStackTrace(java.io.PrintWriter(sw))
+        return sw.toString()
+    }
 
     private fun nsMs(nanos: Long): Double = round2(nanos / 1_000_000.0)
 

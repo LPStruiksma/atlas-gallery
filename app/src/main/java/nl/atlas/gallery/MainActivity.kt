@@ -9114,7 +9114,10 @@ private fun GridTilePreview(
     }
     val currentOnImageSize by rememberUpdatedState(onImageSize)
     if (probe != null) {
-        SideEffect { probe.record(mediaUri, isMicroLayer = true, hasImage = micro != null) }
+        SideEffect {
+            probe.record(mediaUri, isMicroLayer = true, hasImage = micro != null)
+            probe.recordFallback(mediaUri, hasImage = fallback != null)
+        }
     }
     val drawSignal = nl.atlas.gallery.featuregrid.LocalPhotoDrawSignal.current
     Box(modifier) {

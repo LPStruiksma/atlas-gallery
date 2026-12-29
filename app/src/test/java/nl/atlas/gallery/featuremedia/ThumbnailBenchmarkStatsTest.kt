@@ -74,4 +74,39 @@ class ThumbnailBenchmarkStatsTest {
         probe.record("c", isMicroLayer = false, hasImage = true)
         assertEquals(TileLayer.OTHER_PAINTER, probe.layer("c"))
     }
+
+    @Test fun fallbackVisibilityCountsAsImageWithDistinctNonSharpLayer() {
+        val probe = TileImageProbe()
+        // When fallback is displayed, GridTilePreview suppresses the micro request (micro == null).
+        probe.record("d", isMicroLayer = true, hasImage = false)
+        probe.recordFallback("d", hasImage = true)
+        assertTrue(probe.showsImage("d"))
+        assertEquals(TileLayer.FALLBACK, probe.layer("d"))
+
+        // Pending sharp request or loading painter must not promote fallback to sharp.
+        probe.record("d", isMicroLayer = false, hasImage = true)
+        probe.recordSharpOutcome("d", SharpOutcome.PENDING)
+        assertEquals(TileLayer.FALLBACK, probe.layer("d"))
+
+        // Sharp success promotes the tile to SHARP; failure classifies as FAILED.
+        probe.recordSharpOutcome("d", SharpOutcome.SUCCESS)
+        assertEquals(TileLayer.SHARP, probe.layer("d"))
+        probe.recordSharpOutcome("d", SharpOutcome.FAILED)
+        assertEquals(TileLayer.FAILED, probe.layer("d"))
+
+        // Resetting back to pending and clearing fallback removes fallback state cleanly.
+        probe.recordSharpOutcome("d", SharpOutcome.PENDING)
+        assertEquals(TileLayer.FALLBACK, probe.layer("d"))
+        probe.record("d", isMicroLayer = false, hasImage = false)
+        probe.recordFallback("d", hasImage = false)
+        assertFalse(probe.showsImage("d"))
+        assertEquals(TileLayer.NONE, probe.layer("d"))
+
+        // clear() resets fallback entries as well.
+        probe.recordFallback("d", hasImage = true)
+        assertEquals(TileLayer.FALLBACK, probe.layer("d"))
+        probe.clear()
+        assertFalse(probe.showsImage("d"))
+        assertEquals(TileLayer.NONE, probe.layer("d"))
+    }
 }
