@@ -7,6 +7,7 @@ import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.Shader
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
@@ -27,7 +28,10 @@ import coil3.request.CachePolicy
 import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
+import coil3.request.crossfade
 import kotlinx.coroutines.runBlocking
+import nl.atlas.gallery.testkit.closeTestClip
+import nl.atlas.gallery.testkit.stopAndRelease
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -95,7 +99,7 @@ class MediaThumbnailBenchmarkTest {
         val fixtures = listOf(
             Fixture("jpeg_12mp", false, { jpegBytes(4000, 3000) }, "image/jpeg", "jpg"),
             Fixture("jpeg_50mp", false, { jpegBytes(8160, 6120) }, "image/jpeg", "jpg"),
-            Fixture("heic_12mp", false, { heicBytes(4000, 3000) }, "image/heic", "heic"),
+            Fixture("heic_12mp", false, { heicBytes(4000, 3000, testDir) }, "image/heic", "heic"),
             Fixture("video_1080p", true, { videoBytes(1920, 1080, testDir) }, "video/mp4", "mp4"),
             Fixture("video_4k", true, { videoBytes(3840, 2160, testDir) }, "video/mp4", "mp4")
         )
@@ -177,7 +181,8 @@ class MediaThumbnailBenchmarkTest {
                             if (elapsed > 0L) { samples += elapsed; last = done }
                         } catch (t: Throwable) {
                             failures++
-                            if (diag.size < 3) diag += diagnostic(t)
+                            val detail = diagnostic(t)
+                            if (detail !in diag) diag += detail
                         }
                     }
                     row.put("attempts", attempts).put("failed", failures)
@@ -264,7 +269,8 @@ class MediaThumbnailBenchmarkTest {
     private fun logRow(row: JSONObject) { Log.i(TAG, row.put("bench", "media_thumbnail").toString()) }
 
     private fun diagnostic(t: Throwable): String =
-        t.javaClass.simpleName + ": " + (t.message ?: "").take(200)
+        generateSequence(t) { it.cause }
+            .joinToString(" <- ") { "${it.javaClass.simpleName}: ${it.message ?: "(no message)"}" }
 
     private fun nsMs(nanos: Long): Double = round2(nanos / 1_000_000.0)
 
@@ -305,17 +311,133 @@ class MediaThumbnailBenchmarkTest {
         } finally { bitmap.recycle() }
     }
 
-    private fun heicBytes(width: Int, height: Int): ByteArray {
-        if (Build.VERSION.SDK_INT < 34) {
-            throw Unsupported("HEIC encode needs API 34; emulator API is " + Build.VERSION.SDK_INT)
+    /**
+     * Synthetic HEIC through Android's built-in HEVC encoder (512x512 intra grid
+     * tiles) and [MediaMuxer.OutputFormat.MUXER_OUTPUT_HEIF] (API 28+, no extra
+     * dependency). Unsupported devices or codec rejections are reported, not faked.
+     */
+    private fun heicBytes(width: Int, height: Int, dir: File): ByteArray {
+        val file = File(dir, "still_" + width + "x" + height + ".heic")
+        val tile = 512
+        val gridCols = (width + tile - 1) / tile
+        val gridRows = (height + tile - 1) / tile
+        var codec: MediaCodec? = null
+        var muxer: MediaMuxer? = null
+        var surface: android.view.Surface? = null
+        var encoderStarted = false
+        var muxerStarted = false
+        val bitmap = try { noisyBitmap(width, height, Bitmap.Config.ARGB_8888) } catch (t: Throwable) {
+            throw Unsupported("cannot allocate " + width + "x" + height + " HEIC fixture bitmap", t)
         }
-        val bitmap = noisyBitmap(width, height, Bitmap.Config.ARGB_8888)
         try {
-            return java.io.ByteArrayOutputStream().use {
-                check(bitmap.compress(Bitmap.CompressFormat.HEIC, 90, it)) { "HEIC encode returned false" }
-                it.toByteArray()
+            val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_HEVC, tile, tile).apply {
+                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                setInteger(MediaFormat.KEY_BIT_RATE, 4_000_000)
+                setInteger(MediaFormat.KEY_FRAME_RATE, 1)
+                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 0)
             }
-        } finally { bitmap.recycle() }
+            val encoder = try { MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_HEVC) } catch (t: Throwable) {
+                throw Unsupported("no HEVC encoder for HEIC fixture", t)
+            }
+            codec = encoder
+            try { encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE) } catch (t: Throwable) {
+                throw Unsupported("HEVC encoder rejected ${tile}x${tile} tile for ${width}x${height} HEIC", t)
+            }
+            val inputSurface = encoder.createInputSurface()
+            surface = inputSurface
+            encoder.start()
+            encoderStarted = true
+            val out = MediaMuxer(file.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_HEIF)
+            muxer = out
+            var track = -1
+            val info = MediaCodec.BufferInfo()
+            fun drain(untilEnd: Boolean) {
+                val deadline = System.nanoTime() + 60_000_000_000L
+                while (true) {
+                    check(System.nanoTime() < deadline) { "HEIC encoder drain timed out" }
+                    val index = encoder.dequeueOutputBuffer(info, 10_000)
+                    if (index == MediaCodec.INFO_TRY_AGAIN_LATER) { if (untilEnd) continue else return }
+                    if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        val outFormat = encoder.outputFormat
+                        outFormat.setString(MediaFormat.KEY_MIME, MediaFormat.MIMETYPE_IMAGE_ANDROID_HEIC)
+                        outFormat.setInteger(MediaFormat.KEY_WIDTH, width)
+                        outFormat.setInteger(MediaFormat.KEY_HEIGHT, height)
+                        outFormat.setInteger(MediaFormat.KEY_TILE_WIDTH, tile)
+                        outFormat.setInteger(MediaFormat.KEY_TILE_HEIGHT, tile)
+                        outFormat.setInteger(MediaFormat.KEY_GRID_ROWS, gridRows)
+                        outFormat.setInteger(MediaFormat.KEY_GRID_COLUMNS, gridCols)
+                        outFormat.setInteger(MediaFormat.KEY_IS_DEFAULT, 1)
+                        track = out.addTrack(outFormat)
+                        out.start()
+                        muxerStarted = true
+                        continue
+                    }
+                    if (index < 0) continue
+                    val buffer = checkNotNull(encoder.getOutputBuffer(index))
+                    if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) info.size = 0
+                    if (info.size > 0 && muxerStarted) {
+                        buffer.position(info.offset)
+                        buffer.limit(info.offset + info.size)
+                        out.writeSampleData(track, buffer, info)
+                    }
+                    encoder.releaseOutputBuffer(index, false)
+                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
+                }
+            }
+            for (row in 0 until gridRows) {
+                for (col in 0 until gridCols) {
+                    val left = col * tile
+                    val top = row * tile
+                    val right = (left + tile).coerceAtMost(width)
+                    val bottom = (top + tile).coerceAtMost(height)
+                    val src = Rect(left, top, right, bottom)
+                    val dst = Rect(0, 0, right - left, bottom - top)
+                    val canvas = inputSurface.lockCanvas(null)
+                    try {
+                        canvas.drawColor(Color.BLACK)
+                        canvas.drawBitmap(bitmap, src, dst, null)
+                    } finally {
+                        inputSurface.unlockCanvasAndPost(canvas)
+                    }
+                    drain(false)
+                }
+            }
+            encoder.signalEndOfInputStream()
+            drain(true)
+            inputSurface.release()
+            surface = null
+            check(muxerStarted) { "HEIC encoder produced no output format" }
+            closeTestClip(out, muxerStarted, encoder, encoderStarted)
+            muxer = null; codec = null; muxerStarted = false; encoderStarted = false
+            val bytes = file.readBytes()
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            check(bounds.outWidth == width && bounds.outHeight == height) {
+                "HEIC bounds ${bounds.outWidth}x${bounds.outHeight} != ${width}x${height}"
+            }
+            val sample = BitmapFactory.decodeByteArray(
+                bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = 8 }
+            ) ?: throw Unsupported("generated HEIC failed BitmapFactory decode (${bytes.size} bytes)")
+            sample.recycle()
+            return bytes
+        } catch (u: Unsupported) {
+            throw u
+        } catch (t: Throwable) {
+            throw Unsupported("HEIC fixture " + width + "x" + height + " could not be made", t)
+        } finally {
+            bitmap.recycle()
+            runCatching { surface?.release() }
+            val m = muxer
+            val c = codec
+            if (m != null && c != null) {
+                closeTestClip(m, muxerStarted, c, encoderStarted)
+            } else {
+                runCatching { if (muxerStarted) m?.stop() }
+                runCatching { m?.release() }
+                c?.stopAndRelease(encoderStarted)
+            }
+            file.delete()
+        }
     }
 
     /** ~1 s synthetic H.264 clip through a surface encoder; unsupported sizes are reported, not faked. */
@@ -323,6 +445,8 @@ class MediaThumbnailBenchmarkTest {
         val file = File(dir, "clip_" + width + ".mp4")
         var codec: MediaCodec? = null
         var muxer: MediaMuxer? = null
+        var surface: android.view.Surface? = null
+        var encoderStarted = false
         var muxerStarted = false
         try {
             val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
@@ -338,8 +462,10 @@ class MediaThumbnailBenchmarkTest {
             try { encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE) } catch (t: Throwable) {
                 throw Unsupported("encoder rejected " + width + "x" + height, t)
             }
-            val surface = encoder.createInputSurface()
+            val inputSurface = encoder.createInputSurface()
+            surface = inputSurface
             encoder.start()
+            encoderStarted = true
             val out = MediaMuxer(file.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             muxer = out
             var track = -1
@@ -367,7 +493,7 @@ class MediaThumbnailBenchmarkTest {
             val random = Random(1229)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG)
             for (frame in 0 until 30) {
-                val canvas = surface.lockHardwareCanvas()
+                val canvas = inputSurface.lockHardwareCanvas()
                 try {
                     canvas.drawColor(Color.HSVToColor(floatArrayOf(frame * 12f, 0.5f, 0.8f)))
                     repeat(30) {
@@ -375,27 +501,32 @@ class MediaThumbnailBenchmarkTest {
                         canvas.drawCircle(random.nextFloat() * width, random.nextFloat() * height,
                             height * (0.03f + random.nextFloat() * 0.15f), paint)
                     }
-                } finally { surface.unlockCanvasAndPost(canvas) }
+                } finally { inputSurface.unlockCanvasAndPost(canvas) }
                 drain(false)
             }
             encoder.signalEndOfInputStream()
             drain(true)
-            surface.release()
+            inputSurface.release()
+            surface = null
             check(muxerStarted) { "encoder produced no output format" }
-            out.stop()
-            muxerStarted = false
-            out.release()
-            muxer = null
+            closeTestClip(out, muxerStarted, encoder, encoderStarted)
+            muxer = null; codec = null; muxerStarted = false; encoderStarted = false
             return file.readBytes()
         } catch (u: Unsupported) {
             throw u
         } catch (t: Throwable) {
             throw Unsupported("video fixture " + width + "x" + height + " could not be made", t)
         } finally {
-            runCatching { codec?.stop() }
-            runCatching { codec?.release() }
-            runCatching { if (muxerStarted) muxer?.stop() }
-            runCatching { muxer?.release() }
+            runCatching { surface?.release() }
+            val m = muxer
+            val c = codec
+            if (m != null && c != null) {
+                closeTestClip(m, muxerStarted, c, encoderStarted)
+            } else {
+                runCatching { if (muxerStarted) m?.stop() }
+                runCatching { m?.release() }
+                c?.stopAndRelease(encoderStarted)
+            }
             file.delete()
         }
     }

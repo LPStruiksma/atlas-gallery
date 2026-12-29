@@ -428,12 +428,12 @@ class GridThumbnailFlingBenchmarkTest {
         val placeholderFrames = AtomicInteger()
         var greyTileFrames = 0L
         // Frames after the gesture ended (1 s settle): does the screen fill in?
-        val gestureDone = java.util.concurrent.atomic.AtomicBoolean(false)
         var settleFrames = 0
         // Time to sharp: gesture end until every visible photo tile shows a
         // Success of its own current sharp request (micro pixels do not count).
-        var gestureEndNanos = 0L
-        var sharpSettledNanos = -1L
+        val gestureEndNanos = java.util.concurrent.atomic.AtomicLong(0L)
+        val sharpSettledNanos = java.util.concurrent.atomic.AtomicLong(-1L)
+        val sharpDone = CountDownLatch(1)
         val lastLayers = IntArray(TileLayer.values().size)
         var settlePlaceholderFrames = 0
         val running = java.util.concurrent.atomic.AtomicBoolean(true)
@@ -454,16 +454,18 @@ class GridThumbnailFlingBenchmarkTest {
                         layers[probe.layer(media.uri).ordinal]++
                     }
                 }
-                if (gestureDone.get() && sharpSettledNanos < 0L) {
+                val doneAt = gestureEndNanos.get()
+                if (doneAt > 0L && sharpSettledNanos.get() < 0L) {
                     val visible = layers.sum()
                     System.arraycopy(layers, 0, lastLayers, 0, layers.size)
                     if (visible > 0 && layers[TileLayer.SHARP.ordinal] == visible) {
-                        sharpSettledNanos = frameTimeNanos - gestureEndNanos
+                        sharpSettledNanos.set((frameTimeNanos - doneAt).coerceAtLeast(0L))
+                        sharpDone.countDown()
                     }
                 }
                 frames.incrementAndGet()
                 if (grey > 0) placeholderFrames.incrementAndGet()
-                if (gestureDone.get() && frameTimeNanos - gestureEndNanos <= 1_000_000_000L) {
+                if (doneAt > 0L && frameTimeNanos - doneAt <= 1_000_000_000L) {
                     settleFrames++
                     if (grey > 0) settlePlaceholderFrames++
                 }
@@ -474,19 +476,18 @@ class GridThumbnailFlingBenchmarkTest {
         }
         instrumentation.runOnMainSync { Choreographer.getInstance().postFrameCallback(callback) }
         body()
-        gestureEndNanos = System.nanoTime()
-        gestureDone.set(true)
+        gestureEndNanos.set(System.nanoTime())
         SystemClock.sleep(1_000)
         // Keep sampling (up to SETTLE_TIMEOUT_MS) until every tile is sharp;
         // the 1 s settle_* counters above are unchanged.
-        val deadline = SystemClock.elapsedRealtime() + SETTLE_TIMEOUT_MS - 1_000
-        while (sharpSettledNanos < 0L && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(20)
+        sharpDone.await((SETTLE_TIMEOUT_MS - 1_000L).coerceAtLeast(0L), TimeUnit.MILLISECONDS)
         running.set(false)
         stopped.await(5, TimeUnit.SECONDS)
         val sorted = intervals.sorted()
         fun pct(p: Int): Double = if (sorted.isEmpty()) 0.0
             else sorted[((sorted.size * p + 99) / 100 - 1).coerceIn(0, sorted.lastIndex)] / 1e6
         val n = frames.get().coerceAtLeast(1)
+        val settledNanos = sharpSettledNanos.get()
         return JSONObject()
             .put("frames", frames.get())
             .put("placeholder_frames", placeholderFrames.get())
@@ -497,11 +498,11 @@ class GridThumbnailFlingBenchmarkTest {
             .put("frames_over_33ms", intervals.count { it > 33_000_000L })
             .put("settle_frames", settleFrames)
             .put("settle_placeholder_frames", settlePlaceholderFrames)
-            .put("sharp_settled", sharpSettledNanos >= 0L)
-            .put("time_to_sharp_ms", if (sharpSettledNanos >= 0L) Math.round(sharpSettledNanos / 1e5) / 10.0 else JSONObject.NULL)
+            .put("sharp_settled", settledNanos >= 0L)
+            .put("time_to_sharp_ms", if (settledNanos >= 0L) Math.round(settledNanos / 1e5) / 10.0 else JSONObject.NULL)
             .put("end_layers", JSONObject().also { o ->
                 TileLayer.values().forEach { o.put(it.name.lowercase(), lastLayers[it.ordinal]) }
-            }).also { if (settleSamples != null && sharpSettledNanos >= 0L) settleSamples.add(sharpSettledNanos) }
+            }).also { if (settleSamples != null && settledNanos >= 0L) settleSamples.add(settledNanos) }
     }
 
     private fun insertFixtures(folder: String, count: Int, inserted: MutableList<android.net.Uri>) {
