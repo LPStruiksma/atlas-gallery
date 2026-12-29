@@ -166,7 +166,7 @@ class FaceScanThroughputBenchmarkTest {
 
     private enum class Spinning(val setting: String) { DEFAULT("default"), DISABLED("0") }
 
-    private class Timers(val spinning: Spinning? = null) {
+    private class Timers(val spinning: Spinning? = null, val plan: AdaptivePlan? = null) {
         // The injected pipeline does not own its sessions. Release both between PERF-4E passes.
         var detector: OnnxFaceDetector? = null
         var embedder: OnnxFaceEmbedder? = null
@@ -410,7 +410,9 @@ class FaceScanThroughputBenchmarkTest {
         val detector = OnnxFaceDetector.fromAssets(target.assets, scoreThreshold = 0.6f,
             intraOpThreads = setup.yunetThreads)
         if (t.spinning != null) t.detector = detector
-        val embedder = if (!setup.reuse && !setup.profile && t.spinning != Spinning.DISABLED) {
+        val plan = t.plan
+        if (plan != null && plan.detector == null) plan.detector = detector
+        val embedder = if (plan != null) plan.open() else if (!setup.reuse && !setup.profile && t.spinning != Spinning.DISABLED) {
             OnnxFaceEmbedder.fromAssets(target.assets, intraOpThreads = setup.sfaceThreads)
         } else {
             val timer = if (!setup.profile) null else SFaceStageTimer { stage, nanos ->
@@ -425,6 +427,9 @@ class FaceScanThroughputBenchmarkTest {
         t.loads.incrementAndGet()
         return FaceEmbeddingPipeline(detector.detectorVersion, embedder.embedderVersion) { frame ->
             val bitmap = (frame as AndroidBitmapFaceFrame).bitmap
+            // PERF-4F: the SFace session is chosen here, between photos, never during inference.
+            val sface = plan?.beforePhoto() ?: embedder
+            var photoSfaceNs = 0L
             val d0 = System.nanoTime()
             val faces = detector.detectFaces(bitmap)
             val d1 = System.nanoTime()
@@ -433,17 +438,18 @@ class FaceScanThroughputBenchmarkTest {
             faces.map { face ->
                 val e0 = System.nanoTime()
                 val (embedding, quality) = if (setup.quality) {
-                    embedder.embedWithQuality(bitmap, face,
+                    sface.embedWithQuality(bitmap, face,
                         (frame as AndroidBitmapFaceFrame).sourceScale)
                 } else {
-                    embedder.embedWithoutQuality(bitmap, face) to null
+                    sface.embedWithoutQuality(bitmap, face) to null
                 }
+                photoSfaceNs += System.nanoTime() - e0
                 t.sfaceNs.addAndGet(System.nanoTime() - e0)
                 FaceEmbeddedDetection(FacePixelBounds(
                     floor(face.left.toDouble()).toInt(), floor(face.top.toDouble()).toInt(),
                     ceil(face.right.toDouble()).toInt(), ceil(face.bottom.toDouble()).toInt()
                 ), embedding.vector, quality)
-            }
+            }.also { plan?.afterPhoto(d1 - d0, photoSfaceNs, faces.size) }
         }
     }
 
@@ -546,10 +552,11 @@ class FaceScanThroughputBenchmarkTest {
     }
 
     private fun inProcess(
-        rows: List<FaceVisibleMedia>, setup: Setup, name: String, spinning: Spinning? = null
+        rows: List<FaceVisibleMedia>, setup: Setup, name: String, spinning: Spinning? = null,
+        plan: AdaptivePlan? = null
     ): Run {
         val dir = File(target.cacheDir, "bench-552-a-" + UUID.randomUUID())
-        val t = Timers(spinning)
+        val t = Timers(spinning, plan)
         val (host, store) = host(dir, t, setup, object : PeopleScanScheduling {
             override fun start() = Unit
             override fun next() = Unit
@@ -557,6 +564,7 @@ class FaceScanThroughputBenchmarkTest {
             override fun cancel() = Unit
         })
         try {
+            plan?.mark("before_start", full = true)
             host.start("bench-grant-a", rows)
             val epoch = checkNotNull(host.displayEpoch("bench-grant-a"))
             val thermalBefore = powerState()
@@ -575,6 +583,11 @@ class FaceScanThroughputBenchmarkTest {
             }
             val wallMs = (SystemClock.elapsedRealtimeNanos() - start) / 1e6
             val endNano = System.nanoTime()
+            plan?.let { it.scanStartNs = startNano; it.scanEndNs = endNano; it.mark("end_before_close", full = true) }
+            // PERF-4F: sessions are closed inside the timed end-to-end figure; the finally below only
+            // repeats the (idempotent) close when this run fails earlier.
+            val cleanupMs = plan?.close()
+            plan?.mark("after_close", full = true)
             val gc = gcDelta(gcBefore, gcStats())
             val progress = checkNotNull(store.progress(epoch))
             val faces = rows.map { row ->
@@ -617,6 +630,16 @@ class FaceScanThroughputBenchmarkTest {
                 .put("scan_start_ns", startNano).put("scan_end_ns", endNano)
                 .put("gc_process_delta", gc)
                 .put("valid", problems.isEmpty())
+            if (plan != null) {
+                if (plan.photoStartNs.size != rows.size) problems += "pipeline calls ${plan.photoStartNs.size} for ${rows.size} photos"
+                val loadMs = t.loadNs.get() / 1e6
+                json.put("cleanup_ms", cleanupMs ?: 0.0)
+                    .put("photos_per_min_end_to_end",
+                        progress.processed * 60_000.0 / (wallMs + (cleanupMs ?: 0.0)).coerceAtLeast(1.0))
+                    .put("photos_per_min_steady",
+                        progress.processed * 60_000.0 / (wallMs - loadMs - plan.switchNs / 1e6).coerceAtLeast(1.0))
+                    .put("adaptive", plan.report(loadMs, cleanupMs ?: 0.0))
+            }
             return Run(json, faces, problems)
         } finally {
             try {
@@ -625,7 +648,9 @@ class FaceScanThroughputBenchmarkTest {
                 store.close()
                 dir.deleteRecursively()
             } finally {
-                try { t.embedder?.close() } finally { t.detector?.close() }
+                try { t.embedder?.close() } finally {
+                    try { t.detector?.close() } finally { plan?.close() }
+                }
             }
         }
     }
@@ -1246,7 +1271,8 @@ class FaceScanThroughputBenchmarkTest {
      * baseline drift is at most 5%; `meets_30pct` needs median gain >= 30% over 3 valid groups.
      */
     private fun sfaceThreadGate(
-        results: Map<String, Run>, mode: String, candidate: String, leftBase: String, rightBase: String
+        results: Map<String, Run>, mode: String, candidate: String, leftBase: String, rightBase: String,
+        rateKey: String = "photos_per_min"
     ): JSONObject {
         val groups = JSONArray()
         val gains = ArrayList<Double>()
@@ -1256,9 +1282,9 @@ class FaceScanThroughputBenchmarkTest {
             val a = results.getValue("${mode}_g${g}_$leftBase")
             val c = results.getValue("${mode}_g${g}_$candidate")
             val b = results.getValue("${mode}_g${g}_$rightBase")
-            val ra = a.json.getDouble("photos_per_min")
-            val rc = c.json.getDouble("photos_per_min")
-            val rb = b.json.getDouble("photos_per_min")
+            val ra = a.json.getDouble(rateKey)
+            val rc = c.json.getDouble(rateKey)
+            val rb = b.json.getDouble(rateKey)
             val base = (ra + rb) / 2.0
             val gain = if (base > 0.0) 100.0 * (rc / base - 1.0) else Double.NaN
             val drift = if (ra > 0.0) 100.0 * (rb / ra - 1.0) else Double.NaN
@@ -1305,13 +1331,13 @@ class FaceScanThroughputBenchmarkTest {
 
     /** Per foreground group: candidate frame numbers minus the mean of its 1/1 brackets (positive = worse). */
     private fun sfaceThreadFramePairs(
-        results: Map<String, Run>, candidate: String, leftBase: String, rightBase: String
+        results: Map<String, Run>, candidate: String, leftBase: String, rightBase: String, mode: String = "fg"
     ): JSONObject {
         val groups = JSONArray()
         val overDeltas = ArrayList<Double>()
         val p95Deltas = ArrayList<Double>()
         for (g in 1..3) {
-            val names = listOf("fg_g${g}_$leftBase", "fg_g${g}_$candidate", "fg_g${g}_$rightBase")
+            val names = listOf("${mode}_g${g}_$leftBase", "${mode}_g${g}_$candidate", "${mode}_g${g}_$rightBase")
             val frames = names.map { results.getValue(it).json.optJSONObject("foreground")?.optJSONObject("frames") }
             val valid = names.all { results.getValue(it).problems.isEmpty() } && frames.all { it != null }
             fun pick(key: String) = frames.map { it?.optDouble(key, Double.NaN) ?: Double.NaN }
@@ -1330,6 +1356,502 @@ class FaceScanThroughputBenchmarkTest {
             .put("median_over_budget_pct_delta", finite(median(overDeltas)))
             .put("median_p95_ms_delta", finite(median(p95Deltas)))
             .put("verdict", "reported_only")
+    }
+
+    // ---------------------------------------------------------------------
+    // PERF-4F (#125): adaptive SFace intra-op threads across idle/scrolling transitions.
+    // ---------------------------------------------------------------------
+
+    /** One arm: which SFace sessions it owns (1 thread, 2 threads or both); YuNet is always 1 thread. */
+    private class Arm(val key: String, val low: Boolean, val high: Boolean) {
+        val adaptive: Boolean get() = low && high
+        val sfaceThreads: Int get() = if (high && !low) 2 else 1
+    }
+
+    private val arm11 = Arm("1_1", low = true, high = false)
+    private val armAdaptive = Arm("adaptive", low = true, high = true)
+    private val arm12 = Arm("1_2", low = false, high = true)
+
+    /** Test-only workload signal, owned by the fling driver: true while the grid is being flung. */
+    private class WorkloadSignal {
+        @Volatile var scrolling = false
+        @Volatile var changedNs = 0L
+        fun enter(value: Boolean): Long {
+            val now = System.nanoTime()
+            changedNs = now
+            scrolling = value
+            return now
+        }
+    }
+
+    /** Phases by successful-photo boundary: (first photo index, scrolling). The same in every arm. */
+    private class Workload(val key: String, val steps: List<Pair<Int, Boolean>>)
+
+    private val idleWorkload = Workload("idle", listOf(0 to false))
+    private val fgWorkload = Workload("fg", listOf(0 to true))
+    private val mixedWorkload = Workload("mixed", listOf(0 to false, PHOTOS / 3 to true, 2 * PHOTOS / 3 to false))
+
+    private class Observed(val planned: Int, val photo: Int, val scrolling: Boolean, val ns: Long)
+
+    /**
+     * PERF-4F: owns the SFace sessions of one run and picks one per photo. The selection is made
+     * only at the start of a photo's pipeline call, never during inference. Every session this
+     * plan opened is closed by [close], which is idempotent and releases the rest if one close fails.
+     */
+    private class AdaptivePlan(
+        val arm: Arm, val workload: Workload, val signal: WorkloadSignal,
+        private val assets: android.content.res.AssetManager
+    ) {
+        var detector: OnnxFaceDetector? = null
+        private var low: OnnxFaceEmbedder? = null
+        private var high: OnnxFaceEmbedder? = null
+        @Volatile private var active: OnnxFaceEmbedder? = null
+        private var closed = false
+        var scanStartNs = 0L
+        var scanEndNs = 0L
+        val photoStartNs = ArrayList<Long>()
+        private val photoEndNs = ArrayList<Long>()
+        private val photoYunetNs = ArrayList<Long>()
+        private val photoSfaceNs = ArrayList<Long>()
+        private val photoFaces = ArrayList<Int>()
+        private val selected = ArrayList<Int>()
+        private val applied = HashSet<Int>()
+        val observed = ArrayList<Observed>()
+        private val selectionEvents = JSONArray()
+        private val sessionLoadMs = JSONArray()
+        private val memory = JSONObject()
+        var switches = 0
+        var switchNs = 0L
+
+        fun mark(label: String, full: Boolean) {
+            val sample = JSONObject().put("native_heap_allocated_bytes", Debug.getNativeHeapAllocatedSize())
+            if (full) {
+                val info = Debug.MemoryInfo()
+                Debug.getMemoryInfo(info)
+                sample.put("total_pss_kb", info.totalPss).put("native_pss_kb", info.nativePss)
+            }
+            memory.put(label, sample)
+        }
+
+        /** Applies the phase planned at photo 0 before the scan starts. */
+        fun applyInitial() {
+            for ((at, scrolling) in workload.steps) if (at == 0 && applied.add(0)) {
+                observed += Observed(0, 0, scrolling, signal.enter(scrolling))
+            }
+        }
+
+        private fun load(threads: Int): OnnxFaceEmbedder {
+            val l0 = System.nanoTime()
+            val embedder = OnnxFaceEmbedder.fromAssets(assets, intraOpThreads = threads)
+            sessionLoadMs.put(Math.round((System.nanoTime() - l0) / 1e4) / 100.0)
+            return embedder
+        }
+
+        /** Opens this arm's sessions once; a second pipeline build in the same run reuses them. */
+        fun open(): OnnxFaceEmbedder {
+            active?.let { return it }
+            if (arm.low) low = load(1)
+            if (arm.high) high = load(2)
+            mark("after_load", full = false)
+            val first = if (arm.adaptive) { if (signal.scrolling) low else high } else if (arm.low) low else high
+            val chosen = checkNotNull(first)
+            active = chosen
+            return chosen
+        }
+
+        fun beforePhoto(): OnnxFaceEmbedder {
+            val index = photoStartNs.size
+            for ((at, scrolling) in workload.steps) if (at == index && applied.add(at)) {
+                observed += Observed(at, index, scrolling, signal.enter(scrolling))
+            }
+            val want = checkNotNull(
+                if (arm.adaptive) { if (signal.scrolling) low else high } else if (arm.low) low else high)
+            if (want !== active) {
+                val s = System.nanoTime()
+                active = want
+                val e = System.nanoTime()
+                switches++
+                switchNs += e - s
+                selectionEvents.put(JSONObject().put("photo", index)
+                    .put("sface_threads", if (want === low) 1 else 2)
+                    .put("switch_us", Math.round((e - s) / 10.0) / 100.0)
+                    .put("signal_to_selection_us", Math.round((e - signal.changedNs) / 10.0) / 100.0))
+            }
+            selected += if (want === low) 1 else 2
+            photoStartNs += System.nanoTime()
+            return want
+        }
+
+        fun afterPhoto(yunetNs: Long, sfaceNs: Long, faces: Int) {
+            photoEndNs += System.nanoTime(); photoYunetNs += yunetNs; photoSfaceNs += sfaceNs; photoFaces += faces
+        }
+
+        /** Closes every session this plan opened; returns the time it took in milliseconds. */
+        fun close(): Double {
+            if (closed) return 0.0
+            closed = true
+            val s = System.nanoTime()
+            try { low?.close() } finally {
+                try { high?.close() } finally { detector?.close() }
+            }
+            return (System.nanoTime() - s) / 1e6
+        }
+
+        /** Every planned boundary was observed at its photo, and each photo used the arm's own selection. */
+        fun validate(): List<String> {
+            val problems = ArrayList<String>()
+            if (applied.size != workload.steps.size) problems += "phase boundaries observed ${applied.size} of ${workload.steps.size}"
+            for (o in observed) if (o.planned != o.photo) problems += "boundary ${o.planned} observed at photo ${o.photo}"
+            for (k in selected.indices) {
+                val scrolling = workload.steps.last { it.first <= k }.second
+                val expected = if (arm.adaptive) (if (scrolling) 1 else 2) else arm.sfaceThreads
+                if (selected[k] != expected) { problems += "photo $k used ${selected[k]} SFace threads, expected $expected"; break }
+            }
+            return problems
+        }
+
+        fun report(loadMs: Double, cleanupMs: Double): JSONObject {
+            fun r2(x: Double) = Math.round(x * 100) / 100.0
+            val steps = workload.steps
+            val phases = JSONArray()
+            for ((i, step) in steps.withIndex()) {
+                val from = step.first
+                val to = if (i + 1 < steps.size) steps[i + 1].first else photoEndNs.size
+                if (from >= to || to > photoEndNs.size) continue
+                val startNs = if (from == 0) scanStartNs else photoEndNs[from - 1]
+                val endNs = if (i + 1 < steps.size) photoEndNs[to - 1] else scanEndNs
+                val ms = ((endNs - startNs) / 1e6 - (if (from == 0) loadMs else 0.0)).coerceAtLeast(1.0)
+                var faces = 0L; var sface = 0L; var yunet = 0L
+                for (k in from until to) { faces += photoFaces[k]; sface += photoSfaceNs[k]; yunet += photoYunetNs[k] }
+                phases.put(JSONObject().put("phase", i).put("scrolling", step.second)
+                    .put("first_photo", from).put("photos", to - from).put("faces", faces)
+                    .put("ms_excl_model_load", r2(ms)).put("photos_per_min", (to - from) * 60_000.0 / ms)
+                    .put("sface_ms_per_face", r2(sface / 1e6 / faces.coerceAtLeast(1)))
+                    .put("yunet_ms_per_photo", r2(yunet / 1e6 / (to - from)))
+                    .put("sface_threads_selected", JSONArray(selected.subList(from, to))))
+            }
+            val boundaries = JSONArray()
+            for (o in observed) boundaries.put(JSONObject().put("planned_photo", o.planned)
+                .put("observed_photo", o.photo).put("scrolling", o.scrolling)
+                .put("ms_since_scan_start", r2((o.ns - scanStartNs) / 1e6)))
+            return JSONObject().put("arm", arm.key).put("workload", workload.key)
+                .put("sface_sessions_loaded", sessionLoadMs.length()).put("session_load_ms", sessionLoadMs)
+                .put("resident_sface_sessions_at_end", (if (low != null) 1 else 0) + (if (high != null) 1 else 0))
+                .put("selected_sface_threads", JSONArray(selected))
+                .put("switches", switches).put("switch_ms_total", r2(switchNs / 1e6))
+                .put("selection_events", selectionEvents).put("boundaries", boundaries)
+                .put("planned_boundaries", JSONArray(steps.map { it.first }))
+                .put("phases", phases).put("cleanup_ms", r2(cleanupMs))
+                .put("photo_sface_ms_per_face", JSONArray(photoSfaceNs.indices.map {
+                    r2(photoSfaceNs[it] / 1e6 / photoFaces[it].coerceAtLeast(1)) }))
+                .put("memory", memory)
+        }
+    }
+
+    /**
+     * PERF-4F (#125): does selecting two SFace threads while idle and one while the grid is flung
+     * keep the idle benefit without hurting scrolling, once session, switching and cleanup costs
+     * are paid? Opt-in (`-e atlasFaceScanBench true`), API 35 emulators with 2 vCPUs only, and
+     * separate from PERF-4D/E: production 1/1, adaptive (SFace 2 threads idle, 1 while scrolling)
+     * and fixed 1/2 control, with YuNet at one thread throughout, over idle, foreground and mixed
+     * (8 idle, 8 scrolling, 8 idle photos in one scan) workloads, three matched groups each.
+     *
+     * Transitions happen at predetermined photo boundaries in every arm; the adaptive arm only
+     * selects between photos. Asserted: 24 successful photos, 48 faces, no failed or outstanding
+     * work, NO_PENDING, raw-bit identical persisted results against `idle_ref_1_1`, boundaries
+     * observed where planned, and flings that really moved the grid with frames inside the
+     * scrolling phase. Timings are reported, never asserted.
+     * One test per workload: the 55 runs together pass SuiteHangWatch's 600 s limit per test on
+     * most emulators. Each has its own warmups and reference, and a summary with its workload.
+     * Logcat `ATLAS_SCALE`: `face_adaptive_run <name> <i>` and `face_adaptive_summary_<workload> <i>` chunks.
+     */
+    @Test fun measureAdaptiveSFaceThreadsIdle() = measureAdaptive("measureAdaptiveSFaceThreadsIdle", idleWorkload)
+
+    @Test fun measureAdaptiveSFaceThreadsForeground() =
+        measureAdaptive("measureAdaptiveSFaceThreadsForeground", fgWorkload)
+
+    @Test fun measureAdaptiveSFaceThreadsMixed() = measureAdaptive("measureAdaptiveSFaceThreadsMixed", mixedWorkload)
+
+    private fun measureAdaptive(testName: String, workload: Workload) {
+        assumeTrue("opt-in: -e $ARG true", enabled)
+        assumeTrue("PERF-4F writes synthetic media on API 35 emulators only", api35Emulator())
+        assumeTrue("PERF-4F requires 2 vCPUs", Runtime.getRuntime().availableProcessors() == 2)
+        var rows: List<FaceVisibleMedia> = emptyList()
+        val benchPhotos = TestRule { base, _ ->
+            object : Statement() {
+                override fun evaluate() {
+                    rows = insertSyntheticPhotos()
+                    try {
+                        base.evaluate()
+                    } finally {
+                        for (row in rows) target.contentResolver.delete(Uri.parse(row.uri), null, null)
+                    }
+                }
+            }
+        }
+        val fixtures = SyntheticHeaderFixtures(sizes = List(FG_TILES) { 96 to 72 }, folderOf = { FG_FOLDER })
+        val compose = createAndroidComposeRule<MainActivity>()
+        val body = object : Statement() {
+            override fun evaluate() = adaptiveBody(compose, rows, workload)
+        }
+        RuleChain.outerRule(S24DisplayRule()).around(PicturesTestStopRule("SMALL")).around(fixtures).around(benchPhotos).around(compose)
+            .apply(body, Description.createTestDescription(javaClass, testName))
+            .evaluate()
+    }
+
+    private fun adaptiveBody(
+        compose: AndroidComposeTestRule<*, MainActivity>, rows: List<FaceVisibleMedia>, measured: Workload
+    ) {
+        val vm = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
+        compose.waitUntil(120_000L) {
+            val pub = vm.publishedInventory.value
+            !vm.busy.value && pub.observedGrant?.images == true && pub.items.count {
+                it.name.startsWith("IMG_HEADER_FIXTURE_") && it.relativePath == "Pictures/$FG_FOLDER/"
+            } >= FG_TILES
+        }
+        compose.waitUntil(60_000L) {
+            (compose.onAllNodesWithTag(GRID_TAG).fetchSemanticsNodes().firstOrNull()?.config
+                ?.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.maxValue?.invoke() ?: 0f) > 50f
+        }
+        compose.waitForIdle()
+        assertTrue("PERF-4F must use the explicit SMALL seven-column square workload",
+            compose.onNodeWithTag(GRID_TAG).fetchSemanticsNode().config
+                .getOrNull(SemanticsProperties.StateDescription) == "7 columns")
+        val flinger = GridFlinger(compose)
+        val display = target.resources.displayMetrics
+        val arms = listOf(arm11, armAdaptive, arm12)
+        val report = JSONObject().put("bench", "face_scan_adaptive_sface_125").put("unit", "perf_4f_125")
+            .put("workload", measured.key)
+            .put("photos", rows.size).put("source_px", "${WIDTH}x$HEIGHT")
+            .put("cpus", Runtime.getRuntime().availableProcessors())
+            .put("intra_op_threads_production", FaceOnnxThreads.intraOp)
+            .put("arms", JSONObject()
+                .put("1/1", JSONObject().put("yunet", 1).put("sface", 1).put("role", "production_baseline"))
+                .put("adaptive", JSONObject().put("yunet", 1).put("sface_idle", 2).put("sface_scrolling", 1)
+                    .put("role", "candidate: both SFace sessions resident, selected between photos"))
+                .put("1/2", JSONObject().put("yunet", 1).put("sface", 2).put("role", "control")))
+            .put("workloads", JSONObject().put("idle", "24 photos, no input")
+                .put("fg", "24 photos, continuous flings from before the scan to after it")
+                .put("mixed", "photos 0-7 idle, 8-15 continuous flings, 16-23 idle; transitions at those photo boundaries in every arm"))
+            .put("api", Build.VERSION.SDK_INT).put("abi", Build.SUPPORTED_ABIS.firstOrNull())
+            .put("cpu_model", cpuModel()).put("device", "${Build.MANUFACTURER}/${Build.MODEL}")
+            .put("screen", "${display.widthPixels}x${display.heightPixels}@${display.densityDpi}")
+            .put("refresh_hz", flinger.hz.toDouble())
+            .put("frame_budget_ms", flinger.budgetNs / 1e6)
+            .put("over_budget_rule", "interval > 1.5 x refresh period (at least one vsync skipped), as PERF-A2A")
+            .put("foreground_zoom_stop", "SMALL").put("foreground_columns", 7)
+            .put("ort_version", ai.onnxruntime.OrtEnvironment.getEnvironment().version)
+            .put("provider", "CPU").put("quality", true).put("reuse_input_tensor", false)
+            .put("sface_intra_op_allow_spinning", "default")
+            .put("rate_keys", "photos_per_min = wall; photos_per_min_end_to_end = wall + session close; " +
+                "photos_per_min_steady = wall - model load - switching")
+            .put("scanner_thread", "one instrumentation-process thread at default priority, as the worker's coroutine")
+            .put("power_start", powerState())
+        val order = ArrayList<Triple<String, Arm, Workload>>()
+        fun groups(w: Workload) {
+            for (g in 1..3) {
+                val prefix = "${w.key}_g${g}_"
+                order += Triple(prefix + "1_1_a", arm11, w)
+                order += Triple(prefix + "adaptive", armAdaptive, w)
+                order += Triple(prefix + "1_1_b", arm11, w)
+                order += Triple(prefix + "1_2", arm12, w)
+                order += Triple(prefix + "1_1_c", arm11, w)
+            }
+        }
+        for (arm in arms) order += Triple("warmup_idle_${arm.key}", arm, idleWorkload)
+        order += Triple("idle_ref_1_1", arm11, idleWorkload)
+        if (measured !== idleWorkload)
+            for (arm in arms) order += Triple("warmup_${measured.key}_${arm.key}", arm, measured)
+        groups(measured)
+        val problems = ArrayList<String>()
+        val results = LinkedHashMap<String, Run>()
+        var warmed = false
+        for ((name, arm, workload) in order) {
+            if (workload !== idleWorkload && !warmed) {
+                warmed = true
+                repeat(FG_WARM_THROWS) { flinger.fling() }
+            }
+            if (workload !== idleWorkload && name.endsWith("_g1_1_1_a")) report.put("fg_only_a", foregroundOnly(flinger))
+            val run = adaptiveRun(flinger, rows, arm, workload, name)
+            val role = when {
+                name.startsWith("warmup_") -> "warmup"
+                name == "idle_ref_1_1" -> "idle_reference"
+                else -> "measured"
+            }
+            run.json.put("config", arm.key).put("workload", workload.key).put("role", role)
+            run.json.put("arm", arm.key)
+            if (run.json.getInt("processed") != PHOTOS || run.json.getInt("faces") != EXPECTED_FACES)
+                run.problems += "expected $PHOTOS successful photos and $EXPECTED_FACES detections"
+            if (run.faces.flatten().any { it.qualityBits == null || it.model != SFaceModel.EMBEDDER_VERSION })
+                run.problems += "missing quality or unexpected SFace model"
+            run.json.put("valid", run.problems.isEmpty())
+            results[name] = run
+            run.json.toString().chunked(3000).forEachIndexed { i, part ->
+                Log.i("ATLAS_SCALE", "face_adaptive_run $name $i $part")
+            }
+        }
+        if (measured !== idleWorkload) report.put("fg_only_b", foregroundOnly(flinger))
+        val reference = results.getValue("idle_ref_1_1")
+        val equality = JSONObject()
+        for ((name, run) in results) {
+            val diff = firstDifference(reference.faces, run.faces)
+            equality.put(name, diff ?: "equal")
+            if (diff != null) run.problems += "differs from idle_ref_1_1: $diff"
+            run.json.put("valid", run.problems.isEmpty())
+            problems += run.problems.map { "$name: $it" }
+        }
+        val runs = JSONObject()
+        for ((name, run) in results) runs.put(name, run.json)
+        report.put("in_process", runs)
+            .put("equality_vs_idle_ref_1_1", equality)
+            .put("equality_all", equality.keys().asSequence().all { equality.get(it) == "equal" })
+        val gates = JSONObject()
+        measured.let { w ->
+            for ((label, key) in listOf("end_to_end" to "photos_per_min_end_to_end", "steady" to "photos_per_min_steady",
+                "wall" to "photos_per_min")) {
+                gates.put("${w.key}_${label}_adaptive", sfaceThreadGate(results, w.key, "adaptive", "1_1_a", "1_1_b", key))
+                gates.put("${w.key}_${label}_1_2", sfaceThreadGate(results, w.key, "1_2", "1_1_b", "1_1_c", key))
+                gates.put("${w.key}_${label}_adaptive_vs_1_2", adaptiveVsFixed(results, w.key, key))
+            }
+            if (w !== idleWorkload) {
+                gates.put("${w.key}_frames_adaptive", sfaceThreadFramePairs(results, "adaptive", "1_1_a", "1_1_b", w.key))
+                gates.put("${w.key}_frames_1_2", sfaceThreadFramePairs(results, "1_2", "1_1_b", "1_1_c", w.key))
+            }
+            gates.put("${w.key}_phase_medians", phaseMedians(results, w.key, arms))
+        }
+        report.put("gates", gates).put("power_end", powerState()).put("problems", JSONArray(problems))
+        val text = report.toString()
+        text.chunked(3000).forEachIndexed { i, part ->
+            Log.i("ATLAS_SCALE", "face_adaptive_summary_${measured.key} $i $part")
+        }
+        println(text)
+        assertTrue("PERF-4F validity/equality: $problems", problems.isEmpty())
+    }
+
+    /** Adaptive rate over the fixed 1/2 rate of the same group; groups with an invalid run are left out. */
+    private fun adaptiveVsFixed(results: Map<String, Run>, mode: String, rateKey: String): JSONObject {
+        val groups = JSONArray()
+        val gains = ArrayList<Double>()
+        for (g in 1..3) {
+            val a = results.getValue("${mode}_g${g}_adaptive"); val f = results.getValue("${mode}_g${g}_1_2")
+            val gain = 100.0 * (a.json.getDouble(rateKey) / f.json.getDouble(rateKey) - 1.0)
+            val valid = a.problems.isEmpty() && f.problems.isEmpty() && gain.isFinite()
+            if (valid) gains += gain
+            groups.put(JSONObject().put("group", g).put("adaptive_per_min", a.json.getDouble(rateKey))
+                .put("fixed_1_2_per_min", f.json.getDouble(rateKey)).put("gain_percent", finite(gain)).put("valid", valid))
+        }
+        return JSONObject().put("groups", groups).put("valid_groups", gains.size)
+            .put("median_gain_percent", finite(median(gains))).put("verdict", "reported_only")
+    }
+
+    /** Median per arm and phase over the measured runs of a workload (rates exclude model load). */
+    private fun phaseMedians(results: Map<String, Run>, mode: String, arms: List<Arm>): JSONObject {
+        val out = JSONObject()
+        for (arm in arms) {
+            val runs = results.filter { (n, r) -> n.startsWith("${mode}_g") && r.json.optString("arm") == arm.key && r.problems.isEmpty() }
+                .values.map { it.json.getJSONObject("adaptive").getJSONArray("phases") }
+            val phases = JSONArray()
+            val count = runs.minOfOrNull { it.length() } ?: 0
+            for (i in 0 until count) {
+                phases.put(JSONObject().put("phase", i).put("runs", runs.size)
+                    .put("scrolling", runs.first().getJSONObject(i).getBoolean("scrolling"))
+                    .put("median_photos_per_min", finite(median(runs.map { it.getJSONObject(i).getDouble("photos_per_min") })))
+                    .put("median_sface_ms_per_face", finite(median(runs.map { it.getJSONObject(i).getDouble("sface_ms_per_face") }))))
+            }
+            out.put(arm.key.replace('_', '/'), phases)
+        }
+        return out
+    }
+
+    /**
+     * One PERF-4F scan. The fling driver (this thread) throws the grid while its signal says
+     * scrolling; the scan thread flips that signal at the planned photo boundary, so every arm sees the
+     * same work. Validity needs the planned boundaries observed, real grid movement and frames
+     * inside each scrolling phase.
+     */
+    private fun adaptiveRun(
+        flinger: GridFlinger, rows: List<FaceVisibleMedia>, arm: Arm, workload: Workload, name: String
+    ): Run {
+        val signal = WorkloadSignal()
+        val plan = AdaptivePlan(arm, workload, signal, target.assets)
+        plan.applyInitial()
+        val setup = Setup(1, arm.sfaceThreads)
+        val throws = ArrayList<FgThrow>()
+        val result = AtomicReference<Run?>(null)
+        val failure = AtomicReference<Throwable?>(null)
+        val scanner = Thread({
+            try { result.set(inProcess(rows, setup, name, null, plan)) } catch (t: Throwable) { failure.set(t) }
+        }, "perf-4f-scan-$name")
+        try {
+            if (signal.scrolling) throws += flinger.fling()
+            scanner.start()
+            // Idle: look at the signal every 5 ms, or stop at once when the scan ends.
+            while (scanner.isAlive) { if (signal.scrolling) throws += flinger.fling() else scanner.join(5) }
+            if (signal.scrolling) throws += flinger.fling()
+        } finally {
+            if (scanner.state != Thread.State.NEW) scanner.join()
+            plan.close()
+        }
+        failure.get()?.let { throw AssertionError("scan run $name threw", it) }
+        val run = checkNotNull(result.get()) { "scan run $name returned nothing" }
+        run.problems += plan.validate()
+        val from = run.json.getLong("scan_start_ns")
+        val to = run.json.getLong("scan_end_ns")
+        // Scrolling windows: from each observed scroll entry to the next observed boundary or the scan end.
+        val windows = ArrayList<Pair<Long, Long>>()
+        for ((i, o) in plan.observed.withIndex()) if (o.scrolling) {
+            val end = if (i + 1 < plan.observed.size) plan.observed[i + 1].ns else to
+            windows += maxOf(o.ns, from) to minOf(end, to)
+        }
+        if (windows.isEmpty()) {
+            if (throws.isNotEmpty()) run.problems += "grid was flung in a workload without scrolling"
+            run.json.put("foreground", "none: activity open, no input")
+            return run
+        }
+        val intervals = ArrayList<Long>()
+        var covered = 0L
+        var inside = 0
+        var scrolled = 0
+        for (t in throws) {
+            for ((ws, we) in windows) {
+                val overlap = minOf(t.endNs, we) - maxOf(t.startNs, ws)
+                if (overlap > 0) {
+                    covered += overlap
+                    inside++
+                    if (Math.abs(t.scrollDelta) > 1f) scrolled++
+                }
+                t.stamps.filter { it > 0 }.zipWithNext().forEach { (a, b) ->
+                    if (b > a && b in ws..we) intervals += b - a
+                }
+            }
+        }
+        val windowNs = windows.sumOf { it.second - it.first }.coerceAtLeast(1)
+        val coverage = 100.0 * covered / windowNs
+        if (scrolled == 0) run.problems += "no fling inside the scrolling phase moved the grid"
+        if (intervals.isEmpty()) run.problems += "no foreground frame interval inside the scrolling phase"
+        // Coverage is reported only: a capture ends 12 frames after the finger lifts and the driver
+        // then waits for Compose to go idle, so it is frame-capture cover, not scrolling time.
+        val whole = workload.steps.size == 1
+        val spans = !whole || (throws.first().startNs <= from && throws.last().endNs >= to)
+        if (!spans) run.problems += "foreground did not span the scan window"
+        val latencies = JSONArray()
+        val tails = JSONArray()
+        for (o in plan.observed) if (o.scrolling && o.ns >= from) {
+            val first = throws.firstOrNull { it.startNs >= o.ns }
+            latencies.put(if (first == null) "no_fling" else Math.round((first.startNs - o.ns) / 1e4) / 100.0)
+        }
+        for ((i, o) in plan.observed.withIndex()) if (!o.scrolling && i > 0) {
+            val last = throws.lastOrNull { it.startNs < o.ns }
+            tails.put(if (last == null) "no_fling" else Math.round(maxOf(0L, last.endNs - o.ns) / 1e4) / 100.0)
+        }
+        run.json.put("foreground", JSONObject()
+            .put("throws", throws.size).put("throws_in_scan", inside).put("throws_in_scan_scrolled", scrolled)
+            .put("capture_coverage_percent", finite(coverage)).put("spans_scan", spans)
+            .put("first_fling_start_after_signal_ms", latencies)
+            .put("fling_tail_after_scroll_end_ms", tails)
+            .put("frames", frameStats(intervals, flinger.budgetNs)))
+            .put("valid", run.problems.isEmpty())
+        return run
     }
 
     /** One scan run on its own thread, with flings from before its start until after its end. */
