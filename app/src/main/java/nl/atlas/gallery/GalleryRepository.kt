@@ -599,6 +599,8 @@ private const val V4_NOT_LINKED = "No V4 live export linked"
 private const val V4_LINKED = "V4 live export linked"
 
 class GalleryViewModel(application: Application): AndroidViewModel(application) {
+    init { startupTrace?.mark(StartupPhase.VM) }
+
     // NAV-1 (#1808): the app's one back stack (NavPageState.kt). Kept here
     // across rotation; MainActivity saves its route flags for process death.
     // A person, results and a deck stay in memory only: never saved state.
@@ -959,13 +961,17 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         cachedInventoryLoad = viewModelScope.launch {
             var hidden: Set<String>? = null
             val read = try {
+                startupTrace?.mark(StartupPhase.ENQUEUE)
                 withContext(Dispatchers.IO) {
+                    startupTrace?.mark(StartupPhase.IO)
                     hidden = try {
                         nl.atlas.gallery.featurepersistence.HiddenMediaStore(getApplication<Application>())
                             .use { it.readOrNull() }
                     } catch (_: Exception) { null }
                     val readContext = currentCoroutineContext()
-                    inventoryCache.read { readContext.ensureActive() }
+                    inventoryCache.read { readContext.ensureActive() }.also {
+                        startupTrace?.mark(StartupPhase.READ)
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -976,11 +982,14 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             hiddenLive.seedFromDisk(hidden)
             val cached = read ?: return@launch
             val current = _publishedInventory.value
+            startupTrace?.mark(StartupPhase.CHECK)
             val liveGrant = readGalleryMediaGrant(getApplication<Application>())
+            startupTrace?.mark(StartupPhase.CHECKED)
             if (mayShowCachedGalleryInventory(current, liveGrant, mediaAccessRevoked,
                     cached.grant)) {
                 publish(GalleryPublishedInventory(
                     current.epoch, cached.items, liveGrant, fromCache = true))
+                startupTrace?.mark(StartupPhase.PUBLISHED)
                 cachedCheckpoint = cached.checkpoint?.takeIf {
                     cached.grant == liveGrant && galleryDeltaEligible(liveGrant)
                 }
