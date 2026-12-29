@@ -9091,6 +9091,11 @@ private fun GridTilePreview(
                 onState = { state ->
                     sharpLoaded?.value = state is AsyncImagePainter.State.Success
                     probe?.record(mediaUri, isMicroLayer = false, hasImage = state.painter != null)
+                    probe?.recordSharpOutcome(mediaUri, when (state) {
+                        is AsyncImagePainter.State.Success -> nl.atlas.gallery.featuremedia.SharpOutcome.SUCCESS
+                        is AsyncImagePainter.State.Error -> nl.atlas.gallery.featuremedia.SharpOutcome.FAILED
+                        else -> nl.atlas.gallery.featuremedia.SharpOutcome.PENDING
+                    })
                     if (state is AsyncImagePainter.State.Success) {
                         gridReadProbe?.invoke("visible", media.id, state.result.dataSource)
                         drawSignal?.drawn()
@@ -9099,7 +9104,10 @@ private fun GridTilePreview(
                     }
                 })
         } else if (probe != null) {
-            SideEffect { probe.record(mediaUri, isMicroLayer = false, hasImage = false) }
+            SideEffect {
+                probe.record(mediaUri, isMicroLayer = false, hasImage = false)
+                probe.recordSharpOutcome(mediaUri, nl.atlas.gallery.featuremedia.SharpOutcome.PENDING)
+            }
         }
     }
 }

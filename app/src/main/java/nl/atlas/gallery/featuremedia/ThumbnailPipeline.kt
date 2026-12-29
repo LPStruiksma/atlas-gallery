@@ -118,9 +118,38 @@ internal class TileImageProbe {
     fun record(uri: String, isMicroLayer: Boolean, hasImage: Boolean) {
         (if (isMicroLayer) micro else sharp)[uri] = hasImage
     }
+    private val sharpOutcome = ConcurrentHashMap<String, SharpOutcome>()
     fun showsImage(uri: String): Boolean = sharp[uri] == true || micro[uri] == true
-    fun clear() { micro.clear(); sharp.clear() }
+
+    /**
+     * The sharp request's own result: [SharpOutcome.SUCCESS] only after Coil
+     * reports Success for the tile's current request. A loading or idle
+     * request resets it, so a tile that scrolled away and came back cannot
+     * keep an earlier success (stale probe state).
+     */
+    fun recordSharpOutcome(uri: String, outcome: SharpOutcome) { sharpOutcome[uri] = outcome }
+
+    /** What a tile shows now, most specific first; see [TileLayer]. */
+    fun layer(uri: String): TileLayer = when {
+        sharpOutcome[uri] == SharpOutcome.SUCCESS -> TileLayer.SHARP
+        sharpOutcome[uri] == SharpOutcome.FAILED -> TileLayer.FAILED
+        micro[uri] == true -> TileLayer.MICRO_ONLY
+        sharp[uri] == true -> TileLayer.OTHER_PAINTER
+        else -> TileLayer.NONE
+    }
+
+    fun clear() { micro.clear(); sharp.clear(); sharpOutcome.clear() }
 }
+
+internal enum class SharpOutcome { PENDING, SUCCESS, FAILED }
+
+/**
+ * Benchmark classification of one visible tile. MICRO_ONLY includes the
+ * alternate-size fallback copy, which has no probe hook of its own.
+ * OTHER_PAINTER is a painter without a Success for the current request
+ * (Coil's loading painter or a previous result).
+ */
+internal enum class TileLayer { SHARP, MICRO_ONLY, OTHER_PAINTER, FAILED, NONE }
 
 /**
  * Whether ATLAS may keep and show its own small copies of photos. Only with
