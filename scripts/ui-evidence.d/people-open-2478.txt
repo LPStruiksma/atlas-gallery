@@ -1,0 +1,3 @@
+# PEOPLE-OPEN-2 (#2478): People and Unknown faces after returning while a 150,000-item library is scanned (PeopleVisualResumeRetentionTest#peopleAndUnknownFirstRowsOnLargeLibrary).
+people-scan-return
+unknown-scan-return
