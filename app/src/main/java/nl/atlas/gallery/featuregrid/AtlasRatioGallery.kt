@@ -934,10 +934,10 @@ fun AtlasRatioGallery(
             }
             // Observe the decoded tile, not the moment a planner publishes a list.
             // Only the instrumented Pictures subtree supplies a parent witness.
-            val planPhotoDraw: ((Long) -> Unit)? = if (parentPhotoDraw != null &&
-                traceStartupPlan) { epoch ->
-                parentPhotoDraw(epoch)
-                if (epoch == imageScope && planDrawLogged.compareAndSet(false, true)) logPlanDrawn()
+            val planPhotoDraw: ((nl.atlas.gallery.PhotoDraw) -> Unit)? = if (parentPhotoDraw != null &&
+                traceStartupPlan) { photo ->
+                parentPhotoDraw(photo)
+                if (photo.scope == imageScope && planDrawLogged.compareAndSet(false, true)) logPlanDrawn()
             } else parentPhotoDraw
             // A tile still decoding its own size shows the copy a square stop decoded.
             val tileFallback = remember(squareBounds, landing) {

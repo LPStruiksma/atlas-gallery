@@ -15,6 +15,8 @@ import nl.atlas.gallery.GalleryMediaGrant
 import nl.atlas.gallery.GalleryPublishedInventory
 import nl.atlas.gallery.LocalGalleryPublicationEpoch
 import nl.atlas.gallery.PerfA1FrameProbe
+import nl.atlas.gallery.PhotoDraw
+import nl.atlas.gallery.StartupTile
 import nl.atlas.gallery.StartupPhase
 import nl.atlas.gallery.readGalleryMediaGrant
 import nl.atlas.gallery.startupTrace
@@ -25,16 +27,23 @@ import nl.atlas.gallery.startupTrace
  * Null in every normal build and on every other page, where a tile then pays
  * one local read and nothing else.
  */
-internal val LocalPerfA1PhotoDraw = compositionLocalOf<((Long) -> Unit)?> { null }
+internal val LocalPerfA1PhotoDraw = compositionLocalOf<((PhotoDraw) -> Unit)?> { null }
+
+internal val LocalStartupTicket = compositionLocalOf<Pair<Long, Long>?> { null }
 
 /** True only under the synthetic CI witness: gates the startup plan log. */
 internal val LocalPerfA1DebugWitness = compositionLocalOf { false }
 
 internal fun Modifier.photoDrawModifier(
-    witness: ((Long) -> Unit)?, imageScope: Long, hasPhoto: () -> Boolean = { true }
+    witness: ((PhotoDraw) -> Unit)?, imageScope: Long,
+    tile: StartupTile? = null, layer: Int = 0, generation: Int = 0,
+    hasPhoto: () -> Boolean = { true }
 ): Modifier = if (witness == null) this else drawWithContent {
     drawContent()
-    if (size.width > 0f && size.height > 0f && hasPhoto()) witness(imageScope)
+    if (size.width > 0f && size.height > 0f && hasPhoto()) {
+        witness(PhotoDraw(imageScope, tile, layer,
+            if (layer == StartupTile.SHARP) tile?.sharpSuccess ?: 0 else generation))
+    }
 }
 
 /**
@@ -66,9 +75,10 @@ internal fun PicturesPhotoWitness(
     }
     val matrixFirstDraw = remember { AtomicBoolean(false) }
     val imageScope = LocalGalleryPublicationEpoch.current
-    val photoDraw: (Long) -> Unit = photoDraw@{ tileScope ->
+    val photoDraw: (PhotoDraw) -> Unit = photoDraw@{ photo ->
+        val tileScope = photo.scope
         // Callback after decoded content, before any eligibility checks.
-        if (!probe.isWarm) trace?.inventory(StartupPhase.DECODED, publication)
+        if (!probe.isWarm) trace?.inventory(StartupPhase.DECODED, publication, photo = photo)
         // #1045: read in each tile's draw scope, so a warm return (onStarted
         // bumps it) redraws retained tile layers.
         if (probe.drawGeneration < 0) return@photoDraw
@@ -90,5 +100,7 @@ internal fun PicturesPhotoWitness(
         }
     }
     CompositionLocalProvider(LocalPerfA1PhotoDraw provides photoDraw,
+        LocalStartupTicket provides if (trace != null && !probe.isWarm)
+            publication.epoch to publication.catalogueEpoch else null,
         LocalPerfA1DebugWitness provides true, content = content)
 }
