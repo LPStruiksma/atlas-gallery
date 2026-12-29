@@ -121,6 +121,10 @@ class SpeedTestSmoothnessJourneyTest {
             assertTrue("$id did not run: $r\n$report", measured(r))
             assertTrue("$id has no display mode: $r", " mode " in r)
         }
+        val fling = row(SpeedTestSteps.FEEL_GRID_FLING)
+        assertTrue(fling, "startup work during the first fling: " in fling)
+        assertTrue(fling, measured(fling.substringAfter("settled repeat: ", "")) ||
+            fling.substringAfter("settled repeat unavailable: ", "").isNotBlank())
         // People and Stories open on any library; the person page needs a named person.
         for (id in listOf(SpeedTestSteps.FEEL_PEOPLE_TAB, SpeedTestSteps.FEEL_STORIES)) {
             val r = row(id)

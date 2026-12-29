@@ -202,3 +202,108 @@ internal fun microThumbnailDiskBudgetBytes(totalStorageBytes: Long): Long {
     if (totalStorageBytes <= 0L) return 64 * MB
     return (totalStorageBytes / 33).coerceIn(64 * MB, 768 * MB)
 }
+
+/**
+ * Which startup jobs (library refresh, thumbnail-store sizing) ran, and for how long,
+ * so a speed-test capture can say what overlapped it (#2323). Aggregates only: counts
+ * and durations, never names or paths. Jobs are bracketed by [start] and [finish];
+ * [stepped] adds time that was really spent walking, as opposed to waiting for a scroll.
+ */
+internal class WorkOverlap(private val nanos: () -> Long = System::nanoTime) {
+    private class Kind {
+        var started = 0; var finished = 0; var open = 0
+        var openSince = 0L; var closedNs = 0L
+        var stepping = 0; var stepSince = 0L; var stepNs = 0L
+    }
+    /** One kind at one moment: a job open, jobs begun/finished so far, wall and walking time so far. */
+    data class Mark(val open: Boolean, val started: Int, val finished: Int, val wallNs: Long, val stepNs: Long)
+    class Snapshot(val atNs: Long, val kinds: Map<String, Mark>)
+
+    private val kinds = LinkedHashMap<String, Kind>()
+
+    fun start(kind: String) {
+        synchronized(kinds) {
+            val k = kinds.getOrPut(kind) { Kind() }
+            if (k.open == 0) k.openSince = nanos()
+            k.open++
+            k.started++
+        }
+    }
+
+    fun finish(kind: String) {
+        synchronized(kinds) {
+            val k = kinds[kind] ?: return
+            if (k.open == 0) return
+            k.finished++
+            k.open--
+            if (k.open == 0) k.closedNs += nanos() - k.openSince
+        }
+    }
+
+    // Count the union of active intervals, clipping unfinished steps at each snapshot.
+    inline fun <T> stepped(kind: String, block: () -> T): T {
+        beginStep(kind)
+        try { return block() } finally { endStep(kind) }
+    }
+
+    fun beginStep(kind: String) {
+        synchronized(kinds) {
+            val k = kinds.getOrPut(kind) { Kind() }
+            if (k.stepping++ == 0) k.stepSince = nanos()
+        }
+    }
+
+    fun endStep(kind: String) {
+        synchronized(kinds) {
+            val k = kinds.getValue(kind)
+            if (--k.stepping == 0) k.stepNs += nanos() - k.stepSince
+        }
+    }
+
+    fun snapshot(): Snapshot = synchronized(kinds) {
+        val now = nanos()
+        Snapshot(now, kinds.mapValues { (_, k) ->
+            Mark(k.open > 0, k.started, k.finished, k.closedNs + if (k.open > 0) now - k.openSince else 0L,
+                k.stepNs + if (k.stepping > 0) now - k.stepSince else 0L)
+        })
+    }
+
+    fun overlaps(before: Snapshot, after: Snapshot): Boolean = after.kinds.any { (name, end) ->
+        val start = before.kinds[name]
+        start?.open == true || end.started > (start?.started ?: 0)
+    }
+
+    /** True when no job of any kind is open. */
+    fun idle(): Boolean = synchronized(kinds) { kinds.values.none { it.open > 0 } }
+
+    /**
+     * What ran between [before] and now, e.g. "library refresh: running at start, finished in capture,
+     * 1840 ms of 3200 ms; thumbnail store sizing: …". "no startup work overlapped" when nothing did.
+     */
+    fun describe(before: Snapshot, after: Snapshot = snapshot()): String {
+        val windowMs = (after.atNs - before.atNs) / 1_000_000L
+        val parts = after.kinds.mapNotNull { (name, now) ->
+            val was = before.kinds[name] ?: Mark(false, 0, 0, 0L, 0L)
+            val began = now.started - was.started
+            val ended = now.finished - was.finished
+            val wallMs = (now.wallNs - was.wallNs) / 1_000_000L
+            if (!was.open && began == 0 && !now.open) return@mapNotNull null
+            val states = listOfNotNull(
+                if (was.open) "running at start" else null,
+                if (began > 0) "$began began in capture" else null,
+                if (ended > 0) "$ended finished in capture" else null,
+                if (now.open) "still running at end" else null
+            ).joinToString(", ")
+            val walked = (now.stepNs - was.stepNs) / 1_000_000L
+            val action = if (name == SIZING) "walking" else "refresh read"
+            "$name: $states, open $wallMs ms of $windowMs ms, $action $walked ms"
+        }
+        return if (parts.isEmpty()) "no startup work overlapped" else parts.joinToString("; ")
+    }
+
+    companion object {
+        const val REFRESH = "library refresh"
+        const val SIZING = "thumbnail store sizing"
+        val shared = WorkOverlap()
+    }
+}
