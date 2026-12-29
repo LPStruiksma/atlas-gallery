@@ -74,7 +74,7 @@ class GalleryMediaStoreObserverJourneyTest {
             }
         }
     }
-    private val fixtures = SyntheticHeaderFixtures(sizes = List(240) { 48 to 48 })
+    private val fixtures = observerFixtures()
     private val compose = createAndroidComposeRule<MainActivity>()
     @get:Rule val chain: RuleChain = RuleChain.outerRule(emulatorOnly)
         .around(S24DisplayRule()).around(PicturesTestStopRule("SMALL")).around(fixtures).around(compose)
@@ -110,7 +110,7 @@ class GalleryMediaStoreObserverJourneyTest {
                 !vm.busy.value && !publication.fromCache &&
                     publication.observedGrant?.images == true &&
                     publication.observedGrant?.videos == true &&
-                    publication.items.count { it.name.startsWith("IMG_HEADER_FIXTURE_") } >= 240
+                    publication.items.count { "_PERF10_BASE_" in it.name } >= 240
             }
             compose.sortNewestTakenFirst()
             compose.onNodeWithTag("atlas-timeline-grid").performScrollToIndex(0)
@@ -441,16 +441,22 @@ private fun ComposeTestRule.topOfRows(): TopOfRows {
         rows.config[SemanticsProperties.VerticalScrollAxisRange].value())
 }
 
+private fun observerFixtures() = SyntheticHeaderFixtures(
+    sizes = List(240) { 48 to 48 },
+    nameOf = { step, taken -> datedPngName(taken, "PERF10_BASE_$step") }
+)
+
 /** A tiny invented PNG. Timing starts AFTER IS_PENDING becomes visible. */
 internal fun insertPerf10Image(
     resolver: ContentResolver, index: Int, beforePublish: () -> Unit = {}
 ): Pair<Uri, Long> {
+    val taken = System.currentTimeMillis() + index * 1_000L
     val values = ContentValues().apply {
         put(MediaStore.Images.Media.DISPLAY_NAME,
-            "IMG_PERF10_SYNTH_${SystemClock.elapsedRealtimeNanos()}_$index.png")
+            datedPngName(taken, "PERF10_SYNTH_${SystemClock.elapsedRealtimeNanos()}_$index"))
         put(MediaStore.Images.Media.MIME_TYPE, "image/png")
         put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/ATLAS-PERF10-Disposable/")
-        put(MediaStore.Images.Media.DATE_TAKEN, System.currentTimeMillis() + index)
+        put(MediaStore.Images.Media.DATE_TAKEN, taken)
         put(MediaStore.MediaColumns.IS_PENDING, 1)
     }
     val uri = requireNotNull(resolver.insert(
@@ -496,7 +502,7 @@ class GalleryMediaStoreObserverDefaultStopJourneyTest {
             }
         }
     }
-    private val fixtures = SyntheticHeaderFixtures(sizes = List(240) { 48 to 48 })
+    private val fixtures = observerFixtures()
     private val compose = createAndroidComposeRule<MainActivity>()
     @get:Rule val chain: RuleChain = RuleChain.outerRule(emulatorOnly)
         .around(S24DisplayRule()).around(PicturesTestStopRule("MEDIUM")).around(fixtures).around(compose)
@@ -511,7 +517,7 @@ class GalleryMediaStoreObserverDefaultStopJourneyTest {
                 !vm.busy.value && !publication.fromCache &&
                     publication.observedGrant?.images == true &&
                     publication.observedGrant?.videos == true &&
-                    publication.items.count { it.name.startsWith("IMG_HEADER_FIXTURE_") } >= 240
+                    publication.items.count { "_PERF10_BASE_" in it.name } >= 240
             }
             compose.sortNewestTakenFirst()
             compose.awaitThat("MEDIUM real-shape rows", timeoutMs = 20_000L) {
