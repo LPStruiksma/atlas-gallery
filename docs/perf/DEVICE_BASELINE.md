@@ -89,13 +89,28 @@ Recent process exits: **two with reason 6 (`ApplicationExitInfo.REASON_ANR`, RSS
 
 What the 0.47.3 and 0.48.5 runs showed ([0.47.3, 120 Hz](https://github.com/LPStruiksma/atlas-gallery/issues/2323#issuecomment-8082035230): 49.6 % janky, p99 202.5 ms; [0.48.5, 60 Hz](https://github.com/LPStruiksma/atlas-gallery/issues/2323#issuecomment-8082482861): 5.6 %, p99 53.5 ms, not comparable, a different refresh rate and day rows) points at the start: the fling ran with `store size not read yet`. The overlap with the library scan was inferred from times, not recorded.
 
-Changed:
-- The paged warmer used to size a full thumbnail store with one uninterrupted walk (`store.scan()`) before its scroll-aware loop. It now walks folder by folder and waits between folders while the grid scrolls (`MicroThumbnailStore.scan(goOn)`). A walk that is cancelled or loses its grant publishes nothing, so a partial walk is never a size; a copy written or removed during the walk is counted once. The in-memory path (`prepareCatalog`) already waited between folders.
-- The speed test's fling journey records what ran beside it (`WorkOverlap`): library refresh and thumbnail-store sizing, whether each was running at the start, began or finished in the capture, and how long each was open (sizing also how long it really walked). Counts and durations only.
-- The first fling stays the result, unchanged. Afterwards the journey waits up to 60 s for refresh and sizing to settle and flings again; the line `settled repeat: …` is the comparable result, or `settled repeat unavailable: <reason>`.
-- The library refresh itself is not changed: its overlap is measured first, as asked, before it is blamed.
+### What the emulator measured
 
-Not yet verified (no Android build ran for this change): emulator comparison of main and candidate, pinch regressions, and the phone. Check on the S24+ at 120 Hz, on battery, cool: the first `feel_grid_fling` at ≤5 % janky and p99 ≤33 ms, with the startup-work line and the settled repeat beside it. Emulator results do not establish the phone target.
+Both earlier API 35 runs used the Settings journey on a 60 Hz emulator (1080×2400). Each fling sample includes three throws in each direction. These are historical observations from separate runners. Frame deadlines differed and neither run exercised the populated-store setup below.
+
+| Build and sample | Frames | Janky | p99 | Startup overlap |
+|---|---:|---:|---:|---|
+| [Main change #2499](https://github.com/LPStruiksma/atlas-gallery/actions/runs/52523152931/job/162502053766), first | 85 | 98.8% | 271.7 ms | Unmeasured |
+| Same build, pinch | 28 | 100% | 635.8 ms | Unmeasured |
+| [#2488 at 17e08239](https://github.com/LPStruiksma/atlas-gallery/actions/runs/52459900986/job/162314216297), first | 114 | 93.9% | 333.3 ms | None recorded |
+| Same build, repeat | 109 | 93.6% | 217.0 ms | None recorded |
+| Same build, pinch | 33 | 97.0% | 385.5 ms | Unmeasured |
+
+The main run made and kept 26 small thumbnails. Worker time overlapping late frames included 3,957.9 ms making previews and 2,946.0 ms decoding. Worker time can overlap across threads. The earlier PR reused the repeat's attribution for the first sample, so its worker breakdown cannot establish the first fling's cost. These runs cannot establish a refresh bottleneck or a speedup.
+
+### Refs #2323 · verification after takeover
+
+- The battery planner calls `prepareCatalog` before the warmer. Both that walk and paged sizing now wait between folders during scrolling. A failed or interrupted walk leaves the previous complete size or an unknown size. The paged worker recounts after a completed orphan sweep before evicting live copies.
+- With inventory already visible, refresh waits before starting a read and before processing its result. A provider call already in progress can finish. The first usable inventory proceeds immediately. Compare the time a job was open with its refresh read or folder walk time inside the FrameMetrics window.
+- `feel_grid_fling` keeps the first result and its thumbnail counters. The same six touches run again after refresh and sizing settle (up to 60 seconds of waiting). A changed starting view, timeout or restarted job is reported as an unavailable comparison. Each sample uses its own frame deadlines.
+- Pending matched emulator comparison on main and candidate. Run `SpeedTestSmoothnessJourneyTest` and `GridThumbnailFlingBenchmarkTest.populatedStoreDuringDayRowFlings` with the same API 35 image, display and animations. The latter uses 160 synthetic pictures on Medium day rows, starts refresh and a fresh walk of 4,096 synthetic JPEGs on the first real scroll, and logs `ATLAS_SCALE populated_store`. Repeat on each build and compare first and settled jank, p99, work intervals and pinch separately. Keep every first sample.
+
+Independent live verification remains due within 168 hours of release on the cool S24+ at 120 Hz on battery. Require ≤5% janky frames and p99 ≤33 ms on the first `feel_grid_fling`, with overlap and the settled comparison reported. Emulator results cannot establish this target.
 
 ## People memory at this library size (#2349)
 

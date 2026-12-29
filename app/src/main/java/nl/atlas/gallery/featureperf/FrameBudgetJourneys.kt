@@ -257,10 +257,11 @@ internal class FrameBudgetJourneys(
                 need(mediaCount, MIN_FLING_ITEMS)
                 val grid = showPictures(act)
                 // The first fling is the result: it is kept as it is, with what ran beside it.
-                val before = WorkOverlap.shared.snapshot()
                 val first = measure(rec) { flingBothWays(rec, grid) }
-                addNote("startup work during the first fling: ${WorkOverlap.shared.describe(before)}")
-                repeatAfterSettling(rec, grid)?.let { addNote(it) }
+                addNote("startup work during the first fling: ${rec.overlap}")
+                rec.lastDetail?.let { addNote(it) }
+                addNote(repeatAfterSettling(act, rec, grid))
+                rec.lastDetail = null
                 first
             }
             GRID_PINCH -> {
@@ -455,20 +456,28 @@ internal class FrameBudgetJourneys(
      * The same fling once the library refresh and the store sizing have settled, as its own
      * line beside the first; the reason when it cannot be had. Never replaces the first result.
      */
-    private suspend fun repeatAfterSettling(rec: FrameRecorder, grid: Node): String {
+    private suspend fun repeatAfterSettling(act: Activity, rec: FrameRecorder, grid: Node): String {
         val until = SystemClock.uptimeMillis() + SETTLE_WORK_TIMEOUT_MS
-        fun settled() = WorkOverlap.shared.idle() && (MicroThumbnails.store?.bytesUsed ?: 0L) >= 0L
+        fun settled() = WorkOverlap.shared.idle() &&
+            (!ThumbnailPipeline.autoWarm || !MicroThumbnails.active || (MicroThumbnails.store?.bytesUsed ?: 0L) >= 0L)
         while (!settled() && SystemClock.uptimeMillis() < until) delay(POLL_MS)
         if (!settled()) {
             val open = if (WorkOverlap.shared.idle()) "thumbnail store size still not read" else "startup work still running"
             return "settled repeat unavailable: $open after ${SETTLE_WORK_TIMEOUT_MS / 1000} s"
         }
         return try {
-            val before = WorkOverlap.shared.snapshot()
-            val stats = measure(rec) { flingBothWays(rec, grid) }
-            "settled repeat: ${stats.frames} frames, ${"%.1f".format(java.util.Locale.US, stats.jankyPct)} % janky, " +
-                "p50 ${"%.1f".format(java.util.Locale.US, stats.p50Ms)} ms, p90 ${"%.1f".format(java.util.Locale.US, stats.p90Ms)} ms, " +
-                "p99 ${"%.1f".format(java.util.Locale.US, stats.p99Ms)} ms; startup work: ${WorkOverlap.shared.describe(before)}"
+            notOnScreen(activity())?.let { throw Skip(it) }
+            if (activity() !== act) throw Skip("activity changed")
+            val repeatGrid = if (grid.scrolled == 0f) picturesAtTheTop(act) {
+                awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+            } else showPictures(act)
+            if (repeatGrid.tag != grid.tag || repeatGrid.bounds.size != grid.bounds.size ||
+                repeatGrid.scrolled != grid.scrolled) throw Skip("Pictures grid or scroll position changed")
+            val stats = measure(rec) { flingBothWays(rec, repeatGrid) }
+            val label = if (rec.workDuringCapture) "settled repeat unavailable: startup work restarted; repeat"
+                else "settled repeat"
+            listOfNotNull("$label: ${FrameStats.line(stats)}", "startup work: ${rec.overlap}",
+                rec.lastDetail).joinToString("; ")
         } catch (skip: Skip) {
             rec.recording.abort()
             "settled repeat unavailable: ${skip.message}"
@@ -735,7 +744,7 @@ internal class FrameBudgetJourneys(
     private fun nodeOf(tags: Set<String>) =
         nodes().filter { it.tag in tags }.maxByOrNull { it.bounds.width * it.bounds.height }
 
-    private suspend fun awaitNode(tag: String, timeoutMs: Long) = awaitNode(setOf(tag), timeoutMs)
+    internal suspend fun awaitNode(tag: String, timeoutMs: Long) = awaitNode(setOf(tag), timeoutMs)
 
     private suspend fun awaitNode(tags: Set<String>, timeoutMs: Long): Node? {
         val until = SystemClock.uptimeMillis() + timeoutMs
@@ -897,6 +906,11 @@ internal class FrameBudgetJourneys(
         @Volatile private var lastFrameAt = 0L
         @Volatile private var beginNs = Long.MAX_VALUE
         val recording = JourneyRecording()
+        private lateinit var workAtBegin: WorkOverlap.Snapshot
+        var overlap = ""
+            private set
+        var workDuringCapture = false
+            private set
 
         private fun reportedHz(): Float? = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) act.display?.refreshRate
@@ -966,7 +980,8 @@ internal class FrameBudgetJourneys(
          * call stays out, wherever the callback lands.
          */
         suspend fun begin() {
-            val at = System.nanoTime()
+            workAtBegin = WorkOverlap.shared.snapshot()
+            val at = workAtBegin.atNs
             hzAtBegin = reportedHz()
             modeAtBegin = displayMode()
             onMetricsThread { samples.clear(); beginNs = at }
@@ -981,7 +996,10 @@ internal class FrameBudgetJourneys(
          * keeps the frames whose vsync falls inside [begin, end].
          */
         suspend fun end(): Pair<DoubleArray, DoubleArray> {
-            val at = System.nanoTime()
+            val workAtEnd = WorkOverlap.shared.snapshot()
+            val at = workAtEnd.atNs
+            workDuringCapture = WorkOverlap.shared.overlaps(workAtBegin, workAtEnd)
+            overlap = WorkOverlap.shared.describe(workAtBegin, workAtEnd)
             val picked = onMetricsThread {
                 val inside = FrameSample.window(samples, beginNs, at)
                 beginNs = Long.MAX_VALUE

@@ -2,6 +2,8 @@ package nl.atlas.gallery.featuremedia
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import nl.atlas.gallery.MediaRecord
 import java.io.File
 import java.io.FileNotFoundException
@@ -50,6 +52,7 @@ internal class MicroThumbnailStore(
     }
 
     private val used = AtomicLong(-1L)
+    private var clearEpoch = 0L
 
     /** Folder size in bytes, or -1 until [scan] has run. */
     val bytesUsed: Long get() = used.get()
@@ -139,13 +142,26 @@ internal class MicroThumbnailStore(
     }
 
     private suspend fun prepareCatalogWalk(count: Int, goOn: suspend () -> Boolean): Boolean {
-        synchronized(this) {
-            catalogued = count > 0
-            names.fit(count)
-        }
-        for (part in shards) {
+        // The battery planner calls this directly, before the warmer's own scroll gate.
+        suspend fun ready(): Boolean {
             coroutineContext.ensureActive()
             if (!goOn()) return false
+            while (ThumbnailPipeline.gridScrolling) {
+                kotlinx.coroutines.delay(120L)
+                if (!goOn()) return false
+            }
+            coroutineContext.ensureActive()
+            return true
+        }
+        if (!ready()) return false
+        val epoch = synchronized(this) {
+            if (root.exists() && !root.isDirectory) return false
+            catalogued = count > 0
+            names.fit(count)
+            clearEpoch
+        }
+        for (part in shards) {
+            if (!ready()) return false
             val ok = overlap.stepped(WorkOverlap.SIZING) {
                 synchronized(this) {
                     val time = part.folder.directoryTime()
@@ -154,8 +170,11 @@ internal class MicroThumbnailStore(
             }
             if (!ok) return false
         }
-        coroutineContext.ensureActive()
-        synchronized(this) { used.set(shards.sumOf { it.bytes }) }
+        if (!ready()) return false
+        synchronized(this) {
+            if (clearEpoch != epoch) return false
+            used.set(shards.sumOf { it.bytes })
+        }
         return true
     }
 
@@ -274,13 +293,14 @@ internal class MicroThumbnailStore(
     // Set only while [scan] with a yield runs: which folders its total already counts.
     // A copy written or removed there afterwards is added to [walkDelta]; one in a
     // folder listed but not yet reached is seen by the walk itself. Guarded by this.
-    private var walked: BooleanArray? = null
+    private val scanLock = Mutex()
+    private var walked = 0
     private var walkDelta = 0L
 
     private fun countDuringWalk(folder: String?, delta: Long) {
-        val done = walked ?: return
+        if (walked == 0) return
         val at = folder?.toIntOrNull(16) ?: return
-        if (used.get() < 0L && at in done.indices && done[at]) walkDelta += delta
+        if (at in 0 until walked) walkDelta += delta
     }
 
     /**
@@ -289,55 +309,46 @@ internal class MicroThumbnailStore(
      * nothing published, when [goOn] gives up (cancelled, grant lost): a partial walk is never
      * a size. One folder is listed under the lock, so a write is counted exactly once.
      */
-    suspend fun scan(goOn: suspend () -> Boolean): Boolean {
+    suspend fun scan(goOn: suspend () -> Boolean): Boolean = scanLock.withLock {
         overlap.start(WorkOverlap.SIZING)
         try {
-            if (synchronized(this) { catalogued }) {
-                for (part in shards) {
-                    coroutineContext.ensureActive()
-                    if (!goOn()) return false
-                    val ok = overlap.stepped(WorkOverlap.SIZING) {
-                        synchronized(this) { part.refresh(part.folder.directoryTime()) }
-                    }
-                    if (!ok) return false
-                }
-                coroutineContext.ensureActive()
-                synchronized(this) { used.set(shards.sumOf { it.bytes }) }
-                return true
+            coroutineContext.ensureActive()
+            if (!goOn()) return@withLock false
+            // The paged worker needs only totals. Keep no per-file index unless the
+            // foreground catalogue already uses one. Writes never take scanLock.
+            val (indexed, epoch) = synchronized(this) {
+                if (root.exists() && !root.isDirectory) return@withLock false
+                catalogued to clearEpoch
             }
-            // One lock for the listing and the marks: a folder that is not there yet counts as walked
-            // (with nothing in it), so a first copy that makes it during the walk is still counted.
-            val folders = synchronized(this) {
-                val listed = root.listEntries()
-                if (listed == null) used.compareAndSet(-1L, 0L) else {
-                    walked = BooleanArray(shards.size) { true }.also { done ->
-                        for (folder in listed) folder.name.toIntOrNull(16)?.let { if (it in done.indices) done[it] = false }
-                    }
-                    walkDelta = 0L
-                }
-                listed
-            } ?: return true
-            try {
-                var total = 0L
-                for (folder in folders) {
-                    coroutineContext.ensureActive()
-                    if (!goOn()) return false
-                    overlap.stepped(WorkOverlap.SIZING) {
-                        synchronized(this) {
-                            folder.listEntries()?.forEach { file ->
-                                if (file.name.endsWith(".jpg")) total += file.storedLength() ?: 0L
+            var total = 0L
+            for ((index, part) in shards.withIndex()) {
+                coroutineContext.ensureActive()
+                if (!goOn()) return@withLock false
+                val ok = overlap.stepped(WorkOverlap.SIZING) {
+                    synchronized(this) {
+                        if (indexed) part.refresh(part.folder.directoryTime()) else {
+                            if (part.folder.exists()) {
+                                val files = part.folder.listEntries() ?: return@synchronized false
+                                for (file in files) {
+                                    if (file.name.endsWith(".jpg")) total += file.storedLength() ?: 0L
+                                }
                             }
-                            folder.name.toIntOrNull(16)?.let { if (it in shards.indices) walked?.set(it, true) }
+                            walked = index + 1
+                            true
                         }
                     }
                 }
-                coroutineContext.ensureActive()
-                synchronized(this) { used.compareAndSet(-1L, (total + walkDelta).coerceAtLeast(0L)) }
-                return true
-            } finally {
-                synchronized(this) { walked = null; walkDelta = 0L }
+                if (!ok) return@withLock false
             }
+            if (!goOn()) return@withLock false
+            coroutineContext.ensureActive()
+            synchronized(this) {
+                if (clearEpoch != epoch) return@withLock false
+                used.set(if (indexed) shards.sumOf { it.bytes } else total + walkDelta)
+            }
+            true
         } finally {
+            synchronized(this) { walked = 0; walkDelta = 0L }
             overlap.finish(WorkOverlap.SIZING)
         }
     }
@@ -383,9 +394,9 @@ internal class MicroThumbnailStore(
         keep.sort(0, count)
         var total = 0L
         var deleted = 0
-        for (folder in root.listEntries().orEmpty()) {
+        for (folder in root.listEntries() ?: return deleted) {
             if (!goOn()) return deleted
-            for (file in folder.listEntries().orEmpty()) {
+            for (file in folder.listEntries() ?: return deleted) {
                 costs?.apply { probes++ }
                 if (!file.isFile) continue
                 // Being written right now, or left behind by a process that ended.
@@ -406,6 +417,7 @@ internal class MicroThumbnailStore(
     }
 
     @Synchronized fun clear() {
+        clearEpoch++
         catalogued = false
         names.clear()
         shards.forEach { it.copies = StoredCopies(0); it.bytes = 0L; it.stamp = -1L }

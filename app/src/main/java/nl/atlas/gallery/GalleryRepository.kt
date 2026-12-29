@@ -20,6 +20,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshots.Snapshot
+import nl.atlas.gallery.featuremedia.ThumbnailPipeline
 import nl.atlas.gallery.featuremedia.WorkOverlap
 import nl.atlas.gallery.featureorganization.SelectionRotationState
 import kotlinx.coroutines.Dispatchers
@@ -596,6 +597,20 @@ internal fun retainUnchangedGalleryCatalogue(
     return previous.items
 }
 
+// Keep ownership of the request, but suspend outside cursors and before
+// the final grant/observer checks. An empty screen needs its first inventory now.
+internal suspend fun <T> refreshRead(hasInventory: Boolean, read: suspend () -> T): T {
+    suspend fun awaitWindow() {
+        while (hasInventory && ThumbnailPipeline.gridScrolling) delay(32L)
+    }
+    awaitWindow()
+    val result = withContext(Dispatchers.IO) {
+        WorkOverlap.shared.stepped(WorkOverlap.REFRESH) { read() }
+    }
+    awaitWindow()
+    return result
+}
+
 private const val V4_NOT_LINKED = "No V4 live export linked"
 private const val V4_LINKED = "V4 live export linked"
 
@@ -850,8 +865,9 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             }
             val hints = pendingChangedItems.values.toList()
             val observerRevision = mediaChangeVersion.get()
+            WorkOverlap.shared.start(WorkOverlap.REFRESH)
             val result = try {
-                withContext(Dispatchers.IO) {
+                refreshRead(snapshot.items.isNotEmpty()) {
                     val context = currentCoroutineContext()
                     // #1552 resume check: a generation moved while no callback was
                     // seen (process asleep). The checkpoint delta finds deleted rows
@@ -869,6 +885,8 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 // IDs fail closed to the existing fully validated inventory read.
                 if (!clearing && !mediaAccessRevoked) rescan()
                 return@launch
+            } finally {
+                WorkOverlap.shared.finish(WorkOverlap.REFRESH)
             }
             val unchanged = result.items === snapshot.items ||
                 (resumeCheck && sameGalleryRows(result.items, snapshot.items))
@@ -1218,7 +1236,9 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 // Snapshot the authorized catalogue before the IO work, then
                 // compare scanned record identities off the UI thread.
                 val previousPublication = _publishedInventory.value
-                val scanAndInventory = withContext(Dispatchers.IO) {
+                val canWait = shownAtStart.isNotEmpty() &&
+                    previousPublication.observedGrant == observedGrantAtStart
+                val scanAndInventory = refreshRead(canWait) {
                     val scanContext = currentCoroutineContext()
                     startupTrace?.milestone(StartupPhase.SCAN, ticket)
                     picturesScanTestBoundary(ticket)

@@ -306,6 +306,10 @@ internal suspend fun <T> microWarmForCatalog(
             var missing = 0
             for (item in items) {
                 coroutineContext.ensureActive()
+                while (ThumbnailPipeline.gridScrolling) {
+                    if (!authorized()) return@withContext null
+                    delay(MICRO_WARM_YIELD_MS)
+                }
                 if (isMissing(item) && ++missing > MICRO_WARM_LARGE_MISSING) break
             }
             microWarmPlan(missing, charging = false)
@@ -382,16 +386,16 @@ internal suspend fun fillMicroStorePaged(
     store.awaitBudget()
     if (!active() || !gate()) return MicroThumbnailWarmer.Report(0, 0, 0, 0)
     // Sizing a full store lists every folder: wait for the scroll between folders (#2323).
-    if (store.bytesUsed < 0L) {
-        val sized = store.scan {
-            coroutineContext.ensureActive()
-            while (yieldWhile()) {
-                if (!active() || !gate()) return@scan false
-                delay(MICRO_WARM_YIELD_MS)
-            }
-            active() && gate()
+    suspend fun goOn(): Boolean {
+        coroutineContext.ensureActive()
+        while (yieldWhile()) {
+            if (!active() || !gate()) return false
+            delay(MICRO_WARM_YIELD_MS)
         }
-        if (!sized) return MicroThumbnailWarmer.Report(0, 0, 0, System.currentTimeMillis() - started)
+        return active() && gate()
+    }
+    if (store.bytesUsed < 0L && !store.scan(::goOn)) {
+        return MicroThumbnailWarmer.Report(0, 0, 0, System.currentTimeMillis() - started)
     }
     var checked = 0
     var generated = 0
@@ -410,7 +414,9 @@ internal suspend fun fillMicroStorePaged(
     /** Also restarts the *global* tail: fresh space may let older entries survive. */
     suspend fun sweep(): Boolean {
         swept = true
-        if (sweepOrphans?.invoke() != true) return false
+        if (sweepOrphans?.invoke() != true) return goOn()
+        // The sweep may unlink files directly. Reconcile before choosing an eviction.
+        if (!store.scan(::goOn)) return false
         store.sweptNow()
         tailReader?.close()
         tailReader = null
@@ -471,14 +477,14 @@ internal suspend fun fillMicroStorePaged(
                 newestBytes += size
                 if (key != null && size == 0L) {
                     if (newestBytes >= store.budgetBytes) return report()
-                    if (store.full() && !swept && store.sweepDue()) sweep()
+                    if (store.full() && !swept && store.sweepDue() && !sweep()) return report()
                     if (!store.keepsBrowsed()) {
                         while (store.full()) drop(oldestKept() ?: break)
                     }
                     var replaced = if (store.full()) oldestKept() else null
                     if (!active() || !gate()) return report()
                     if (replaced == null && store.full() && !swept) {
-                        sweep()
+                        if (!sweep()) return report()
                         replaced = if (store.full()) oldestKept() else null
                     }
                     if (replaced == null && store.full()) return report()

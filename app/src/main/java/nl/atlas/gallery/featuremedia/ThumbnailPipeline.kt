@@ -183,7 +183,8 @@ internal fun microThumbnailDiskBudgetBytes(totalStorageBytes: Long): Long {
 internal class WorkOverlap(private val nanos: () -> Long = System::nanoTime) {
     private class Kind {
         var started = 0; var finished = 0; var open = 0
-        var openSince = 0L; var closedNs = 0L; var stepNs = 0L
+        var openSince = 0L; var closedNs = 0L
+        var stepping = 0; var stepSince = 0L; var stepNs = 0L
     }
     /** One kind at one moment: a job open, jobs begun/finished so far, wall and walking time so far. */
     data class Mark(val open: Boolean, val started: Int, val finished: Int, val wallNs: Long, val stepNs: Long)
@@ -210,22 +211,37 @@ internal class WorkOverlap(private val nanos: () -> Long = System::nanoTime) {
         }
     }
 
+    // Count the union of active intervals, clipping unfinished steps at each snapshot.
     inline fun <T> stepped(kind: String, block: () -> T): T {
-        val begun = nowNs()
-        try { return block() } finally { addStep(kind, nowNs() - begun) }
+        beginStep(kind)
+        try { return block() } finally { endStep(kind) }
     }
 
-    fun nowNs() = nanos()
+    fun beginStep(kind: String) {
+        synchronized(kinds) {
+            val k = kinds.getOrPut(kind) { Kind() }
+            if (k.stepping++ == 0) k.stepSince = nanos()
+        }
+    }
 
-    fun addStep(kind: String, ns: Long) {
-        synchronized(kinds) { kinds.getOrPut(kind) { Kind() }.stepNs += ns }
+    fun endStep(kind: String) {
+        synchronized(kinds) {
+            val k = kinds.getValue(kind)
+            if (--k.stepping == 0) k.stepNs += nanos() - k.stepSince
+        }
     }
 
     fun snapshot(): Snapshot = synchronized(kinds) {
         val now = nanos()
         Snapshot(now, kinds.mapValues { (_, k) ->
-            Mark(k.open > 0, k.started, k.finished, k.closedNs + if (k.open > 0) now - k.openSince else 0L, k.stepNs)
+            Mark(k.open > 0, k.started, k.finished, k.closedNs + if (k.open > 0) now - k.openSince else 0L,
+                k.stepNs + if (k.stepping > 0) now - k.stepSince else 0L)
         })
+    }
+
+    fun overlaps(before: Snapshot, after: Snapshot): Boolean = after.kinds.any { (name, end) ->
+        val start = before.kinds[name]
+        start?.open == true || end.started > (start?.started ?: 0)
     }
 
     /** True when no job of any kind is open. */
@@ -250,7 +266,8 @@ internal class WorkOverlap(private val nanos: () -> Long = System::nanoTime) {
                 if (now.open) "still running at end" else null
             ).joinToString(", ")
             val walked = (now.stepNs - was.stepNs) / 1_000_000L
-            "$name: $states, open $wallMs ms of $windowMs ms" + if (now.stepNs != was.stepNs) ", walking $walked ms" else ""
+            val action = if (name == SIZING) "walking" else "refresh read"
+            "$name: $states, open $wallMs ms of $windowMs ms, $action $walked ms"
         }
         return if (parts.isEmpty()) "no startup work overlapped" else parts.joinToString("; ")
     }

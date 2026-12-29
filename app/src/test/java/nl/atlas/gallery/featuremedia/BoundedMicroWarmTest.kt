@@ -10,6 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.refreshRead
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -200,6 +201,23 @@ class BoundedMicroWarmTest {
         kept.forEach { assertTrue(store.contains(it)) }
     }
 
+    @Test fun recountAfterDirectOrphanDeletionSavesTheOldestLiveCopy() = runBlocking {
+        val store = MicroThumbnailStore(temp.newFolder("recount"), 20)
+        val live = microThumbnailDiskKey(photo(1))!!
+        check(store.write(live, ByteArray(10)))
+        check(store.write("orphan", ByteArray(10)))
+        SyntheticPages(2, 2) { photo(2L - it) }.use { reader ->
+            val report = fillMicroStorePaged(store, reader, 2,
+                oldest = { error("space was reclaimed") },
+                active = { true }, yieldWhile = { false },
+                sweepOrphans = { store.fileFor("orphan").delete() },
+                make = { _, key -> store.write(key, ByteArray(10)) })
+            assertEquals(1, report.generated)
+        }
+        assertTrue(store.contains(live))
+        assertEquals(20L, store.bytesUsed)
+    }
+
     @Test fun grantLossStopsBeforeNextPageOrWrite() = runBlocking {
         val store = MicroThumbnailStore(temp.newFolder("grant"), Long.MAX_VALUE)
         var grant = true
@@ -297,6 +315,69 @@ class BoundedMicroWarmTest {
         assertEquals(bytes, store.bytesUsed)
     }
 
+    @Test fun onlyRefreshWithUsableInventoryWaitsAndCancellationStopsTheRead() = runBlocking {
+        ThumbnailPipeline.gridScrolling = true
+        try {
+            val first = kotlinx.coroutines.withTimeout(5_000) { refreshRead(false) { 1 } }
+            assertEquals(1, first)
+            val cancelled = launch(start = CoroutineStart.UNDISPATCHED) {
+                refreshRead(true) { error("cancelled refresh read the provider") }
+            }
+            cancelled.cancelAndJoin()
+            val queued = async(start = CoroutineStart.UNDISPATCHED) { refreshRead(true) { 2 } }
+            assertFalse(queued.isCompleted)
+            ThumbnailPipeline.gridScrolling = false
+            assertEquals(2, queued.await())
+        } finally {
+            ThumbnailPipeline.gridScrolling = false
+        }
+    }
+
+    @Test fun batteryCatalogPausesMidWalkWithoutBlockingVisibleCopies() = runBlocking {
+        val (store, bytes) = populated("battery")
+        val costs = MicroThumbnailStore.Costs()
+        store.costs = costs
+        var checks = 0
+        try {
+            val sizing = async(start = CoroutineStart.UNDISPATCHED) {
+                store.prepareCatalog(40) {
+                    if (++checks == 8) ThumbnailPipeline.gridScrolling = true
+                    true
+                }
+            }
+            assertFalse(sizing.isCompleted)
+            val probes = costs.directoryProbes
+            assertTrue(probes > 0)
+            assertEquals(-1L, store.bytesUsed)
+            assertEquals(10, store.read("k0")!!.size)
+            assertEquals(probes, costs.directoryProbes)
+            assertTrue(store.write("visible", ByteArray(9)))
+            ThumbnailPipeline.gridScrolling = false
+            assertTrue(sizing.await())
+            assertEquals(bytes + 9, store.bytesUsed)
+        } finally {
+            ThumbnailPipeline.gridScrolling = false
+        }
+    }
+
+    @Test fun clearingAfterGrantLossInvalidatesTheWalkEvenIfAccessReturns() = runBlocking {
+        val (store, _) = populated("revoked")
+        var checks = 0
+        assertFalse(store.scan {
+            if (++checks == 180) store.clear()
+            true
+        })
+        assertEquals(0L, store.bytesUsed)
+        assertTrue(store.scan { true })
+        assertEquals(0L, store.bytesUsed)
+    }
+
+    @Test fun failedListingIsNeverAnEmptyStore() = runBlocking {
+        val store = MicroThumbnailStore(temp.newFile("unlistable"), 100)
+        assertFalse(store.scan { true })
+        assertEquals(-1L, store.bytesUsed)
+    }
+
     @Test fun sizingStoppedMidWalkPublishesNothing() = runBlocking {
         val (store, _) = populated("stop")
         var asked = 0
@@ -308,7 +389,8 @@ class BoundedMicroWarmTest {
     @Test fun sizingCancelledMidWalkPublishesNothingAndCanBeRunAgain() = runBlocking {
         val (store, bytes) = populated("cancel")
         val job = launch(start = CoroutineStart.UNDISPATCHED) {
-            store.scan { kotlinx.coroutines.delay(60_000); true }
+            var checks = 0
+            store.scan { if (++checks == 5) kotlinx.coroutines.delay(60_000); true }
         }
         job.cancelAndJoin()
         assertEquals(-1L, store.bytesUsed)
@@ -374,7 +456,7 @@ class BoundedMicroWarmTest {
         val before = log.snapshot()
         now = 2_000_000_000L
         log.start(WorkOverlap.SIZING)                   // begins within the capture
-        log.addStep(WorkOverlap.SIZING, 300_000_000L)
+        log.stepped(WorkOverlap.SIZING) { now += 300_000_000L }
         now = 3_000_000_000L
         log.finish(WorkOverlap.REFRESH)                 // finishes within the capture
         now = 4_000_000_000L
