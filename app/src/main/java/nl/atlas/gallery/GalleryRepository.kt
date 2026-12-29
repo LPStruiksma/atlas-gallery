@@ -917,6 +917,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     private fun publish(inventory: GalleryPublishedInventory) {
         inventory.observedGrant?.let(decodedImageFence::publishing)
         _publishedInventory.value = inventory
+        startupTrace?.inventory(if (inventory.fromCache) StartupPhase.PUBLISHED else StartupPhase.FRESH, inventory)
         if (!inventory.fromCache) publicationAsked = false
     }
 
@@ -989,7 +990,6 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                     cached.grant)) {
                 publish(GalleryPublishedInventory(
                     current.epoch, cached.items, liveGrant, fromCache = true))
-                startupTrace?.mark(StartupPhase.PUBLISHED)
                 cachedCheckpoint = cached.checkpoint?.takeIf {
                     cached.grant == liveGrant && galleryDeltaEligible(liveGrant)
                 }
@@ -1218,6 +1218,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 val previousPublication = _publishedInventory.value
                 val scanAndInventory = withContext(Dispatchers.IO) {
                     val scanContext = currentCoroutineContext()
+                    startupTrace?.milestone(StartupPhase.SCAN, ticket)
                     picturesScanTestBoundary(ticket)
                     val resumed = resumeFrom?.let { checkpoint ->
                         try {
@@ -1238,6 +1239,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                     }
                     val inventory = retainUnchangedGalleryCatalogue(
                         previousPublication, scan.items, observedGrantAtStart)
+                    startupTrace?.milestone(StartupPhase.SCANNED, ticket)
                     scan to inventory
                 }
                 val (scan, candidateInventory) = scanAndInventory

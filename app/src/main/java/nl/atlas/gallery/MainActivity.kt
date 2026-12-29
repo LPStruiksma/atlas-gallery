@@ -833,14 +833,16 @@ internal class PerfA1FrameProbe(
     /** False once this process has nothing left to measure: tile draw
      * callbacks then skip the grant and plan checks entirely. */
     val wantsDraws: Boolean get() = !reported && !stopped && !closed && photosActive
-    fun noteDraw(cached: Boolean, confirmedByTicket: Long? = null) {
+    fun noteDraw(cached: Boolean, confirmedByTicket: Long? = null, publication: GalleryPublishedInventory? = null) {
         if (reported || stopped || closed || !photosActive || (mode == "cold" && !cached)) return
         eligibleDraws++
         if (cached) cachedDraws++
         val vsync = currentFrameVsyncNs
         if (vsync > 0L && !witnessedFrames.containsKey(vsync)) {
+            if (debugWitness && mode == "cold" && publication != null) {
+                startupTrace?.inventory(StartupPhase.DRAW, publication, vsync)
+            }
             if (cached && !cachedDrawLogged) {
-                if (debugWitness && mode == "cold") startupTrace?.mark(StartupPhase.DRAW, vsync)
                 cachedDrawLogged = true
                 if (debugWitness) Log.i("ATLAS_PERF_A1",
                     "event=cached_draw pid=${android.os.Process.myPid()} confirmed_by_ticket=${confirmedByTicket ?: "none"}")
@@ -860,9 +862,9 @@ internal class PerfA1FrameProbe(
             if (witnessedFrames.size > maxLedger) maxLedger = witnessedFrames.size
         }
     }
-    fun refreshed() {
+    fun refreshed(publication: GalleryPublishedInventory) {
         if (debugWitness && !refreshReported) {
-            if (mode == "cold") startupTrace?.mark(StartupPhase.REFRESH)
+            if (mode == "cold") startupTrace?.inventory(StartupPhase.REFRESH, publication)
             refreshReported = true
             Log.i("ATLAS_PERF_A1", "event=refreshed pid=${android.os.Process.myPid()} grant=1")
         }
@@ -2205,6 +2207,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     // VIEW-R4 (#2310): news waits while the open photo is on its way back to the grid.
     val shownInventory = rememberShownInventory(vm.publishedInventory)
     val publishedGallery by shownInventory
+    startupTrace?.inventory(StartupPhase.OBSERVED, publishedGallery)
     val people by vm.people.collectAsIdentityState()
     val v4SyncState by vm.v4SyncState.collectAsState()
     val busy by vm.busy.collectAsState()
@@ -2274,6 +2277,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         if (hidden == null) emptyList()
         else ahead.visibleOrNull(library, hidden) ?: HiddenMedia.visible(allMedia, hidden)
     }
+    if (startupTrace != null && media.isNotEmpty()) startupTrace?.inventory(StartupPhase.VISIBLE, publishedGallery)
     ahead.KeepVisibleAhead(hiddenKeys ?: prefetchedHidden, media)
     if (perfA1Probe != null) {
         // Hidden readiness can arrive after the fresh inventory publication. Recheck
@@ -2281,7 +2285,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         LaunchedEffect(publishedGallery.epoch, publishedGallery.fromCache, grants, media.isNotEmpty()) {
             if (!publishedGallery.fromCache && media.isNotEmpty() &&
                 publishedGallery.showable(grants)) {
-                perfA1Probe.refreshed()
+                perfA1Probe.refreshed(publishedGallery)
             }
         }
     }
@@ -3706,6 +3710,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             else -> keepPicturesFor(publishedGallery, grants, pageSorts.pictures, pageSorts.seed,
                 hiddenAlbums, hiddenKeys)
         }, pending = browsingPending && !scopedActive, order = pageSearch.sortOf(sort)) { batchSelection }
+    if (startupTrace != null && pictures.items.isNotEmpty() && pictures.publicationEpoch == publishedGallery.epoch) {
+        startupTrace?.inventory(StartupPhase.PICTURES, publishedGallery)
+    }
     // VIEW-R1: stable route/scope identity, intentionally without publication epoch
     // or list identity. A fresh catalogue within this same scope stays eligible.
     val viewerReturnScope =
