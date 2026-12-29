@@ -1,0 +1,62 @@
+name: proof 1229 thumbnail benchmarks (throwaway, never merged)
+on:
+  push:
+    branches: [claude/proof-1229-thumbnails]
+permissions:
+  contents: read
+concurrency:
+  group: proof-1229
+  cancel-in-progress: true
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CANDIDATE: 39a5e9f5ec6256229bade90b8bc0d61570f571ab
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: proof
+          persist-credentials: false
+      - name: Exact head
+        run: |
+          mkdir -p "$RUNNER_TEMP/bench"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          git rev-parse HEAD | tee "$RUNNER_TEMP/bench/checked-out.txt"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+          cache-disabled: true
+      - name: Build
+        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
+      - name: Enable KVM
+        run: bash scripts/ci_enable_kvm.sh
+      - name: Install API35 emulator image
+        env:
+          ATLAS_EMULATOR_API: '35'
+        run: bash scripts/ci_install_emulator_image.sh
+      - name: Run both benchmarks
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: '35'
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash proof/proof-1229.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: PROOF-1229-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/bench/**
+          retention-days: 14
