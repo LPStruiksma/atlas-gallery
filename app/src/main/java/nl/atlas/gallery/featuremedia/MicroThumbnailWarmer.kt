@@ -381,7 +381,18 @@ internal suspend fun fillMicroStorePaged(
     val started = System.currentTimeMillis()
     store.awaitBudget()
     if (!active() || !gate()) return MicroThumbnailWarmer.Report(0, 0, 0, 0)
-    if (store.bytesUsed < 0L) store.scan()
+    // Sizing a full store lists every folder: wait for the scroll between folders (#2323).
+    if (store.bytesUsed < 0L) {
+        val sized = store.scan {
+            coroutineContext.ensureActive()
+            while (yieldWhile()) {
+                if (!active() || !gate()) return@scan false
+                delay(MICRO_WARM_YIELD_MS)
+            }
+            active() && gate()
+        }
+        if (!sized) return MicroThumbnailWarmer.Report(0, 0, 0, System.currentTimeMillis() - started)
+    }
     var checked = 0
     var generated = 0
     var failed = 0

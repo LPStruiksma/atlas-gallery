@@ -85,6 +85,18 @@ Recent process exits: **two with reason 6 (`ApplicationExitInfo.REASON_ANR`, RSS
 - **The viewer runs at 60 Hz, the grid at 120 Hz.** Every viewer journey reported display mode 10 (60 Hz). Not a bug in itself, but worth knowing when comparing frame times.
 - **Still not measured:** face scanning and visual indexing rate (no work ran), Collections and albums, Trash, sharing.
 
+## First fling after launch (#2323)
+
+What the 0.47.3 and 0.48.5 runs showed ([0.47.3, 120 Hz](https://github.com/LPStruiksma/atlas-gallery/issues/2323#issuecomment-8082035230): 49.6 % janky, p99 202.5 ms; [0.48.5, 60 Hz](https://github.com/LPStruiksma/atlas-gallery/issues/2323#issuecomment-8082482861): 5.6 %, p99 53.5 ms, not comparable, a different refresh rate and day rows) points at the start: the fling ran with `store size not read yet`. The overlap with the library scan was inferred from times, not recorded.
+
+Changed:
+- The paged warmer used to size a full thumbnail store with one uninterrupted walk (`store.scan()`) before its scroll-aware loop. It now walks folder by folder and waits between folders while the grid scrolls (`MicroThumbnailStore.scan(goOn)`). A walk that is cancelled or loses its grant publishes nothing, so a partial walk is never a size; a copy written or removed during the walk is counted once. The in-memory path (`prepareCatalog`) already waited between folders.
+- The speed test's fling journey records what ran beside it (`WorkOverlap`): library refresh and thumbnail-store sizing, whether each was running at the start, began or finished in the capture, and how long each was open (sizing also how long it really walked). Counts and durations only.
+- The first fling stays the result, unchanged. Afterwards the journey waits up to 60 s for refresh and sizing to settle and flings again; the line `settled repeat: …` is the comparable result, or `settled repeat unavailable: <reason>`.
+- The library refresh itself is not changed: its overlap is measured first, as asked, before it is blamed.
+
+Not yet verified (no Android build ran for this change): emulator comparison of main and candidate, pinch regressions, and the phone. Check on the S24+ at 120 Hz, on battery, cool: the first `feel_grid_fling` at ≤5 % janky and p99 ≤33 ms, with the startup-work line and the settled repeat beside it. Emulator results do not establish the phone target.
+
 ## People memory at this library size (#2349)
 
 Measured on a JVM, not on the phone: 338,624 synthetic faces in 35,801 groups through the real `FaceIndexStore`, live objects only, above what the process held before. Repeat with `ATLAS_HEAP_PEAK=publish,review,both gradle :app:testDebugUnitTest --tests '*PeopleHeapPeakProbe'`.

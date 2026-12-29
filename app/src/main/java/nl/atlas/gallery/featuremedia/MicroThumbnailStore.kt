@@ -61,6 +61,9 @@ internal class MicroThumbnailStore(
     )
     var costs: Costs? = null
 
+    /** Where sizing reports its time, for the speed test's overlap line. */
+    internal var overlap: WorkOverlap = WorkOverlap.shared
+
     // Catalogue only: the paged worker alone keeps nothing per photo. This state lives
     // as long as the process, so it is primitive arrays: 12 bytes a stored copy and
     // about 23 a photo, some 10 MB for 272,000 photos. File names and records took 54.
@@ -131,6 +134,11 @@ internal class MicroThumbnailStore(
 
     /** Reuse the initial budget walk. Commit only complete shards, one lock at a time. */
     suspend fun prepareCatalog(count: Int, goOn: suspend () -> Boolean = { true }): Boolean {
+        overlap.start(WorkOverlap.SIZING)
+        try { return prepareCatalogWalk(count, goOn) } finally { overlap.finish(WorkOverlap.SIZING) }
+    }
+
+    private suspend fun prepareCatalogWalk(count: Int, goOn: suspend () -> Boolean): Boolean {
         synchronized(this) {
             catalogued = count > 0
             names.fit(count)
@@ -138,10 +146,13 @@ internal class MicroThumbnailStore(
         for (part in shards) {
             coroutineContext.ensureActive()
             if (!goOn()) return false
-            synchronized(this) {
-                val time = part.folder.directoryTime()
-                if (part.stamp != time && !part.refresh(time)) return false
+            val ok = overlap.stepped(WorkOverlap.SIZING) {
+                synchronized(this) {
+                    val time = part.folder.directoryTime()
+                    part.stamp == time || part.refresh(time)
+                }
             }
+            if (!ok) return false
         }
         coroutineContext.ensureActive()
         synchronized(this) { used.set(shards.sumOf { it.bytes }) }
@@ -199,6 +210,7 @@ internal class MicroThumbnailStore(
                     part.bytes += bytes.size - part.copies.put(name, bytes.size.toLong())
                     if (tracked) part.mark()
                 }
+                countDuringWalk(folder.name, bytes.size - previous)
                 used.getAndUpdate { if (it < 0L) it else it + bytes.size - previous }
                 true
             }
@@ -218,6 +230,7 @@ internal class MicroThumbnailStore(
         val tracked = part != null && part.stamp >= 0L && part.stamp == part.folder.directoryTime()
         val length = file.storedLength() ?: 0L
         if (!file.delete()) return false
+        countDuringWalk(file.parentFile?.name, -length)
         freed(length)
         if (part != null) {
             storedNamePrefix(part.folder.name, file.name)?.let { part.bytes -= part.copies.remove(it) }
@@ -257,6 +270,67 @@ internal class MicroThumbnailStore(
         lastSweepNs == 0L || nowNs - lastSweepNs > SWEEP_EVERY_NS
 
     fun sweptNow(nowNs: Long = System.nanoTime()) { lastSweepNs = if (nowNs == 0L) 1L else nowNs }
+
+    // Set only while [scan] with a yield runs: which folders its total already counts.
+    // A copy written or removed there afterwards is added to [walkDelta]; one in a
+    // folder not yet reached is seen by the walk itself. Guarded by this.
+    private var walked: BooleanArray? = null
+    private var walkDelta = 0L
+
+    private fun countDuringWalk(folder: String?, delta: Long) {
+        val done = walked ?: return
+        val at = folder?.toIntOrNull(16) ?: return
+        if (used.get() < 0L && at in done.indices && done[at]) walkDelta += delta
+    }
+
+    /**
+     * [scan] that waits, between folders, while [goOn] says so (the user scrolls), so sizing a
+     * full store never competes with drawing (#2323). Resumes where it stopped. False, with
+     * nothing published, when [goOn] gives up (cancelled, grant lost): a partial walk is never
+     * a size. One folder is listed under the lock, so a write is counted exactly once.
+     */
+    suspend fun scan(goOn: suspend () -> Boolean): Boolean {
+        overlap.start(WorkOverlap.SIZING)
+        try {
+            if (synchronized(this) { catalogued }) {
+                for (part in shards) {
+                    coroutineContext.ensureActive()
+                    if (!goOn()) return false
+                    val ok = overlap.stepped(WorkOverlap.SIZING) {
+                        synchronized(this) { part.refresh(part.folder.directoryTime()) }
+                    }
+                    if (!ok) return false
+                }
+                coroutineContext.ensureActive()
+                synchronized(this) { used.set(shards.sumOf { it.bytes }) }
+                return true
+            }
+            val folders = root.listEntries() ?: return true.also { synchronized(this) { used.compareAndSet(-1L, 0L) } }
+            synchronized(this) { walked = BooleanArray(shards.size); walkDelta = 0L }
+            try {
+                var total = 0L
+                for (folder in folders) {
+                    coroutineContext.ensureActive()
+                    if (!goOn()) return false
+                    overlap.stepped(WorkOverlap.SIZING) {
+                        synchronized(this) {
+                            folder.listEntries()?.forEach { file ->
+                                if (file.name.endsWith(".jpg")) total += file.storedLength() ?: 0L
+                            }
+                            folder.name.toIntOrNull(16)?.let { if (it in shards.indices) walked?.set(it, true) }
+                        }
+                    }
+                }
+                coroutineContext.ensureActive()
+                synchronized(this) { used.compareAndSet(-1L, (total + walkDelta).coerceAtLeast(0L)) }
+                return true
+            } finally {
+                synchronized(this) { walked = null; walkDelta = 0L }
+            }
+        } finally {
+            overlap.finish(WorkOverlap.SIZING)
+        }
+    }
 
     /** Walks the folder once to learn its size (background thread). */
     fun scan(): Long {

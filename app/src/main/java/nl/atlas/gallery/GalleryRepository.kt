@@ -20,6 +20,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshots.Snapshot
+import nl.atlas.gallery.featuremedia.WorkOverlap
 import nl.atlas.gallery.featureorganization.SelectionRotationState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -1187,6 +1188,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             var settleFailedSnapshot = false
             runningScanFollowsUp = followsUp
             _busy.value = true
+            WorkOverlap.shared.start(WorkOverlap.REFRESH)
             try {
                 // The inventory on screen once the disk cache has settled;
                 // unchanged rows share its objects. On a cold start the cache
@@ -1365,6 +1367,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 if (mediaChangeVersion.get() != versionAtStart) inventoryDirty = true
                 runningScanFollowsUp = false
                 _busy.value = false
+                WorkOverlap.shared.finish(WorkOverlap.REFRESH)
                 activeScan.finish(ticket)
                 val newerRequestQueued = refreshQueue.finish(ticket)
                 // An observer callback during IO marks the snapshot dirty.
