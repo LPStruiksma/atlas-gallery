@@ -25,6 +25,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.captureToImage
 import nl.atlas.gallery.testkit.captureTimeoutViewport
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performTouchInput
@@ -458,6 +459,20 @@ private fun nudgeGalleryFrame(compose: ComposeTestRule) {
  */
 private fun letTheScrollHandleGo(compose: ComposeTestRule) {
     compose.mainClock.advanceTimeBy(2_000L)
+    compose.waitForIdle()
+    // The hide delay starts only once the grid has stopped scrolling, which can take a frame
+    // after the first advance. "atlas-fast-scroll-hit-active" exists exactly while the handle
+    // shows (the sphere itself stays laid out at alpha 0), so wait for it to go and assert it.
+    val shown = hasTestTag("atlas-fast-scroll-hit-active")
+    var extra = 0
+    while (extra < 10 && compose.onAllNodes(shown, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
+        compose.mainClock.advanceTimeBy(250L)
+        compose.waitForIdle()
+        extra++
+    }
+    compose.onAllNodes(shown, useUnmergedTree = true).assertCountEquals(0)
+    // Let the 120 ms fade-out finish so the handle is no longer drawn over the tile.
+    compose.mainClock.advanceTimeBy(500L)
     compose.waitForIdle()
 }
 
