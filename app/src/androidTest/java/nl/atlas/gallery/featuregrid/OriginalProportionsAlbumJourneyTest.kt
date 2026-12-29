@@ -346,6 +346,7 @@ private fun checkVisibleTiles(
             while (!settled) {
                 try {
                     compose.waitUntil(5_000L) {
+                        Thread.sleep(60L) // stress proof for #2390, throwaway branch only
                         // #1839: a tile that is out of the tree may come back. Keep
                         // waiting for it; the 30 s limit still fails one that does not.
                         val pixels = try {
