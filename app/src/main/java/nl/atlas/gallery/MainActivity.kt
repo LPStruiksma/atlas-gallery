@@ -742,6 +742,9 @@ internal class PerfA1FrameProbe(
                 val nowElapsedNs = android.os.SystemClock.elapsedRealtimeNanos()
                 val elapsedNs = nowElapsedNs - (nowNs - completedNs) - originElapsedNs
                 if (totalNs > 0L && intendedNs > 0L && acceptable(elapsedNs, cached)) {
+                    if (debugWitness && mode == "cold") {
+                        startupTrace?.mark(StartupPhase.COMPLETE, actualVsyncNs, originElapsedNs + elapsedNs)
+                    }
                     report(elapsedNs, cached)
                 } else {
                     invalidCompletions++
@@ -837,6 +840,7 @@ internal class PerfA1FrameProbe(
         val vsync = currentFrameVsyncNs
         if (vsync > 0L && !witnessedFrames.containsKey(vsync)) {
             if (cached && !cachedDrawLogged) {
+                if (debugWitness && mode == "cold") startupTrace?.mark(StartupPhase.DRAW, vsync)
                 cachedDrawLogged = true
                 if (debugWitness) Log.i("ATLAS_PERF_A1",
                     "event=cached_draw pid=${android.os.Process.myPid()} confirmed_by_ticket=${confirmedByTicket ?: "none"}")
@@ -858,6 +862,7 @@ internal class PerfA1FrameProbe(
     }
     fun refreshed() {
         if (debugWitness && !refreshReported) {
+            if (mode == "cold") startupTrace?.mark(StartupPhase.REFRESH)
             refreshReported = true
             Log.i("ATLAS_PERF_A1", "event=refreshed pid=${android.os.Process.myPid()} grant=1")
         }
@@ -946,23 +951,26 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        startupTrace?.mark(StartupPhase.ACTIVITY)
         super.onCreate(savedInstanceState)
         pickSession = savedInstanceState?.getInt(PICK_SESSION_KEY, 0) ?: 0
         pendingShortcut = AlbumShortcuts.routeFrom(intent)
         if (!acceptExternalIntent(intent)) return
         // Local numeric measurements in all builds; logs only for synthetic CI.
         // Release builds and normal debug sessions never install a listener.
-        val debugWitness = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
-            (android.os.Build.HARDWARE in setOf("ranchu", "goldfish") ||
-                android.os.Build.FINGERPRINT.contains("emulator")) &&
-            File(noBackupFilesDir, "atlas-perf-a1-enabled").isFile
+        val debugWitness = perfA1Enabled()
         perfA1Probe = PerfA1FrameProbe(window, debugWitness)
         applyAtlasSystemBars(window, resources.configuration.isNightMode())
         // FLOW-6 (#1938): before the first frame, so the first video never relayouts the window.
         prepareViewerVideoWindow(window)
         android.os.Trace.beginSection("atlas_activity_content")
         try {
+            startupTrace?.mark(StartupPhase.CONTENT)
             setContent {
+                if (startupTrace != null) {
+                    startupTrace?.mark(StartupPhase.COMPOSE)
+                    SideEffect { startupTrace?.mark(StartupPhase.COMMIT) }
+                }
                 val entry = externalEntry ?: return@setContent
                 if (entry.opensExternalViewer()) {
                     // Open with / camera review: one item, no catalogue, no scan,
@@ -999,6 +1007,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+            startupTrace?.mark(StartupPhase.REGISTERED)
         } finally {
             android.os.Trace.endSection()
         }
