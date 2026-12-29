@@ -9,6 +9,7 @@ import secrets
 import shutil
 import sqlite3
 import sys
+import tempfile
 import threading
 import time
 import traceback
@@ -28,6 +29,8 @@ MAX_ITEM = 10 * 1024 * 1024 * 1024
 UPLOAD_TTL = 24 * 60 * 60 * 1000
 STREAM_PIECE = 64 * 1024
 MIMES = ("image/png","image/jpeg","video/mp4")
+# Accepted only when a decoder is configured: the structural checks above know nothing about them.
+DECODER_MIMES = ("image/webp","image/heic","image/heif","video/quicktime")
 MEMBERS = {"OWNER","CONTRIBUTOR","VIEWER"}
 KINDS = {"CREATE","ACCEPT","INVITE","REVOKE_INVITE","CONTRIBUTE","REMOVE_OWN_ITEM",
          "REMOVE_OTHER_ITEM","REMOVE_MEMBER","REMOVE_OWNER","LEAVE","CLOSE"}
@@ -65,10 +68,23 @@ CREATE TABLE chunks(stage TEXT NOT NULL, item INTEGER NOT NULL, pos INTEGER NOT 
  length INTEGER NOT NULL, digest TEXT NOT NULL, PRIMARY KEY(stage,item,pos));
 PRAGMA user_version=2;
 """
+# Schema v3: derivatives and decoding evidence. `derivs` on an item lists its thumbnail/poster files and the
+# SHA-256 of the original they came from; `dsize` is their stored size (charged with the item). `decode_error`
+# records why a backfill could not decode an older original. On an upload, `decoded` is the evidence that every
+# staged original really decoded (distinct from the structural `verified` flag) and `reserved` is the derivative
+# capacity held for it.
+SCHEMA_V3 = """
+ALTER TABLE items ADD COLUMN derivs TEXT;
+ALTER TABLE items ADD COLUMN dsize INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE items ADD COLUMN decode_error TEXT;
+ALTER TABLE uploads ADD COLUMN decoded TEXT;
+ALTER TABLE uploads ADD COLUMN reserved INTEGER NOT NULL DEFAULT 0;
+PRAGMA user_version=3;
+"""
 # Uploads whose bytes still exist (or are being removed) count against quota.
 ACTIVE = ("OPEN","CLOSED")
 COUNTED = ACTIVE + ("FREEING",)
-MEDIA_PATH = re.compile(r"/v1/albums/([0-9a-f]{32})/([0-9a-f]{32})/media/([0-9a-f]{32})")
+MEDIA_PATH = re.compile(r"/v1/albums/([0-9a-f]{32})/([0-9a-f]{32})/media/([0-9a-f]{32})(?:/(thumbnail|poster))?")
 UPLOAD_PATH = re.compile(r"/v1/uploads(?:/([0-9a-f]{32})(?:/(chunk|finalize|cancel))?)?")
 
 class Fault(Exception):
@@ -121,7 +137,7 @@ def principal_id(row):
 def scope_id(album):
     return canonical(album) if album is not None else "provider"
 
-def command(value):
+def command(value,mimes=MIMES):
     object_fields(value,("kind","album","operation","expectedRevision","payload","uploads","upload"),
                   ("kind","album","operation","expectedRevision","payload"))
     kind=value["kind"]
@@ -153,12 +169,12 @@ def command(value):
     if "upload" in value:
         if kind!="CONTRIBUTE" or value.get("uploads"):
             bad("upload manifest allowed only on a contribute without base64 uploads")
-        manifest_fields(value["upload"],selected)
+        manifest_fields(value["upload"],selected,mimes)
     # Normalize absent/default fields so retries have a canonical semantic binding.
     payload={"selected":selected,"target":p.get("target"),"inviteRole":p.get("inviteRole"),"title":p.get("title")}
     return {**value,"payload":payload,"uploads":value.get("uploads",[])}
 
-def manifest_fields(upload,selected):
+def manifest_fields(upload,selected,mimes=MIMES):
     object_fields(upload,("manifest",),("manifest",))
     manifest=upload["manifest"]
     if not isinstance(manifest,list) or not manifest:
@@ -167,7 +183,7 @@ def manifest_fields(upload,selected):
         object_fields(entry,("ref","mime","length","sha256"),("ref","mime","length","sha256"))
         if not reference(entry["ref"]):
             bad("invalid manifest reference")
-        if entry["mime"] not in MIMES:
+        if entry["mime"] not in mimes:
             bad("unsupported media type")
         if type(entry["length"]) is not int or entry["length"]<=0:
             bad("manifest length must be a positive integer")
@@ -216,11 +232,17 @@ def allows(role,kind,other_owner=False):
 
 class Provider:
     def __init__(self,path,clock=None,chunk_size=CHUNK_SIZE,max_item=MAX_ITEM,max_stored=MAX_STORED,
-                 upload_ttl=UPLOAD_TTL,piece=PIECE):
+                 upload_ttl=UPLOAD_TTL,piece=PIECE,decoder=None):
         self.path=str(path)
         self.clock=clock or (lambda:time.time_ns()//1_000_000)
         self.chunk_size,self.max_item,self.max_stored=chunk_size,max_item,max_stored
         self.upload_ttl,self.piece=upload_ttl,piece
+        # A decoder that was asked for must already have started (Decoder() raises); never a silent fallback.
+        self.decoder=decoder
+        self.mimes=MIMES+DECODER_MIMES if decoder is not None else MIMES
+        self.decoding_bytes=0
+        self.decoding_lock=threading.Lock()
+        self.active_work=set()
         self.files=self.path+".files"
         self.files_lock=threading.RLock()
         self.stage_locks={}
@@ -228,13 +250,18 @@ class Provider:
         with contextlib.closing(self.connect()) as db:
             version=db.execute("PRAGMA user_version").fetchone()[0]
             if version==0:
-                db.executescript("BEGIN IMMEDIATE;\n"+SCHEMA+SCHEMA_V2+"\nCOMMIT;")
+                db.executescript("BEGIN IMMEDIATE;\n"+SCHEMA+SCHEMA_V2+SCHEMA_V3+"\nCOMMIT;")
             elif version==1:
-                db.executescript("BEGIN IMMEDIATE;\n"+SCHEMA_V2+"\nCOMMIT;")
-            elif version!=2:
+                db.executescript("BEGIN IMMEDIATE;\n"+SCHEMA_V2+SCHEMA_V3+"\nCOMMIT;")
+            elif version==2:
+                db.executescript("BEGIN IMMEDIATE;\n"+SCHEMA_V3+"\nCOMMIT;")
+            elif version!=3:
                 raise RuntimeError("unsupported schema version: "+str(version))
         os.makedirs(self.files+"/stage",exist_ok=True)
         os.makedirs(self.files+"/items",exist_ok=True)
+        os.makedirs(self.files+"/work",exist_ok=True)
+        for name in os.listdir(self.files+"/work"):  # leftovers of a killed process: nothing else is running yet
+            self.discard_tree(self.files+"/work/"+name)
         self.sweep()
     def connect(self):
         db=sqlite3.connect(self.path,timeout=5,isolation_level=None)
@@ -320,8 +347,8 @@ class Provider:
         if row is not None and row["binding"]!=binding:
             conflict("operation identity already reserved with different payload or revision")
         return identity,binding,row
-    def execute(self,db,actor,raw):
-        cmd=command(raw)
+    def execute(self,db,actor,raw,decoded=None):
+        cmd=command(raw,self.mimes)
         if "upload" in cmd:
             bad("a resumable contribution is reserved and finalized through /v1/uploads")
         identity,binding,existing=self.lookup_operation(db,actor,cmd)
@@ -330,7 +357,7 @@ class Provider:
         # Keep the reservation on mutable denial, but never a partial mutation.
         db.execute("SAVEPOINT action")
         try:
-            result,facts,bearer,authority=self.apply(db,actor,cmd,existing)
+            result,facts,bearer,authority=self.apply(db,actor,cmd,existing,decoded)
             db.execute("UPDATE operations SET outcome=?,facts=? WHERE principal=? AND scope=? AND kind=? AND op=?",
                        (canonical(result),canonical(facts),*identity))
             db.execute("RELEASE action")
@@ -340,7 +367,7 @@ class Provider:
             db.execute("RELEASE action")
             # Return the fault to the caller only after transaction commits reservation.
             return exc
-    def apply(self,db,actor,cmd,existing):
+    def apply(self,db,actor,cmd,existing,decoded=None):
         kind=cmd["kind"]
         who=actor["id"]
         payload=cmd["payload"]
@@ -412,30 +439,38 @@ class Provider:
             selected=payload["selected"]
             if not selected or len(selected)!=len(set(selected)):
                 deny("selected references must be nonempty and distinct")
-            uploads={}
-            for upload in cmd["uploads"]:
-                object_fields(upload,("ref","mime","data"),("ref","mime","data"))
-                ref=upload["ref"]
-                if not reference(ref) or ref in uploads or ref not in selected:
-                    deny("upload does not match selected references")
-                if not isinstance(upload["mime"],str) or not isinstance(upload["data"],str):
-                    bad("malformed media upload")
-                try:
-                    data=base64.b64decode(upload["data"],validate=True)
-                    geometry=verify(data,upload["mime"])
-                except (ValueError,TypeError) as exc:
-                    bad(str(exc))
-                uploads[ref]=(upload["mime"],data,geometry)
-            if set(uploads)!=set(selected):
-                deny("selected item not readable at transfer")
-            if self.used(db)+sum(len(v[1]) for v in uploads.values())>self.max_stored:
+            uploads=self.parse_uploads(cmd)
+            if self.decoder is not None:
+                if (decoded is None or decoded["prefailed"]) and self.used(db)+sum(len(v[1]) for v in uploads.values())>self.max_stored:
+                    raise Fault(413,"fixture media storage capacity exhausted")
+                if decoded is None or decoded["prefailed"]:
+                    conflict("contribution authority changed while its media was decoded")
+                for ref in uploads:
+                    if isinstance(decoded["results"].get(ref),Exception):
+                        bad(decoded["results"][ref].reason)
+                if set(decoded["results"])!=set(uploads):
+                    conflict("decoded media does not match the transferred media")
+            derived=sum(o["size"] for r in (decoded["results"].values() if decoded else ()) for o in r["outputs"])
+            if self.used(db)+sum(len(v[1]) for v in uploads.values())+derived>self.max_stored:
                 raise Fault(413,"fixture media storage capacity exhausted")
             ids=[]
             for ref in selected:
                 mime,data,geometry=uploads[ref]
                 item=opaque()
-                db.execute("INSERT INTO items(id,album,contributor,mime,data,contributed,still) VALUES (?,?,?,?,?,?,?)",
-                    (item,aid,who,mime,data,self.clock(),canonical(geometry) if geometry else None))
+                derivs=dsize=None
+                if decoded:
+                    res=decoded["results"][ref]
+                    geometry=res["still"]
+                    derivs={"source":hashlib.sha256(data).hexdigest()}
+                    for out in res["outputs"]:
+                        name=item+"."+out["role"][0]
+                        os.rename(os.path.join(decoded["work"],ref,out["file"]),self.files+"/items/"+name)
+                        decoded["moved"].append(self.files+"/items/"+name)
+                        derivs[out["role"]]={k:out[k] for k in ("mime","width","height","size","sha256")}|{"file":name}
+                    dsize=sum(o["size"] for o in res["outputs"])
+                db.execute("INSERT INTO items(id,album,contributor,mime,data,contributed,still,derivs,dsize) VALUES (?,?,?,?,?,?,?,?,?)",
+                    (item,aid,who,mime,data,self.clock(),canonical(geometry) if geometry else None,
+                     canonical(derivs) if derivs else None,dsize or 0))
                 ids.append(item)
             result["items"]=ids
         elif kind in ("REMOVE_OWN_ITEM","REMOVE_OTHER_ITEM"):
@@ -460,9 +495,113 @@ class Provider:
             return result,facts,None,authority
         result["revision"]=self.bump(db,aid)
         return result,facts,bearer,authority
+    def parse_uploads(self,cmd):
+        """Base64 uploads of a CONTRIBUTE: decoded bytes and the structural check, where one exists."""
+        selected=cmd["payload"]["selected"]
+        if not selected or len(selected)!=len(set(selected)):
+            deny("selected references must be nonempty and distinct")
+        uploads={}
+        for upload in cmd["uploads"]:
+            object_fields(upload,("ref","mime","data"),("ref","mime","data"))
+            ref=upload["ref"]
+            if not reference(ref) or ref in uploads or ref not in selected:
+                deny("upload does not match selected references")
+            if not isinstance(upload["mime"],str) or not isinstance(upload["data"],str):
+                bad("malformed media upload")
+            try:
+                data=base64.b64decode(upload["data"],validate=True)
+                if upload["mime"] in MIMES or self.decoder is None:
+                    geometry=verify(data,upload["mime"])
+                elif upload["mime"] in DECODER_MIMES and data and len(data)<=self.max_item:
+                    geometry=None
+                else:
+                    raise ValueError("unsupported media type")
+            except (ValueError,TypeError) as exc:
+                bad(str(exc))
+            uploads[ref]=(upload["mime"],data,geometry)
+        if set(uploads)!=set(selected):
+            deny("selected item not readable at transfer")
+        return uploads
+    def decoded_candidate(self,method,path,body):
+        return (self.decoder is not None and method=="POST" and path=="/v1/command" and isinstance(body,dict)
+                and body.get("kind")=="CONTRIBUTE" and bool(body.get("uploads")) and isinstance(body["uploads"],list))
+    def new_work(self):
+        work=tempfile.mkdtemp(dir=self.files+"/work")
+        self.active_work.add(os.path.basename(work))
+        return work
+    def end_work(self,work):
+        self.discard_tree(work)
+        self.active_work.discard(os.path.basename(work))
+    def decoded_contribution(self,auth,body,holder):
+        """Base64 CONTRIBUTE with a decoder: authorise and reserve, decode with no write transaction held, then
+        reauthenticate and publish everything (items, derivatives, quota, revision, outcome) in one transaction."""
+        cmd=command(body,self.mimes)
+        prefailed,need,uploads,results,work=True,0,{},{},None
+        decoded={"prefailed":True,"results":results,"moved":[]}
+        try:
+            with contextlib.closing(self.connect()) as db:
+                actor=self.authenticate(db,auth)
+                holder["actor"]=actor
+                try:
+                    existing=self.lookup_operation(db,actor,cmd)[2]
+                    row=self.album(db,cmd["album"])
+                    if not allows(self.membership(db,row["id"],actor["id"]),"CONTRIBUTE"):
+                        deny("role does not permit command")
+                    if cmd["expectedRevision"]!=row["revision"]:
+                        conflict("expectedRevision is stale")
+                    if existing is not None and existing["outcome"] is not None:
+                        conflict("operation already committed; use receipt")
+                    uploads=self.parse_uploads(cmd)
+                    need=sum(len(v[1])+self.decoder.bound(v[0]) for v in uploads.values())
+                    with self.decoding_lock:
+                        if self.used(db)+self.decoding_bytes+need>self.max_stored:
+                            raise Fault(413,"fixture media storage capacity exhausted")
+                        self.decoding_bytes+=need
+                    prefailed=False
+                except Fault:
+                    pass  # the ordinary path below reproduces and records this refusal
+            if not prefailed:
+                work=self.new_work()
+                for upload in cmd["uploads"]:
+                    ref=upload["ref"]
+                    mime,data,_=uploads[ref]
+                    os.mkdir(os.path.join(work,ref))
+                    path=os.path.join(work,ref+".in")
+                    with open(path,"wb") as f:
+                        f.write(data)
+                    try:
+                        results[ref]=self.decoder.decode(path,mime,os.path.join(work,ref),"item "+ref)
+                    except Exception as exc:
+                        if not hasattr(exc,"reason"):
+                            raise
+                        results[ref]=exc
+                        break
+                decoded.update(prefailed=False,work=work,actor=(actor["id"],actor["generation"]))
+            with self.files_lock:
+                try:
+                    with self.transaction() as db:
+                        again=self.authenticate(db,auth)
+                        if not prefailed and (again["id"],again["generation"])!=decoded["actor"]:
+                            deny("credential changed while the media was decoded")
+                        value=self.execute(db,again,body,decoded)
+                    holder["actor"]=again
+                except BaseException:
+                    for path in decoded["moved"]:
+                        self.discard_file(path)
+                    raise
+                if isinstance(value,Fault):
+                    for path in decoded["moved"]:
+                        self.discard_file(path)
+            return value
+        finally:
+            if not prefailed:
+                with self.decoding_lock:
+                    self.decoding_bytes-=need
+            if work:
+                self.end_work(work)
     def receipt(self,db,actor,value):
         object_fields(value,("command","revision"),("command","revision"))
-        cmd=command(value["command"])
+        cmd=command(value["command"],self.mimes)
         _,_,op=self.lookup_operation(db,actor,cmd)
         if op is None or op["outcome"] is None:
             deny("committed receipt unavailable")
@@ -502,13 +641,15 @@ class Provider:
         members=[{"id":m["principal"],"role":m["role"]} for m in
                  db.execute("SELECT principal,role FROM members WHERE album=? ORDER BY principal",(aid,))]
         # All current album members are entitled to all its items in SHARED-A.
-        query="SELECT id,contributor,contributed,still FROM items WHERE album=? ORDER BY contributed DESC,id"
+        query="SELECT id,contributor,contributed,still,derivs FROM items WHERE album=? ORDER BY contributed DESC,id"
         rows=list(db.execute(query+(" LIMIT ?" if limit is not None else ""), (aid,limit+1) if limit is not None else (aid,)))
         complete=limit is None or len(rows)<=limit
         if limit is not None:
             rows=rows[:limit]
         items=[{"id":i["id"],"contributor":i["contributor"],"entitled":True,
-                "contributionTime":i["contributed"],"still":json.loads(i["still"]) if i["still"] else None} for i in rows]
+                "contributionTime":i["contributed"],"still":json.loads(i["still"]) if i["still"] else None,
+                "derivatives":{k:{f:v[f] for f in ("mime","width","height","size")} for k,v in json.loads(i["derivs"]).items()
+                               if k!="source"} if i["derivs"] else {}} for i in rows]
         return {"snapshot":{"principal":principal_id(actor),"album":scope,"revision":row["revision"],
                 "members":members,"completeMembers":True,"items":items,"completeItems":complete,
                 "providerTotal":len(items) if complete else None,"title":row["title"]},
@@ -517,8 +658,8 @@ class Provider:
     # ---- resumable uploads -------------------------------------------------
     def used(self,db,exclude=None):
         """Stored items plus every reservation whose bytes still exist."""
-        items=db.execute("SELECT coalesce(sum(coalesce(size,length(data))),0) FROM items").fetchone()[0]
-        held=db.execute("SELECT coalesce(sum(total),0) FROM uploads WHERE state IN ('OPEN','CLOSED','FREEING') AND id IS NOT ?",
+        items=db.execute("SELECT coalesce(sum(coalesce(size,length(data))+dsize),0) FROM items").fetchone()[0]
+        held=db.execute("SELECT coalesce(sum(total+reserved),0) FROM uploads WHERE state IN ('OPEN','CLOSED','FREEING') AND id IS NOT ?",
                         (exclude,)).fetchone()[0]
         return items+held
     def stage_path(self,stage,index=None):
@@ -594,7 +735,7 @@ class Provider:
             bad("upload manifest must be a list of entries")
         cmd=command({"kind":"CONTRIBUTE","album":body["album"],"operation":body["operation"],
                      "expectedRevision":body["expectedRevision"],
-                     "payload":{"selected":[e["ref"] for e in manifest]},"upload":{"manifest":manifest}})
+                     "payload":{"selected":[e["ref"] for e in manifest]},"upload":{"manifest":manifest}},self.mimes)
         manifest=cmd["upload"]["manifest"]
         self.sweep()
         with self.transaction() as db:
@@ -639,16 +780,18 @@ class Provider:
                 if self.used(db)+total>self.max_stored:
                     raise Fault(413,"service storage limit of "+str(self.max_stored)+" bytes would be exceeded")
                 stage,state,verified,stills,size=opaque(),"OPEN",0,None,self.chunk_size
+                decoded,reserved=None,0
             else:
                 # Takeover: the bytes and their quota move once, the old upload ends.
                 stage,state,verified,stills,size=donor["stage"],donor["state"],donor["verified"],donor["stills"],donor["chunk_size"]
+                decoded,reserved=donor["decoded"],donor["reserved"]
                 db.execute("UPDATE uploads SET state='TAKEN_OVER',stage=NULL WHERE id=?",(donor["id"],))
             db.execute("INSERT INTO operations(principal,scope,kind,op,binding) VALUES (?,?,?,?,?)",(*identity,binding))
             now=self.clock()
             db.execute("INSERT INTO uploads(id,principal,generation,album,incarnation,op,expected,manifest,manifest_digest,total,"
-                       "chunk_size,state,verified,stage,stills,expiry,created) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                       "chunk_size,state,verified,stage,stills,expiry,created,decoded,reserved) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                        (uid,actor["id"],actor["generation"],aid,scope["incarnation"],cmd["operation"],cmd["expectedRevision"],
-                        canonical(manifest),mdigest,total,size,state,verified,stage,stills,now+self.upload_ttl,now))
+                        canonical(manifest),mdigest,total,size,state,verified,stage,stills,now+self.upload_ttl,now,decoded,reserved))
             return self.upload_view(db,db.execute("SELECT * FROM uploads WHERE id=?",(uid,)).fetchone())
     def chunk(self,auth,uid,query,length,stream,holder):
         try:
@@ -738,6 +881,7 @@ class Provider:
                     conflict("gap at finalize: item "+str(i)+" ("+e["ref"]+") is missing bytes from offset "+str(gap))
             db.execute("UPDATE uploads SET state='CLOSED' WHERE id=?",(uid,))
             verified=up["verified"]
+            generation=actor["generation"]
         if not verified:
             stills=[]
             for i,e in enumerate(manifest):
@@ -746,7 +890,8 @@ class Provider:
                     if hash_file(path,self.piece)!=e["sha256"]:
                         bad("whole-content SHA-256 mismatch for item "+str(i)+" ("+e["ref"]+")")
                     try:
-                        stills.append(verify_file(path,e["mime"],self.piece,self.max_item))
+                        stills.append(verify_file(path,e["mime"],self.piece,self.max_item)
+                                      if e["mime"] in MIMES or self.decoder is None else None)
                     except ValueError as exc:
                         bad("item "+str(i)+" ("+e["ref"]+"): "+str(exc))
                 except FileNotFoundError:
@@ -755,6 +900,8 @@ class Provider:
                 if not db.execute("UPDATE uploads SET verified=1,stills=? WHERE id=? AND stage=? AND state='CLOSED'",
                                   (canonical(stills),uid,stage)).rowcount:
                     conflict("upload changed during verification")
+        if self.decoder is not None:
+            self.decode_staged(uid,stage,manifest)
         with self.files_lock:
             linked=[]
             try:
@@ -763,12 +910,19 @@ class Provider:
                     self.require_active(up)
                     if up["stage"]!=stage or not up["verified"]:
                         conflict("upload changed during finalize")
+                    if actor["generation"]!=generation:
+                        deny("credential changed during finalize")
+                    evidence=None
+                    if self.decoder is not None:
+                        evidence=self.valid_evidence(up,manifest)
+                        if evidence is None:
+                            conflict("upload has no completed decode for these bytes")
                     if up["expected"]!=row["revision"]:
                         conflict("expectedRevision is stale")
                     aid=row["id"]
                     scope={"provider":PROVIDER,"id":aid,"incarnation":up["incarnation"]}
                     other_owner=bool(db.execute("SELECT 1 FROM members WHERE album=? AND principal<>? AND role='OWNER'",(aid,actor["id"])).fetchone())
-                    stills=json.loads(up["stills"])
+                    stills=[x["still"] for x in evidence] if evidence else json.loads(up["stills"])
                     ids=[]
                     for i,e in enumerate(manifest):
                         item=opaque()
@@ -778,8 +932,22 @@ class Provider:
                         except OSError:
                             shutil.copyfile(self.stage_path(stage,i),target)
                         linked.append(target)
-                        db.execute("INSERT INTO items(id,album,contributor,mime,data,contributed,still,size,fpath) VALUES (?,?,?,?,?,?,?,?,?)",
-                                   (item,aid,actor["id"],e["mime"],b"",self.clock(),canonical(stills[i]) if stills[i] else None,e["length"],item))
+                        derivs,dsize=None,0
+                        if evidence:
+                            derivs={"source":e["sha256"]}
+                            for role,out in evidence[i]["derivs"].items():
+                                name=item+"."+role[0]
+                                src=os.path.join(self.stage_path(stage),out["file"])
+                                try:
+                                    os.link(src,self.files+"/items/"+name)
+                                except OSError:
+                                    shutil.copyfile(src,self.files+"/items/"+name)
+                                linked.append(self.files+"/items/"+name)
+                                derivs[role]={**out,"file":name}
+                                dsize+=out["size"]
+                        db.execute("INSERT INTO items(id,album,contributor,mime,data,contributed,still,size,fpath,derivs,dsize) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                                   (item,aid,actor["id"],e["mime"],b"",self.clock(),canonical(stills[i]) if stills[i] else None,e["length"],item,
+                                    canonical(derivs) if derivs else None,dsize))
                         ids.append(item)
                     revision=self.bump(db,aid)
                     result={"status":"SUCCEEDED","album":scope,"items":ids,"revision":revision}
@@ -799,6 +967,69 @@ class Provider:
         with self.stage_lock(stage):
             self.discard_tree(self.stage_path(stage))
         return {"outcome":result,"authority":authority}
+    def valid_evidence(self,up,manifest):
+        """The decode evidence of an upload, only when it matches the manifest's bytes and every output file is present
+        and unchanged. Anything else (structural `verified` alone included) is not evidence."""
+        if not up["decoded"] or not up["stage"]:
+            return None
+        try:
+            evidence=json.loads(up["decoded"])
+            if len(evidence)!=len(manifest):
+                return None
+            for e,m in zip(evidence,manifest):
+                if e["source"]!=m["sha256"] or e["mime"]!=m["mime"] or not e["derivs"]:
+                    return None
+                for out in e["derivs"].values():
+                    path=os.path.join(self.stage_path(up["stage"]),out["file"])
+                    if os.path.getsize(path)!=out["size"] or hash_file(path,self.piece)!=out["sha256"]:
+                        return None
+            return evidence
+        except (ValueError,KeyError,TypeError,OSError):
+            return None
+    def decode_staged(self,uid,stage,manifest):
+        """Decode every staged original of a CLOSED upload into its stage directory (no database transaction held)
+        and record the evidence. A refusal ends the upload and frees its staging and reservation."""
+        with contextlib.closing(self.connect()) as db:
+            up=db.execute("SELECT * FROM uploads WHERE id=?",(uid,)).fetchone()
+        if self.valid_evidence(up,manifest) is not None:
+            return
+        need=sum(self.decoder.bound(e["mime"]) for e in manifest)
+        with self.transaction() as db:
+            cur=db.execute("SELECT reserved FROM uploads WHERE id=? AND stage=? AND state='CLOSED'",(uid,stage)).fetchone()
+            if cur is None:
+                conflict("upload changed during decoding")
+            if self.used(db)-cur[0]+need>self.max_stored:
+                raise Fault(413,"service storage limit of "+str(self.max_stored)+" bytes would be exceeded by derivatives")
+            db.execute("UPDATE uploads SET reserved=?,decoded=NULL WHERE id=?",(need,uid))
+        evidence,total=[],0
+        try:
+            for i,e in enumerate(manifest):
+                path=self.stage_path(stage,i)
+                out=os.path.join(self.stage_path(stage),"d%d"%i)
+                if os.path.isdir(out):
+                    shutil.rmtree(out)
+                os.mkdir(out)
+                try:
+                    if hash_file(path,self.piece)!=e["sha256"]:
+                        bad("whole-content SHA-256 mismatch for item "+str(i)+" ("+e["ref"]+")")
+                except FileNotFoundError:
+                    conflict("staged bytes are gone")
+                res=self.decoder.decode(path,e["mime"],out,"item "+str(i)+" ("+e["ref"]+")")
+                derivs={o["role"]:{**{k:o[k] for k in ("mime","width","height","size","sha256")},"file":"d%d/%s"%(i,o["file"])}
+                        for o in res["outputs"]}
+                total+=sum(o["size"] for o in res["outputs"])
+                evidence.append({"source":e["sha256"],"mime":e["mime"],"still":res["still"],"derivs":derivs})
+        except Exception as exc:
+            if not hasattr(exc,"reason"):
+                raise
+            with self.transaction() as db:
+                db.execute("UPDATE uploads SET state='FREEING',ending='REFUSED' WHERE id=? AND stage=? AND state='CLOSED'",(uid,stage))
+            self.finish_free(uid)
+            bad(exc.reason)
+        with self.transaction() as db:
+            if not db.execute("UPDATE uploads SET decoded=?,reserved=? WHERE id=? AND stage=? AND state='CLOSED'",
+                              (canonical(evidence),total,uid,stage)).rowcount:
+                conflict("upload changed during decoding")
     def cancel(self,auth,uid,holder):
         with self.transaction() as db:
             actor,up,_,_=self.upload_actor(db,auth,uid,holder,earlier_generation=True)
@@ -865,24 +1096,118 @@ class Provider:
             with contextlib.closing(self.connect()) as db:
                 stages={r[0] for r in db.execute("SELECT stage FROM uploads WHERE stage IS NOT NULL")}
                 kept={r[0] for r in db.execute("SELECT fpath FROM items WHERE fpath IS NOT NULL")}
+                for (derivs,) in db.execute("SELECT derivs FROM items WHERE derivs IS NOT NULL"):
+                    kept.update(v["file"] for k,v in json.loads(derivs).items() if k!="source")
+                work=set(os.listdir(self.files+"/work"))-self.active_work
             for name in staged:
                 if name not in stages:
                     self.discard_tree(self.files+"/stage/"+name)
+            for name in work:
+                self.discard_tree(self.files+"/work/"+name)
             for name in stored:
                 if name not in kept:
                     self.discard_file(self.files+"/items/"+name)
             with self.transaction() as db:
                 db.execute("DELETE FROM chunks WHERE stage NOT IN (SELECT stage FROM uploads WHERE stage IS NOT NULL)")
+    # ---- backfill of older published items ---------------------------------
+    def backfill(self,limit=10,stop=None,retry_failed=False):
+        """Decode up to `limit` published items that have no derivatives. Repeatable (an item that has them is
+        never selected again), interruptible (`stop()` is polled between items; an item in flight is either
+        committed whole or leaves nothing) and safe against removal (identity is rechecked at commit). An original
+        that cannot be decoded is kept as published and its exact failure reason is recorded."""
+        if self.decoder is None:
+            raise RuntimeError("backfill needs a decoder")
+        summary={"decoded":0,"failed":0,"skipped":0,"interrupted":False}
+        with contextlib.closing(self.connect()) as db:
+            rows=db.execute("SELECT id FROM items WHERE derivs IS NULL"+("" if retry_failed else " AND decode_error IS NULL")+
+                            " ORDER BY contributed,id LIMIT ?",(limit,)).fetchall()
+        for (item,) in rows:
+            if stop is not None and stop():
+                summary["interrupted"]=True
+                break
+            work=self.new_work()
+            moved=[]
+            try:
+                with contextlib.closing(self.connect()) as db:
+                    row=db.execute("SELECT id,album,mime,size,fpath,data FROM items WHERE id=? AND derivs IS NULL",(item,)).fetchone()
+                    if row is None:
+                        summary["skipped"]+=1
+                        continue
+                    need=self.decoder.bound(row["mime"])
+                    if self.used(db)+need>self.max_stored:
+                        summary["skipped"]+=1
+                        continue
+                if row["fpath"]:
+                    path=self.files+"/items/"+row["fpath"]
+                else:
+                    path=os.path.join(work,"in")
+                    with open(path,"wb") as f:
+                        f.write(row["data"])
+                try:
+                    with open(path,"rb") as f:
+                        source=hashlib.sha256()
+                        while True:
+                            block=f.read(self.piece)
+                            if not block:
+                                break
+                            source.update(block)
+                    res=self.decoder.decode(path,row["mime"],work,"item "+item)
+                    reason=None
+                except Exception as exc:
+                    if not hasattr(exc,"reason"):
+                        raise
+                    res,reason=None,exc.reason
+                with self.files_lock:
+                    try:
+                        with self.transaction() as db:
+                            now=db.execute("SELECT mime,size,fpath,data FROM items WHERE id=? AND album=? AND derivs IS NULL",
+                                           (item,row["album"])).fetchone()
+                            same=now is not None and (now["mime"],now["size"],now["fpath"])==(row["mime"],row["size"],row["fpath"]) \
+                                and (bool(now["fpath"]) or hashlib.sha256(now["data"]).hexdigest()==source.hexdigest())
+                            if not same:
+                                summary["skipped"]+=1
+                                continue
+                            if reason is not None:
+                                db.execute("UPDATE items SET decode_error=? WHERE id=?",(reason,item))
+                                summary["failed"]+=1
+                                continue
+                            size=sum(o["size"] for o in res["outputs"])
+                            if self.used(db)+size>self.max_stored:
+                                summary["skipped"]+=1
+                                continue
+                            derivs={"source":source.hexdigest()}
+                            for out in res["outputs"]:
+                                name=item+"."+out["role"][0]
+                                os.rename(os.path.join(work,out["file"]),self.files+"/items/"+name)
+                                moved.append(self.files+"/items/"+name)
+                                derivs[out["role"]]={**{k:out[k] for k in ("mime","width","height","size","sha256")},"file":name}
+                            db.execute("UPDATE items SET derivs=?,dsize=?,still=?,decode_error=NULL WHERE id=?",
+                                       (canonical(derivs),size,canonical(res["still"]),item))
+                            summary["decoded"]+=1
+                    except BaseException:
+                        for path in moved:
+                            self.discard_file(path)
+                        raise
+            finally:
+                self.end_work(work)
+        return summary
     # ---- streamed media ----------------------------------------------------
-    def open_media(self,auth,aid,inc,item,holder):
+    def open_media(self,auth,aid,inc,item,holder,kind=None):
         with self.transaction() as db:
             actor=self.authenticate(db,auth)
             holder["actor"]=actor
             self.album(db,{"id":aid,"incarnation":inc})
             self.membership(db,aid,actor["id"])
-            media=db.execute("SELECT mime,data,size,fpath FROM items WHERE id=? AND album=?",(item,aid)).fetchone()
+            media=db.execute("SELECT mime,data,size,fpath,derivs,decode_error FROM items WHERE id=? AND album=?",(item,aid)).fetchone()
             if media is None:
                 deny("media unavailable")
+            if kind:
+                entry=json.loads(media["derivs"]).get(kind) if media["derivs"] else None
+                if entry is None:
+                    why=media["decode_error"] or ("this item is not a video" if kind=="poster" and media["derivs"]
+                                                  else "no derivatives have been generated for it")
+                    raise Fault(404,"item has no "+kind+": "+why)
+                media={"mime":entry["mime"],"data":None,"size":entry["size"],"fpath":entry["file"]}
             return actor,media
     def recheck_media(self,auth,actor,aid,inc,item):
         """Between pieces: same credential, still a member, item still in the album. No write transaction."""
@@ -937,9 +1262,13 @@ class Provider:
                 value=self.upload_route(method,path,query,body,auth,stream,holder)
                 actor=holder["actor"]
                 return 200,"application/json",{"principal":principal_id(actor),**value},principal_id(actor)
-            with self.transaction() as db:
-                actor=self.authenticate(db,auth)
-                value=self.route(db,actor,method,path,query,body)
+            if self.decoded_candidate(method,path,body):
+                value=self.decoded_contribution(auth,body,holder)
+                actor=holder["actor"]
+            else:
+                with self.transaction() as db:
+                    actor=self.authenticate(db,auth)
+                    value=self.route(db,actor,method,path,query,body)
             if isinstance(value,Fault):
                 raise value
             if path=="/v1/command":
@@ -1164,8 +1493,8 @@ class Handler(BaseHTTPRequestHandler):
             if len(self.headers.get_all("Authorization",[]))!=1:
                 raise Fault(401,"one authorization header required")
             auth=self.headers.get("Authorization")
-            aid,inc,item=MEDIA_PATH.fullmatch(url.path).groups()
-            actor,media=provider.open_media(auth,aid,inc,item,holder)
+            aid,inc,item,kind=MEDIA_PATH.fullmatch(url.path).groups()
+            actor,media=provider.open_media(auth,aid,inc,item,holder,kind)
             size=media["size"] if media["fpath"] else len(media["data"])
             wanted=parse_range(self.headers.get("Range"),size)
             if wanted is False:

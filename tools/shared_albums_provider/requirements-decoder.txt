@@ -1,0 +1,24 @@
+# Exact versions with hashes of the CPython 3.12-3.14 manylinux x86_64 wheels (the CI runner). Install with:
+#   pip install --require-hashes -r requirements-decoder.txt
+# Server-side only: the decoder worker runs in the Shared albums service, never in the APK.
+# Licences (checked on the pinned artifacts, 2026-12-29), also in docs/product/SHARED_ALBUMS_PROVIDER.md:
+#   Pillow 13.0.0     MIT-CMU. Wheel libs: libjpeg (IJG/BSD), libpng, libwebp (BSD-3), libtiff, libopenjp2, libavif (BSD-2),
+#                     freetype (FTL/GPLv2), harfbuzz (MIT), lcms2 (MIT), brotli, zstd, lzma, xcb.
+#   pi-heif 1.4.0     BSD-3-Clause code. Wheel libs: libheif (LGPL-3.0), libde265 (LGPL-3.0). LGPL wheel.
+#   av 19.1.0         BSD-3-Clause code. Wheel carries FFmpeg libs (LGPL/GPL build) with libx264 and libx265 (GPL-2.0+),
+#                     libdav1d (BSD-2), SVT-AV1 (BSD-3 + patent), libvpx, libopus, gnutls/nettle/gmp (LGPL). Treated as GPL.
+#   numpy 2.6.0       BSD-3-Clause AND 0BSD AND MIT AND CC0-1.0. Wheel lib: OpenBLAS (BSD-3).
+pillow==13.0.0 \
+    --hash=sha256:42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca \
+    --hash=sha256:5f56499c1a74d2b862beb0c33b8016f99d095858455df9d21583bbbc1c15b582 \
+    --hash=sha256:e91c2b1cbeae768c98752e67e717e283d68dae45717b41f2d91eaee648e37b7d
+pi-heif==1.4.0 \
+    --hash=sha256:298a84c8865a2fa6a795bdd9e532bfa07dd87a6b289caff03b26a0993c06558b \
+    --hash=sha256:2fd498fabcdc77159414cccfd966ca48735497fd8c038d1b0135025f3cceac90 \
+    --hash=sha256:482bf2d9b26f4e3399a304bb8d14e01aaf0b806f22615e2cc98a0bdbda895d22
+av==19.1.0 \
+    --hash=sha256:11b038fd6a842030fb7d2bc9bb43c1fe3fe57009f98fe7c9ac9a5c26e1c4c190
+numpy==2.6.0 \
+    --hash=sha256:36bd76d5de4638a9e9557e867de74853b309235e7fb4861a41ad8cc88b8c800a \
+    --hash=sha256:9c1737987e8ec612b39a357447e3a6a4d5dbb385b05aa234ea913b2dacd3ecf4 \
+    --hash=sha256:f70aa880e06c55d07ad9b0575a524204309cbe16e19daf37c15e064e397f4e78

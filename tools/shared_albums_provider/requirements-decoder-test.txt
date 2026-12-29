@@ -1,0 +1,11 @@
+# Exact versions with hashes of the CPython 3.12-3.14 manylinux x86_64 wheels (the CI runner). Install with:
+#   pip install --require-hashes -r requirements-decoder-test.txt
+# Server-side only: the decoder worker runs in the Shared albums service, never in the APK.
+# Licences (checked on the pinned artifacts, 2026-12-29), also in docs/product/SHARED_ALBUMS_PROVIDER.md:
+#   pillow-heif 1.9.0 BSD-3-Clause code. Wheel libs: libheif (LGPL-3.0), libde265 (LGPL-3.0), libx265 (GPL-2.0+) for HEIC encoding.
+#                     Test fixtures only; it is not installed by requirements-decoder.txt and never ships.
+-r requirements-decoder.txt
+pillow-heif==1.9.0 \
+    --hash=sha256:1ffd5b00570bdd686b9a120b0859b97504065eb2a364f71c292d1a5a6b9705a1 \
+    --hash=sha256:248e6b492e9e31489739d0d63a4ff4fa4361c1346ff9db4034db12e8f6085052 \
+    --hash=sha256:953de30caa85482ed0d76cc94f9ccb41a4b0c0dddffb0426540462613b054060
