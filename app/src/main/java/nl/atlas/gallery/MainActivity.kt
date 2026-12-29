@@ -5390,16 +5390,23 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         return
     }
 
+    // Keep only an already displayed still across a rebuild. A restored session must qualify
+    // afresh, and a completed lookup (including a miss) always replaces the previous answer.
+    @Composable fun displayedEditorSource(uri: String, session: String?): MediaRecord? {
+        if (session == null || !galleryAccessCurrent() || readGalleryMediaGrant(context) != grants) return null
+        val displayed = remember(uri, session, grants) {
+            mutableStateOf<MediaRecord?>(null, referentialEqualityPolicy())
+        }
+        val index = libraryMembership?.currentOrNull(media) ?: return displayed.value
+        val source = index.firstWithUri(uri, stillOnly = true)
+        SideEffect { displayed.value = source }
+        return source
+    }
+
     @Composable fun AiEditPage(selectedForAiEdit: String) {
         val draft = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-        val index = libraryMembership?.currentOrNull(media)
-        if (index == null && galleryAccessCurrent() && aiEditSession != null) {
-            BackHandler { }
-            return
-        }
         @Composable fun AiEditRoute() {
-            val approved = galleryAccessCurrent() && readGalleryMediaGrant(context) == grants &&
-                index?.firstWithUri(selectedForAiEdit, stillOnly = true) != null
+            val approved = displayedEditorSource(selectedForAiEdit, aiEditSession) != null
             if (approved && aiEditSession != null) {
                 AiEditScreen(
                     sourceUri = Uri.parse(selectedForAiEdit),
@@ -5442,17 +5449,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
 
     @Composable fun SwapPersonPage(selectedForSwap: String) {
         val draft = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-        val index = libraryMembership?.currentOrNull(media)
-        if (index == null && galleryAccessCurrent() && swapPersonSession != null) {
-            BackHandler { }
-            return
-        }
         @Composable fun SwapPersonRoute() {
-            val inLibrary = index?.firstWithUri(selectedForSwap, stillOnly = true)
-            val swapSource = inLibrary.takeIf {
-                galleryAccessCurrent() && readGalleryMediaGrant(context) == grants
-            }
             val session = swapPersonSession
+            val swapSource = displayedEditorSource(selectedForSwap, session)
             if (swapSource != null && session != null) {
                 SwapPersonEntry(
                     source = swapSource,

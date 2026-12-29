@@ -1,13 +1,34 @@
 package nl.atlas.gallery
 
+import android.os.Looper
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import nl.atlas.gallery.perf.threadAllocatedBytes
+import nl.atlas.gallery.testkit.ChangingMediaLibrary
+import nl.atlas.gallery.testkit.ChangingPicture
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * PERF-MAIN-1 (#1225): finding one photo by its address in the library no longer builds an address
@@ -133,4 +154,61 @@ class MembershipLookupPerfTest {
     }
 
     private companion object { const val RUNS = 9 }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = JVM_SCREENSHOT_QUALIFIERS)
+class EditorMembershipRefreshJvmTest {
+    private fun picture(id: Long) = ChangingPicture(id, "IMG_$id.png", "Pictures/Atlas/", 1_790_000_000_000L + id * 1_000L)
+    private val library = ChangingMediaLibrary(List(20_000) { picture(it + 1L) })
+    private val compose = createAndroidComposeRule<MainActivity>()
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(library).around(compose)
+
+    @Test fun aiEditStaysOpen() = checkRefresh("atlas-viewer-ai-edit", "atlas-ai-edit-screen")
+
+    @Test fun swapPersonStaysOpen() = checkRefresh("atlas-viewer-swap-person", "swap-person-flow")
+
+    private fun checkRefresh(action: String, screen: String) {
+        val vm = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
+        val tiles = compose.onAllNodes(SemanticsMatcher("a grid photo") {
+            it.config.getOrNull(SemanticsProperties.TestTag).orEmpty().startsWith("atlas-timeline-media-")
+        }, useUnmergedTree = true)
+        fun shown(tag: String) = compose.onAllNodes(hasTestTag(tag))
+            .fetchSemanticsNodes(atLeastOneRootRequired = false).any { it.boundsInRoot.height > 0f }
+        compose.waitUntil(90_000L) { tiles.fetchSemanticsNodes().isNotEmpty() }
+        tiles[0].performTouchInput { click() }
+        for (tag in listOf("atlas-viewer-more", action)) {
+            compose.waitUntil(90_000L) { compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
+        }
+        compose.waitUntil(90_000L) { shown(screen) }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        try {
+            repeat(3) { round ->
+                val epoch = vm.publishedInventory.value.epoch
+                library.pictures = listOf(picture(library.pictures.size + 1L)) + library.pictures
+                compose.runOnUiThread { vm.refresh() }
+                val deadline = System.nanoTime() + 90_000_000_000L
+                while (vm.publishedInventory.value.epoch == epoch) {
+                    check(System.nanoTime() < deadline) { "Library refresh timed out" }
+                    shadowOf(Looper.getMainLooper()).idle()
+                    Thread.sleep(1)
+                }
+                val until = System.nanoTime() + 1_500_000_000L
+                var frame = 0
+                while (System.nanoTime() < until) {
+                    compose.mainClock.advanceTimeByFrame()
+                    shadowOf(Looper.getMainLooper()).idle()
+                    assertTrue("Missing $screen after arrival ${round + 1}, frame $frame", shown(screen))
+                    frame++
+                    Thread.sleep(2)
+                }
+                assertEquals(library.pictures.size, vm.publishedInventory.value.items.size)
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
 }
