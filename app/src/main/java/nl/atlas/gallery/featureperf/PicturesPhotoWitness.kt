@@ -15,6 +15,8 @@ import nl.atlas.gallery.GalleryMediaGrant
 import nl.atlas.gallery.GalleryPublishedInventory
 import nl.atlas.gallery.LocalGalleryPublicationEpoch
 import nl.atlas.gallery.PerfA1FrameProbe
+import nl.atlas.gallery.PathStage
+import nl.atlas.gallery.StartupPath
 import nl.atlas.gallery.PhotoDraw
 import nl.atlas.gallery.StartupTile
 import nl.atlas.gallery.StartupPhase
@@ -29,7 +31,7 @@ import nl.atlas.gallery.startupTrace
  */
 internal val LocalPerfA1PhotoDraw = compositionLocalOf<((PhotoDraw) -> Unit)?> { null }
 
-internal val LocalStartupTicket = compositionLocalOf<Pair<Long, Long>?> { null }
+internal val LocalStartupPath = compositionLocalOf<StartupPath?> { null }
 
 /** True only under the synthetic CI witness: gates the startup plan log. */
 internal val LocalPerfA1DebugWitness = compositionLocalOf { false }
@@ -99,8 +101,18 @@ internal fun PicturesPhotoWitness(
             probe.noteDraw(cached, if (cached && !publication.fromCache) publication.epoch else null, publication)
         }
     }
+    // The empty initial state and the cached inventory can both have ticket zero.
+    val path = if (trace != null && !probe.isWarm && publication.observedGrant != null) {
+        remember(publication.epoch, publication.catalogueEpoch, surface) {
+            val stage = when (surface) {
+                "day" -> PathStage.DAY
+                "square" -> PathStage.SQUARE
+                else -> PathStage.PLAIN
+            }
+            trace.path(stage, publication.epoch, publication.catalogueEpoch, publication.items.size)
+        }
+    } else null
     CompositionLocalProvider(LocalPerfA1PhotoDraw provides photoDraw,
-        LocalStartupTicket provides if (trace != null && !probe.isWarm)
-            publication.epoch to publication.catalogueEpoch else null,
+        LocalStartupPath provides path,
         LocalPerfA1DebugWitness provides true, content = content)
 }
