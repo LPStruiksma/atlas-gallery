@@ -52,7 +52,7 @@ class ViewerReturnAfterLibraryChangeTest {
     private val fixtures = SyntheticHeaderFixtures(
         sizes = List(FIXTURES) { 120 to 90 },
         folderOf = { FOLDER },
-        nameOf = { step, _ -> "IMG_VIEW_R1_FIXTURE_$step.png" }
+        nameOf = { step, taken -> datedPngName(taken, "$MARKER$step") }
     )
     private val compose = createAndroidComposeRule<MainActivity>()
 
@@ -215,7 +215,7 @@ class ViewerReturnAfterLibraryChangeTest {
         val publication = vm().publishedInventory.value
         !publication.fromCache && publication.observedGrant?.images == true &&
             publication.observedGrant?.videos == true &&
-            publication.items.count { it.name.startsWith(PREFIX) } == FIXTURES
+            publication.items.count { MARKER in it.name } == FIXTURES
     }
 
     /**
@@ -226,7 +226,7 @@ class ViewerReturnAfterLibraryChangeTest {
     private fun journey(name: String, change: (List<MediaRecord>, Int) -> MediaRecord) {
         val vm = vm()
         awaitFixtures()
-        val source = vm.publishedInventory.value.items.filter { it.name.startsWith(PREFIX) }
+        val source = vm.publishedInventory.value.items.filter { MARKER in it.name }
         assertEquals(FIXTURES, source.size)
 
         // Fix the order independently of preferences left by another test.
@@ -345,10 +345,10 @@ class ViewerReturnAfterLibraryChangeTest {
     /** A newer invented PNG in the fixture folder; removed after the test. */
     private fun insertIncomingImage(number: Int = 0): Uri {
         val resolver = targetContext().contentResolver
-        val taken = System.currentTimeMillis()
+        val taken = System.currentTimeMillis() + number * 1_000L
         val uri = requireNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
             ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, "${PREFIX}INCOMING_$number.png")
+                put(MediaStore.Images.Media.DISPLAY_NAME, datedPngName(taken, "${MARKER}INCOMING_$number"))
                 put(MediaStore.Images.Media.MIME_TYPE, "image/png")
                 put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/$FOLDER/")
                 put(MediaStore.Images.Media.DATE_TAKEN, taken)
@@ -417,7 +417,7 @@ class ViewerReturnAfterLibraryChangeTest {
         val fixtureIds = compose.activity.let { activity ->
             ViewModelProvider(activity)[GalleryViewModel::class.java]
                 .publishedInventory.value.items
-                .filter { it.name.startsWith(PREFIX) }
+                .filter { MARKER in it.name }
                 .map { it.id }.toSet()
         }
         return nodes
@@ -446,6 +446,6 @@ class ViewerReturnAfterLibraryChangeTest {
         /** Pictures opens in squares of 7 columns, about 70 photos on a screen: there is more to scroll to. */
         const val FIXTURES = 120
         const val FOLDER = "ATLAS-View-R1-Return"
-        const val PREFIX = "IMG_VIEW_R1_FIXTURE_"
+        const val MARKER = "VIEW_R1_FIXTURE_"
     }
 }
