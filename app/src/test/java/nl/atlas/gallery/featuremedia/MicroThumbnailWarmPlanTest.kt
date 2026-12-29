@@ -123,6 +123,12 @@ class MicroThumbnailWarmPlanTest {
             return checks
         }
 
+        fun heapInUse(): Long = (1..3).minOf {
+            System.gc()
+            Thread.sleep(50)
+            Runtime.getRuntime().run { totalMemory() - freeMemory() }
+        }
+        val heapBefore = heapInUse()
         store.costs = MicroThumbnailStore.Costs()
         val scanStart = System.nanoTime()
         assertTrue(store.prepareCatalog(rows.size))
@@ -132,6 +138,10 @@ class MicroThumbnailWarmPlanTest {
         assertEquals(500_030, publish(rows, true, "baseline ten new").probes)
         rows.takeLast(10).forEach { store.remove(microThumbnailDiskKey(it)!!) }
         publish(initial, false, "cold revisions")
+        // This state stays for the life of the process, next to a heap that has run full (#2349).
+        val retained = heapInUse() - heapBefore
+        println("retained by the verified state bytes=$retained")
+        assertTrue("$retained bytes stay in memory", retained < 16_000_000L)
         for (items in listOf(initial, rows)) {
             val checks = publish(items, false, "verified ${items.size}")
             assertEquals(items.size - initial.size, checks.hashes)
@@ -139,6 +149,34 @@ class MicroThumbnailWarmPlanTest {
             assertEquals(0, checks.listings)
             assertEquals(0, checks.entries)
             assertEquals(512, checks.directoryProbes)
+        }
+    }
+
+    @Test fun oldRevisionsNeverCrowdOutTheCatalogueInUse() = runBlocking {
+        val store = MicroThumbnailStore(tmp.newFolder("revisions"), 1_000_000)
+        val rows = library(500)
+        for (round in 1L..6L) {
+            val now = rows.map { it.copy(generationModified = round) }
+            assertTrue(store.prepareCatalog(now.size))
+            // Every second photo gets its copy, one byte longer each round.
+            now.forEachIndexed { index, row ->
+                if (index % 2 == 0) store.write(microThumbnailDiskKey(row)!!, ByteArray(round.toInt()))
+            }
+            now.forEach { store.verifiedSize(it) }
+            now.forEach { store.verifiedSize(it) }
+            store.costs = MicroThumbnailStore.Costs()
+            now.forEachIndexed { index, row ->
+                assertEquals("round $round photo $index", if (index % 2 == 0) round else 0L, store.verifiedSize(row))
+            }
+            assertEquals("round $round", 0, store.costs!!.hashes)
+            store.costs = null
+        }
+        // A smaller library keeps its answers, and so does one that grew.
+        for (size in listOf(20, 500)) {
+            assertTrue(store.prepareCatalog(size))
+            rows.take(size).forEachIndexed { index, row ->
+                assertEquals(if (index % 2 == 0) 6L else 0L, store.verifiedSize(row.copy(generationModified = 6)))
+            }
         }
     }
 

@@ -61,16 +61,13 @@ internal class MicroThumbnailStore(
     )
     var costs: Costs? = null
 
-    // Catalogue only. The paged worker never builds a second in-memory catalogue.
-    // Record equality includes every component of the durable key. Bound old revisions
-    // even when a publication is interrupted or only a prefix is visited.
-    // Share the filename from the budget walk with the catalogue. On replacement
-    // or deletion the shard map remains authoritative, even for an old Revision.
-    private class Revision(val shard: Shard, val name: String, val bytes: Long)
-    private val revisions = LinkedHashMap<MediaRecord, Revision>(16, 0.75f, true)
-    private var revisionLimit = 0
+    // Catalogue only: the paged worker alone keeps nothing per photo. This state lives
+    // as long as the process, so it is primitive arrays: 12 bytes a stored copy and
+    // about 23 a photo, some 10 MB for 272,000 photos. File names and records took 54.
+    private val names = RevisionNames()
+    private var catalogued = false
     private class Shard(val folder: File) {
-        var sizes = HashMap<String, Revision>()
+        var copies = StoredCopies(0)
         var bytes = 0L
         var stamp = -1L
     }
@@ -102,12 +99,12 @@ internal class MicroThumbnailStore(
         return length()
     }
 
-    private fun shard(name: String) = shards[name.substring(0, 2).toInt(16)]
+    private fun shard(folder: String) = shards[folder.toInt(16)]
 
     // Mark before listing so an unlink during enumeration remains visible next pass.
     // Replace the previous map only after a successful listing.
     private fun Shard.refresh(time: Long): Boolean {
-        val next = HashMap<String, Revision>()
+        var next = StoredCopies(0)
         var total = 0L
         if (time == 0L) costs?.apply { directoryProbes++ }
         if (time == 0L && !folder.exists()) {
@@ -119,14 +116,15 @@ internal class MicroThumbnailStore(
                 stamp = -1L
                 return false
             }
+            next = StoredCopies(files.size)
             for (file in files) {
                 if (!file.name.endsWith(".jpg")) continue
                 val length = file.storedLength() ?: continue
-                next[file.name] = Revision(this, file.name, length)
+                storedNamePrefix(folder.name, file.name)?.let { next.put(it, length) }
                 total += length
             }
         }
-        sizes = next
+        copies = next
         bytes = total
         return true
     }
@@ -134,8 +132,8 @@ internal class MicroThumbnailStore(
     /** Reuse the initial budget walk. Commit only complete shards, one lock at a time. */
     suspend fun prepareCatalog(count: Int, goOn: suspend () -> Boolean = { true }): Boolean {
         synchronized(this) {
-            revisionLimit = count * 2
-            while (revisions.size > revisionLimit) revisions.remove(revisions.keys.first())
+            catalogued = count > 0
+            names.fit(count)
         }
         for (part in shards) {
             coroutineContext.ensureActive()
@@ -152,20 +150,14 @@ internal class MicroThumbnailStore(
 
     /** Null for unknown revisions, zero for a missing copy. No negative disk cache for readers. */
     @Synchronized fun verifiedSize(media: MediaRecord): Long? {
-        val revision = revisions[media] ?: run {
+        val print = revisionPrint(media)
+        val slot = names.find(print)
+        val name = if (slot >= 0) names.nameAt(slot) else {
             val key = microThumbnailDiskKey(media) ?: return null
             costs?.apply { hashes++ }
-            val hash = sha1Hex(key)
-            val part = shard(hash)
-            val name = hash.substring(2) + ".jpg"
-            (part.sizes[name] ?: Revision(part, name, 0L)).also {
-                if (revisionLimit > 0) {
-                    revisions[media] = it
-                    if (revisions.size > revisionLimit) revisions.remove(revisions.keys.first())
-                }
-            }
+            namePrefix(sha1(key)).also { if (catalogued) names.put(print, it) }
         }
-        return revision.shard.sizes[revision.name]?.bytes ?: 0L
+        return shards[(name ushr 56).toInt()].copies.sizeOf(name)
     }
 
     fun fileFor(diskKey: String): File {
@@ -202,9 +194,9 @@ internal class MicroThumbnailStore(
                 temp.delete()
                 false
             } else {
-                if (part.stamp >= 0L || revisionLimit > 0) {
-                    val copy = Revision(part, target.name, bytes.size.toLong())
-                    part.bytes += copy.bytes - (part.sizes.put(copy.name, copy)?.bytes ?: 0L)
+                if (part.stamp >= 0L || catalogued) {
+                    val name = checkNotNull(storedNamePrefix(folder.name, target.name))
+                    part.bytes += bytes.size - part.copies.put(name, bytes.size.toLong())
                     if (tracked) part.mark()
                 }
                 used.getAndUpdate { if (it < 0L) it else it + bytes.size - previous }
@@ -228,7 +220,7 @@ internal class MicroThumbnailStore(
         if (!file.delete()) return false
         freed(length)
         if (part != null) {
-            part.bytes -= part.sizes.remove(file.name)?.bytes ?: 0L
+            storedNamePrefix(part.folder.name, file.name)?.let { part.bytes -= part.copies.remove(it) }
             if (tracked) part.mark()
         }
         return true
@@ -267,14 +259,15 @@ internal class MicroThumbnailStore(
     fun sweptNow(nowNs: Long = System.nanoTime()) { lastSweepNs = if (nowNs == 0L) 1L else nowNs }
 
     /** Walks the folder once to learn its size (background thread). */
-    @Synchronized fun scan(): Long {
+    fun scan(): Long {
         // An explicit rescan after direct deletions refreshes an existing index.
-        // A worker running alone only needs the total and retains no filenames.
-        if (revisionLimit > 0) {
+        // A worker running alone only needs the total and retains no names.
+        // One lock per folder, so a thumbnail made for the screen never waits for all.
+        if (synchronized(this) { catalogued }) {
             for (part in shards) {
-                if (!part.refresh(part.folder.directoryTime())) return -1L
+                synchronized(this) { if (!part.refresh(part.folder.directoryTime())) return -1L }
             }
-            return shards.sumOf { it.bytes }.also { used.set(it) }
+            return synchronized(this) { shards.sumOf { it.bytes }.also { used.set(it) } }
         }
         var total = 0L
         root.listEntries()?.forEach { folder ->
@@ -329,9 +322,9 @@ internal class MicroThumbnailStore(
     }
 
     @Synchronized fun clear() {
-        revisionLimit = 0
-        revisions.clear()
-        shards.forEach { it.sizes.clear(); it.bytes = 0L; it.stamp = -1L }
+        catalogued = false
+        names.clear()
+        shards.forEach { it.copies = StoredCopies(0); it.bytes = 0L; it.stamp = -1L }
         root.deleteRecursively()
         used.set(0L)
     }
@@ -368,4 +361,126 @@ internal class MicroThumbnailStore(
             return String(out)
         }
     }
+}
+
+/** Name prefix to size of the copies in one folder: sorted, 12 bytes each. */
+private class StoredCopies(capacity: Int) {
+    private var names = LongArray(capacity)
+    private var sizes = IntArray(capacity)
+    private var count = 0
+
+    private fun find(name: Long) = java.util.Arrays.binarySearch(names, 0, count, name)
+
+    fun sizeOf(name: Long): Long = find(name).let { if (it < 0) 0L else sizes[it].toLong() }
+
+    /** Returns the size it had, 0 when new. */
+    fun put(name: Long, bytes: Long): Long {
+        val size = bytes.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val found = find(name)
+        if (found >= 0) return sizes[found].toLong().also { sizes[found] = size }
+        val at = -found - 1
+        if (count == names.size) {
+            val grown = count + count / 8 + 8
+            names = names.copyOf(grown)
+            sizes = sizes.copyOf(grown)
+        }
+        names.copyInto(names, at + 1, at, count)
+        sizes.copyInto(sizes, at + 1, at, count)
+        names[at] = name
+        sizes[at] = size
+        count++
+        return 0L
+    }
+
+    /** Returns the size it had, 0 when there was none. */
+    fun remove(name: Long): Long {
+        val at = find(name)
+        if (at < 0) return 0L
+        val size = sizes[at].toLong()
+        names.copyInto(names, at, at + 1, count)
+        sizes.copyInto(sizes, at, at + 1, count)
+        count--
+        return size
+    }
+}
+
+/**
+ * Which file name belongs to a photo revision, so an unchanged photo is hashed once.
+ * Open addressing over two arrays; it holds no record. A full table is emptied: it
+ * always has room for one whole catalogue, so old revisions cost one hashing pass.
+ */
+private class RevisionNames {
+    private var prints = LongArray(0)
+    private var names = LongArray(0)
+    private var count = 0
+
+    private fun room(slots: Int) = (slots * 4L / 5L).toInt()
+
+    /** Room for [items] revisions, with an eighth to spare so that new photos do not move it. */
+    fun fit(items: Int) {
+        val wanted = ((items + items / 8L) * 5L / 4L).toInt() + 16
+        if (room(prints.size) >= items && prints.size <= wanted * 2L) return
+        val oldPrints = prints
+        val oldNames = names
+        prints = LongArray(wanted)
+        names = LongArray(wanted)
+        val keep = count <= room(wanted)
+        count = 0
+        if (keep) for (i in oldPrints.indices) if (oldPrints[i] != 0L) put(oldPrints[i], oldNames[i])
+    }
+
+    /** The slot of [print], or below zero. */
+    fun find(print: Long): Int {
+        if (prints.isEmpty()) return -1
+        var slot = start(print)
+        while (prints[slot] != 0L) {
+            if (prints[slot] == print) return slot
+            if (++slot == prints.size) slot = 0
+        }
+        return -1
+    }
+
+    fun nameAt(slot: Int): Long = names[slot]
+
+    fun put(print: Long, name: Long) {
+        if (count >= room(prints.size)) {
+            prints.fill(0L)
+            count = 0
+        }
+        var slot = start(print)
+        while (prints[slot] != 0L) if (++slot == prints.size) slot = 0
+        prints[slot] = print
+        names[slot] = name
+        count++
+    }
+
+    fun clear() {
+        prints = LongArray(0)
+        names = LongArray(0)
+        count = 0
+    }
+
+    private fun start(print: Long) = (((print ushr 33) * prints.size) ushr 31).toInt()
+}
+
+/** 64 bits over every part of [microThumbnailDiskKey], without building it; never 0. */
+private fun revisionPrint(media: MediaRecord): Long {
+    var h = mix(media.id)
+    h = mix(h xor media.uriHashCodeWithoutAllocation().toLong())
+    h = mix(h xor media.volumeName.hashCode().toLong())
+    h = mix(h xor (media.providerVersion?.hashCode()?.toLong() ?: Long.MIN_VALUE))
+    h = mix(h xor media.generationModified)
+    h = mix(h xor media.sizeBytes)
+    h = mix(h xor media.modifiedAtSeconds)
+    h = mix(h xor ((media.widthPixels.toLong() shl 32) or (media.heightPixels.toLong() and 0xFFFFFFFFL)))
+    h = mix(h xor ((media.orientationDegrees.toLong() shl 1) or (if (media.isVideo) 1L else 0L)))
+    return if (h == 0L) 1L else h
+}
+
+/** One round of splitmix64: every input bit reaches every output bit. */
+private fun mix(value: Long): Long {
+    var z = value + -0x61c8864680b583ebL
+    z = (z xor (z ushr 30)) * -0x40a7b892e31b1a47L
+    z = (z xor (z ushr 27)) * -0x6b2fb644ecceee15L
+    return z xor (z ushr 31)
 }
