@@ -83,7 +83,7 @@ class SearchLibraryChangeJourneyTest : SearchSelectionJourney(dark = false, font
     private fun addMatchingPhoto(): Long {
         val taken = System.currentTimeMillis()
         val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, "IMG_KEEP_2266_NEW.png")
+            put(MediaStore.MediaColumns.DISPLAY_NAME, datedPngName(taken, "KEEP_2266_NEW"))
             put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
             put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/ATLAS-$WORD/")
             put(MediaStore.MediaColumns.DATE_TAKEN, taken)

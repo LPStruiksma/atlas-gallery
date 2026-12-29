@@ -1449,22 +1449,105 @@ if outcome != 'metrics':
 # Process origin is millisecond-resolution. Pre-entry includes framework, VM and
 # app work. Registration can include composition and IO can overlap both.
 t = {'origin': 0}
-vsync = {}
+milestones = {}
+catalogues = {}
+draws = {}
+completed = None
+first_witness = None
+decoded = []
 origin = None
 try:
     for line in raw.splitlines():
+        if line.startswith('event=cached_draw '):
+            witness = dict(pair.split('=') for pair in line.split())
+            if witness['pid'] != pid or first_witness is not None:
+                raise ValueError(f"unexpected cached draw: {line}")
+            first_witness = witness['confirmed_by_ticket']
         if not line.startswith('event=startup '):
             continue
         fields = dict(pair.split('=') for pair in line.split())
         name = fields['phase']
-        if fields['pid'] != pid or name in t:
-            raise ValueError(f"unexpected pid or duplicate phase: {line}")
+        if fields['pid'] != pid:
+            raise ValueError(f"unexpected pid: {line}")
         start = int(fields['origin_ms'])
         if origin is not None and start != origin:
             raise ValueError(f"origin changed from {origin}: {line}")
         origin = start
-        t[name] = int(fields['elapsed_ns'])
-        vsync[name] = int(fields['vsync_ns'])
+        ns, vsync = int(fields['elapsed_ns']), int(fields['vsync_ns'])
+        if 'ticket' in fields:
+            ticket, catalogue = int(fields['ticket']), int(fields['catalogue'])
+            if name not in ('scan', 'scanned'):
+                if not 0 <= catalogue <= ticket or catalogues.setdefault(ticket, catalogue) != catalogue:
+                    raise ValueError(f"inconsistent catalogue: {line}")
+            if name == 'draw':
+                if vsync <= 0 or vsync in draws:
+                    raise ValueError(f"invalid or duplicate vsync: {line}")
+                draws[vsync] = (ns, ticket)
+                continue
+            row = milestones.setdefault(ticket, {})
+        else:
+            row = t
+            if name == 'complete':
+                completed = vsync
+        if name == 'decoded':
+            decoded.append(fields)
+        if name in row:
+            raise ValueError(f"duplicate phase: {line}")
+        row[name] = ns
+
+    def unique(name):
+        found = [ticket for ticket, row in milestones.items() if name in row]
+        if len(found) != 1:
+            raise ValueError(f"{name} tickets={found}")
+        return found[0]
+
+    cache = unique('published')
+    t['published'] = milestones[cache]['published']
+    if catalogues[cache] != cache:
+        raise ValueError(f"cache ticket={cache} catalogue={catalogues[cache]}")
+    if 'complete' not in t or completed not in draws:
+        raise ValueError(f"complete vsync={completed} eligible={draws}")
+    t['draw'], first = min(draws.values())
+    t['accepted'], accepted = draws[completed]
+
+    def source(ticket):
+        if catalogues[ticket] != cache or (ticket != cache and 'fresh' not in milestones.get(ticket, {})):
+            raise ValueError(f"draw ticket={ticket} catalogue={catalogues[ticket]} cache={cache}")
+        return 'original' if ticket == cache else 'confirmed'
+
+    first_source, accepted_source = source(first), source(accepted)
+    expected = 'none' if first == cache else str(first)
+    if first_witness != expected:
+        raise ValueError(f"cached_draw confirmed_by_ticket={first_witness} expected={expected}")
+    # The LaunchedEffect is a separate witness, possibly after completion.
+    fresh = unique('refresh')
+    scan = milestones[fresh]
+    t['refresh'] = scan['refresh']
+    stages = 'observed visible pictures witness applied decoded'.split()
+    for ticket, row in milestones.items():
+        if 'fresh' in row and (ticket <= cache or row['fresh'] < t['published']):
+            raise ValueError(f"inconsistent fresh ticket={ticket}: {row}")
+        if ticket in (fresh, first, accepted) and ticket != cache:
+            if not t['published'] <= row['scan'] <= row['scanned'] <= row['fresh']:
+                raise ValueError(f"unordered scan ticket={ticket}: {row}")
+        # A superseded publication can have just a prefix. Never splice a
+        # missing earlier milestone onto a later ticket to manufacture a span.
+        previous = 'published' if ticket == cache else 'fresh'
+        for key in stages:
+            if key in row and (previous not in row or row[previous] > row[key]):
+                raise ValueError(f"missing {previous} or {key} before {previous} ticket={ticket}: {row}")
+            previous = key
+    if fresh == cache or scan['visible'] > t['refresh']:
+        raise ValueError(f"fresh ticket={fresh} phases={scan} refresh={t['refresh']}")
+    for ticket, end in ((first, t['draw']), (accepted, t['accepted'])):
+        if milestones[ticket]['decoded'] > end:
+            raise ValueError(f"decoded after draw ticket={ticket}: {milestones[ticket]}")
+    # Follow the same catalogue across confirmation. A superseded cache
+    # observation is absent, never a zero-duration cache wait. These are
+    # earliest boundaries, not CPU times or a single recomposition.
+    for key in stages:
+        t[key] = min(row[key] for ticket, row in milestones.items()
+                     if catalogues.get(ticket) == cache and key in row)
 
     def span(a, b):
         if t[a] > t[b]:
@@ -1473,15 +1556,17 @@ try:
 
     for chain in (
         'origin app thumbnails grant granted installed exit activity content registered draw',
-        'content compose vm enqueue commit check checked published draw complete',
+        'content compose vm enqueue commit check checked published draw accepted complete',
         'enqueue io read check',
         'published refresh',
     ):
         keys = chain.split()
         for a, b in zip(keys, keys[1:]):
             span(a, b)
-    if vsync['draw'] <= 0 or vsync['draw'] != vsync['complete']:
-        raise ValueError(f"vsync draw={vsync['draw']} complete={vsync['complete']}")
+    boundaries = ['published', *stages, 'draw']
+    splits = [f"{a}_to_{b}_ns={span(a,b)}" for a, b in zip(boundaries, boundaries[1:])]
+    overlap = max(0, min(scan['scanned'], t['applied']) - max(scan['scan'], t['witness']))
+    cache_ui = 'observed' if 'observed' in milestones[cache] else 'unobserved_superseded'
     if abs(t['complete'] - round(float(ms) * 1_000_000)) > 500:
         raise ValueError(f"complete={t['complete']} inconsistent with elapsed_ms={ms}")
     print(prefix, "matched", f"pre_entry_ns={t['app']}", f"application_ns={span('app','exit')}",
@@ -1492,8 +1577,109 @@ try:
           f"queue_ns={span('enqueue','io')}", f"io_ns={span('io','read')}",
           f"resume_ns={span('read','check')}", f"live_grant_ns={span('check','checked')}",
           f"publish_ns={span('checked','published')}", f"commit_to_publish_ns={span('commit','published')}",
-          f"publish_to_draw_ns={span('published','draw')}", f"renderer_ns={span('draw','complete')}",
+          f"publish_to_draw_ns={span('published','draw')}", f"renderer_ns={span('accepted','complete')}",
+          f"draw_to_accepted_ns={span('draw','accepted')}", *splits,
+          f"first_ticket={first} accepted_ticket={accepted}",
+          f"first_source={first_source} source={accepted_source} cache_ui={cache_ui}",
+          f"scan_ticket={fresh} scan_ns={scan['scanned']-scan['scan']} scan_overlap_ns={overlap}",
+          f"published_to_fresh_ns={scan['fresh']-t['published']} fresh_to_observed_ns={scan['observed']-scan['fresh']}",
+          f"scan_return_ns={scan['fresh']-scan['scanned']} fresh_to_visible_ns={scan['visible']-scan['fresh']}",
           f"refresh_elapsed_ns={t['refresh']}")
+
+    # Keep the first content callback independent of both eligible vsyncs.
+    prefix = f"tile_trace pid={pid}"
+    winners = [fields for fields in decoded if int(fields['elapsed_ns']) == t['decoded']]
+    if len(winners) != 1:
+        raise ValueError(f"ambiguous decoded callbacks {winners}")
+    winner = winners[0]
+    token, layer, generation, end_ticket = (int(winner[k]) for k in ('tile','layer','generation','ticket'))
+    if layer not in (1, 2, 3):
+        raise ValueError(f"unknown layer: {winner}")
+    label = {1:'fallback', 2:'micro', 3:'sharp'}[layer]
+    if token <= 0 or generation < 0:
+        raise ValueError(f"missing tile or retained image from another request {winner}")
+    source(end_ticket)
+    events = {}
+    start_ticket = None
+    for line in raw.splitlines():
+        if not line.startswith('event=tile '):
+            continue
+        f = dict(pair.split('=') for pair in line.split())
+        if f['pid'] != pid or int(f['origin_ms']) != origin:
+            raise ValueError(f"tile pid or origin mismatch: {line}")
+        if int(f['tile']) != token:
+            continue
+        ticket = int(f['ticket'])
+        if start_ticket is None:
+            start_ticket = ticket
+        if ticket != start_ticket or ticket > end_ticket or int(f['catalogue']) != cache:
+            raise ValueError(f"inconsistent tile ticket or catalogue: {line}")
+        source(ticket)
+        stage, ns = f['stage'], int(f['elapsed_ns'])
+        chan, gen = int(f['layer']), int(f['generation'])
+        if not milestones[ticket]['witness'] <= ns <= t['decoded']:
+            raise ValueError(f"outside witness to decoded: {line}")
+        if stage == 'dispose':
+            raise ValueError(f"disposed winning tile: {line}")
+        if stage in ('compose','apply'):
+            if chan or gen or (stage == 'compose' and stage in events):
+                raise ValueError(f"inconsistent tile event: {line}")
+        elif chan != layer:
+            continue
+        elif stage in ('loading','success'):
+            if gen > generation and layer == 3:
+                raise ValueError(f"superseded generation={generation}: {line}")
+            if gen != generation:
+                continue
+        elif stage not in ('available','miss','request') or gen:
+            raise ValueError(f"invalid tile observation: {line}")
+        if stage in events and stage not in ('apply','request'):
+            raise ValueError(f"duplicate {stage}: {line}")
+        events.setdefault(stage, ns)
+    if 'compose' not in events:
+        raise ValueError(f"missing compose tile={token}")
+    if layer == 3 and generation == 0 and 'loading' in events:
+        raise ValueError(f"invalid loading generation: {events}")
+    begin, end = t['applied'], t['decoded']
+    if any(ns < events['compose'] for ns in events.values()):
+        raise ValueError(f"tile event before compose: {events}")
+    if events.get('loading', 0) > events.get('success', end):
+        raise ValueError(f"success before loading: {events}")
+    if (layer == 1 and generation) or (layer != 3 and not generation and 'success' in events):
+        raise ValueError(f"inconsistent synchronous layer: {winner}")
+    sync = layer != 3 and generation == 0
+    mode = 'unknown'
+    if sync and 'available' in events:
+        mode = 'synchronous'
+    elif not sync and 'loading' in events and 'success' in events:
+        mode = 'asynchronous'
+    if generation > 1:
+        events.pop('request', None)  # initial sharp composition cannot time a later attempt
+    if events.get('request', 0) > min(events.get('loading', end), events.get('success', end)):
+        raise ValueError(f"request after loading or success: {events}")
+    # Partition only at observed boundaries. Clip earlier work; never add a
+    # nested load span to the gaps or infer success from the draw.
+    points = [('applied', begin)]
+    for key in ('compose','request','loading','apply','available','success'):
+        if key in events:
+            if key == 'available' and not sync:
+                continue  # sharp cache hit or older micro, not the winning success
+            if events[key] >= begin:
+                points.append((key, events[key]))
+    points.sort(key=lambda pair: pair[1])
+    points.append(('decoded', end))
+    gaps = [f"{a}_to_{b}_ns={y-x}" for (a,x),(b,y) in zip(points, points[1:])]
+    load_overlap = 'unknown'
+    load_elapsed = 'unknown'
+    if 'loading' in events and 'success' in events:
+        load_elapsed = events['success'] - events['loading']
+        if 'apply' in events:
+            load_overlap = max(0, min(events['success'], events['apply']) - max(events['loading'], begin))
+    print(prefix, "matched", f"tile={token} layer={label} generation={generation} mode={mode}",
+          f"start_ticket={start_ticket} decoded_ticket={end_ticket} catalogue={cache}",
+          f"pre_applied_ns={max(0,begin-events['compose'])} load_overlap_ns={load_overlap} load_elapsed_ns={load_elapsed}",
+          *(f"{key}_ns={events.get(key,'unknown')}" for key in 'compose apply miss available request loading success'.split()),
+          *gaps)
 except (KeyError, ValueError) as error:
     print(prefix, "unknown reason=", repr(error))
 PY
@@ -1506,21 +1692,55 @@ perf_a1_phase_summary() {
 from pathlib import Path
 import sys
 samples = {}
+tiles = {}
 for path in sys.argv[1:]:
+    matched_pid = None
     for line in Path(path).read_text().splitlines():
         if line.startswith("startup pid=") and " outcome=metrics matched " in line:
             fields = dict(pair.split('=') for pair in line.split() if '=' in pair)
-            samples[fields['pid']] = fields
+            matched_pid = fields['pid']
+            samples[matched_pid] = fields
+        if line.startswith("tile_trace pid=") and " matched " in line:
+            tile = dict(pair.split('=') for pair in line.split() if '=' in pair)
+            if tile['pid'] == matched_pid:
+                tiles[matched_pid] = tile
+            else:
+                print(f"tile pid mismatch in {path}: {line} expected={matched_pid}")
 if len(samples) != 5:
     print(f"startup ranking unknown: {len(samples)}/5 distinct matched processes", *sys.argv[1:])
     sys.exit()
 
-intervals = ('pre_entry application to_activity activity_to_content content_to_compose '
-             'compose commit_to_publish publish_to_draw renderer').split()
 print("startup n=5 synthetic emulator, pre_entry includes framework, VM and app, origin resolution 1 ms")
-durations = {name: sorted(int(s[name + '_ns']) for s in samples.values()) for name in intervals}
-for name, values in sorted(durations.items(), key=lambda item: item[1][2], reverse=True):
-    print(f"startup interval={name} median_ns={values[2]} min_ns={values[0]} max_ns={values[-1]}")
+print("startup first catalogue milestones across tickets, elapsed gaps only. Scan overlap is with witness to applied.")
+for group, names in (
+    ('interval', 'pre_entry application to_activity activity_to_content content_to_compose '
+                 'compose commit_to_publish publish_to_draw renderer'),
+    ('subdivision', 'published_to_observed observed_to_visible visible_to_pictures pictures_to_witness '
+                    'witness_to_applied applied_to_decoded decoded_to_draw'),
+    ('context', 'scan scan_overlap scan_return published_to_fresh fresh_to_observed fresh_to_visible draw_to_accepted'),
+):
+    durations = {name: sorted(int(s[name + '_ns']) for s in samples.values()) for name in names.split()}
+    for name, values in sorted(durations.items(), key=lambda item: item[1][2], reverse=True):
+        print(f"startup {group}={name} median_ns={values[2]} min_ns={values[0]} max_ns={values[-1]}")
+if samples.keys() != tiles.keys():
+    print("tile ranking unknown: unmatched processes", samples.keys() ^ tiles.keys(), *sys.argv[1:])
+    sys.exit()
+print("tile elapsed gaps clipped to APPLIED. Load overlap is with APPLIED to tile apply.",
+      "Loading does not measure decoder start. Gaps include unobserved work or waits, CPU blocking unknown.")
+for pid, tile in tiles.items():
+    print(f"tile pid={pid} layer={tile['layer']} mode={tile['mode']}")
+gaps = {key for tile in tiles.values() for key in tile if '_to_' in key}
+for group, keys in [('tile_gap', gaps), ('tile_context', ['pre_applied_ns','load_elapsed_ns','load_overlap_ns'])]:
+    supported = {}
+    for key in sorted(keys):
+        values = sorted(int(tile[key]) for tile in tiles.values() if tile.get(key, 'unknown') != 'unknown')
+        if len(values) == 5:
+            supported[key] = values
+        else:
+            print(f"{group}={key[:-3]} unknown observations={len(values)}/5")
+    for key, values in sorted(supported.items(), key=lambda item: item[1][2], reverse=True):
+        print(f"{group}={key[:-3]} median_ns={values[2]} min_ns={values[0]} max_ns={values[-1]}")
+
 PY
 }
 
@@ -1564,6 +1784,9 @@ run_perf_a1_cached_frame() (
   record_cold_attempt() {
     if [[ "$fixture_count" == "6" ]]; then
       echo "attempt=${#pids[@]} head=$head emulator=$model api=$api fixture_rows=$fixture_count" >> "$phase_record"
+      if [[ "$1" == retry_reporter_stall || "$1" == failed_no_completion ]]; then
+        echo "$stall_reason unmeasured_so_far=$unreported_frames max=$max_unreported_frames" >> "$phase_record"
+      fi
       perf_a1_phases "$phase_record" "$pid" "$1" "${2:-0}" <<<"$capture"
     fi
   }
@@ -1742,7 +1965,10 @@ run_perf_a1_cached_frame() (
       echo "ATLAS_PERF_A1 not_retried index=$i pid=$pid $stall_reason unmeasured_so_far=$unreported_frames max=$max_unreported_frames"
       echo "::error::PERF-A1A has no attributable completed cached grid frame"; exit 1;
     fi
-    [[ "$logged_pid" == "$pid" && "$(adb shell pidof "$pkg" | tr -d '\r')" == "$pid" ]] || {
+    local measured_pid
+    measured_pid="$(adb shell pidof "$pkg" | tr -d '\r')" || measured_pid="pidof_exit=$? output=$measured_pid"
+    [[ "$logged_pid" == "$pid" && "$measured_pid" == "$pid" ]] || {
+      echo "expected_pid=$pid logged_pid=$logged_pid live_pid=$measured_pid" >> "$phase_record"
       record_cold_attempt failed_pid
       echo "::error::PERF-A1A cached draw belonged to a different process"; exit 1;
     }

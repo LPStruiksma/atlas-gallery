@@ -2,6 +2,7 @@ package nl.atlas.gallery.featureperf
 
 import nl.atlas.gallery.SpeedTestReport
 import nl.atlas.gallery.SpeedTestSteps
+import nl.atlas.gallery.featuremedia.WorkOverlap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -10,6 +11,24 @@ import org.junit.Test
 
 /** FEEL-1-PHONE (#1861): the Speed test's smoothness rows and skip reasons. */
 class FrameStatsTest {
+    @Test fun onlyWorkInsideTheCaptureCountsEvenAcrossBothEdges() {
+        var time = 0L
+        val log = WorkOverlap { time }
+        log.start(WorkOverlap.SIZING)
+        log.stepped(WorkOverlap.SIZING) {
+            time = 20_000_000L
+            val start = log.snapshot()
+            log.start(WorkOverlap.REFRESH)
+            time += 4_000_000L
+            log.finish(WorkOverlap.REFRESH)
+            time += 6_000_000L
+            val report = log.describe(start)
+            assertTrue(report, "walking 10 ms" in report)
+            assertTrue(report, "1 began in capture, 1 finished in capture, open 4 ms" in report)
+        }
+        log.finish(WorkOverlap.SIZING)
+    }
+
     @Test fun jankyIsTotalOverItsOwnDeadline() {
         // 120 Hz frames (8.3 ms deadline): 2 of 10 pass it; one is exactly on it and is not janky.
         val totals = doubleArrayOf(4.0, 5.0, 6.0, 7.0, 8.3, 9.0, 5.0, 6.0, 7.0, 30.0)

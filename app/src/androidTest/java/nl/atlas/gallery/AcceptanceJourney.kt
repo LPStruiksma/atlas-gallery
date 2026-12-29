@@ -83,9 +83,9 @@ abstract class AcceptanceJourney(private val traces: Boolean = false) {
         folderOf = { step -> if (step % 3 == 0) BEACH else CITY },
         // The story photos carry their date in a camera-style name too: the emulator's
         // media scanner can drop DATE_TAKEN on a PNG without EXIF (as StoriesJourneyTest).
-        nameOf = { step, _ ->
+        nameOf = { step, taken ->
             if (step <= 4) "IMG_${onThisDay(step).format(DateTimeFormatter.BASIC_ISO_DATE)}_10000$step.png"
-            else "JOURNEYPIC_$step.png"
+            else datedPngName(taken, "JOURNEYPIC_$step")
         },
         takenOf = { step, now ->
             if (step <= 4) onThisDay(step).atTime(10, 0).atZone(zone).toInstant().toEpochMilli()
@@ -417,7 +417,7 @@ abstract class AcceptanceJourney(private val traces: Boolean = false) {
         resolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
             arrayOf(MediaStore.MediaColumns._ID),
             "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?",
-            arrayOf(pathLike, "JOURNEYPIC_%"), null)?.use { c ->
+            arrayOf(pathLike, "IMG_%_JOURNEYPIC_%"), null)?.use { c ->
             while (c.moveToNext()) out += c.getLong(0)
         }
         return out

@@ -85,6 +85,33 @@ Recent process exits: **two with reason 6 (`ApplicationExitInfo.REASON_ANR`, RSS
 - **The viewer runs at 60 Hz, the grid at 120 Hz.** Every viewer journey reported display mode 10 (60 Hz). Not a bug in itself, but worth knowing when comparing frame times.
 - **Still not measured:** face scanning and visual indexing rate (no work ran), Collections and albums, Trash, sharing.
 
+## First fling after launch (#2323)
+
+What the 0.47.3 and 0.48.5 runs showed ([0.47.3, 120 Hz](https://github.com/LPStruiksma/atlas-gallery/issues/2323#issuecomment-8082035230): 49.6 % janky, p99 202.5 ms; [0.48.5, 60 Hz](https://github.com/LPStruiksma/atlas-gallery/issues/2323#issuecomment-8082482861): 5.6 %, p99 53.5 ms, not comparable, a different refresh rate and day rows) points at the start: the fling ran with `store size not read yet`. The overlap with the library scan was inferred from times, not recorded.
+
+### What the emulator measured
+
+Both earlier API 35 runs used the Settings journey on a 60 Hz emulator (1080×2400). Each fling sample includes three throws in each direction. These are historical observations from separate runners. Frame deadlines differed and neither run exercised the populated-store setup below.
+
+| Build and sample | Frames | Janky | p99 | Startup overlap |
+|---|---:|---:|---:|---|
+| [Main change #2499](https://github.com/LPStruiksma/atlas-gallery/actions/runs/52523152931/job/162502053766), first | 85 | 98.8% | 271.7 ms | Unmeasured |
+| Same build, pinch | 28 | 100% | 635.8 ms | Unmeasured |
+| [#2488 at 17e08239](https://github.com/LPStruiksma/atlas-gallery/actions/runs/52459900986/job/162314216297), first | 114 | 93.9% | 333.3 ms | None recorded |
+| Same build, repeat | 109 | 93.6% | 217.0 ms | None recorded |
+| Same build, pinch | 33 | 97.0% | 385.5 ms | Unmeasured |
+
+The main run made and kept 26 small thumbnails. Worker time overlapping late frames included 3,957.9 ms making previews and 2,946.0 ms decoding. Worker time can overlap across threads. The earlier PR reused the repeat's attribution for the first sample, so its worker breakdown cannot establish the first fling's cost. These runs cannot establish a refresh bottleneck or a speedup.
+
+### Refs #2323 · verification after takeover
+
+- The battery planner calls `prepareCatalog` before the warmer. Both that walk and paged sizing now wait between folders during scrolling. A failed or interrupted walk leaves the previous complete size or an unknown size. The paged worker recounts after a completed orphan sweep before evicting live copies.
+- With inventory already visible, refresh waits before starting a read and before processing its result. A provider call already in progress can finish. The first usable inventory proceeds immediately. Compare the time a job was open with its refresh read or folder walk time inside the FrameMetrics window.
+- `feel_grid_fling` keeps the first result and its thumbnail counters. The same six touches run again after refresh and sizing settle (up to 60 seconds of waiting). A changed starting view, timeout or restarted job is reported as an unavailable comparison. Each sample uses its own frame deadlines.
+- Pending matched emulator comparison on main and candidate. Run `SpeedTestSmoothnessJourneyTest` and `GridThumbnailFlingBenchmarkTest.populatedStoreDuringDayRowFlings` with the same API 35 image, display and animations. The latter uses 160 synthetic pictures on Medium day rows, starts refresh and a fresh walk of 4,096 synthetic JPEGs on the first real scroll, and logs `ATLAS_SCALE populated_store`. Repeat on each build and compare first and settled jank, p99, work intervals and pinch separately. Keep every first sample.
+
+Independent live verification remains due within 168 hours of release on the cool S24+ at 120 Hz on battery. Require ≤5% janky frames and p99 ≤33 ms on the first `feel_grid_fling`, with overlap and the settled comparison reported. Emulator results cannot establish this target.
+
 ## People memory at this library size (#2349)
 
 Measured on a JVM, not on the phone: 338,624 synthetic faces in 35,801 groups through the real `FaceIndexStore`, live objects only, above what the process held before. Repeat with `ATLAS_HEAP_PEAK=publish,review,both gradle :app:testDebugUnitTest --tests '*PeopleHeapPeakProbe'`.
