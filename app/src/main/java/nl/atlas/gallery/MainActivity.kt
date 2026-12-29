@@ -4343,11 +4343,13 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     val latestEditor = rememberUpdatedState<(PendingEditor) -> Unit> { openEditor(it) }
     fun openAiEdit(photo: MediaRecord) = latestEditor.value(PendingEditor(photo, false, grants, viewerRoute))
     fun openSwapPerson(photo: MediaRecord) = latestEditor.value(PendingEditor(photo, true, grants, viewerRoute))
-    pendingEditor?.let { request ->
+    @Composable fun PendingEditorEffect() {
+        val request = pendingEditor ?: return
         LaunchedEffect(request, libraryMembership, grants, viewerRoute, CatalogSourceKey(publication)) {
             if (pendingEditor === request) latestEditor.value(request)
         }
     }
+    PendingEditorEffect()
     val swapPersonPorts = remember(discoveryHost) {
         SwapPersonEntryPorts(
             discovery = discoveryHost,
@@ -4365,7 +4367,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         )
     }
     // Focus only once the new MediaStore copy has appeared in the refreshed catalogue.
-    pendingAiSavedUri?.let { focus ->
+    @Composable fun SavedCopyFocusEffect() {
+        val focus = pendingAiSavedUri ?: return
         LaunchedEffect(focus, aiEditSourceUri, swapPersonSourceUri, libraryMembership, CatalogSourceKey(publication), grants) {
             val index = libraryMembership?.currentOrNull(media) ?: return@LaunchedEffect
             if (pendingAiSavedUri == focus && aiEditSourceUri == null && swapPersonSourceUri == null &&
@@ -4376,6 +4379,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
         }
     }
+    SavedCopyFocusEffect()
     // #365: selection batch results appear as one snackbar above the visible
     // pill (Scaffold snackbarHost). A new result replaces the old; no Undo.
     // Batch Trash is always a request to Android (createTrashRequest), which asks first
@@ -5386,8 +5390,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         return
     }
 
-    val selectedForAiEdit = aiEditSourceUri
-    if (selectedForAiEdit != null) {
+    @Composable fun AiEditPage(selectedForAiEdit: String) {
         val draft = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
         val index = libraryMembership?.currentOrNull(media)
         if (index == null && galleryAccessCurrent() && aiEditSession != null) {
@@ -5430,11 +5433,14 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
         }
         draft.SaveableStateProvider(aiEditSession ?: "unavailable") { AiEditRoute() }
+    }
+    val selectedForAiEdit = aiEditSourceUri
+    if (selectedForAiEdit != null) {
+        AiEditPage(selectedForAiEdit)
         return
     }
 
-    val selectedForSwap = swapPersonSourceUri
-    if (selectedForSwap != null) {
+    @Composable fun SwapPersonPage(selectedForSwap: String) {
         val draft = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
         val index = libraryMembership?.currentOrNull(media)
         if (index == null && galleryAccessCurrent() && swapPersonSession != null) {
@@ -5476,6 +5482,10 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
         }
         draft.SaveableStateProvider(swapPersonSession ?: "unavailable") { SwapPersonRoute() }
+    }
+    val selectedForSwap = swapPersonSourceUri
+    if (selectedForSwap != null) {
+        SwapPersonPage(selectedForSwap)
         return
     }
 
