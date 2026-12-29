@@ -1775,7 +1775,8 @@ class FaceScanThroughputBenchmarkTest {
         try {
             if (signal.scrolling) throws += flinger.fling()
             scanner.start()
-            while (scanner.isAlive) { if (signal.scrolling) throws += flinger.fling() else Thread.sleep(5) }
+            // Idle: look at the signal every 5 ms, or stop at once when the scan ends.
+            while (scanner.isAlive) { if (signal.scrolling) throws += flinger.fling() else scanner.join(5) }
             if (signal.scrolling) throws += flinger.fling()
         } finally {
             if (scanner.state != Thread.State.NEW) scanner.join()
