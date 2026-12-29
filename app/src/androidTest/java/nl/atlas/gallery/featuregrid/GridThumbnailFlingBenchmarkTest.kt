@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -28,9 +29,22 @@ import coil3.SingletonImageLoader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import androidx.compose.ui.platform.AndroidUiDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.launch
 import nl.atlas.gallery.GalleryRepository
+import nl.atlas.gallery.GalleryViewModel
+import nl.atlas.gallery.MainActivity
+import nl.atlas.gallery.PicturesTestStopRule
+import nl.atlas.gallery.SyntheticHeaderFixtures
+import nl.atlas.gallery.featuremedia.MicroThumbnailStore
+import nl.atlas.gallery.featureperf.FrameBudgetJourneys
+import nl.atlas.gallery.featureperf.FrameStats
+import nl.atlas.gallery.testkit.withAnimatorScale
 import nl.atlas.gallery.LocalGalleryPublicationEpoch
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.S24DisplayRule
@@ -86,11 +100,85 @@ import kotlin.random.Random
  */
 @RunWith(AndroidJUnit4::class)
 class GridThumbnailFlingBenchmarkTest {
-    @get:Rule val display: org.junit.rules.TestRule = S24DisplayRule()
+    @get:Rule val display = org.junit.rules.TestRule { base, description ->
+        if (description.methodName != "populatedStoreDuringDayRowFlings") {
+            S24DisplayRule().apply(base, description)
+        } else object : org.junit.runners.model.Statement() {
+            override fun evaluate() {
+                assumeTrue("Synthetic MediaStore fixtures are emulator-only",
+                    (Build.HARDWARE.contains("ranchu", true) || Build.HARDWARE.contains("goldfish", true)) &&
+                        (Build.FINGERPRINT.contains("generic", true) || Build.PRODUCT.contains("sdk", true)))
+                org.junit.rules.RuleChain.outerRule(S24DisplayRule()).around(PicturesTestStopRule("MEDIUM"))
+                    .around(SyntheticHeaderFixtures(sizes = List(160) { 96 to 72 },
+                        folderOf = { "ATLAS-Fling-Startup" }))
+                    .apply(base, description).evaluate()
+            }
+        }
+    }
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val args = InstrumentationRegistry.getArguments()
+
+    // Real clock and the same six touches as the phone. Start both jobs on the
+    // first actual scroll so a fast emulator cannot finish them during setup.
+    @Test fun populatedStoreDuringDayRowFlings() = withAnimatorScale("1") {
+        val root = java.io.File(context.cacheDir, "fling-sizing-${System.nanoTime()}")
+        try {
+            val seed = MicroThumbnailStore(root, Long.MAX_VALUE)
+            val jpeg = ByteArrayOutputStream().use { out ->
+                val bitmap = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
+                check(bitmap.compress(Bitmap.CompressFormat.JPEG, 80, out))
+                bitmap.recycle()
+                out.toByteArray()
+            }
+            repeat(4096) { check(seed.write("fixture-$it", jpeg)) }
+            val cold = MicroThumbnailStore(root, Long.MAX_VALUE)
+            check(cold.bytesUsed == -1L)
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                lateinit var activity: MainActivity
+                lateinit var vm: GalleryViewModel
+                scenario.onActivity {
+                    activity = it
+                    vm = ViewModelProvider(it)[GalleryViewModel::class.java]
+                }
+                val journeys = FrameBudgetJourneys { activity }
+                runBlocking {
+                    withContext(Dispatchers.Main) {
+                        withTimeout(90_000L) {
+                            while (!activity.hasWindowFocus() || vm.publishedInventory.value.items.count {
+                                it.relativePath == "Pictures/ATLAS-Fling-Startup/"
+                            } < 160) delay(50)
+                        }
+                        checkNotNull(journeys.awaitNode("atlas-ratio-gallery", 30_000L))
+                    }
+                    val sizing = async(Dispatchers.IO) {
+                        withTimeout(60_000L) {
+                            while (!ThumbnailPipeline.gridScrolling) delay(5)
+                            withContext(Dispatchers.Main) { vm.refresh() }
+                            check(cold.prepareCatalog(4096) { MicroThumbnails.active })
+                        }
+                    }
+                    val ids = listOf(FrameBudgetJourneys.GRID_FLING, FrameBudgetJourneys.GRID_PINCH)
+                    val run = journeys.run(ids, vm.publishedInventory.value.items.size, { false }) {}
+                    sizing.await()
+                    check(cold.bytesUsed == 4096L * jpeg.size)
+                    for (id in ids) {
+                        val outcome = run.outcomes.getValue(id)
+                        val stats = checkNotNull(outcome.stats) { outcome.toString() }
+                        Log.i(TAG, "populated_store $id ${FrameStats.line(stats)} ${outcome.note}")
+                    }
+                    val note = run.outcomes.getValue(ids.first()).note.orEmpty()
+                    val first = note.substringBefore("settled repeat")
+                    assertTrue(note, "library refresh:" in first && "thumbnail store sizing:" in first)
+                    assertTrue(note, "small thumbnails:" in first)
+                    assertTrue(note, "settled repeat: " in note)
+                }
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 
     @Test fun flingAndScrubPlaceholderFramesBeforeAndAfter() {
         assumeTrue("Explicit atlas_thumbnail_fling_opt_in=true required",
