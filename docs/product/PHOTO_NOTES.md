@@ -33,3 +33,11 @@ Which photo a memory belongs to is decided solely by `MediaRefResolver` with the
 
 - **Damaged database:** if `atlas_photo_notes.db` cannot be opened or read due to SQLite corruption, `PhotoNoteStore` sets the damaged database (and any `-wal`, `-shm` or `-journal` sidecars) aside under `<name>.corrupt-<timestamp>-<id>`, logs the raw SQLite error under `ATLAS_NOTES` without any memory text, and opens a fresh database so Atlas starts cleanly and new memories can be written. An unsupported future schema version is refused rather than reset.
 - **Privacy:** memory text never appears in logs, exception messages, object `toString()` representations or diagnostics exports. Diagnostics expose aggregate counts and raw database-recovery errors only.
+
+## Backup and restore (NOTE-1C, #2445)
+
+The existing People names backup (`.atlasnames`) includes every memory, even one whose photo is missing. It keeps the text, portable uid, creation and edit times, and the same photo hints as an album export (volume and row locator, folder and file name, capture signature and optional sampled fingerprint). It leaves out photo bytes, local database ids, installation bindings and pending editor writes. The file is unencrypted. Choose local storage to keep it offline.
+
+The checksum covers the memories and the People data together. With no memories the file is unchanged. Older Atlas readers reject extra sections, so the file carries numbered chunks under reserved unknown keys in the rejected-pairs section. Older readers skip these keys and still read names. Current readers separate the chunks before counting or applying People decisions. Older files add no memories.
+
+Restore keeps local memories. A repeated uid with the same text adds nothing. If the text changed, Atlas keeps both versions and gives the incoming version a stable separate uid. Different memories can share one photo. Each restored memory starts as **photo unknown**. Atlas checks the current library and later scans with `MediaRefResolver`. A row number alone cannot attach the memory.

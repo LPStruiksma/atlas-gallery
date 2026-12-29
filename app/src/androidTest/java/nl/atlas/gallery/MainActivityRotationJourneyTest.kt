@@ -83,7 +83,7 @@ class MainActivityRotationJourneyTest {
         // Swipe once so the settled item differs from the one opened.
         compose.swipeViewerPhoto()
         val name = settledPhotoName()
-        assertTrue("a fixture photo is shown: $name", name.startsWith("ATLAS_ROT1_"))
+        assertTrue("a fixture photo is shown: $name", "ATLAS_ROT1_" in name)
 
         rotateTo(landscape = true)
         awaitViewerPhoto()
@@ -515,7 +515,7 @@ class MainActivityRotationJourneyTest {
                 val taken = noon - i * 60_000L
                 val uri = requireNotNull(context.contentResolver.insert(
                     MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
-                        put(MediaStore.MediaColumns.DISPLAY_NAME, "ATLAS_ROT1_$i.png")
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, datedPngName(taken, "ATLAS_ROT1_$i"))
                         put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
                         put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/$album/")
                         put(MediaStore.Images.Media.DATE_TAKEN, taken)

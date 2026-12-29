@@ -68,6 +68,11 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.runtime.derivedStateOf
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.job
+import nl.atlas.gallery.PathStage
+import nl.atlas.gallery.StartupPlanSlot
+import nl.atlas.gallery.StartupWork
+import nl.atlas.gallery.featureperf.LocalStartupPath
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
@@ -284,6 +289,10 @@ fun AtlasRatioGallery(
         val heightPx = with(density) { maxHeight.roundToPx() }
         val gapPx = with(density) { RATIO_GAP_DP.dp.roundToPx() }
         val endPaddingPx = with(density) { LocalAtlasBottomChrome.current.roundToPx() }
+        val surface = if (allowFirstViewportPrefix && dayMode && nl.atlas.gallery.startupTrace != null)
+            LocalStartupPath.current?.takeIf { it.catalogue == catalogueEpoch && it.ticket == publicationEpoch }
+        else null
+        val constraints = surface?.step(PathStage.CONSTRAINTS)
         // Prevent a narrow multi-window/fold layout from reaching
         // RatioLayoutOptions with physically impossible space for a photo.
         if (!canPlanRatioViewport(widthPx, heightPx, 0, gapPx))
@@ -357,6 +366,8 @@ fun AtlasRatioGallery(
         }
         fun squareColumns(level: GridDensity) = landscapeGridColumns(widthPx, heightPx, level.columns, squareGapPx)
         val locale = java.util.Locale.getDefault()
+        val inputs = constraints?.step(PathStage.INPUTS)
+        val slot = if (surface != null) remember(catalogEpoch, widthPx, density.density) { StartupPlanSlot() } else null
         val squarePlans = remember(catalogEpoch, squareStopSort, squareBounds, squareHeadingPx, locale, planZone,
             java.time.LocalDate.now(planZone)) { RecentGridDensityPlans<TimelineGridGeometry>(capacity = 3) }
         // Bumped when a square stop's plan lands in the cache.
@@ -384,15 +395,21 @@ fun AtlasRatioGallery(
         // the whole plan arriving never stops a scroll that has begun (#1641).
         val begun = remember(catalogEpoch, widthPx, density.density) { arrayOfNulls<RatioLayout>(2) }
         LaunchedEffect(catalogEpoch, planInputs, learnedGeneration, planZone) {
+            val effect = inputs?.step(PathStage.EFFECT)
+            if (effect != null) coroutineContext.job.invokeOnCompletion { cause ->
+                if (cause is kotlinx.coroutines.CancellationException) effect.step(PathStage.CANCELLED)
+            }
             // #1912: a day stop a pinch already planned (and committed) is reused as is.
             // #1681: and so are rows that were laid out before these photos were shown.
             val cached = if (dayOptions == null) landed?.layout?.takeIf { it === plan && learnedGeneration == 0 }
                 else dayPlans[dayOptions.stop]?.takeIf { it.options == dayOptions.asRatioOptions() }
             if (cached != null) {
+                val reused = effect?.step(PathStage.REUSED, cached.mediaCount)
                 val pinched = stopAnchor[0]
                 stopAnchor[0] = null
                 if (plan !== cached) {
                     plan = cached
+                    slot?.publish(cached, cached.mediaCount, reused)
                     currentLayoutReady(cached)
                     if (pinched != null && pinched.mediaIndex < cached.mediaCount &&
                         items.getOrNull(pinched.mediaIndex)?.uri == pinched.mediaKey) {
@@ -415,7 +432,9 @@ fun AtlasRatioGallery(
             // Only a fresh top-of-list day surface takes the startup path.
             if (allowFirstViewportPrefix && dayOptions != null && plan == null &&
                 state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) {
+                val work = effect?.step(PathStage.PREFIX)?.let { StartupWork(it) }
                 val prefix = withContext(Dispatchers.Default) {
+                    work?.mark(PathStage.WORKER)
                     val projection = object : AbstractList<DayMedia>() {
                         override val size: Int get() = items.size
                         override fun get(index: Int): DayMedia {
@@ -426,22 +445,30 @@ fun AtlasRatioGallery(
                         }
                     }
                     planDayRowsFirstViewport(projection, dayOptions) { parentContext.ensureActive() }
+                        .also { work?.mark(PathStage.FINISHED) }
                 }
+                val returned = work?.mark(PathStage.RETURNED)
                 plan = prefix
+                slot?.publish(prefix, prefix.mediaCount, returned)
                 currentLayoutReady(prefix)
                 if (prefix.mediaCount == items.size) return@LaunchedEffect
             }
+            val work = effect?.step(PathStage.COMPLETE)?.let { StartupWork(it) }
             val computed = withContext(Dispatchers.Default) {
+                work?.mark(PathStage.WORKER)
                 if (leftMarks != null) leftAnchor = placeAnchorOrNull(leftMarks, items.size,
                     { items[it].uriHashCodeWithoutAllocation() }, { items[it].uri }) {
                     parentContext.ensureActive()
                 }
                 planRows(items, dayOptions, options, capturedAspect, learnedNow, capturedDate, planZone)
+                    .also { work?.mark(PathStage.FINISHED) }
             }
+            val returned = work?.mark(PathStage.RETURNED)
             if (plan?.beginsLike(computed) == true) {
                 begun[0] = plan
                 begun[1] = computed
                 plan = computed
+                slot?.publish(computed, computed.mediaCount, returned)
                 if (dayOptions != null) dayPlans[dayOptions.stop] = computed
                 currentLayoutReady(computed)
                 return@LaunchedEffect
@@ -462,6 +489,7 @@ fun AtlasRatioGallery(
                 firstRow?.let { it.firstMediaIndex to state.firstVisibleItemScrollOffset }
             }
             plan = computed
+            slot?.publish(computed, computed.mediaCount, returned)
             if (dayOptions != null) dayPlans[dayOptions.stop] = computed
             currentLayoutReady(computed)
             if (pinched != null && pinched.mediaIndex < computed.mediaCount &&
@@ -547,6 +575,9 @@ fun AtlasRatioGallery(
             // wrong for the photos that are about to come back.
             Box(Modifier.fillMaxSize())
         } else {
+            val usable = if (surface != null && ready.rows.isNotEmpty()) remember(ready) {
+                slot?.observe(ready, ready.mediaCount, surface)
+            } else null
             val completePlan = ready.mediaCount == items.size
             // Observe only the active rows while pinching. The host checks the
             // request's permission epoch before entering the square timeline.
@@ -934,10 +965,10 @@ fun AtlasRatioGallery(
             }
             // Observe the decoded tile, not the moment a planner publishes a list.
             // Only the instrumented Pictures subtree supplies a parent witness.
-            val planPhotoDraw: ((Long) -> Unit)? = if (parentPhotoDraw != null &&
-                traceStartupPlan) { epoch ->
-                parentPhotoDraw(epoch)
-                if (epoch == imageScope && planDrawLogged.compareAndSet(false, true)) logPlanDrawn()
+            val planPhotoDraw: ((nl.atlas.gallery.PhotoDraw) -> Unit)? = if (parentPhotoDraw != null &&
+                traceStartupPlan) { photo ->
+                parentPhotoDraw(photo)
+                if (photo.scope == imageScope && planDrawLogged.compareAndSet(false, true)) logPlanDrawn()
             } else parentPhotoDraw
             // A tile still decoding its own size shows the copy a square stop decoded.
             val tileFallback = remember(squareBounds, landing) {
@@ -979,6 +1010,7 @@ fun AtlasRatioGallery(
                 verticalArrangement = Arrangement.spacedBy(gapDp)
             ) {
                 itemsIndexed(ready.rows, key = { index, _ -> gridLazySaveablePositionKey(index) }) { rowIndex, row ->
+                    val rowPath = usable?.step(PathStage.ROW)
                     Column(Modifier.fillMaxWidth()) {
                     if (row.headerPx > 0) {
                         val first = items[row.firstMediaIndex]
@@ -1009,6 +1041,7 @@ fun AtlasRatioGallery(
                         horizontalArrangement = Arrangement.spacedBy(gapDp)
                     ) {
                         for (inRow in 0 until row.mediaCount) GridFramePath.measureComposition(GridFramePath.TILE) {
+                            val cell = rowPath?.step(PathStage.CELL)
                             val media = items[row.firstMediaIndex + inRow]
                             val mediaUri = remember(media) { media.uri }
                             val selecting = selectedMediaUris != null && onMediaToggle != null
@@ -1071,7 +1104,7 @@ fun AtlasRatioGallery(
                                     requestPixels,
                                     onImageSize = if (!needsRatio) null else { w, h ->
                                         learnedRatioOrNull(w, h)?.let { learned[mediaUri] = it }
-                                    }, gridTile = true, mediaUri = mediaUri)
+                                    }, gridTile = true, mediaUri = mediaUri, startupCell = cell?.id ?: 0)
                                 if (media.isVideo) VideoTileMark(Modifier.align(Alignment.BottomEnd))
                                 val context = LocalContext.current
                                 val animated by androidx.compose.runtime.produceState(false, mediaUri) {

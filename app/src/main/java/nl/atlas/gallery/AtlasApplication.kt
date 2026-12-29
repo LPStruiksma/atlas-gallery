@@ -28,6 +28,7 @@ class AtlasApplication : Application() {
     }
 
     override fun onCreate() {
+        startStartupTrace(this)
         super.onCreate()
         Trace.beginSection("atlas.startup.critical")
         try {
@@ -71,9 +72,12 @@ class AtlasApplication : Application() {
                 runCatching { IdentityModelInstaller.watch(this@AtlasApplication) }
             }
             // #555: ATLAS's micro-thumbnail store; only used under full media access.
+            startupTrace?.mark(StartupPhase.THUMBNAILS)
             MicroThumbnails.install(this)
             ThumbnailPipeline.autoWarm = !runningUnderInstrumentation()
+            startupTrace?.mark(StartupPhase.GRANT)
             readGalleryMediaGrant(this).let { MicroThumbnails.applyGrant(it.images, it.videos, it.selected) }
+            startupTrace?.mark(StartupPhase.GRANTED)
             SingletonImageLoader.setSafe { context ->
                 ImageLoader.Builder(context)
                     .components {
@@ -98,8 +102,10 @@ class AtlasApplication : Application() {
                     // #1209: no decoded photo outlives the access it was read under.
                     .also { loader -> decodedImageFence.emptyOnLoss { loader.memoryCache?.clear() } }
             }
+            startupTrace?.mark(StartupPhase.INSTALLED)
         } finally {
             Trace.endSection()
         }
+        startupTrace?.mark(StartupPhase.EXIT)
     }
 }
