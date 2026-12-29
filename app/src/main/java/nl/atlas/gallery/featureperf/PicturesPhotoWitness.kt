@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -14,7 +15,9 @@ import nl.atlas.gallery.GalleryMediaGrant
 import nl.atlas.gallery.GalleryPublishedInventory
 import nl.atlas.gallery.LocalGalleryPublicationEpoch
 import nl.atlas.gallery.PerfA1FrameProbe
+import nl.atlas.gallery.StartupPhase
 import nl.atlas.gallery.readGalleryMediaGrant
+import nl.atlas.gallery.startupTrace
 
 /**
  * PERF-A1A / #1439, synthetic CI witness only: a photo tile of the top-level
@@ -52,6 +55,11 @@ internal fun PicturesPhotoWitness(
     cachedOrder: () -> Boolean,
     content: @Composable () -> Unit
 ) {
+    val trace = startupTrace
+    if (trace != null && shownEpoch == publication.epoch && cachedOrder()) {
+        trace.inventory(StartupPhase.WITNESS, publication)
+        SideEffect { trace.inventory(StartupPhase.APPLIED, publication) }
+    }
     val context = LocalContext.current
     val matrixEnabled = remember(probe) {
         File(context.noBackupFilesDir, "atlas-pictures-startup-matrix").isFile
@@ -59,6 +67,8 @@ internal fun PicturesPhotoWitness(
     val matrixFirstDraw = remember { AtomicBoolean(false) }
     val imageScope = LocalGalleryPublicationEpoch.current
     val photoDraw: (Long) -> Unit = photoDraw@{ tileScope ->
+        // Callback after decoded content, before any eligibility checks.
+        if (!probe.isWarm) trace?.inventory(StartupPhase.DECODED, publication)
         // #1045: read in each tile's draw scope, so a warm return (onStarted
         // bumps it) redraws retained tile layers.
         if (probe.drawGeneration < 0) return@photoDraw
@@ -76,7 +86,7 @@ internal fun PicturesPhotoWitness(
             // An unchanged, grant-identical scan confirms the cached rows under a new ticket.
             val confirmed = publication.catalogueEpoch != publication.epoch
             val cached = cachedPlan && (publication.fromCache || confirmed)
-            probe.noteDraw(cached, if (cached && !publication.fromCache) publication.epoch else null)
+            probe.noteDraw(cached, if (cached && !publication.fromCache) publication.epoch else null, publication)
         }
     }
     CompositionLocalProvider(LocalPerfA1PhotoDraw provides photoDraw,

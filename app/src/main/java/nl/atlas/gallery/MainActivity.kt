@@ -742,6 +742,9 @@ internal class PerfA1FrameProbe(
                 val nowElapsedNs = android.os.SystemClock.elapsedRealtimeNanos()
                 val elapsedNs = nowElapsedNs - (nowNs - completedNs) - originElapsedNs
                 if (totalNs > 0L && intendedNs > 0L && acceptable(elapsedNs, cached)) {
+                    if (debugWitness && mode == "cold") {
+                        startupTrace?.mark(StartupPhase.COMPLETE, actualVsyncNs, originElapsedNs + elapsedNs)
+                    }
                     report(elapsedNs, cached)
                 } else {
                     invalidCompletions++
@@ -830,12 +833,15 @@ internal class PerfA1FrameProbe(
     /** False once this process has nothing left to measure: tile draw
      * callbacks then skip the grant and plan checks entirely. */
     val wantsDraws: Boolean get() = !reported && !stopped && !closed && photosActive
-    fun noteDraw(cached: Boolean, confirmedByTicket: Long? = null) {
+    fun noteDraw(cached: Boolean, confirmedByTicket: Long? = null, publication: GalleryPublishedInventory? = null) {
         if (reported || stopped || closed || !photosActive || (mode == "cold" && !cached)) return
         eligibleDraws++
         if (cached) cachedDraws++
         val vsync = currentFrameVsyncNs
         if (vsync > 0L && !witnessedFrames.containsKey(vsync)) {
+            if (debugWitness && mode == "cold" && publication != null) {
+                startupTrace?.inventory(StartupPhase.DRAW, publication, vsync)
+            }
             if (cached && !cachedDrawLogged) {
                 cachedDrawLogged = true
                 if (debugWitness) Log.i("ATLAS_PERF_A1",
@@ -856,8 +862,9 @@ internal class PerfA1FrameProbe(
             if (witnessedFrames.size > maxLedger) maxLedger = witnessedFrames.size
         }
     }
-    fun refreshed() {
+    fun refreshed(publication: GalleryPublishedInventory) {
         if (debugWitness && !refreshReported) {
+            if (mode == "cold") startupTrace?.inventory(StartupPhase.REFRESH, publication)
             refreshReported = true
             Log.i("ATLAS_PERF_A1", "event=refreshed pid=${android.os.Process.myPid()} grant=1")
         }
@@ -946,23 +953,26 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        startupTrace?.mark(StartupPhase.ACTIVITY)
         super.onCreate(savedInstanceState)
         pickSession = savedInstanceState?.getInt(PICK_SESSION_KEY, 0) ?: 0
         pendingShortcut = AlbumShortcuts.routeFrom(intent)
         if (!acceptExternalIntent(intent)) return
         // Local numeric measurements in all builds; logs only for synthetic CI.
         // Release builds and normal debug sessions never install a listener.
-        val debugWitness = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
-            (android.os.Build.HARDWARE in setOf("ranchu", "goldfish") ||
-                android.os.Build.FINGERPRINT.contains("emulator")) &&
-            File(noBackupFilesDir, "atlas-perf-a1-enabled").isFile
+        val debugWitness = perfA1Enabled()
         perfA1Probe = PerfA1FrameProbe(window, debugWitness)
         applyAtlasSystemBars(window, resources.configuration.isNightMode())
         // FLOW-6 (#1938): before the first frame, so the first video never relayouts the window.
         prepareViewerVideoWindow(window)
         android.os.Trace.beginSection("atlas_activity_content")
         try {
+            startupTrace?.mark(StartupPhase.CONTENT)
             setContent {
+                if (startupTrace != null) {
+                    startupTrace?.mark(StartupPhase.COMPOSE)
+                    SideEffect { startupTrace?.mark(StartupPhase.COMMIT) }
+                }
                 val entry = externalEntry ?: return@setContent
                 if (entry.opensExternalViewer()) {
                     // Open with / camera review: one item, no catalogue, no scan,
@@ -999,6 +1009,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+            startupTrace?.mark(StartupPhase.REGISTERED)
         } finally {
             android.os.Trace.endSection()
         }
@@ -2196,6 +2207,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     // VIEW-R4 (#2310): news waits while the open photo is on its way back to the grid.
     val shownInventory = rememberShownInventory(vm.publishedInventory)
     val publishedGallery by shownInventory
+    startupTrace?.inventory(StartupPhase.OBSERVED, publishedGallery)
     val people by vm.people.collectAsIdentityState()
     val v4SyncState by vm.v4SyncState.collectAsState()
     val busy by vm.busy.collectAsState()
@@ -2265,6 +2277,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         if (hidden == null) emptyList()
         else ahead.visibleOrNull(library, hidden) ?: HiddenMedia.visible(allMedia, hidden)
     }
+    if (startupTrace != null && media.isNotEmpty()) startupTrace?.inventory(StartupPhase.VISIBLE, publishedGallery)
     ahead.KeepVisibleAhead(hiddenKeys ?: prefetchedHidden, media)
     if (perfA1Probe != null) {
         // Hidden readiness can arrive after the fresh inventory publication. Recheck
@@ -2272,7 +2285,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         LaunchedEffect(publishedGallery.epoch, publishedGallery.fromCache, grants, media.isNotEmpty()) {
             if (!publishedGallery.fromCache && media.isNotEmpty() &&
                 publishedGallery.showable(grants)) {
-                perfA1Probe.refreshed()
+                perfA1Probe.refreshed(publishedGallery)
             }
         }
     }
@@ -3697,6 +3710,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             else -> keepPicturesFor(publishedGallery, grants, pageSorts.pictures, pageSorts.seed,
                 hiddenAlbums, hiddenKeys)
         }, pending = browsingPending && !scopedActive, order = pageSearch.sortOf(sort)) { batchSelection }
+    if (startupTrace != null && pictures.items.isNotEmpty() && pictures.publicationEpoch == publishedGallery.epoch) {
+        startupTrace?.inventory(StartupPhase.PICTURES, publishedGallery)
+    }
     // VIEW-R1: stable route/scope identity, intentionally without publication epoch
     // or list identity. A fresh catalogue within this same scope stays eligible.
     val viewerReturnScope =

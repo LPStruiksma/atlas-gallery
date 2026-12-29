@@ -599,6 +599,8 @@ private const val V4_NOT_LINKED = "No V4 live export linked"
 private const val V4_LINKED = "V4 live export linked"
 
 class GalleryViewModel(application: Application): AndroidViewModel(application) {
+    init { startupTrace?.mark(StartupPhase.VM) }
+
     // NAV-1 (#1808): the app's one back stack (NavPageState.kt). Kept here
     // across rotation; MainActivity saves its route flags for process death.
     // A person, results and a deck stay in memory only: never saved state.
@@ -915,6 +917,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     private fun publish(inventory: GalleryPublishedInventory) {
         inventory.observedGrant?.let(decodedImageFence::publishing)
         _publishedInventory.value = inventory
+        startupTrace?.inventory(if (inventory.fromCache) StartupPhase.PUBLISHED else StartupPhase.FRESH, inventory)
         if (!inventory.fromCache) publicationAsked = false
     }
 
@@ -959,13 +962,17 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         cachedInventoryLoad = viewModelScope.launch {
             var hidden: Set<String>? = null
             val read = try {
+                startupTrace?.mark(StartupPhase.ENQUEUE)
                 withContext(Dispatchers.IO) {
+                    startupTrace?.mark(StartupPhase.IO)
                     hidden = try {
                         nl.atlas.gallery.featurepersistence.HiddenMediaStore(getApplication<Application>())
                             .use { it.readOrNull() }
                     } catch (_: Exception) { null }
                     val readContext = currentCoroutineContext()
-                    inventoryCache.read { readContext.ensureActive() }
+                    inventoryCache.read { readContext.ensureActive() }.also {
+                        startupTrace?.mark(StartupPhase.READ)
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -976,7 +983,9 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             hiddenLive.seedFromDisk(hidden)
             val cached = read ?: return@launch
             val current = _publishedInventory.value
+            startupTrace?.mark(StartupPhase.CHECK)
             val liveGrant = readGalleryMediaGrant(getApplication<Application>())
+            startupTrace?.mark(StartupPhase.CHECKED)
             if (mayShowCachedGalleryInventory(current, liveGrant, mediaAccessRevoked,
                     cached.grant)) {
                 publish(GalleryPublishedInventory(
@@ -1209,6 +1218,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 val previousPublication = _publishedInventory.value
                 val scanAndInventory = withContext(Dispatchers.IO) {
                     val scanContext = currentCoroutineContext()
+                    startupTrace?.milestone(StartupPhase.SCAN, ticket)
                     picturesScanTestBoundary(ticket)
                     val resumed = resumeFrom?.let { checkpoint ->
                         try {
@@ -1229,6 +1239,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                     }
                     val inventory = retainUnchangedGalleryCatalogue(
                         previousPublication, scan.items, observedGrantAtStart)
+                    startupTrace?.milestone(StartupPhase.SCANNED, ticket)
                     scan to inventory
                 }
                 val (scan, candidateInventory) = scanAndInventory
