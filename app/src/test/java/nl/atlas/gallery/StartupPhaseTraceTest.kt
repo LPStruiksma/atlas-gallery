@@ -25,6 +25,39 @@ class StartupPhaseTraceTest {
         ), records)
     }
 
+    @Test fun tracksCatalogueAcrossTicketsAndKeepsLaterEligibleVsyncs() {
+        val records = mutableListOf<String>()
+        val trace = StartupPhaseTrace(42, 900, { 911_000_123L }) { records.add(it) }
+        val grant = GalleryMediaGrant(true, true, false)
+        val cache = GalleryPublishedInventory(0, emptyList(), grant, fromCache = true)
+        val confirmed = cache.refreshedWith(2, cache.items, grant)
+        trace.inventory(StartupPhase.OBSERVED, GalleryPublishedInventory(0, emptyList()))
+        trace.inventory(StartupPhase.PUBLISHED, cache)
+        trace.inventory(StartupPhase.OBSERVED, cache)
+        trace.inventory(StartupPhase.OBSERVED, cache)
+        trace.inventory(StartupPhase.FRESH, confirmed)
+        trace.inventory(StartupPhase.OBSERVED, confirmed)
+        trace.inventory(StartupPhase.DRAW, cache, 76)
+        trace.inventory(StartupPhase.DRAW, confirmed, 77)
+        trace.mark(StartupPhase.COMPLETE, 77)
+        trace.inventory(StartupPhase.REFRESH, confirmed)
+        trace.inventory(StartupPhase.DRAW, confirmed, 78)
+        assertEquals(8, records.size)
+        assertTrue(records[1].endsWith("ticket=0 catalogue=0"))
+        assertTrue(records[3].endsWith("ticket=2 catalogue=0"))
+        assertTrue(records[4].endsWith("vsync_ns=76 ticket=0 catalogue=0"))
+        assertTrue(records[5].endsWith("vsync_ns=77 ticket=2 catalogue=0"))
+        assertTrue(records.last().contains("phase=refresh "))
+    }
+
+    @Test fun disabledProbeDoesNotReadInventoryOrSampleTime() {
+        val trace = if (perfA1Enabled(true, { true }, { false })) {
+            StartupPhaseTrace(42, 900, { error("clock") }) { error("log") }
+        } else null
+        trace?.inventory(StartupPhase.OBSERVED, error("inventory"))
+        trace?.milestone(StartupPhase.SCAN, 1)
+    }
+
     @Test fun incompleteAndReversedEventsStayRawForHostDiagnosis() {
         val records = mutableListOf<String>()
         val trace = StartupPhaseTrace(9, 1, { 999_999L }) { records.add(it) }
