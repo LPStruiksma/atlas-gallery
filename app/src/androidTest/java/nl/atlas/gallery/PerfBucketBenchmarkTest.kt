@@ -34,14 +34,16 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.Locale
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
+import nl.atlas.gallery.featuremedia.ThumbnailPipeline
+import nl.atlas.gallery.featuremedia.TileImageProbe
 import nl.atlas.gallery.testkit.describeDevice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -54,8 +56,8 @@ import org.junit.runner.RunWith
  * PERF-BUCKET (#591): current Pictures timeline versus a test-only counts-first prototype
  * on the same 250,000-row synthetic MediaStore fixture. Opt-in and emulator-only: every test
  * needs the atlasPerfBucketPhase argument, which only scripts/run_perf_bucket_emulator.sh
- * passes, so connectedAndroidTest skips them. The fixture itself is seeded, owned and cleaned
- * up by PerfA1CachedFirstFrameBenchmarkTest (250000 rows); nothing here writes the provider.
+ * passes, so connectedAndroidTest skips them. The fixture itself is owned and cleaned up by
+ * PerfA1CachedFirstFrameBenchmarkTest (250000 rows); nothing here writes the provider.
  *
  * The host force-stops the app, then starts ONE instrumentation per sample, so every sample
  * is a new process whose start is the shared origin for both arms and for the heap sampler.
@@ -85,15 +87,23 @@ class PerfBucketBenchmarkTest {
 
     private fun log(message: String) = Log.i(tag, message)
 
+    private fun fixtureIndex(name: String): Int {
+        val tail = name.removePrefix(prefix)
+        val dot = tail.lastIndexOf('.')
+        require(dot > 0) { "Unexpected fixture filename: $name" }
+        val ext = tail.substring(dot)
+        require(ext == ".jpg" || ext == ".png") { "Unexpected fixture extension: $name" }
+        return tail.substring(0, dot).toInt()
+    }
+
     // ---------------------------------------------------------------- fixture checks (untimed)
 
     private fun loadAll(): List<MediaRecord> {
-        var attempt = 0
+        val deadline = SystemClock.elapsedRealtime() + 120_000L
         while (true) {
-            attempt++
             try { return GalleryRepository(target).load() }
             catch (e: GalleryProviderSnapshotChanged) {
-                if (attempt >= 20) throw e
+                if (SystemClock.elapsedRealtime() >= deadline) throw e
                 // Wait for a provider notification when possible; rescan after a bounded
                 // timeout if publication raced observer registration (same pattern as PERF-A1A).
                 val changed = CountDownLatch(1)
@@ -109,6 +119,35 @@ class PerfBucketBenchmarkTest {
                 }
             }
         }
+    }
+
+    /** Verify MediaStore's raw DATE_TAKEN column directly so SQL bucket queries see real values. */
+    private fun verifyProviderRawDateTaken(rows: Int) {
+        val cursor = requireNotNull(target.contentResolver.query(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            arrayOf(MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.Images.Media.DATE_TAKEN),
+            "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?",
+            arrayOf(PerfBucketQueries.FOLDER, PerfBucketQueries.NAME_LIKE),
+            null
+        )) { "MediaStore returned null cursor when verifying raw DATE_TAKEN" }
+        var seen = 0
+        var missingOrWrong = 0
+        val examples = ArrayList<String>()
+        cursor.use {
+            while (it.moveToNext()) {
+                seen++
+                val name = it.getString(0)
+                val index = fixtureIndex(name)
+                val expected = perfA1ScaleTakenMillis(index, rows)
+                val rawTaken = if (it.isNull(1)) null else it.getLong(1)
+                if (rawTaken != expected) {
+                    missingOrWrong++
+                    if (examples.size < 5) examples += "$name raw_datetaken=$rawTaken expected=$expected"
+                }
+            }
+        }
+        assertEquals("Direct MediaStore query row count mismatch", rows, seen)
+        assertEquals("MediaStore raw DATE_TAKEN missing or wrong on $missingOrWrong rows: $examples", 0, missingOrWrong)
     }
 
     /**
@@ -127,10 +166,13 @@ class PerfBucketBenchmarkTest {
         assertEquals("No foreign media may share the library with the fixture", all.size, fixture.size)
         val byId = fixture.associateBy { it.id }
         assertEquals("Distinct provider identities", rows, byId.size)
+        val uriPrefix = fixture.first().uri.substringBeforeLast('/') + "/"
+        assertTrue("All fixture rows must share one volume URI prefix ($uriPrefix)",
+            fixture.all { it.uri == "$uriPrefix${it.id}" })
         var wrong = 0
         val examples = ArrayList<String>()
         for (row in fixture) {
-            val index = row.name.removePrefix(prefix).removeSuffix(".png").toInt()
+            val index = fixtureIndex(row.name)
             val expected = perfA1ScaleTakenMillis(index, rows)
             if (row.takenAtMillis != expected) {
                 wrong++
@@ -138,6 +180,7 @@ class PerfBucketBenchmarkTest {
             }
         }
         assertEquals("Provider replaced DATE_TAKEN on $wrong rows: $examples", 0, wrong)
+        verifyProviderRawDateTaken(rows)
         val newest = fixture.maxOf { it.takenAtMillis }
         val oldest = fixture.minOf { it.takenAtMillis }
         assertEquals(PERF_BUCKET_NEWEST_MILLIS, newest)
@@ -163,10 +206,10 @@ class PerfBucketBenchmarkTest {
         val destIds = fixture.filter { kotlin.math.abs(it.takenAtMillis - targetMillis) <= 45 * DAY_MS }
             .mapTo(HashSet()) { it.id }
         assertTrue(destIds.size > 1_000)
-        BucketExpectation(rows, months, position / (rows - 1).toFloat(),
+        BucketExpectation(rows, uriPrefix, months, position / (rows - 1).toFloat(),
             YearMonth.from(Instant.ofEpochMilli(targetMillis).atZone(ZoneOffset.UTC)).toString(),
             targetMillis, destIds).write(BucketExpectation.file(target))
-        log("event=fixture_verified rows=$rows distinct_ids=${byId.size} wrong_dates=0 " +
+        log("event=fixture_verified rows=$rows distinct_ids=${byId.size} wrong_dates=0 raw_datetaken_ok=1 " +
             "oldest_days_back=${(newest - oldest) / DAY_MS} months=${months.size} cache_items=$rows grant_images=1 " +
             "dest_month=${BucketExpectation.read(target).destMonth} dest_position=$position " +
             "dest_ids=${destIds.size} version_generation=${PerfBucketQueries.versionAndGeneration(target)}")
@@ -180,19 +223,41 @@ class PerfBucketBenchmarkTest {
         val expect = BucketExpectation.read(target)
         val heap = PerfBucketHeapSampler().also { it.start() }
         val pid = Process.myPid()
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            lateinit var activity: Activity
-            scenario.onActivity { activity = it }
-            val witness = onMain { PerfBucketFrameWitness(activity.window).also { it.start() } }
-            // Fresh publication is the app's own event; the host reads its timestamp, and the cached
-            // completed frame comes from the production probe (ATLAS_PERF_A1), not from here.
-            poll("fresh publication", 300_000L, 250L) {
-                if (perfA1Log().contains("event=refreshed pid=$pid grant=1")) Unit else null
+        val tileProbe = TileImageProbe()
+        ThumbnailPipeline.probe = tileProbe
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                lateinit var activity: Activity
+                scenario.onActivity { activity = it }
+                val witness = onMain { PerfBucketFrameWitness(activity.window).also { it.start() } }
+                try {
+                    // Fresh publication is the app's own startup trace + event=refreshed; the host
+                    // reads event=startup phase=refresh elapsed_ns directly, and the cached
+                    // completed frame comes from the production probe (ATLAS_PERF_A1).
+                    poll("fresh publication", 300_000L, 250L) {
+                        val logText = perfA1Log()
+                        if (logText.contains("event=refreshed pid=$pid grant=1") &&
+                            logText.contains("event=startup phase=refresh pid=$pid")) Unit else null
+                    }
+                    scrub(
+                        arm = "current",
+                        activity = activity,
+                        witness = witness,
+                        expect = expect,
+                        pid = pid,
+                        isDecoded = { id -> tileProbe.showsImage(expect.uriFor(id)) },
+                        requireDrawWithContentIds = false,
+                        extraFailureFields = { "" }
+                    )
+                    report("current", witness, pid)
+                } finally {
+                    onMain { witness.stop() }
+                }
             }
-            scrub("current", activity, witness, expect, pid)
-            report("current", witness, pid)
+        } finally {
+            ThumbnailPipeline.probe = null
+            heap.finish("current", pid)
         }
-        heap.finish("current", pid)
     }
 
     /** The counts-first prototype, started cold inside this fresh process. */
@@ -203,54 +268,117 @@ class PerfBucketBenchmarkTest {
         assertTrue("Unknown counts mode $countsMode", countsMode in setOf("grouped", "projection_scan"))
         val heap = PerfBucketHeapSampler().also { it.start() }
         val pid = Process.myPid()
-        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
-            lateinit var activity: ComponentActivity
-            scenario.onActivity { activity = it }
-            val witness = onMain { PerfBucketFrameWitness(activity.window).also { it.start() } }
-            fun sinceStartMs() =
-                (SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()).toDouble()
+        try {
+            ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+                lateinit var activity: ComponentActivity
+                scenario.onActivity { activity = it }
+                val witness = onMain { PerfBucketFrameWitness(activity.window).also { it.start() } }
+                try {
+                    fun sinceStartMs() =
+                        (SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()).toDouble()
 
-            val before = PerfBucketQueries.versionAndGeneration(target)
-            val counts = if (countsMode == "grouped") PerfBucketQueries.groupedMonthCounts(target.contentResolver)
-                else PerfBucketQueries.projectionScanMonthCounts(target.contentResolver)
-            val countsReadyMs = sinceStartMs()
-            if (counts is BucketCounts.Unsupported) {
-                log("event=counts arm=prototype pid=$pid mode=$countsMode status=unsupported " +
-                    "diagnostic=\"${counts.diagnostic.replace('\n', ' ')}\"")
-                log("event=outcome arm=prototype pid=$pid outcome=unsupported_counts mode=$countsMode")
-                heap.finish("prototype", pid)
-                return
-            }
-            counts as BucketCounts.Counts
-            val total = counts.months.sumOf { it.count }
-            log("event=counts arm=prototype pid=$pid mode=${counts.mode} status=ok months=${counts.months.size} " +
-                "total=$total ms=${fmt(countsReadyMs)} query_ms=${fmt(counts.queryMs)}")
-            assertEquals("Provider counts differ from the verified fixture", expect.total, total)
-            assertEquals("Provider month counts differ from the verified fixture",
-                expect.months.toMap(), counts.months.associate { it.key to it.count })
-            // Publication = counts under the same coherent-snapshot rule the catalogue keeps:
-            // MediaStore version and generation unchanged around the counts. No rows beyond windows.
-            val after = PerfBucketQueries.versionAndGeneration(target)
-            val coherent = before == after
-            val timeline = BucketTimeline(counts.months)
-            val model = BucketWindows(target, timeline)
-            onMain { activity.setContent { BucketTimelineScreen(model, witness) } }
-            val publishedMs = sinceStartMs()
-            log("event=publication arm=prototype pid=$pid ms=${fmt(publishedMs)} coherent=${if (coherent) 1 else 0} " +
-                "version_generation=$after rows_loaded=0 flat_items=${timeline.flatCount}")
-            assertTrue("MediaStore version/generation moved during the counts query", coherent)
+                    val before = PerfBucketQueries.versionAndGeneration(target)
+                    val counts = if (countsMode == "grouped") PerfBucketQueries.groupedMonthCounts(target.contentResolver)
+                        else PerfBucketQueries.projectionScanMonthCounts(target.contentResolver)
+                    val countsReadyMs = sinceStartMs()
+                    if (counts is BucketCounts.Unsupported) {
+                        recordUnsupportedCounts(pid, countsMode, counts.summary, counts.fullTrace)
+                        return
+                    }
+                    counts as BucketCounts.Counts
+                    val actualMap = counts.months.associate { it.key to it.count }
+                    val total = counts.months.sumOf { it.count }
+                    val distributionMatches = total == expect.total &&
+                        counts.months.size == actualMap.size &&
+                        actualMap == expect.months
+                    if (!distributionMatches) {
+                        val expectedMap = expect.months
+                        val missing = (expectedMap.keys - actualMap.keys).take(10)
+                        val extra = (actualMap.keys - expectedMap.keys).take(10)
+                        val diffCounts = expectedMap.keys.intersect(actualMap.keys)
+                            .filter { expectedMap[it] != actualMap[it] }
+                            .take(10)
+                            .map { "$it:got=${actualMap[it]}/want=${expectedMap[it]}" }
+                        val sampleReturned = counts.months.take(20).joinToString(", ") { "${it.key}:${it.count}" }
+                        val summary = "provider $countsMode counts mismatch: returned_rows=${counts.months.size} " +
+                            "returned_total=$total expected_months=${expectedMap.size} expected_total=${expect.total}"
+                        val fullDetail = buildString {
+                            append(summary).append('\n')
+                            append("distinct_months=").append(actualMap.size).append('\n')
+                            append("returned_sample=[").append(sampleReturned).append("]\n")
+                            append("missing_months=").append(missing).append('\n')
+                            append("extra_months=").append(extra).append('\n')
+                            append("count_mismatches=").append(diffCounts)
+                        }
+                        if (countsMode == "grouped") {
+                            // A provider that ignores GROUP BY while honoring COUNT(*) returns one
+                            // aggregate row (or wrong groups). Classify this as unsupported_counts
+                            // with full raw evidence so the runner can record it and measure the
+                            // labelled projection_scan alternative.
+                            recordUnsupportedCounts(pid, countsMode, summary, fullDetail)
+                            return
+                        } else {
+                            logFullDiagnosticLines(tag, "counts_diagnostic",
+                                "arm=prototype pid=$pid mode=$countsMode", fullDetail)
+                            assertEquals(fullDetail, expectedMap, actualMap)
+                        }
+                    }
 
-            val first = witness.awaitCompletion("photo", 60_000L)
-            if (first == null) {
-                log("event=first_photo_frame arm=prototype pid=$pid outcome=unmeasured " + witness.summary())
-            } else {
-                log("event=first_photo_frame arm=prototype pid=$pid ms=${fmt(first.elapsedNs / 1e6)} " +
-                    "completed_by=${first.by} window_queries=${model.windowQueries} ${witness.summary()}")
+                    log("event=counts arm=prototype pid=$pid mode=${counts.mode} status=ok months=${counts.months.size} " +
+                        "total=$total ms=${fmt(countsReadyMs)} query_ms=${fmt(counts.queryMs)}")
+                    // Skeleton publication = counts validated under the same coherent-snapshot rule
+                    // (MediaStore version and generation unchanged around the counts) and laid out
+                    // with zero full-catalogue rows loaded. Reported separately from current's full
+                    // catalogue refresh.
+                    val after = PerfBucketQueries.versionAndGeneration(target)
+                    val coherent = before == after
+                    val timeline = BucketTimeline(counts.months)
+                    val model = BucketWindows(target, timeline)
+                    onMain { activity.setContent { BucketTimelineScreen(model, witness) } }
+                    val publishedMs = sinceStartMs()
+                    log("event=skeleton_publication arm=prototype pid=$pid ms=${fmt(publishedMs)} " +
+                        "coherent=${if (coherent) 1 else 0} version_generation=$after rows_loaded=0 " +
+                        "flat_items=${timeline.flatCount}")
+                    assertTrue("MediaStore version/generation moved during the counts query", coherent)
+
+                    val first = witness.awaitFirstPhotoCompletion(60_000L)
+                    if (first == null) {
+                        log("event=first_uncached_photo_frame arm=prototype pid=$pid outcome=unmeasured " +
+                            "window_queries=${model.windowQueries} thumb_failures=${model.decodeFailures.size} " +
+                            "window_failures=${model.windowFailures.size} ${witness.summary()}")
+                    } else {
+                        log("event=first_uncached_photo_frame arm=prototype pid=$pid ms=${fmt(first.elapsedNs / 1e6)} " +
+                            "completed_by=${first.by} window_queries=${model.windowQueries} " +
+                            "thumb_failures=${model.decodeFailures.size} window_failures=${model.windowFailures.size} " +
+                            witness.summary())
+                    }
+                    scrub(
+                        arm = "prototype",
+                        activity = activity,
+                        witness = witness,
+                        expect = expect,
+                        pid = pid,
+                        isDecoded = { id -> model.thumbs.containsKey(id) && witness.hasDrawnDecoded(id) },
+                        requireDrawWithContentIds = true,
+                        extraFailureFields = {
+                            " thumb_failures=${model.decodeFailures.size} window_failures=${model.windowFailures.size}"
+                        }
+                    )
+                    report("prototype", witness, pid)
+                } finally {
+                    onMain { witness.stop() }
+                }
             }
-            scrub("prototype", activity, witness, expect, pid)
-            report("prototype", witness, pid)
+        } finally {
+            heap.finish("prototype", pid)
         }
-        heap.finish("prototype", pid)
+    }
+
+    private fun recordUnsupportedCounts(pid: Int, countsMode: String, summary: String, fullTrace: String) {
+        logFullDiagnosticLines(tag, "counts_diagnostic", "arm=prototype pid=$pid mode=$countsMode", fullTrace)
+        val oneLine = summary.replace('\n', ' ').replace('"', '\'')
+        log("event=counts arm=prototype pid=$pid mode=$countsMode status=unsupported diagnostic=\"$oneLine\"")
+        log("event=outcome arm=prototype pid=$pid outcome=unsupported_counts mode=$countsMode")
     }
 
     // ---------------------------------------------------------------- measurement helpers
@@ -299,17 +427,45 @@ class PerfBucketBenchmarkTest {
 
     private fun tagOf(n: SemanticsNode) = n.config.getOrNull(SemanticsProperties.TestTag).orEmpty()
 
-    /** Ids of decoded photo tiles on screen: tag atlas-ratio-media-<id>-photo. Main thread. */
-    private fun visiblePhotoIds(activity: Activity): List<Long> = nodes(activity).mapNotNull {
-        val t = tagOf(it)
-        if (t.startsWith("atlas-ratio-media-") && t.endsWith("-photo"))
-            t.removePrefix("atlas-ratio-media-").substringBefore('-').toLongOrNull() else null
-    }.sorted()
+    private class VisibleTileSnapshot(
+        val photoIds: List<Long>,
+        val pendingOrSkeletonCount: Int
+    )
+
+    /**
+     * Visible tiles intersecting the gallery bounds. Main thread.
+     * NOTE: On production AtlasRatioGallery, the testTag "atlas-ratio-media-<id>-photo" is
+     * attached to the tile Box BEFORE MediaPreview decodes anything, so callers MUST also check
+     * decoded-image evidence ([isDecoded]) rather than treating the tag alone as a decoded photo.
+     */
+    private fun visibleTiles(activity: Activity): VisibleTileSnapshot {
+        val all = nodes(activity)
+        val gallery = all.firstOrNull { tagOf(it) == "atlas-ratio-gallery" }?.boundsInWindow
+        val ids = ArrayList<Long>()
+        var pending = 0
+        for (n in all) {
+            val t = tagOf(n)
+            val isPhotoTag = t.startsWith("atlas-ratio-media-") && t.endsWith("-photo")
+            val isPendingTag = t == "atlas-bucket-skeleton" ||
+                (t.startsWith("atlas-ratio-media-") && t.endsWith("-pending"))
+            if (!isPhotoTag && !isPendingTag) continue
+            val b = n.boundsInWindow
+            if (b.width <= 1f || b.height <= 1f) continue
+            if (gallery != null && (b.bottom <= gallery.top || b.top >= gallery.bottom ||
+                    b.right <= gallery.left || b.left >= gallery.right)) continue
+            if (isPhotoTag) {
+                t.removePrefix("atlas-ratio-media-").substringBefore('-').toLongOrNull()?.let { ids += it }
+            } else {
+                pending++
+            }
+        }
+        return VisibleTileSnapshot(ids.sorted(), pending)
+    }
 
     private class Ev(val atMs: Long, val action: Int, val x: Float, val y: Float)
 
     /** Real touchscreen events through the system, planned times as in PERF-A2A. Returns DOWN/UP nanoTimes. */
-    private fun inject(events: List<Ev>): Pair<Long, Long> {
+    private fun inject(events: List<Ev>, onDown: ((Long) -> Unit)? = null): Pair<Long, Long> {
         val automation = instrumentation.uiAutomation
         val downAt = SystemClock.uptimeMillis()
         val downNs = AtomicLong(0L)
@@ -325,7 +481,11 @@ class PerfBucketBenchmarkTest {
                             val event = MotionEvent.obtain(downAt, downAt + ev.atMs, ev.action, ev.x, ev.y, 0)
                             try {
                                 event.source = InputDevice.SOURCE_TOUCHSCREEN
-                                if (ev.action == MotionEvent.ACTION_DOWN) downNs.set(System.nanoTime())
+                                if (ev.action == MotionEvent.ACTION_DOWN) {
+                                    val now = System.nanoTime()
+                                    downNs.set(now)
+                                    onDown?.invoke(now)
+                                }
                                 check(automation.injectInputEvent(event, ev.action == MotionEvent.ACTION_UP)) {
                                     "Real touchscreen injection failed at step $step"
                                 }
@@ -369,15 +529,24 @@ class PerfBucketBenchmarkTest {
      * Grab the scrub handle with a real touch, drag it to the date ten years back, release,
      * and measure grab -> settled rendered frame.
      *
-     * Settled: the visible decoded photo tiles are the same, non-empty, and all inside the
-     * verified destination (identities from the provider, checked outside this process) for
-     * three consecutive frames. That state is then forced into one more drawn frame
-     * (invalidate) whose completion is the result: FrameMetrics of the same vsync, or the
-     * same-draw frame-commit callback when FrameMetrics stays silent for a second. A
-     * placeholder, a draw callback alone or an unrelated completed frame never counts.
+     * Settled: an actual drawn frame (onDraw in current with TileImageProbe proving every visible
+     * destination tile shows decoded image pixels; drawWithContent in prototype proving every
+     * visible destination tile drew its decoded ImageBitmap) where all visible tiles are non-empty,
+     * zero skeleton/pending tiles remain, all visible IDs are in the verified destination set, and
+     * all visible IDs are decoded — followed by three consecutive unchanged Choreographer frames
+     * after the gesture completes. The measured completion is the FrameMetrics (or same-draw
+     * frame-commit fallback) of that exact drawn vsync; no synthetic invalidate() is used.
      */
-    private fun scrub(arm: String, activity: Activity, witness: PerfBucketFrameWitness,
-                      expect: BucketExpectation, pid: Int) {
+    private fun scrub(
+        arm: String,
+        activity: Activity,
+        witness: PerfBucketFrameWitness,
+        expect: BucketExpectation,
+        pid: Int,
+        isDecoded: (Long) -> Boolean,
+        requireDrawWithContentIds: Boolean,
+        extraFailureFields: () -> String
+    ) {
         // Untimed: scroll a little so the handle shows (production hides it while idle), then
         // grab it at once: the swipe rests before it lifts, so nothing flings on.
         var track: Bounds? = null
@@ -406,50 +575,122 @@ class PerfBucketBenchmarkTest {
         val endY = loc[1] + trackNow.top + thumb.height / 2f +
             expect.destFraction * (trackNow.height - thumb.height)
 
-        // Per-frame settle detection, on the main thread.
-        val stableRun = IntArray(1)
-        val runStartNs = AtomicLong(0L)
-        val lastSignature = AtomicReference<List<Long>>(emptyList())
-        val forcedAt = AtomicLong(0L)
-        val visibleAtForce = AtomicReference<List<Long>>(emptyList())
-        witness.frameHook = { _ ->
-            if (forcedAt.get() == 0L) {
-                val ids = visiblePhotoIds(activity)
-                val valid = ids.isNotEmpty() && ids.all { it in expect.destIds }
-                if (valid && ids == lastSignature.get()) {
-                    stableRun[0]++
-                } else {
-                    stableRun[0] = if (valid) 1 else 0
-                    runStartNs.set(System.nanoTime())
+        // Main-thread settle detection tied directly to real decoded destination draws.
+        val scrubStartNs = AtomicLong(Long.MAX_VALUE)
+        val upInjected = AtomicBoolean(false)
+        val settledVsync = AtomicLong(-1L)
+        val settledIds = AtomicReference<List<Long>>(emptyList())
+        val settledStateNs = AtomicLong(0L)
+        val settledLatch = CountDownLatch(1)
+        val lastDiag = AtomicReference("visible=0 decoded=0 in_dest=0 pending=0 candidate_vsync=-1")
+
+        var candidateVsync = -1L
+        var candidateIds: List<Long> = emptyList()
+        var candidateStartNs = 0L
+        var stableRun = 0
+
+        onMain {
+            witness.trackAllDraws = true
+            witness.afterDrawHook = { vsync ->
+                if (settledVsync.get() <= 0L && System.nanoTime() >= scrubStartNs.get()) {
+                    val snap = visibleTiles(activity)
+                    val inDest = snap.photoIds.count { it in expect.destIds }
+                    val decoded = snap.photoIds.count { isDecoded(it) }
+                    val allDecodedDest = snap.photoIds.isNotEmpty() &&
+                        snap.pendingOrSkeletonCount == 0 &&
+                        inDest == snap.photoIds.size &&
+                        decoded == snap.photoIds.size
+                    if (allDecodedDest) {
+                        val targetVsync = if (requireDrawWithContentIds) {
+                            val latestDraw = snap.photoIds.maxOf { witness.lastDrawnVsync(it) }
+                            if (latestDraw > 0L && witness.isTrackedOrCompleted(latestDraw)) latestDraw else -1L
+                        } else {
+                            vsync
+                        }
+                        if (targetVsync > 0L && (candidateVsync <= 0L || snap.photoIds != candidateIds)) {
+                            candidateVsync = targetVsync
+                            candidateIds = snap.photoIds
+                            candidateStartNs = System.nanoTime()
+                            stableRun = 1
+                        }
+                    } else {
+                        candidateVsync = -1L
+                        candidateIds = emptyList()
+                        stableRun = 0
+                    }
+                    lastDiag.set("visible=${snap.photoIds.size} decoded=$decoded in_dest=$inDest " +
+                        "pending=${snap.pendingOrSkeletonCount} candidate_vsync=$candidateVsync stable=$stableRun")
                 }
-                lastSignature.set(ids)
-                if (stableRun[0] >= 3) {
-                    forcedAt.set(runStartNs.get())
-                    visibleAtForce.set(ids)
-                    witness.forceLabel = "settled"
-                    activity.window.decorView.invalidate()
+            }
+            witness.frameHook = { _ ->
+                if (settledVsync.get() <= 0L && System.nanoTime() >= scrubStartNs.get() && candidateVsync > 0L) {
+                    val snap = visibleTiles(activity)
+                    val inDest = snap.photoIds.count { it in expect.destIds }
+                    val decoded = snap.photoIds.count { isDecoded(it) }
+                    val stillMatches = snap.photoIds == candidateIds &&
+                        snap.pendingOrSkeletonCount == 0 &&
+                        snap.photoIds.isNotEmpty() &&
+                        inDest == snap.photoIds.size &&
+                        decoded == snap.photoIds.size
+                    if (stillMatches) {
+                        stableRun++
+                        if (stableRun >= 3 && upInjected.get()) {
+                            settledVsync.set(candidateVsync)
+                            settledIds.set(candidateIds)
+                            settledStateNs.set(candidateStartNs)
+                            settledLatch.countDown()
+                        }
+                    } else {
+                        candidateVsync = -1L
+                        candidateIds = emptyList()
+                        stableRun = 0
+                    }
+                    lastDiag.set("visible=${snap.photoIds.size} decoded=$decoded in_dest=$inDest " +
+                        "pending=${snap.pendingOrSkeletonCount} candidate_vsync=$candidateVsync stable=$stableRun")
                 }
             }
         }
-        // Detection above is live from the grab itself, as the metric is.
-        val (downNs, upNs) = inject(path(grabX, grabY, endY, 12, 16L))
-        val settled = witness.awaitCompletion("settled", 60_000L)
-        witness.frameHook = null
-        val ids = visibleAtForce.get()
+
+        val downNs: Long
+        val upNs: Long
+        val settled: PerfBucketFrameWitness.Completion?
+        try {
+            val pair = inject(path(grabX, grabY, endY, 12, 16L)) { down -> scrubStartNs.set(down) }
+            downNs = pair.first
+            upNs = pair.second
+            upInjected.set(true)
+            settledLatch.await(60_000L, TimeUnit.MILLISECONDS)
+            val targetVsync = settledVsync.get()
+            settled = if (targetVsync > 0L) witness.awaitVsyncCompletion(targetVsync, 60_000L) else null
+        } finally {
+            onMain {
+                witness.frameHook = null
+                witness.afterDrawHook = null
+                witness.trackAllDraws = false
+            }
+        }
+
+        val ids = settledIds.get()
         val destinationOk = ids.isNotEmpty() && ids.all { it in expect.destIds }
         if (settled == null || !destinationOk) {
+            val reason = when {
+                settledVsync.get() <= 0L -> "no_decoded_destination_settle"
+                settled == null -> "no_completed_settled_frame"
+                else -> "wrong_destination"
+            }
             log("event=scrub arm=$arm pid=$pid outcome=${if (settled == null) "unmeasured" else "invalid"} " +
-                "reason=${if (settled == null) "no_completed_settled_frame" else "wrong_destination"} " +
-                "visible_decoded=${ids.size} dest_month=${expect.destMonth} ${witness.summary()}")
+                "reason=$reason visible_decoded=${ids.size} dest_month=${expect.destMonth} " +
+                "${lastDiag.get()}${extraFailureFields()} ${witness.summary()}")
             return
         }
         log("event=scrub arm=$arm pid=$pid outcome=ok " +
             "grab_to_settled_ms=${fmt((settled.completedNanoTime - downNs) / 1e6)} " +
             "release_to_settled_ms=${fmt((settled.completedNanoTime - upNs) / 1e6)} " +
-            "grab_to_stable_state_ms=${fmt((forcedAt.get() - downNs) / 1e6)} " +
-            "completed_by=${settled.by} visible_decoded=${ids.size} destination_ok=1 dest_month=${expect.destMonth} " +
+            "grab_to_stable_state_ms=${fmt((settledStateNs.get() - downNs) / 1e6)} " +
+            "completed_by=${settled.by} settled_vsync_ns=${settled.vsyncNs} " +
+            "visible_decoded=${ids.size} destination_ok=1 dest_month=${expect.destMonth} " +
             "dest_fraction=${fmt(expect.destFraction.toDouble())} dest_ids_allowed=${expect.destIds.size} " +
-            "first_visible_id=${ids.first()} last_visible_id=${ids.last()} ${witness.summary()}")
+            "first_visible_id=${ids.first()} last_visible_id=${ids.last()}${extraFailureFields()} ${witness.summary()}")
     }
 
     private companion object {
@@ -460,12 +701,15 @@ class PerfBucketBenchmarkTest {
 
 /** Month counts, destination and identities, verified outside every timed sample. */
 internal class BucketExpectation(
-    val total: Int, val months: Map<String, Int>, val destFraction: Float,
+    val total: Int, val uriPrefix: String, val months: Map<String, Int>, val destFraction: Float,
     val destMonth: String, val destTargetMillis: Long, val destIds: Set<Long>
 ) {
+    fun uriFor(id: Long): String = "$uriPrefix$id"
+
     fun write(file: File) {
         file.writeText(buildString {
             append("total=").append(total).append('\n')
+            append("uri_prefix=").append(uriPrefix).append('\n')
             append("dest_fraction=").append(destFraction).append('\n')
             append("dest_month=").append(destMonth).append('\n')
             append("dest_target=").append(destTargetMillis).append('\n')
@@ -485,8 +729,8 @@ internal class BucketExpectation(
                 val (k, v) = it.substringAfter('=').split(':')
                 months[k] = v.toInt()
             }
-            return BucketExpectation(value("total").toInt(), months, value("dest_fraction").toFloat(),
-                value("dest_month"), value("dest_target").toLong(),
+            return BucketExpectation(value("total").toInt(), value("uri_prefix"), months,
+                value("dest_fraction").toFloat(), value("dest_month"), value("dest_target").toLong(),
                 value("dest_ids").split(',').filter { it.isNotEmpty() }.mapTo(HashSet()) { it.toLong() })
         }
     }
@@ -534,33 +778,66 @@ internal class PerfBucketHeapSampler {
  * recorded under the Choreographer vsync of its frame, and only FrameMetrics for that exact
  * vsync completes it; if FrameMetrics stays silent for one second, the frame-commit callback
  * of that same draw does ("commit", an upper bound that includes the trip to the main thread).
- * No nearest-vsync guess is ever accepted. All state is main-thread.
+ * No nearest-vsync guess and no synthetic invalidate() is ever accepted.
  */
 internal class PerfBucketFrameWitness(private val window: Window) {
-    class Completion(val label: String, val vsyncNs: Long, val completedNanoTime: Long,
-                     val elapsedNs: Long, val by: String)
+    class Completion(val vsyncNs: Long, val completedNanoTime: Long, val elapsedNs: Long, val by: String)
 
     private val handler = Handler(Looper.getMainLooper())
     private val choreographer = Choreographer.getInstance()
     private val originElapsedNs = Process.getStartElapsedRealtime() * 1_000_000L
-    private val pending = LinkedHashMap<Long, String>()
+    private val trackedVsyncs = LinkedHashSet<Long>()
+    private val firstPhotoCandidateVsyncs = LinkedHashSet<Long>()
+    private val lastDrawnVsyncById = HashMap<Long, Long>()
+    private val completedByVsync = LinkedHashMap<Long, Completion>()
     private val completionLock = ReentrantLock()
     private val completionArrived = completionLock.newCondition()
-    val completions = CopyOnWriteArrayList<Completion>()
+    @Volatile private var firstPhotoCompletion: Completion? = null
     @Volatile private var currentVsyncNs = -1L
+    private var lastOnDrawVsyncNs = -1L
     private var metricCallbacks = 0
     private var commitFallbacks = 0
     private var invalidCompletions = 0
     private var draws = 0
     private var started = false
-    @Volatile var wantPhoto = true
-    /** Called on the main thread at the start of every frame. */
+    @Volatile var trackAllDraws = false
+    /** Called on the main thread at the start of every Choreographer frame. */
     @Volatile var frameHook: ((Long) -> Unit)? = null
-    /** Main thread: the next frame to start drawing is recorded under this label. */
-    @Volatile var forceLabel: String? = null
+    /** Called on the main thread immediately after ViewRootImpl.performDraw() for a drawn vsync. */
+    @Volatile var afterDrawHook: ((Long) -> Unit)? = null
+
+    private fun trackVsync(vsync: Long) {
+        if (vsync <= 0L) return
+        if (trackedVsyncs.add(vsync) && trackedVsyncs.size > 600) {
+            val oldest = trackedVsyncs.iterator()
+            if (oldest.hasNext()) {
+                oldest.next()
+                oldest.remove()
+            }
+        }
+    }
+
+    private fun recordCompletion(c: Completion) {
+        completionLock.withLock {
+            if (completedByVsync.containsKey(c.vsyncNs)) return
+            completedByVsync[c.vsyncNs] = c
+            if (completedByVsync.size > 600) {
+                val oldest = completedByVsync.keys.iterator()
+                if (oldest.hasNext()) {
+                    oldest.next()
+                    oldest.remove()
+                }
+            }
+            if (firstPhotoCompletion == null && firstPhotoCandidateVsyncs.contains(c.vsyncNs)) {
+                firstPhotoCompletion = c
+            }
+            completionArrived.signalAll()
+        }
+    }
 
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
+            if (!started) return
             currentVsyncNs = frameTimeNanos
             frameHook?.invoke(frameTimeNanos)
             choreographer.postFrameCallback(this)
@@ -569,66 +846,75 @@ internal class PerfBucketFrameWitness(private val window: Window) {
 
     private val preDraw = ViewTreeObserver.OnPreDrawListener {
         val vsync = currentVsyncNs
-        val force = forceLabel
-        if (force != null && vsync > 0L) {
-            forceLabel = null
-            pending[vsync] = force
+        if (vsync > 0L) {
+            window.decorView.viewTreeObserver.registerFrameCommitCallback { committed(vsync) }
         }
-        if (vsync > 0L) window.decorView.viewTreeObserver.registerFrameCommitCallback { committed(vsync) }
         true
+    }
+
+    private val onDraw = ViewTreeObserver.OnDrawListener {
+        val vsync = currentVsyncNs
+        if (vsync > 0L && vsync != lastOnDrawVsyncNs) {
+            lastOnDrawVsyncNs = vsync
+            if (trackAllDraws) {
+                trackVsync(vsync)
+                // Run immediately after performTraversals() returns, ahead of any queued
+                // image-load callbacks, so tileProbe reflects exactly what this vsync drew.
+                handler.postAtFrontOfQueue { afterDrawHook?.invoke(vsync) }
+            }
+        }
     }
 
     private val listener = Window.OnFrameMetricsAvailableListener { _, frame, _ ->
         metricCallbacks++
         val vsync = frame.getMetric(FrameMetrics.VSYNC_TIMESTAMP)
-        val label = pending.remove(vsync)
-        if (label != null) {
+        if (trackedVsyncs.remove(vsync)) {
             val total = frame.getMetric(FrameMetrics.TOTAL_DURATION)
             val intended = frame.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP)
             if (total > 0L && intended > 0L) {
                 val completed = intended + total
                 val elapsed = SystemClock.elapsedRealtimeNanos() - (System.nanoTime() - completed) - originElapsedNs
-                finish(Completion(label, vsync, completed, elapsed, "metrics"))
+                recordCompletion(Completion(vsync, completed, elapsed, "metrics"))
             } else {
                 invalidCompletions++
             }
         }
     }
 
-    private fun finish(c: Completion) {
-        if (c.label == "photo") {
-            if (!wantPhoto) return
-            wantPhoto = false
-        }
-        completionLock.withLock {
-            completions += c
-            completionArrived.signalAll()
-        }
-    }
-
     private fun committed(vsync: Long) {
-        if (!pending.containsKey(vsync)) return
+        if (!trackedVsyncs.contains(vsync)) return
         val commitNs = System.nanoTime()
         val elapsed = SystemClock.elapsedRealtimeNanos() - originElapsedNs
         handler.postDelayed({
-            val label = pending.remove(vsync)
-            if (label != null) {
+            if (started && trackedVsyncs.remove(vsync)) {
                 commitFallbacks++
-                finish(Completion(label, vsync, commitNs, elapsed, "commit"))
+                recordCompletion(Completion(vsync, commitNs, elapsed, "commit"))
             }
         }, 1_000L)
     }
 
-    /** Main thread, from a draw callback after the content: this frame drew a decoded photo. */
-    fun noteDraw(label: String) {
-        if (label == "photo" && !wantPhoto) return
+    /** Main thread, from BucketTile's drawWithContent: this vsync drew decoded photo [id]. */
+    fun noteDecodedPhotoDraw(id: Long) {
         draws++
         val vsync = currentVsyncNs
-        if (vsync > 0L && !pending.containsKey(vsync)) {
-            if (pending.size >= 120) pending.remove(pending.keys.first())
-            pending[vsync] = label
+        if (vsync > 0L) {
+            lastDrawnVsyncById[id] = vsync
+            trackVsync(vsync)
+            if (firstPhotoCompletion == null) {
+                completionLock.withLock { firstPhotoCandidateVsyncs.add(vsync) }
+            }
         }
     }
+
+    /** Main thread: true iff [id] actually executed drawWithContent with a decoded ImageBitmap. */
+    fun hasDrawnDecoded(id: Long): Boolean = lastDrawnVsyncById.containsKey(id)
+
+    /** Main thread: latest vsync on which decoded photo [id] executed drawWithContent, or -1L. */
+    fun lastDrawnVsync(id: Long): Long = lastDrawnVsyncById[id] ?: -1L
+
+    /** Main thread: true iff [vsync] is currently tracked or already has a recorded Completion. */
+    fun isTrackedOrCompleted(vsync: Long): Boolean =
+        trackedVsyncs.contains(vsync) || completionLock.withLock { completedByVsync.containsKey(vsync) }
 
     fun start() {
         if (started) return
@@ -636,13 +922,39 @@ internal class PerfBucketFrameWitness(private val window: Window) {
         choreographer.postFrameCallback(frameCallback)
         window.addOnFrameMetricsAvailableListener(listener, handler)
         window.decorView.viewTreeObserver.addOnPreDrawListener(preDraw)
+        window.decorView.viewTreeObserver.addOnDrawListener(onDraw)
     }
 
-    fun awaitCompletion(label: String, timeoutMs: Long): Completion? {
+    fun stop() {
+        if (!started) return
+        started = false
+        choreographer.removeFrameCallback(frameCallback)
+        window.removeOnFrameMetricsAvailableListener(listener)
+        val vto = window.decorView.viewTreeObserver
+        if (vto.isAlive) {
+            vto.removeOnPreDrawListener(preDraw)
+            vto.removeOnDrawListener(onDraw)
+        }
+        handler.removeCallbacksAndMessages(null)
+    }
+
+    fun awaitFirstPhotoCompletion(timeoutMs: Long): Completion? {
         val until = SystemClock.uptimeMillis() + timeoutMs
         completionLock.withLock {
             while (true) {
-                completions.firstOrNull { it.label == label }?.let { return it }
+                firstPhotoCompletion?.let { return it }
+                val remaining = until - SystemClock.uptimeMillis()
+                if (remaining <= 0L) return null
+                completionArrived.await(remaining, TimeUnit.MILLISECONDS)
+            }
+        }
+    }
+
+    fun awaitVsyncCompletion(vsyncNs: Long, timeoutMs: Long): Completion? {
+        val until = SystemClock.uptimeMillis() + timeoutMs
+        completionLock.withLock {
+            while (true) {
+                completedByVsync[vsyncNs]?.let { return it }
                 val remaining = until - SystemClock.uptimeMillis()
                 if (remaining <= 0L) return null
                 completionArrived.await(remaining, TimeUnit.MILLISECONDS)

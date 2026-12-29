@@ -5,6 +5,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.os.Bundle
 import android.provider.MediaStore
+import android.util.Log
 import android.util.Size
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -37,7 +38,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -47,12 +47,14 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featuregrid.fastScrollFractionForTouch
 import java.time.YearMonth
 import java.time.ZoneOffset
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.roundToInt
 
 /**
@@ -83,8 +85,19 @@ internal sealed class BucketCounts {
     /** [mode] is "grouped" (one grouped query) or "projection_scan" (every date, bucketed here). */
     class Counts(val months: List<BucketMonth>, val mode: String, val queryMs: Double) : BucketCounts()
 
-    /** The provider refused or ignored the grouped query; [diagnostic] is its own message. */
-    class Unsupported(val diagnostic: String) : BucketCounts()
+    /**
+     * The provider refused or ignored the grouped query.
+     * [fullTrace] preserves the complete original exception trace or raw provider response (R-SAFE-05);
+     * [summary] is a one-line header pointing to [fullTrace].
+     */
+    class Unsupported(val summary: String, val fullTrace: String) : BucketCounts()
+}
+
+internal fun logFullDiagnosticLines(tag: String, event: String, fields: String, fullTrace: String) {
+    Log.e(tag, "event=$event $fields line_count=${fullTrace.lineSequence().count()}")
+    fullTrace.lineSequence().forEachIndexed { index, line ->
+        Log.e(tag, "event=${event}_line $fields idx=$index text=$line")
+    }
 }
 
 internal object PerfBucketQueries {
@@ -103,15 +116,18 @@ internal object PerfBucketQueries {
         "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?"
     private val baseArgs = arrayOf(FOLDER, NAME_LIKE)
 
-    private fun diagnostic(error: Throwable): String =
+    private fun errorSummary(error: Throwable): String =
         generateSequence(error) { it.cause }.joinToString(" <- ") {
             "${it.javaClass.name}: ${it.message}"
         }
 
     /**
      * Month counts in ONE grouped query. A provider that throws, or that answers with
-     * ungrouped rows, is reported Unsupported with its original diagnostic; nothing falls
-     * back to a row scan here.
+     * ungrouped/malformed/duplicate rows, is reported Unsupported with its complete original
+     * stack trace or raw cursor details; nothing falls back to a row scan here.
+     * Callers must also validate the returned month distribution against the verified fixture
+     * before logging success (e.g., a provider that ignores GROUP BY while honoring COUNT(*)
+     * returns a single aggregate row).
      */
     fun groupedMonthCounts(resolver: ContentResolver): BucketCounts {
         val started = System.nanoTime()
@@ -125,17 +141,66 @@ internal object PerfBucketQueries {
             putInt(ContentResolver.QUERY_ARG_LIMIT, 1_000)
         }
         val months = ArrayList<BucketMonth>()
+        val sampleRows = ArrayList<String>(20)
+        val seenKeys = LinkedHashSet<String>()
+        val duplicateKeys = LinkedHashSet<String>()
+        val invalidRows = ArrayList<String>()
+        var rawRowCount = 0
         try {
             val cursor = resolver.query(images, arrayOf("$bucketExpression AS bucket", "COUNT(*) AS n"), query, null)
-                ?: return BucketCounts.Unsupported("query returned a null cursor")
+                ?: return BucketCounts.Unsupported(
+                    "query returned a null cursor",
+                    "ContentResolver.query($images) with GROUP BY=$bucketExpression returned null cursor"
+                )
             cursor.use {
-                while (it.moveToNext()) months += BucketMonth.of(it.getString(0), it.getInt(1))
+                while (it.moveToNext()) {
+                    rawRowCount++
+                    val rawKey = if (it.isNull(0)) null else it.getString(0)
+                    val rawCount = if (it.isNull(1)) -1 else it.getInt(1)
+                    if (sampleRows.size < 20) sampleRows += "${rawKey ?: "<null>"}:$rawCount"
+                    if (rawKey == null || rawCount <= 0) {
+                        if (invalidRows.size < 10) invalidRows += "row#$rawRowCount(${rawKey ?: "<null>"}:$rawCount)"
+                        continue
+                    }
+                    val parsed = try {
+                        BucketMonth.of(rawKey, rawCount)
+                    } catch (parseError: Throwable) {
+                        if (invalidRows.size < 10) {
+                            invalidRows += "row#$rawRowCount($rawKey:$rawCount -> ${parseError.javaClass.name}: ${parseError.message})"
+                        }
+                        continue
+                    }
+                    if (!seenKeys.add(rawKey)) duplicateKeys += rawKey
+                    months += parsed
+                }
             }
         } catch (error: Throwable) {
-            return BucketCounts.Unsupported(diagnostic(error))
+            return BucketCounts.Unsupported(errorSummary(error), error.stackTraceToString())
         }
-        if (months.size >= 1_000) {
-            return BucketCounts.Unsupported("provider ignored GROUP BY: at least ${months.size} rows came back")
+        val rawDetail = "raw_rows=$rawRowCount parsed_months=${months.size} distinct_keys=${seenKeys.size} " +
+            "sample_rows=[${sampleRows.joinToString(", ")}]" +
+            if (duplicateKeys.isEmpty()) "" else " duplicate_keys=[${duplicateKeys.take(10).joinToString(", ")}]" +
+            if (invalidRows.isEmpty()) "" else " invalid_rows=[${invalidRows.joinToString(", ")}]"
+        if (rawRowCount >= 1_000) {
+            return BucketCounts.Unsupported(
+                "provider ignored GROUP BY: hit QUERY_ARG_LIMIT with $rawRowCount rows",
+                rawDetail
+            )
+        }
+        if (rawRowCount == 0) {
+            return BucketCounts.Unsupported("provider returned 0 rows for grouped month counts", rawDetail)
+        }
+        if (invalidRows.isNotEmpty()) {
+            return BucketCounts.Unsupported(
+                "provider returned unparseable grouped row(s): ${invalidRows.first()}",
+                rawDetail
+            )
+        }
+        if (duplicateKeys.isNotEmpty()) {
+            return BucketCounts.Unsupported(
+                "provider ignored GROUP BY: duplicate bucket keys ($rawRowCount rows, ${seenKeys.size} distinct)",
+                rawDetail
+            )
         }
         return BucketCounts.Counts(months, "grouped", (System.nanoTime() - started) / 1e6)
     }
@@ -153,7 +218,10 @@ internal object PerfBucketQueries {
                 putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, baseArgs)
             }
             val cursor = resolver.query(images, arrayOf(taken), query, null)
-                ?: return BucketCounts.Unsupported("query returned a null cursor")
+                ?: return BucketCounts.Unsupported(
+                    "query returned a null cursor",
+                    "ContentResolver.query($images) projection_scan returned null cursor"
+                )
             cursor.use {
                 while (it.moveToNext()) {
                     val ym = YearMonth.from(java.time.Instant.ofEpochMilli(it.getLong(0)).atZone(ZoneOffset.UTC))
@@ -161,7 +229,7 @@ internal object PerfBucketQueries {
                 }
             }
         } catch (error: Throwable) {
-            return BucketCounts.Unsupported(diagnostic(error))
+            return BucketCounts.Unsupported(errorSummary(error), error.stackTraceToString())
         }
         return BucketCounts.Counts(perMonth.map { BucketMonth.of(it.key, it.value) }, "projection_scan",
             (System.nanoTime() - started) / 1e6)
@@ -179,7 +247,9 @@ internal object PerfBucketQueries {
             putInt(ContentResolver.QUERY_ARG_OFFSET, window * WINDOW_ITEMS)
         }
         val ids = ArrayList<Long>(WINDOW_ITEMS)
-        resolver.query(images, arrayOf(MediaStore.MediaColumns._ID), query, null)?.use {
+        val cursor = resolver.query(images, arrayOf(MediaStore.MediaColumns._ID), query, null)
+            ?: throw IllegalStateException("MediaStore window query returned null cursor for month=${month.key} window=$window")
+        cursor.use {
             while (it.moveToNext()) ids += it.getLong(0)
         }
         return ids
@@ -242,6 +312,8 @@ internal class BucketTimeline(val months: List<BucketMonth>, val columns: Int = 
 internal class BucketWindows(private val context: Context, val timeline: BucketTimeline) {
     val windows = mutableStateMapOf<Long, List<Long>>()
     val thumbs = mutableStateMapOf<Long, ImageBitmap>()
+    val decodeFailures = CopyOnWriteArrayList<String>()
+    val windowFailures = CopyOnWriteArrayList<String>()
     private val inFlight = HashSet<Long>()
     @Volatile var windowQueries = 0
         private set
@@ -259,6 +331,13 @@ internal class BucketWindows(private val context: Context, val timeline: BucketT
                 PerfBucketQueries.monthWindow(context.contentResolver, timeline.months[month], window)
             }
             windows[k] = ids
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            val trace = error.stackTraceToString()
+            windowFailures += "month=${timeline.months[month].key} window=$window\n$trace"
+            logFullDiagnosticLines("ATLAS_PERF_BUCKET", "window_query_error",
+                "month=${timeline.months[month].key} window=$window", trace)
         } finally {
             synchronized(inFlight) { inFlight.remove(k) }
         }
@@ -266,14 +345,21 @@ internal class BucketWindows(private val context: Context, val timeline: BucketT
 
     suspend fun ensureThumb(id: Long) {
         if (thumbs.containsKey(id)) return
-        val bitmap = withContext(Dispatchers.IO) {
-            runCatching {
+        val bitmap = try {
+            withContext(Dispatchers.IO) {
                 context.contentResolver.loadThumbnail(
                     ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id),
                     Size(160, 160), null)
-            }.getOrNull()
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            val trace = error.stackTraceToString()
+            decodeFailures += "id=$id\n$trace"
+            logFullDiagnosticLines("ATLAS_PERF_BUCKET", "thumb_decode_error", "id=$id", trace)
+            return
         }
-        if (bitmap != null) thumbs[id] = bitmap.asImageBitmap()
+        thumbs[id] = bitmap.asImageBitmap()
     }
 }
 
@@ -368,14 +454,14 @@ internal fun BucketTimelineScreen(model: BucketWindows, witness: PerfBucketFrame
 private fun BucketTile(model: BucketWindows, id: Long?, modifier: Modifier, witness: PerfBucketFrameWitness) {
     val bitmap = id?.let { model.thumbs[it] }
     if (id != null) LaunchedEffect(id) { model.ensureThumb(id) }
-    if (bitmap == null) {
+    if (id == null || bitmap == null) {
         Box(modifier.aspectRatio(1f).background(Color(0xFF202020))
             .testTag(if (id == null) "atlas-bucket-skeleton" else "atlas-ratio-media-$id-pending"))
     } else {
         Image(bitmap, null, modifier.aspectRatio(1f)
             .testTag("atlas-ratio-media-$id-photo")
-            // The drawn decoded photo: the same draw-then-completed-frame rule as production.
-            .drawWithContent { drawContent(); witness.noteDraw("photo") },
+            // The drawn decoded photo: ties this media ID directly to the vsync that drew it.
+            .drawWithContent { drawContent(); witness.noteDecodedPhotoDraw(id) },
             contentScale = ContentScale.Crop)
     }
 }
