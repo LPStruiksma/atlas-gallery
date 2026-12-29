@@ -54,12 +54,14 @@ class BoundaryContainmentTest {
         }
     }
 
-    private fun lookup(data: ByteBuffer, lat: Double, lon: Double): String {
-        if (lat !in -90.0..90.0 || lon !in -180.0..180.0) return "unknown"
+    private fun lookup(data: ByteBuffer, lat: Double?, lon: Double?): String {
+        if (lat == null || lon == null || lat !in -90.0..90.0 || lon !in -180.0..180.0) return "unknown"
         val x = lon * 1e6
         val y = lat * 1e6
         val pos = data.getInt(4 + 4 * cell(x, y))
         if (pos == 0) return "unknown"
+        val municipal = data.getInt(0) == 0x504c5332
+        var area: String? = null
         val names = arrayOfNulls<String>(3)
         var country: String? = null
         repeat(data.getInt(pos)) { i ->
@@ -70,7 +72,13 @@ class BoundaryContainmentTest {
                 val bytes = ByteArray(size)
                 data.position(start + 4)
                 data.get(bytes)
-                val (level, code, name) = bytes.decodeToString().split('/', limit = 3)
+                val label = bytes.decodeToString()
+                if (municipal) {
+                    if (area != null && area != label) return "ambiguous"
+                    area = label
+                    return@repeat
+                }
+                val (level, code, name) = label.split('/', limit = 3)
                 val j = level.toInt()
                 if (country != null && country != code) return "ambiguous"
                 if (names[j] != null && names[j] != name) return "ambiguous"
@@ -78,6 +86,7 @@ class BoundaryContainmentTest {
                 names[j] = name
             }
         }
+        if (municipal) return area ?: "unknown"
         if (names[0] == null) return "unknown"
         names[0] = country
         return names.takeWhile { it != null }.joinToString("/")
@@ -92,10 +101,36 @@ class BoundaryContainmentTest {
         return lines
     }
 
-    private fun mapped(file: File): ByteBuffer = file.inputStream().channel.use {
-        it.map(FileChannel.MapMode.READ_ONLY, 0, it.size()).apply {
-            assertEquals(0x504c5331, getInt(0))
+    private fun mapped(file: File, municipal: Boolean = false): ByteBuffer {
+        val start = System.nanoTime()
+        val data = file.inputStream().channel.use {
+            it.map(FileChannel.MapMode.READ_ONLY, 0, it.size())
         }
+        println("host JVM map ns=${System.nanoTime() - start}")
+        assertEquals(if (municipal) 0x504c5332 else 0x504c5331, data.getInt(0))
+        return data
+    }
+
+    @Test
+    fun municipalContainment() {
+        val file = File.createTempFile("municipal", ".bin")
+        try {
+            val cases = python("--municipal", file.path).filter { it.contains('\t') }
+            assertEquals(13, cases.size)
+            val data = mapped(file, municipal = true)
+            val probes = cases.map { row ->
+                val (lat, lon, expected) = row.split('\t')
+                Triple(lat.toDoubleOrNull(), lon.toDoubleOrNull(), expected)
+            }
+            benchmark(data, "synthetic municipal", probes)
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun pythonRegressions() {
+        python()
     }
 
     @Test
@@ -120,14 +155,28 @@ class BoundaryContainmentTest {
         }
         val path = System.getenv("PLACES_INDEX") ?: return
         val scope = System.getenv("PLACES_SCOPE") ?: "NL,BE"
+        println("PLACES_INDEX=$path PLACES_SCOPE=$scope")
+        val municipal = scope == "municipal"
+        val data = mapped(File(path), municipal)
+        val failures = mutableListOf<String>()
         val cases = python("--parity", path, scope).map {
-            val (lat, lon, expected) = it.split('\t')
-            Triple(lat.toDouble(), lon.toDouble(), expected)
+            val (lat, lon, pythonHit, id, expected) = it.split('\t')
+            val actual = lookup(data, lat.toDouble(), lon.toDouble())
+            val parts = actual.split('/', limit = 4)
+            val answer = if (municipal && parts.size == 4) {
+                "${parts[0]}/${parts[1]}/${parts[3]}"
+            } else actual
+            val row = "$id expected=$expected Python=$pythonHit Kotlin=$actual " +
+                "parity=${actual == pythonHit} match=${answer == expected}"
+            println(row)
+            if (actual != pythonHit || (municipal && answer != expected)) failures.add(row)
+            Triple(lat.toDouble(), lon.toDouble(), actual)
         }
-        benchmark(mapped(File(path)), scope, cases)
+        benchmark(data, scope, cases)
+        assertEquals(failures.joinToString("\n"), 0, failures.size)
     }
 
-    private fun benchmark(data: ByteBuffer, scope: String, cases: List<Triple<Double, Double, String>>) {
+    private fun benchmark(data: ByteBuffer, scope: String, cases: List<Triple<Double?, Double?, String>>) {
         for ((lat, lon, expected) in cases) assertEquals(expected, lookup(data, lat, lon))
         val times = LongArray(20_000) { i ->
             val (lat, lon, expected) = cases[i % cases.size]
