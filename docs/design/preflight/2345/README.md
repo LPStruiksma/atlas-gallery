@@ -1,4 +1,4 @@
-# YEARS-VIDEO U1 · Through the years export preflight board (rev 2, 2026-12-29)
+# YEARS-VIDEO U1 · Through the years export preflight board (rev 3, 2026-12-29)
 
 Issue: https://github.com/LPStruiksma/atlas-gallery/issues/2345 · Unit: https://github.com/LPStruiksma/atlas-gallery/issues/2484 · Goal: https://github.com/LPStruiksma/atlas-gallery/issues/95
 
@@ -10,7 +10,7 @@ Issue: https://github.com/LPStruiksma/atlas-gallery/issues/2345 · Unit: https:/
 
 **Fonts and photo.** The SVGs embed the app's bundled `funnel_display.ttf` and `funnel_sans.ttf` (as data URIs) and the portrait as an embedded WebP, so each file is self-contained when opened on its own. `portrait.webp` is the same image as a loose file. Colour tokens are the [Editorial C](../../EDITORIAL.md) tokens; dark ground is `#000000`.
 
-**Person.** One fictional adult, "Anneliese Marguerite Vanderbilt-Oyelaran", drawn as a synthetic vector render (not a photograph, no real person). The same portrait appears on every board; the year strip varies it only by colour grade. Born 1991-05-14 in this example, so the 2019 frame reads "Age 28" and the 2021 frame "Age 30" when age is included.
+**Person.** One fictional adult, "Anneliese Marguerite Vanderbilt-Oyelaran", rendered as a photo-like synthetic portrait (AI-generated fictional adult, no real person). The same portrait appears on every board; the year strip varies it only by colour grade. Born 1991-05-14 in this example, so the 2019 frame reads "Age 28" and the 2021 frame "Age 30" when age is included.
 
 ## Boards
 
@@ -19,7 +19,7 @@ Issue: https://github.com/LPStruiksma/atlas-gallery/issues/2345 · Unit: https:/
 | 1 | Player | [player.svg](player.svg) | Light and dark. Existing Story player with the long name wrapped to two lines and both header actions: new Save as video and existing Open photo, each a 48 dp target. |
 | 2 | Choice | [choice.svg](choice.svg) | Light and dark. Sheet with "Save as video", "11 photos, 55 s", film still, initially off "Include age" switch (with the off/on preview pair beside it), "Save to Pictures" and "Cancel". |
 | 3 | Saving | [saving.svg](saving.svg) | Light and dark. Determinate progress ("Photo 7 of 11", 64%, bar), frame being written (48 px age when opted in) and "Stop". |
-| 4 | Saved | [saved.svg](saved.svg) | Light and dark. "Video saved to Pictures", saved film still, "11 photos, 55 s", result-only omission notice ("Saved without 2 photos that can't be opened"), "Share" and "Done". |
+| 4 | Saved | [saved.svg](saved.svg) | Light and dark. "Video saved to Pictures", saved film still, "9 photos, 45 s" (9 retained of 11), result-only omission notice ("Saved without 2 photos that can't be opened"), "Share" and "Done". |
 | 5 | Low space | [low-space.svg](low-space.svg) | Light and dark. Exact `notEnoughSpaceMessage` text: "Not saved: 120 MB free, 310 MB needed." |
 | A | Choice, 200% text | [choice-large.svg](choice-large.svg) | Light. Headline 64/72 sp, "11 photos, 55 s", "Include age" off, pinned "Save to Pictures" / "Cancel" footer, scrollable body. |
 | B | Choice, landscape | [choice-landscape.svg](choice-landscape.svg) | Dark. 2340 × 1080 px, 560 dp centred panel, "Include age" off, "Save to Pictures" beside "Cancel". |
