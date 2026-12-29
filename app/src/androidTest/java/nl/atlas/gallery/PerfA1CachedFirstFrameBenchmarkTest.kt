@@ -62,7 +62,7 @@ class PerfA1CachedFirstFrameBenchmarkTest {
     private val picturesZoomKey = "photos.zoom.v1"
     private val fixtureCount: Int
         get() = (InstrumentationRegistry.getArguments().getString("atlasPerfA1FixtureCount") ?: "6")
-            .toInt().also { require(it in setOf(6, 150_000)) { "Unknown PERF-A1A fixture count: $it" } }
+            .toInt().also { require(it in setOf(6, 150_000, PERF_BUCKET_FIXTURE_ROWS)) { "Unknown PERF-A1A fixture count: $it" } }
 
     private fun phase(expected: String) {
         assumeTrue(
@@ -186,8 +186,7 @@ class PerfA1CachedFirstFrameBenchmarkTest {
     }
 
     /** Nine photos per day across decades for the scale arm, rather than one giant day. */
-    private fun scaleTakenMillis(index: Int): Long? =
-        if (fixtureCount > 6) 1_700_000_000_000L - ((index - 1) / 9) * 86_400_000L else null
+    private fun scaleTakenMillis(index: Int): Long? = perfA1ScaleTakenMillis(index, fixtureCount)
 
     private fun assertFixtureAndCache() {
         val fixtures = rows()
@@ -239,7 +238,7 @@ class PerfA1CachedFirstFrameBenchmarkTest {
             assertTrue(marker.createNewFile())
             insertFixture()
         }
-        if (fixtureCount == 150_000) {
+        if (fixtureCount >= 150_000) {
             File(target.noBackupFilesDir, "atlas-pictures-startup-matrix").writeText("enabled")
         }
         val all = rows()
@@ -329,6 +328,23 @@ class PerfA1CachedFirstFrameBenchmarkTest {
             return try { bitmap.width to bitmap.height } finally { bitmap.recycle() }
         }
     }
+}
+
+/** PERF-BUCKET (#591): the 250k fixture, opt-in; the 150k journey keeps its nine-photos-a-day dates. */
+internal const val PERF_BUCKET_FIXTURE_ROWS = 250_000
+internal const val PERF_BUCKET_NEWEST_MILLIS = 1_700_000_000_000L
+internal const val PERF_BUCKET_SPAN_DAYS = 4_380
+
+/**
+ * Insert-time DATE_TAKEN of fixture row [index] (1-based); null for the six-row arm.
+ * 150k: nine photos a day back from the newest. 250k: spread evenly over 4,380 days
+ * (12 years, so ten years back is inside the data and the month buckets are populated).
+ */
+internal fun perfA1ScaleTakenMillis(index: Int, fixtureCount: Int): Long? = when {
+    fixtureCount == PERF_BUCKET_FIXTURE_ROWS -> PERF_BUCKET_NEWEST_MILLIS -
+        ((index - 1).toLong() * PERF_BUCKET_SPAN_DAYS / PERF_BUCKET_FIXTURE_ROWS) * 86_400_000L
+    fixtureCount > 6 -> PERF_BUCKET_NEWEST_MILLIS - ((index - 1) / 9) * 86_400_000L
+    else -> null
 }
 
 /** Host-only: choose a Pictures stop via accessibility or real touchscreen input. */
