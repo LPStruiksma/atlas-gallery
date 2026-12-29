@@ -84,15 +84,17 @@ class MediaRecord(
      */
     internal fun uriHashCodeWithoutAllocation(): Int {
         if (!uriIsPrefix) return uriPart.hashCode()
-        if (id < 0L) return uri.hashCode()
-        var hash = uriPart.hashCode()
-        var divisor = 1L
-        while (id / divisor >= 10L) divisor *= 10L
-        while (divisor > 0L) {
-            hash = 31 * hash + ('0'.code + (id / divisor % 10L).toInt())
-            divisor /= 10L
-        }
-        return hash
+        // A shared prefix always has a nonnegative id. Fold from the units digit so
+        // building an index needs only one pass and division by a constant.
+        var remaining = id
+        var power = 1
+        var suffix = 0
+        do {
+            suffix += ('0'.code + (remaining % 10).toInt()) * power
+            power *= 31
+            remaining /= 10
+        } while (remaining != 0L)
+        return uriPart.hashCode() * power + suffix
     }
 
     /** [uri] starts with [start], without building it when the shared prefix decides. */
@@ -103,7 +105,9 @@ class MediaRecord(
     /** Same URI as [other], without building either string when both are prefix + id. */
     fun hasSameUri(other: MediaRecord): Boolean =
         if (uriIsPrefix && other.uriIsPrefix) id == other.id && uriPart == other.uriPart
-        else uri == other.uri
+        else if (!uriIsPrefix && !other.uriIsPrefix) uriPart == other.uriPart
+        else if (uriIsPrefix) hasUri(MediaAddress(other.uriPart))
+        else other.hasUri(MediaAddress(uriPart))
 
     /** [uri] is [address], without building it. */
     internal fun hasUri(address: MediaAddress): Boolean =

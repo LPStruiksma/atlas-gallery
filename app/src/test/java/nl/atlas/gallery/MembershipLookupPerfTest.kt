@@ -1,5 +1,8 @@
 package nl.atlas.gallery
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import nl.atlas.gallery.perf.threadAllocatedBytes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -26,47 +29,107 @@ class MembershipLookupPerfTest {
             row(12), row(12, video = true), // the same address twice, once as a video
             // Addresses a record keeps whole, because they do not end in its own number.
             row(7, images + "007"), row(7, images + "8"), row(-3, images + "-3"), row(5, "content://other/item"),
-            row(6, "6"), row(9, images), row(4, images + "4?x=4"), row(3, "")
+            row(6, "6"), row(9, images), row(4, images + "4?x=4"), row(3, ""),
+            row(99, images + 1), row(8, "content://Aa/8"), row(8, "content://BB/8", video = true),
+            row(1, "AaAa"), row(2, "BBBB")
         )
         val asked = rows.map { it.uri } + listOf(images + "2", images + "012", images + "+12", images + "12/", images + "1 ",
             videos + "1", "12", "/12", "x$images" + "12", images.dropLast(1) + "12", images + "9223372036854775808",
-            images + "99999999999999999999", "content://media/usb/images/media/12", "nothing", images + "১২")
-        for (list in listOf(rows, rows.reversed(), emptyList())) for (uri in asked) {
-            assertSame(uri, list.firstOrNull { it.uri == uri }, list.firstWithUri(uri))
-            assertSame(uri, list.firstOrNull { it.uri == uri && !it.isVideo }, list.firstWithUri(uri) { !it.isVideo })
-            assertEquals(uri, list.any { it.uri == uri }, list.holdsUri(uri))
-            assertEquals(uri, list.any { it.uri == uri && it.volumeName == "sd_card" },
-                list.holdsUri(uri) { it.volumeName == "sd_card" })
-            assertEquals(uri, list.indexOfFirst { it.uri == uri }, list.indexOfUri(uri))
+            images + "99999999999999999999", "content://media/usb/images/media/12", "nothing", "AaBB", images + "১২")
+        for (list in listOf(rows, rows.reversed(), emptyList())) {
+            val index = MediaMembershipIndex(list)
+            for (uri in asked) {
+                assertSame(uri, list.firstWithUri(uri), index.firstWithUri(uri))
+                assertSame(uri, list.firstWithUri(uri) { !it.isVideo }, index.firstWithUri(uri, stillOnly = true))
+                assertEquals(uri, list.holdsUri(uri), index.holdsUri(uri))
+                assertSame(uri, list.firstOrNull { it.uri == uri }, list.firstWithUri(uri))
+                assertSame(uri, list.firstOrNull { it.uri == uri && !it.isVideo }, list.firstWithUri(uri) { !it.isVideo })
+                assertEquals(uri, list.any { it.uri == uri }, list.holdsUri(uri))
+                assertEquals(uri, list.any { it.uri == uri && it.volumeName == "sd_card" },
+                    list.holdsUri(uri) { it.volumeName == "sd_card" })
+                assertEquals(uri, list.indexOfFirst { it.uri == uri }, list.indexOfUri(uri))
+            }
         }
+    }
+
+    @Test fun hashesMatchWholeAddressesAtEveryDecimalLength() {
+        var n = 1L
+        repeat(19) {
+            for (id in listOf(n - 1, n, n + 1, Long.MAX_VALUE / n)) {
+                val record = row(id)
+                assertEquals(record.uri.hashCode(), record.uriHashCodeWithoutAllocation())
+            }
+            if (it < 18) n *= 10
+        }
+    }
+
+    @Test fun firstUseAndRefreshReadRowsOnlyOnWorkerAndRejectLateResults() = runBlocking {
+        val caller = Thread.currentThread()
+        val rows = listOf(row(1), row(2))
+        class Source : AbstractList<MediaRecord>() {
+            var reads = 0
+            override val size get() = rows.size
+            override fun get(index: Int): MediaRecord {
+                check(Thread.currentThread() !== caller)
+                reads++
+                return rows[index]
+            }
+        }
+        val original = Source()
+        val replacement = Source()
+        assertEquals(1, membershipSources(original, original).size)
+        assertEquals(2, membershipSources(replacement, original).size)
+        assertSame(replacement, membershipSources(replacement, null).single())
+        val release = CompletableDeferred<Unit>()
+        val late = async { buildMediaMembership(original).also { release.await() } }
+        val fresh = buildMediaMembership(replacement)
+        release.complete(Unit)
+        val old = late.await()
+        assertSame(null, old.currentOrNull(replacement))
+        assertSame(null, fresh.currentOrNull(original))
+        assertSame(fresh, fresh.currentOrNull(replacement))
+        repeat(10_000) {
+            assertSame(rows.last(), fresh.firstWithUri(images + 2, stillOnly = true))
+            assertTrue(!fresh.holdsUri(videos + 2))
+        }
+        assertEquals(2, original.reads)
+        assertEquals(2, replacement.reads)
     }
 
     @Test fun aLibraryOf250kIsReadWithoutAStringPerPhoto() {
         val library = (1L..250_000L).map { row(it) }
-        fun measure(find: () -> Boolean, expected: Boolean): Pair<Long, Long> {
-            val a0 = threadAllocatedBytes()
-            val t = System.nanoTime()
-            val found = find()
-            val ns = System.nanoTime() - t
-            val a1 = threadAllocatedBytes()
-            assertEquals(expected, found)
-            return ns to (if (a0 != null && a1 != null) a1 - a0 else -1L)
+        fun report(label: String, batch: Int = 1, operation: () -> Unit): Long {
+            fun sample(): Pair<Long, Long> {
+                val a0 = threadAllocatedBytes()
+                val t = System.nanoTime()
+                repeat(batch) { operation() }
+                val ns = System.nanoTime() - t
+                val a1 = threadAllocatedBytes()
+                return ns / batch to (if (a0 != null && a1 != null) (a1 - a0) / batch else -1L)
+            }
+            repeat(5) { sample() }
+            val runs = List(RUNS) { sample() }
+            val ns = runs.map { it.first }.sorted()[RUNS / 2]
+            val bytes = runs.map { it.second }.sorted()[RUNS / 2]
+            println("PERF-MAIN-1 $label JVM n=$RUNS p50=$ns ns alloc=$bytes B")
+            return bytes
         }
-        val lines = ArrayList<String>()
-        for ((name, uri, there) in listOf(Triple("last photo", images + 250_000, true), Triple("absent", videos + 5, false))) {
-            val old = { library.any { it.uri == uri } }
-            val new = { library.holdsUri(uri) }
-            repeat(5) { measure(old, there); measure(new, there) }
-            val before = (1..RUNS).map { measure(old, there) }
-            val after = (1..RUNS).map { measure(new, there) }
-            fun ms(runs: List<Pair<Long, Long>>) = runs.map { it.first }.sorted()[RUNS / 2] / 1e6
-            fun bytes(runs: List<Pair<Long, Long>>) = runs.map { it.second }.sorted()[RUNS / 2]
-            lines += "%s: before p50=%.2f ms alloc=%d B; after p50=%.2f ms alloc=%d B".format(
-                name, ms(before), bytes(before), ms(after), bytes(after))
-            // One small object for the address asked for, whatever the size of the library.
-            assertTrue("$name allocated ${bytes(after)} B", bytes(after) < 10_000)
+        for (size in listOf(1_000, 25_000, library.size)) {
+            val rows = library.subList(0, size)
+            var built: MediaMembershipIndex? = null
+            report("$size build") { built = MediaMembershipIndex(rows) }
+            val index = checkNotNull(built)
+            println("PERF-MAIN-1 $size retained table: ${index.slotCount} record references")
+            for ((name, uri, there) in listOf(Triple("last", images + size, true), Triple("absent", videos + 5, false))) {
+                if (size == library.size) report("$size $name original") {
+                    assertEquals(there, rows.any { it.uri == uri })
+                }
+                val scan = report("$size $name scan") { assertEquals(there, rows.holdsUri(uri)) }
+                val lookup = report("$size $name indexed", 10_000) { assertEquals(there, index.holdsUri(uri)) }
+                assertTrue("$name scan allocated $scan B", scan < 10_000)
+                assertTrue("$name lookup allocated $lookup B", lookup < 1_000)
+            }
         }
-        println("PERF-MAIN-1 one address in 250k photos (JVM, n=$RUNS): " + lines.joinToString("; "))
     }
 
     private companion object { const val RUNS = 9 }
