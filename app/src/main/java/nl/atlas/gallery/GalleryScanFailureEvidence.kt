@@ -93,8 +93,13 @@ internal fun galleryScanFailureEvidence(
     )
 }
 
-/** A successful publication marker makes fail-then-recover observable. */
-internal fun galleryScanPublicationLogLine(ticket: Long, elapsedMilliseconds: Long): String {
+/**
+ * A successful scan's marker makes fail-then-recover observable: `published`, or
+ * `unchanged` when the scan found the library that is already on screen (#2280).
+ */
+internal fun galleryScanPublicationLogLine(
+    ticket: Long, elapsedMilliseconds: Long, changed: Boolean = true
+): String {
     require(ticket > 0L)
-    return "event=published ticket=$ticket elapsed_s=${galleryScanElapsedSeconds(elapsedMilliseconds)}"
+    return "event=${if (changed) "published" else "unchanged"} ticket=$ticket elapsed_s=${galleryScanElapsedSeconds(elapsedMilliseconds)}"
 }

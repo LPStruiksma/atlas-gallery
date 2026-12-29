@@ -62,10 +62,12 @@ class SelectedContentTest {
     @Test fun readableAppContentDoesNotNeedTemporaryGrantFlag() = fixture { provider, content ->
         val submission = content.submit(listOf("one", "two"))
         assertEquals(2, provider.opens)
-        val transfers = content.transfer(submission)
-        assertEquals(listOf("one", "two"), transfers.map { it.reference })
+        content.verify(submission)
+        assertEquals(listOf("one", "two"), submission.entries.map { it.reference })
         assertEquals(4, provider.opens)
-        assertArrayEquals(byteArrayOf(1, 2, 3), transfers.first().bytes)
+        val sent = mutableListOf<Byte>()
+        content.transfer(submission.entries.first(), 2, emptyList()) { _, bytes -> sent.addAll(bytes.toList()) }
+        assertArrayEquals(byteArrayOf(1, 2, 3), sent.toByteArray())
     }
 
     @Test fun oneRevokedItemRefusesWholeSelectionAtSubmitAndTransfer() = fixture { provider, content ->
@@ -75,7 +77,7 @@ class SelectedContentTest {
         provider.denied.clear()
         val submission = content.submit(listOf("one", "two"))
         provider.denied.add("two")
-        val next = fails { content.transfer(submission) }
+        val next = fails { content.verify(submission) }
         assertTrue(next.diagnostic.toString().contains("Fixture access revoked"))
         assertFalse(next.toString().contains("content://"))
     }
@@ -83,5 +85,32 @@ class SelectedContentTest {
     @Test fun unknownSelectionDoesNotOpenSubstitute() = fixture { provider, content ->
         fails { content.submit(listOf("missing")) }
         assertEquals(0, provider.opens)
+    }
+
+    @Test fun transferRejectsSubstitutionMimeLengthAndChangedPiecesOnAnotherGrid() {
+        val bytes = ByteArray(160000) { it.toByte() }
+        var ref = "one"
+        var mime = "image/png"
+        var current = bytes
+        val content = SelectedContent { SelectedStream(ref, mime, current.inputStream()) }
+        val binding = content.submit(listOf(ref))
+        ref = "other"
+        fails { content.verify(binding) }
+        ref = "one"
+        mime = "image/jpeg"
+        fails { content.verify(binding) }
+        mime = "image/png"
+        current = bytes.copyOf(70000)
+        fails { content.verify(binding) }
+        current = bytes.copyOf()
+        val sent = mutableListOf<Long>()
+        fails {
+            content.transfer(binding.entries.single(), 30000, listOf(0L..29999L)) { offset, chunk ->
+                assertArrayEquals(bytes.copyOfRange(offset.toInt(), offset.toInt() + chunk.size), chunk)
+                sent.add(offset)
+                current[70000]++
+            }
+        }
+        assertEquals(listOf(30000L), sent)
     }
 }

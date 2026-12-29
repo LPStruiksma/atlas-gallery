@@ -1,5 +1,9 @@
 # ATLAS Declutter Studio — first native implementation
 
+Where `docs/design/TIDY1_PREFLIGHT_REV2.md` differs on the Delete step (an ATLAS
+confirmation, a halt on changed rows, a choice of group above 200), this page wins
+([TIDY-1D, #945](https://github.com/LPStruiksma/atlas-gallery/issues/945)).
+
 ## Goal
 
 Review the biggest space consumers inside **one exact physical folder**
@@ -26,7 +30,10 @@ without sacrificing the gallery's read-only browsing model.
    rows on a background thread to check ID, name, physical folder, size,
    nonzero DATE_MODIFIED and not-already-trashed status. A changed grant,
    stale deck, missing/changed row, duplicate or Android 10 cannot launch
-   consent. Nothing is deleted during this check.
+   consent. Nothing is deleted during this check. After a changed or missing
+   row the choices stay and the page reads *Selected files changed or became
+   inaccessible. Start this review again; nothing was trashed.*, whichever
+   page the review came from.
 6. Android owns the only Trash confirmation (MediaStore.createTrashRequest).
    The counted action is locked from verification through the matching
    terminal result, bound to the original deck identity and grant at submission.
@@ -45,7 +52,8 @@ without sacrificing the gallery's read-only browsing model.
 - An OS trash request uses 1..200 staged distinct URIs in this MVP. Larger queues remain reviewable in deliberate successive rounds. This is
   a conservative prompt/batch cap, **not** a claim about the Android API.
 - Android 10 cannot use `createTrashRequest`; review/keep still work, but
-  final trash is disabled with clear feedback.
+  the counted Delete is disabled and the line above it reads *Moving to Trash
+  needs Android 11 or newer. Keep and Skip still work.*
 - Reviewer state is **in-memory only**. An Android process restart or
   a confirmed user-directed exit discards pending choices, not photo originals. Forced permission/source invalidation also ends the session.
 - The OS may refuse some images due to scoped/partial permissions, or
@@ -125,3 +133,37 @@ signing-safe APK upgrade and backup**.
   transient, and the counted Delete with Android-owned consent is unchanged.
 
 Compare mode and recent-album filing remain outside #942.
+
+## Compare similar photos and file to folders (TIDY-1C, #944)
+
+- **Compare similar** appears under the deck's Undo / Review staged row when
+  the review comes from a Photo DNA group and at least two cards remain. It
+  shows the current card and the next one side by side (Add next photo, up to
+  four, two columns) or one at a time (**Flip**, Next · n of m). One zoom is
+  shared by every pane: pinch, pan and double tap move all of them together,
+  Flip keeps it, and **Reset zoom** returns to the whole photos.
+- A tap selects a photo (TalkBack: one Select action per pane). Nothing is
+  selected until the user taps, even when a suggestion is shown.
+- **Keep selected** keeps exactly the selected photos and sets the others
+  aside for the user's review (the same reversible stage as a left swipe; the
+  counted Delete and Android's own prompt are still required). **Keep both** /
+  **Keep all n** keeps every compared photo. Both are applied through the
+  deck's normal decisions in deck order, so the source never reshuffles,
+  progress counts them and Undo walks back one card at a time. **Back to one
+  by one** (or Back) decides nothing.
+- **Best-shot suggestion:** shown only from a verified, calibrated quality
+  score. ATLAS ships none yet (the conservative keeper's thresholds are
+  provisional), so the screen says *No suggestion (quality score not calibrated) · tap the photos you want to
+  keep*, with the reason in brackets ("quality score not calibrated"). A calibrated advisor's abstention keeps its exact reason.
+- **File to folder** opens a panel under the card: up to four folders (the
+  ones most recently filed to, by any Copy or Move, then the folders with the
+  newest photos; never the card's own folder), **Move**, **Copy** and **More
+  folders** (the existing folder chooser, which can also make a new folder).
+  Picking a folder files nothing; Move or Copy does, using the existing folder
+  operations. Move asks Android's own write permission. Filing never keeps or
+  sets aside the card.
+- These are physical folders, so Move and Copy are file actions; adding to an
+  Atlas album (which never copies or moves a file) stays a separate action.
+- After a Move the deck stays frozen, and the counted Delete's MediaStore
+  check looks for that card in its new folder and name; id, size and
+  modification time are still compared exactly.

@@ -16,9 +16,20 @@ import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import nl.atlas.gallery.EditorReturnState
+import nl.atlas.gallery.GalleryProviderSnapshotChanged
+import nl.atlas.gallery.GalleryRepository
 import nl.atlas.gallery.featureaiedit.save.AiEditImageFormat
+import nl.atlas.gallery.featurecollections.AndroidCollectionsEnvironment
+import nl.atlas.gallery.featurecollections.CollectionsCatalogue
+import nl.atlas.gallery.featurecollections.CollectionsRuntime
+import nl.atlas.gallery.featurecollections.MediaCatalogueScope
+import nl.atlas.gallery.featurecollections.mountedMediaVolumes
 import nl.atlas.gallery.featureeditor.engine.AdjustParam
 import nl.atlas.gallery.featureeditor.engine.EditOperation
 import nl.atlas.gallery.featureeditor.engine.EditRecipe
@@ -111,7 +122,71 @@ class EditorSaverAndroidTest {
         created += uri
         resolver.openOutputStream(uri, "w")!!.use { it.write(bytes) }
         resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+        // The provider can finish scanning a newly published synthetic JPEG after update returns.
+        // Observe fixture readiness before the first editor open; never retry the editor itself.
+        awaitPublishedFixture(uri, bytes)
         return uri
+    }
+
+    private data class FixtureSnapshot(
+        val identity: String,
+        val rowVersion: String,
+        val size: Long,
+        val readableSize: Int,
+        val sha: String,
+    )
+
+    private fun fixtureSnapshot(uri: Uri): FixtureSnapshot {
+        val fields = mutableListOf(MediaStore.Images.Media.DATE_MODIFIED, MediaStore.Images.Media.SIZE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) fields += MediaStore.Images.Media.GENERATION_MODIFIED
+        val version = resolver.query(MediaStore.setIncludePending(uri), fields.toTypedArray(), null, null, null)?.use { c ->
+            check(c.moveToFirst()) { "Fixture MediaStore version unavailable: $uri" }
+            fields.indices.joinToString(":") { c.getString(it).orEmpty() }
+        } ?: error("Fixture MediaStore version unavailable: $uri")
+        val mediaBytes = bytes(uri)
+        return FixtureSnapshot(
+            identity = saver().mediaIdentity(uri),
+            rowVersion = version,
+            size = version.split(':')[1].toLongOrNull() ?: -1L,
+            readableSize = mediaBytes.size,
+            sha = EditorSaveStore.sha256(mediaBytes),
+        )
+    }
+
+    private fun awaitPublishedFixture(uri: Uri, expected: ByteArray) {
+        val start = android.os.SystemClock.elapsedRealtime()
+        val timeoutMs = 5_000L
+        var previous: FixtureSnapshot? = null
+        val observations = ArrayList<String>()
+        val expectedSha = EditorSaveStore.sha256(expected)
+        var hadProbeFailure = false
+        while (true) {
+            val snapshot = runCatching { fixtureSnapshot(uri) }
+            val value = snapshot.getOrNull()
+            val error = snapshot.exceptionOrNull()
+            if (error != null) hadProbeFailure = true
+            observations += "elapsed_ms=${android.os.SystemClock.elapsedRealtime() - start} " +
+                (value?.toString() ?: "error=${error?.stackTraceToString()}")
+            if (value != null && previous == value && value.size == expected.size.toLong() &&
+                value.readableSize == expected.size && value.sha == expectedSha
+            ) {
+                if (hadProbeFailure) {
+                    // A recovered provider exception still belongs in the durable test record.
+                    android.util.Log.w("ATLAS_FIXTURE_READY",
+                        "Recovered MediaStore fixture probe failure: uri=$uri expected_size=${expected.size} " +
+                            "expected_sha=$expectedSha observations=\\n" + observations.joinToString("\\n"))
+                }
+                return
+            }
+            previous = value
+            if (android.os.SystemClock.elapsedRealtime() - start >= timeoutMs) {
+                fail("Synthetic MediaStore fixture failed readiness: uri=$uri expected_size=${expected.size} " +
+                    "expected_sha=$expectedSha observations=\\n" +
+                    observations.joinToString("\\n"))
+            }
+            // Yield to the provider while repeatedly checking a real readiness condition.
+            Thread.yield()
+        }
     }
 
     private fun bytes(uri: Uri) = resolver.openInputStream(uri)!!.use { it.readBytes() }
@@ -190,6 +265,62 @@ class EditorSaverAndroidTest {
         assertNull("Revert clears the stored recipe", saver().reopen(uri))
         assertFalse(saver().canRevert(uri))
         assertEquals(RevertResult.NothingToRevert, saver().revert(uri))
+    }
+
+    /** #1584: albums check bytes, so the editor's own Save and Revert must not drop the photo from them. */
+    @Test fun anAlbumKeepsAPhotoSavedInPlaceAndReverted() = runBlocking {
+        for (permission in listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)) {
+            if (context.checkSelfPermission(permission) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                instrumentation.uiAutomation.grantRuntimePermission(context.packageName, permission)
+        }
+        val src = card(64, 48)
+        val uri = insert("album-" + UUID.randomUUID() + ".jpg", "image/jpeg", jpegBytes(src))
+        val name = column(uri, MediaStore.Images.Media.DISPLAY_NAME)
+        val ledgerName = "atlas_collections_edit_${UUID.randomUUID()}.db"
+        val environment = AndroidCollectionsEnvironment(context, ledgerName)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val runtime = CollectionsRuntime(environment, scope, pauseMillis = 0)
+        val repository = GalleryRepository(context)
+        suspend fun scan() = run {
+            // The provider may still be settling after a write; it then refuses the scan with its reason.
+            repeat(8) { attempt ->
+                try { return@run repository.load() } catch (changed: GalleryProviderSnapshotChanged) {
+                    android.util.Log.i("ATLAS_COLLECTIONS", "scan refused attempt=${attempt + 1}: $changed", changed)
+                }
+            }
+            repository.load()
+        }
+        try {
+            val start = scan()
+            val album = runtime.edit { ledger ->
+                ledger.createList("Edited", 1).also { ledger.add(it.id, listOf(start.single { row -> row.name == name }), 2) }
+            }!!
+            suspend fun shownAfterScan(step: String) {
+                val records = scan()
+                runtime.refresh(CollectionsCatalogue(records, 1, records,
+                    MediaCatalogueScope(mountedMediaVolumes(context), fullAccess = true)))
+                runtime.awaitBackground()
+                assertEquals("$step ${runtime.diagnostics()}", listOf(name),
+                    runtime.snapshot.value!!.views.getValue(album.id).records.map { it.name })
+            }
+            shownAfterScan("start")
+            fun stored() = environment.openLedger().use { it.refs().single().ref.fingerprint }
+            val first = stored()
+            assertNotNull(first)
+
+            val albumSaver = EditorSaver(context, store, ownWrites = runtime)
+            val recipe = rotate(64, 48)
+            albumSaver.save(albumSaver.openSource(uri), render(src, recipe), recipe, SaveMode.IN_PLACE) as EditorSaveResult.Saved
+            shownAfterScan("saved")
+            assertNotEquals("the written bytes are the proof now", first, stored())
+            assertEquals(RevertResult.Reverted, albumSaver.revert(uri))
+            shownAfterScan("reverted")
+            assertEquals(first, stored())
+        } finally {
+            runtime.close()
+            scope.cancel()
+            context.deleteDatabase(ledgerName)
+        }
     }
 
     @Test fun saveAsCopyWritesANewItemNextToTheSourceAndLeavesItUntouched() = runBlocking {

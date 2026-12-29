@@ -72,20 +72,17 @@ fun buildNativePeopleCollectionProjection(
 ): NativePeopleCollectionProjection? {
     require(partialEvery >= 1)
     require(galleryGrant.isNotBlank())
-    val records = HashMap<String, MediaRecord>()
-    val excluded = HashSet<String>()
     val newestFirst = compareByDescending<MediaRecord> { it.takenAtMillis }
         .thenByDescending { it.id }.thenBy { it.uri }
-    source.forEachIndexed { index, photo ->
-        if ((index and 511) == 0) cancellationCheckpoint()
-        if (photo.isVideo || AlbumBucketKey(photo.volumeName, photo.relativePath) in hiddenAlbums) {
-            excluded.add(photo.uri)
-            records.remove(photo.uri)
-        } else if (photo.uri !in excluded) {
-            val previous = records[photo.uri]
-            if (previous == null || newestFirst.compare(photo, previous) < 0)
-                records[photo.uri] = photo
+    val library = RecordsByUri(source, cancellationCheckpoint)
+    /** The newest record of [uri]; none when any of its records is a video or in a hidden album. */
+    fun shown(uri: String): MediaRecord? {
+        var newest: MediaRecord? = null
+        for (photo in library[uri]) {
+            if (photo.isVideo || AlbumBucketKey(photo.volumeName, photo.relativePath) in hiddenAlbums) return null
+            if (newest == null || newestFirst.compare(photo, newest) < 0) newest = photo
         }
+        return newest
     }
     val rows = ArrayList<NativePersonCollectionRow>(roster.people.size)
     // Largest people first: they lead the People list and hold most photos.
@@ -99,7 +96,7 @@ fun buildNativePeopleCollectionProjection(
         var latest: Long? = null
         uris.forEachIndexed { index, uri ->
             if ((index and 511) == 0) cancellationCheckpoint()
-            val photo = records[uri] ?: return@forEachIndexed
+            val photo = shown(uri) ?: return@forEachIndexed
             count++
             if (photo.takenAtMillis > 0L)
                 latest = maxOf(latest ?: 0L, photo.takenAtMillis)
@@ -121,6 +118,31 @@ fun buildNativePeopleCollectionProjection(
     val rank = roster.people.keys.withIndex().associate { (i, k) -> k to i }
     val ordered = if (onPartial == null) rows else rows.sortedBy { rank.getValue(it.person) }
     return NativePeopleCollectionProjection(source, roster, galleryGrant, hiddenAlbums.toSet(), ordered)
+}
+
+/**
+ * Finds the records of a URI. A map with every URI as its key took 35 MB for 272,000 photos, again for each
+ * answer in People (#2349); this is one number per photo: the URI's hash, then the place in [source].
+ */
+private class RecordsByUri(private val source: List<MediaRecord>, checkpoint: () -> Unit) {
+    private val places = LongArray(source.size).also { places ->
+        source.forEachIndexed { at, photo ->
+            if ((at and 511) == 0) checkpoint()
+            places[at] = photo.uriHashCodeWithoutAllocation().toLong() shl 32 or at.toLong()
+        }
+        places.sort()
+    }
+
+    operator fun get(uri: String): List<MediaRecord> {
+        val hash = uri.hashCode()
+        var at = places.binarySearch(hash.toLong() shl 32).let { if (it < 0) -it - 1 else it }
+        var found: List<MediaRecord> = emptyList()
+        while (at < places.size && (places[at] shr 32).toInt() == hash) {
+            val photo = source[places[at++].toInt()]
+            if (photo.uri == uri) found = found + photo
+        }
+        return found
+    }
 }
 
 /**

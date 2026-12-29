@@ -2,7 +2,8 @@ package nl.atlas.gallery.featuresharedalbums.adapter
 
 import nl.atlas.gallery.featuresharedalbums.*
 
-internal class ProviderResponse(val status: Int, val headers: List<Pair<String, String>>, val bytes: ByteArray) {
+internal class ProviderResponse(val status: Int, val headers: List<Pair<String, String>>, val bytes: ByteArray,
+                                val media: java.io.InputStream? = null) {
     override fun toString() = "ProviderResponse(status=$status)"
 }
 
@@ -15,7 +16,12 @@ internal class InviteBearer internal constructor(internal val value: String) {
 
 internal data class AlbumRow(val album: AlbumId, val title: String?, val revision: String, val role: Role)
 internal data class AlbumListing(val principal: Principal, val albums: List<AlbumRow>)
-internal class MediaBytes(val mime: String, val bytes: ByteArray)
+internal data class MediaRead(val status: Int, val mime: String?, val length: Long, val total: Long,
+                              val diagnostic: Diagnostic? = null)
+internal enum class UploadState { OPEN, CLOSED, COMMITTED }
+internal data class UploadIdentity(val id: String, val grid: Int, val expiry: Long)
+internal class Reservation(val identity: UploadIdentity, val state: UploadState, val verified: Boolean,
+                           val received: List<List<LongRange>>)
 internal data class PendingInvite(val reference: String, val state: InviteState, val expiry: Long)
 internal class WireOutcome(val album: AlbumId, val revision: String?, val items: List<String>,
                            val reference: String?, val state: InviteState?, val expiry: Long?,
@@ -130,13 +136,88 @@ internal object ProviderWire {
             items, complete, total, row.field("title").nullable { it.str() })
     }
 
-    fun media(response: ProviderResponse, expected: Principal): MediaBytes {
-        if (response.status != 200 || response.headerPrincipal(true) != expected)
-            invalid("Media response identity or status mismatch")
-        val mime = response.header("Content-Type") ?: invalid("Missing media type")
-        if (mime !in setOf("image/png", "image/jpeg", "video/mp4") || response.bytes.isEmpty())
-            invalid("Invalid media type or empty media body")
-        return MediaBytes(mime, response.bytes.copyOf())
+    fun reservation(response: ProviderResponse, command: Command, binding: SelectedContent.Binding,
+                    previous: UploadIdentity?): Reservation {
+        val upload = authenticated(response, command.principal).first.field("upload").obj()
+        val identity = UploadIdentity(upload.field("id").ref(), upload.field("chunkSize").int(),
+            upload.field("expiry").long())
+        if (!identity.id.matches(Regex("[0-9a-f]{32}")) || identity.grid <= 0 || identity.expiry <= 0 ||
+            (previous != null && previous != identity)) invalid("Invalid or changed upload identity, grid or expiry")
+        if (upload.field("album").album() != command.album || upload.field("operation").ref() != command.operation ||
+            upload.field("expectedRevision").ref() != command.expectedRevision) invalid("Reservation command mismatch")
+        val state = upload.field("state").enum<UploadState>()
+        val verified = upload.field("verified").bool()
+        if ((state == UploadState.OPEN && verified) || (state == UploadState.COMMITTED && !verified))
+            invalid("Inconsistent upload verification state")
+        val items = upload.field("items").arr()
+        if (items.size != binding.entries.size || binding.entries.map { it.reference } != command.payload.selected)
+            invalid("Reservation selection mismatch")
+        val ranges = items.mapIndexed { index, value ->
+            val item = value.obj()
+            val entry = binding.entries[index]
+            if (item.field("index").int() != index || item.field("ref").ref() != entry.reference ||
+                item.field("length").long() != entry.length || item.field("sha256").str() != entry.digest ||
+                item.field("mime").str() != entry.mime) invalid("Manifest mismatch at item $index")
+            var end = 0L
+            val received = item.field("received").arr().map { pair ->
+                val bounds = pair.arr()
+                if (bounds.size != 2) invalid("Expected range pair at item $index")
+                val start = bounds[0].long()
+                val limit = bounds[1].long()
+                if (start < end || limit <= start || limit > entry.length || start % identity.grid != 0L ||
+                    (limit != entry.length && limit % identity.grid != 0L))
+                    invalid("Invalid received range at item $index offset $start")
+                if (state != UploadState.OPEN && start != end) invalid("Gap at item $index offset $end")
+                end = limit
+                start until limit
+            }
+            if (state != UploadState.OPEN && end != entry.length) invalid("Incomplete item $index at $end")
+            received
+        }
+        return Reservation(identity, state, verified, ranges)
+    }
+
+    fun acknowledge(response: ProviderResponse, actor: Principal, expected: Chunk): Boolean {
+        val row = authenticated(response, actor).first.field("chunk").obj()
+        val actual = Chunk(row.field("upload").ref(), row.field("item").int(), row.field("offset").long(),
+            row.field("length").int(), row.field("sha256").str())
+        if (actual != expected) invalid("Chunk acknowledgement mismatch")
+        return row.field("duplicate").bool()
+    }
+
+    fun cancelled(response: ProviderResponse, actor: Principal, id: String) {
+        val row = authenticated(response, actor).first.field("upload").obj()
+        if (row.field("id").ref() != id || row.field("state").str() != "CANCELLED")
+            invalid("Cancellation acknowledgement mismatch")
+    }
+
+    fun media(response: ProviderResponse, expected: Principal, range: MediaRange? = null): MediaRead {
+        if (response.headerPrincipal(true) != expected) invalid("Media response identity mismatch")
+        val length = response.header("Content-Length")?.takeIf { it.matches(Regex("[0-9]+")) }?.toLongOrNull()
+            ?: invalid("Invalid Content-Length")
+        val contentRange = response.header("Content-Range", false)
+        if (response.status == 416) {
+            val size = Regex("bytes [*]/([0-9]+)").matchEntire(contentRange.orEmpty())
+                ?.groupValues?.get(1)?.toLongOrNull() ?: invalid("Invalid unsatisfied Content-Range")
+            if (size <= 0 || range == null || range.resolve(size) != null ||
+                length != response.bytes.size.toLong() || response.media != null ||
+                failure(response, expected) != CommandStatus.ERROR || response.json().field("principal").principal() != expected)
+                invalid("Inconsistent unsatisfied range")
+            return MediaRead(416, null, 0, size)
+        }
+        val mime = response.header("Content-Type")
+        if (mime !in setOf("image/png", "image/jpeg", "video/mp4") || length <= 0 ||
+            response.media == null || response.bytes.isNotEmpty()) invalid("Invalid media type, length or stream")
+        if (range == null) {
+            if (response.status != 200 || contentRange != null) invalid("Expected full media response")
+            return MediaRead(200, mime, length, length)
+        }
+        if (response.status != 206) invalid("Expected partial media response")
+        val total = contentRange?.substringAfterLast('/')?.toLongOrNull() ?: invalid("Missing range size")
+        val wanted = range.resolve(total) ?: invalid("Unexpected satisfiable range")
+        if (total <= 0 || contentRange != "bytes ${wanted.first}-${wanted.last}/$total" ||
+            length != wanted.last - wanted.first + 1) invalid("Media Content-Range or length mismatch")
+        return MediaRead(206, mime, length, total)
     }
 
     fun failure(response: ProviderResponse, expected: Principal?): CommandStatus {
@@ -169,7 +250,9 @@ internal object ProviderWire {
         if ((command.album != null && scope != command.album) || (revision == null) != (command.kind == Kind.CLOSE))
             invalid("Outcome scope or revision mismatch")
         val items = it.fields["items"]?.arr()?.map { v -> v.ref() } ?: emptyList()
-        if (command.kind == Kind.CONTRIBUTE && (items.size != command.payload.selected.size || items.distinct().size != items.size))
+        if (command.kind == Kind.CONTRIBUTE && (revision == command.expectedRevision ||
+                items.size != command.payload.selected.size || items.distinct().size != items.size ||
+                items.any { !it.matches(Regex("[0-9a-f]{32}")) }))
             invalid("Contribution outcome mismatch")
         val reference = it.fields["reference"]?.ref()
         val state = it.fields["state"]?.enum<InviteState>()

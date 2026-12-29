@@ -66,7 +66,7 @@ class DeclutterThemeEvidenceTest {
             rule.onNodeWithText("Largest first", substring = true).assertDoesNotExist()
             rule.onNodeWithTag("atlas-declutter-photo-progressive").assertExists()
             verifySurface(lightGalleryColors.surfaceContainerLowest)
-            verifyHeaderColors(AtlasTokens.Colors.Light.BrandText, lightGalleryColors.onBackground)
+            verifyHeaderColors(lightGalleryColors.onBackground, lightGalleryColors.onBackground)
             capture("declutter-678-deck-light.png")
 
             rule.onNodeWithTag("atlas-declutter-discard").performClick()
@@ -74,16 +74,16 @@ class DeclutterThemeEvidenceTest {
             rule.onNodeWithText("1 set aside").assertExists()
             rule.onNodeWithTag("atlas-declutter-thumbnail").assertExists()
             verifySurface(lightGalleryColors.surfaceContainerLowest)
-            verifyHeaderColors(AtlasTokens.Colors.Light.BrandText, lightGalleryColors.onBackground)
+            verifyHeaderColors(lightGalleryColors.onBackground, lightGalleryColors.onBackground)
             capture("declutter-678-review-light.png")
 
             rule.runOnIdle { dark = true }
             verifySurface(darkGalleryColors.surfaceContainerLowest)
-            verifyHeaderColors(AtlasTokens.Colors.Dark.BrandText, darkGalleryColors.onBackground)
+            verifyHeaderColors(darkGalleryColors.onBackground, darkGalleryColors.onBackground)
             capture("declutter-678-review-dark.png")
             rule.onNodeWithText("Return to swiping").performClick()
             verifySurface(darkGalleryColors.surfaceContainerLowest)
-            verifyHeaderColors(AtlasTokens.Colors.Dark.BrandText, darkGalleryColors.onBackground)
+            verifyHeaderColors(darkGalleryColors.onBackground, darkGalleryColors.onBackground)
             capture("declutter-678-deck-dark.png")
         } finally {
             resolver.delete(uri, null, null)
@@ -97,7 +97,10 @@ class DeclutterThemeEvidenceTest {
         saveUiEvidence(name)
     }
 
-    /** #678/#655: the Funnel Display title uses Lapis brand text; the back icon keeps theme ink. */
+    /**
+     * #678/#655: the title and the back icon are readable theme roles. EDITORIAL-0 (#2027):
+     * the Funnel Display title is ink, never lapis (EDITORIAL.md "Accent discipline").
+     */
     private fun verifyHeaderColors(title: Color, back: Color) {
         for ((tag, expected) in listOf("atlas-header-title" to title, "atlas-header-back" to back)) {
             val pixels = rule.onNodeWithTag(tag).captureToImage().toPixelMap()

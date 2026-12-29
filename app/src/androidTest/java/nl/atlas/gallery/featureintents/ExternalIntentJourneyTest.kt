@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featureintents
 
+import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.ComponentName
 import android.content.ContentValues
@@ -8,6 +9,8 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.net.Uri
+import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
@@ -32,6 +35,7 @@ import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -100,6 +104,47 @@ class ExternalIntentJourneyTest {
         compose.awaitThat("every MainActivity to be destroyed") { !fixture.anyMainActivityAlive() }
     }
 
+    @Test fun lockedCameraShowsFreshCaptureThenRequiresUnlockForOldRow() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val keyguard = requireNotNull(instrumentation.targetContext.getSystemService(KeyguardManager::class.java))
+        // Exercise Android's swipe keyguard only on the credential-free emulator.
+        org.junit.Assume.assumeTrue(Build.HARDWARE in setOf("ranchu", "goldfish") ||
+            Build.FINGERPRINT.contains("emulator"))
+        org.junit.Assume.assumeFalse(keyguard.isDeviceSecure)
+        fun shell(command: String): String = ParcelFileDescriptor.AutoCloseInputStream(
+            instrumentation.uiAutomation.executeShellCommand(command)
+        ).bufferedReader().use { it.readText().trim() }
+
+        val disabled = shell("locksettings get-disabled").toBooleanStrict()
+        try {
+            if (disabled) shell("locksettings set-disabled false")
+            shell("input keyevent KEYCODE_SLEEP")
+            compose.awaitThat("emulator keyguard to lock") { keyguard.isKeyguardLocked }
+            shell("input keyevent KEYCODE_WAKEUP")
+            val action = ExternalIntentParser.ACTION_REVIEW_SECURE
+            val scenario = fixture.launch(action, fixture.media, "image/png")
+            compose.awaitViewer()
+            scenario.onActivity {
+                assertTrue(keyguard.isKeyguardLocked)
+                assertTrue(it.showWhenLockedApplied)
+                // DATE_ADDED is provider-owned. Age this real row by advancing only
+                // the review clock, without changing Android's clock or waiting.
+                it.reviewNowSeconds = { System.currentTimeMillis() / 1000L + 601L }
+            }
+            fixture.deliverNewIntent(action, fixture.media, "image/png")
+            compose.awaitThat("Android to dismiss the swipe keyguard for the old row") {
+                !keyguard.isKeyguardLocked
+            }
+            compose.awaitViewer()
+            scenario.onActivity { assertFalse(it.showWhenLockedApplied) }
+            compose.assertReadOnlyChrome(secure = true)
+        } finally {
+            shell("input keyevent KEYCODE_WAKEUP")
+            shell("wm dismiss-keyguard")
+            if (disabled) shell("locksettings set-disabled true")
+        }
+    }
+
     @Test fun unreadableIntentsShowCantOpenAndNeverCrash() {
         for ((action, uri, type) in listOf(
             Triple(ExternalIntentParser.ACTION_VIEW, "content://nl.atlas.gallery.test.no-such-provider/1", "image/png"),
@@ -109,6 +154,7 @@ class ExternalIntentJourneyTest {
         )) {
             val scenario = fixture.launch(action, uri, type)
             compose.awaitTag(ExternalViewerTags.ERROR)
+            scenario.onActivity { assertFalse(it.showWhenLockedApplied) }
             compose.onNodeWithText(EXTERNAL_CANT_OPEN).assertIsDisplayed()
             compose.tap(hasTestTag(ExternalViewerTags.ERROR_BACK))
             compose.awaitDestroyed(scenario)
@@ -302,12 +348,14 @@ internal fun ComposeTestRule.awaitViewer() {
     awaitTag("atlas-viewer-top-chrome")
 }
 
-internal fun ComposeTestRule.assertReadOnlyChrome(secure: Boolean) {
+/** A photo has no More here; a [video] has one, for its speed (#580). */
+internal fun ComposeTestRule.assertReadOnlyChrome(secure: Boolean, video: Boolean = false) {
     for (absent in listOf("atlas-viewer-favourite", "atlas-share-media", "atlas-viewer-trash",
-            "atlas-edit-photo", "atlas-viewer-more", "atlas-viewer-find-similar",
+            "atlas-edit-photo", "atlas-viewer-find-similar",
             "atlas-viewer-find-person", "atlas-filmstrip", "atlas-nav-pill")) {
         assertFalse("$absent must not be shown", exists(hasTestTag(absent)))
     }
+    assertEquals("More", video, exists(hasTestTag("atlas-viewer-more")))
     if (secure) assertFalse("Details must not be offered", exists(hasTestTag("atlas-viewer-details-open")))
     else onNodeWithTag("atlas-viewer-details-open").assertIsDisplayed()
     onNodeWithTag("atlas-back").assertIsDisplayed()

@@ -15,7 +15,7 @@ test('L5 selects dated direct members, distinguishes album collisions and keeps 
 
 test('L5 keeps fenced People projections above transient detail and category routes', () => {
   const host = readFileSync('app/src/main/java/nl/atlas/gallery/MainActivity.kt', 'utf8');
-  const app = host.slice(host.indexOf('private fun AtlasApp('));
+  const app = host.slice(host.indexOf('private fun AtlasAppState.AtlasApp('));
   const landing = app.indexOf('tab == 1 && collectionsLandingOpen -> {');
   const projection = app.indexOf('val collectionCards = rememberAsyncReviewedPeopleCards(');
   const native = app.indexOf('var nativeProjection by remember');

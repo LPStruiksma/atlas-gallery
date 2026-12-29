@@ -9,6 +9,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
@@ -62,6 +64,10 @@ class ViewerFingerFollowTest {
         rule.waitForIdle()
         val baseline = rule.onNodeWithTag("atlas-viewer-drag-photo")
             .fetchSemanticsNode().boundsInRoot
+        // #142: the sheet moves the photo inside its own page, so each page keeps its place.
+        fun photoOnPage() = rule.onNode(hasTestTag("atlas-photo-surface") and hasClickAction())
+            .fetchSemanticsNode().boundsInRoot
+        val pageBaseline = photoOnPage()
         val restingScreen = screenPixels()
 
         fun heldDrag(startY: Float, stepY: Float, shot: String, check: () -> Unit) {
@@ -98,12 +104,11 @@ class ViewerFingerFollowTest {
         }
         saveUiEvidence("viewer-522-released.png")
         heldDrag(.65f, -.012f, "viewer-522-up-mid-drag.png") {
-            val moved = rule.onNodeWithTag("atlas-viewer-drag-photo")
-                .fetchSemanticsNode().boundsInRoot
+            val moved = photoOnPage()
             // #682: the photo glides up with the details surface and its bottom
             // edge rides the surface's top edge (its top may stay put).
             assertTrue("Up drag must lift the photo's bottom edge",
-                moved.bottom < baseline.bottom - 1f)
+                moved.bottom < pageBaseline.bottom - 1f)
             // #details-motion: the one details surface follows the finger
             // from the first pixels; it is not yet committed (no provider IO).
             rule.onNodeWithTag("atlas-details-drag-preview").assertIsDisplayed()
@@ -111,6 +116,8 @@ class ViewerFingerFollowTest {
         }
         rule.onNodeWithTag("atlas-viewer-details").assertDoesNotExist()
         rule.onNodeWithTag("atlas-details-drag-preview").assertDoesNotExist()
+        assertTrue("Cancelled drag did not put the photo back",
+            abs(photoOnPage().bottom - pageBaseline.bottom) < 2f)
     }
 
     private fun screenPixels(): IntArray {

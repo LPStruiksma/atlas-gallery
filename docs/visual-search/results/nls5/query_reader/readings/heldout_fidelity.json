@@ -1,0 +1,763 @@
+{
+ "stage": "fidelity",
+ "model_file": "qwen3-1.7b-q8_0.gguf",
+ "prompt_sha256": "345dda7ebc84a91bd255938740394870f39860ea4b9a6c048fbbf460a3d50850",
+ "decoding": "temperature 0, seed 0, grammar-constrained JSON (reader.SCHEMA)",
+ "host": "x86_64, 2 threads, llama-cpp-python 0.3.38",
+ "rows": [
+  {
+   "id": "f1",
+   "lang": "en",
+   "text": "A girl in a yellow raincoat",
+   "raw": "{\"scene\": \"a girl in a yellow raincoat\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"uniform\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a girl in a yellow raincoat",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "uniform"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 29.164,
+   "prompt_tokens": 812,
+   "completion_tokens": 57,
+   "fidelity": {
+    "valid": true,
+    "count": true,
+    "negation_presence": true,
+    "negation_phrase": null,
+    "clothing_exact": false,
+    "clothing_hits": 0,
+    "clothing_pred": 1,
+    "clothing_gold": 1
+   }
+  },
+  {
+   "id": "f1",
+   "lang": "nl",
+   "text": "Een meisje in een gele regenjas",
+   "raw": "{\"scene\": \"a girl in a green raincoat\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"dress\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a girl in a green raincoat",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "dress"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 16.503,
+   "prompt_tokens": 813,
+   "completion_tokens": 57,
+   "fidelity": {
+    "valid": true,
+    "count": true,
+    "negation_presence": true,
+    "negation_phrase": null,
+    "clothing_exact": false,
+    "clothing_hits": 0,
+    "clothing_pred": 1,
+    "clothing_gold": 1
+   }
+  },
+  {
+   "id": "f2",
+   "lang": "en",
+   "text": "At least two men in uniform",
+   "raw": "{\"scene\": \"a crowd\", \"count_kind\": \"at_least\", \"count_value\": 2, \"negated\": null, \"negation_span\": null, \"clothing\": [\"uniform\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a crowd",
+    "count_kind": "at_least",
+    "count_value": 2,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "uniform"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 11.312,
+   "prompt_tokens": 811,
+   "completion_tokens": 53,
+   "fidelity": {
+    "valid": true,
+    "count": true,
+    "negation_presence": true,
+    "negation_phrase": null,
+    "clothing_exact": true,
+    "clothing_hits": 1,
+    "clothing_pred": 1,
+    "clothing_gold": 1
+   }
+  },
+  {
+   "id": "f2",
+   "lang": "nl",
+   "text": "Minstens twee mannen in uniform",
+   "raw": "{\"scene\": \"a crowd of men in uniform\", \"count_kind\": \"at_least\", \"count_value\": 2, \"negated\": null, \"negation_span\": null, \"clothing\": [\"uniform\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a crowd of men in uniform",
+    "count_kind": "at_least",
+    "count_value": 2,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "uniform"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 17.187,
+   "prompt_tokens": 812,
+   "completion_tokens": 57,
+   "fidelity": {
+    "valid": true,
+    "count": true,
+    "negation_presence": true,
+    "negation_phrase": null,
+    "clothing_exact": true,
+    "clothing_hits": 1,
+    "clothing_pred": 1,
+    "clothing_gold": 1
+   }
+  },
+  {
+   "id": "f3",
+   "lang": "en",
+   "text": "A street without cars",
+   "raw": "{\"scene\": \"a street without cars\", \"count_kind\": \"exact\", \"count_value\": 0, \"negated\": \"cars\", \"negation_span\": \"zonder auto's\", \"clothing\": [], \"place\": \"street\", \"action\": null} ",
+   "notes": [
+    "negation_span_not_in_request:\"zonder auto's\""
+   ],
+   "reading": {
+    "scene": "a street without cars",
+    "count_kind": "exact",
+    "count_value": 0,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "street",
+    "action": null
+   },
+   "seconds": 17.142,
+   "prompt_tokens": 809,
+   "completion_tokens": 58,
+   "fidelity": {
+    "valid": true,
+    "count": false,
+    "negation_presence": false,
+    "negation_phrase": false,
+    "clothing_exact": true,
+    "clothing_hits": 0,
+    "clothing_pred": 0,
+    "clothing_gold": 0
+   }
+  },
+  {
+   "id": "f3",
+   "lang": "nl",
+   "text": "Een straat zonder auto's",
+   "raw": "{\"scene\": \"a street without cars\", \"count_kind\": \"exact\", \"count_value\": 0, \"negated\": \"cars\", \"negation_span\": \"zonder auto's\", \"clothing\": [], \"place\": \"street\", \"action\": null} ",
+   "notes": [
+    "scene_names_negated"
+   ],
+   "reading": null,
+   "seconds": 17.421,
+   "prompt_tokens": 811,
+   "completion_tokens": 58,
+   "fidelity": {
+    "valid": false
+   }
+  },
+  {
+   "id": "f4",
+   "lang": "en",
+   "text": "A bride in a white wedding dress",
+   "raw": "{\"scene\": \"a bride in a white wedding dress\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"wedding dress\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a bride in a white wedding dress",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "wedding dress"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 13.955,
+   "prompt_tokens": 812,
+   "completion_tokens": 59,
+   "fidelity": {
+    "valid": true,
+    "count": true,
+    "negation_presence": true,
+    "negation_phrase": null,
+    "clothing_exact": true,
+    "clothing_hits": 1,
+    "clothing_pred": 1,
+    "clothing_gold": 1
+   }
+  },
+  {
+   "id": "f4",
+   "lang": "nl",
+   "text": "Een bruid in een witte trouwjurk",
+   "raw": "{\"scene\": \"a bride in a white wedding dress\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"wedding dress\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a bride in a white wedding dress",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "wedding dress"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 18.786,
+   "prompt_tokens": 816,
+   "completion_tokens": 59,
+   "fidelity": {
+    "valid": true,
+    "count": true,
+    "negation_presence": true,
+    "negation_phrase": null,
+    "clothing_exact": true,
+    "clothing_hits": 1,
+    "clothing_pred": 1,
+    "clothing_gold": 1
+   }
+  },
+  {
+   "id": "f5",
+   "lang": "en",
+   "text": "A man wearing glasses and a scarf",
+   "raw": "{\"scene\": \"a man wearing glasses and a scarf\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"glasses\", \"scarf\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a man wearing glasses and a scarf",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "glasses",
+     "scarf"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 18.649,
+   "prompt_tokens": 812,
+   "completion_tokens": 62,
+   "fidelity": {
+    "valid": true,
+    "count": true,
+    "negation_presence": true,
+    "negation_phrase": null,
+    "clothing_exact": true,
+    "clothing_hits": 2,
+    "clothing_pred": 2,
+    "clothing_gold": 2
+   }
+  },
+  {
+   "id": "f5",
+   "lang": "nl",
+   "text": "Een man met een bril en een sjaal",
+   "raw": "{\"scene\": \"a man with a glasses and a scarf\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"glasses\", \"scarf\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a man with a glasses and a scarf",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "glasses",
+     "scarf"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 16.259,
+   "prompt_tokens": 816,
+   "completion_tokens": 63,
+   "fidelity": {
+    "valid": true,
+    "count": true,
+    "negation_presence": true,
+    "negation_phrase": null,
+    "clothing_exact": true,
+    "clothing_hits": 2,
+    "clothing_pred": 2,
+    "clothing_gold": 2
+   }
+  },
+  {
+   "id": "f6",
+   "lang": "en",
+   "text": "A busy market with a crowd",
+   "raw": "{\"scene\": \"a busy market with a crowd\", \"count_kind\": \"crowd\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"market\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a busy market with a crowd",
+    "count_kind": "crowd",
+    "count_value": 0,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "market",
+    "action": null
+   },
+   "seconds": 14.714,
+   "prompt_tokens": 811,
+   "completion_tokens": 56,
+   "fidelity": {
+    "valid": true,
+    "count": true,
+    "negation_presence": true,
+    "negation_phrase": null,
+    "clothing_exact": true,
+    "clothing_hits": 0,
+    "clothing_pred": 0,
+    "clothing_gold": 0
+   }
+  },
+  {
+   "id": "f6",
+   "lang": "nl",
+   "text": "Een drukke markt met een menigte",
+   "raw": "{\"scene\": \"a busy market with a crowd\", \"count_kind\": \"at_least\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [], \"place\": \"market\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a busy market with a crowd",
+    "count_kind": "at_least",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "market",
+    "action": null
+   },
+   "seconds": 16.252,
+   "prompt_tokens": 815,
+   "completion_tokens": 56,
+   "fidelity": {
+    "valid": true,
+    "count": false,
+    "negation_presence": true,
+    "negation_phrase": null,
+    "clothing_exact": true,
+    "clothing_hits": 0,
+    "clothing_pred": 0,
+    "clothing_gold": 0
+   }
+  },
+  {
+   "id": "f7",
+   "lang": "en",
+   "text": "A woman in a dress, no hat",
+   "raw": "{\"scene\": \"a woman in a dress\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": \"hat\", \"negation_span\": \"no hat\", \"clothing\": [\"dress\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a woman in a dress",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": "hat",
+    "negation_span": "no hat",
+    "clothing": [
+     "dress"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 12.832,
+   "prompt_tokens": 813,
+   "completion_tokens": 58,
+   "fidelity": {
+    "valid": true,
+    "count": true,
+    "negation_presence": true,
+    "negation_phrase": true,
+    "clothing_exact": true,
+    "clothing_hits": 1,
+    "clothing_pred": 1,
+    "clothing_gold": 1
+   }
+  },
+  {
+   "id": "f7",
+   "lang": "nl",
+   "text": "Een vrouw in een jurk, zonder hoed",
+   "raw": "{\"scene\": \"a woman in a dress\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": \"hat\", \"negation_span\": \"zonder hoed\", \"clothing\": [\"dress\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a woman in a dress",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": "hat",
+    "negation_span": "zonder hoed",
+    "clothing": [
+     "dress"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 14.345,
+   "prompt_tokens": 815,
+   "completion_tokens": 60,
+   "fidelity": {
+    "valid": true,
+    "count": true,
+    "negation_presence": true,
+    "negation_phrase": true,
+    "clothing_exact": true,
+    "clothing_hits": 1,
+    "clothing_pred": 1,
+    "clothing_gold": 1
+   }
+  },
+  {
+   "id": "f8",
+   "lang": "en",
+   "text": "A skier in a helmet and gloves",
+   "raw": "{\"scene\": \"a skier wearing a helmet and gloves\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"helmet\", \"gloves\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a skier wearing a helmet and gloves",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "gloves",
+     "helmet"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 18.211,
+   "prompt_tokens": 813,
+   "completion_tokens": 64,
+   "fidelity": {
+    "valid": true,
+    "count": true,
+    "negation_presence": true,
+    "negation_phrase": null,
+    "clothing_exact": true,
+    "clothing_hits": 2,
+    "clothing_pred": 2,
+    "clothing_gold": 2
+   }
+  },
+  {
+   "id": "f8",
+   "lang": "nl",
+   "text": "Een skiër met helm en handschoenen",
+   "raw": "{\"scene\": \"a skier with helmet and gloves\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"helmet\", \"gloves\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a skier with helmet and gloves",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "gloves",
+     "helmet"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 12.082,
+   "prompt_tokens": 814,
+   "completion_tokens": 63,
+   "fidelity": {
+    "valid": true,
+    "count": true,
+    "negation_presence": true,
+    "negation_phrase": null,
+    "clothing_exact": true,
+    "clothing_hits": 2,
+    "clothing_pred": 2,
+    "clothing_gold": 2
+   }
+  },
+  {
+   "id": "f9",
+   "lang": "en",
+   "text": "A room without furniture",
+   "raw": "{\"scene\": \"a room without furniture\", \"count_kind\": \"exact\", \"count_value\": 0, \"negated\": \"furniture\", \"negation_span\": \"zonder voorwerpen\", \"clothing\": [], \"place\": \"room\", \"action\": null} ",
+   "notes": [
+    "negation_span_not_in_request:'zonder voorwerpen'"
+   ],
+   "reading": {
+    "scene": "a room without furniture",
+    "count_kind": "exact",
+    "count_value": 0,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [],
+    "place": "room",
+    "action": null
+   },
+   "seconds": 18.982,
+   "prompt_tokens": 809,
+   "completion_tokens": 60,
+   "fidelity": {
+    "valid": true,
+    "count": false,
+    "negation_presence": false,
+    "negation_phrase": false,
+    "clothing_exact": true,
+    "clothing_hits": 0,
+    "clothing_pred": 0,
+    "clothing_gold": 0
+   }
+  },
+  {
+   "id": "f9",
+   "lang": "nl",
+   "text": "Een kamer zonder meubels",
+   "raw": "{\"scene\": \"a room\", \"count_kind\": \"exact\", \"count_value\": 0, \"negated\": \"furniture\", \"negation_span\": \"zonder meubels\", \"clothing\": [], \"place\": \"room\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a room",
+    "count_kind": "exact",
+    "count_value": 0,
+    "negated": "furniture",
+    "negation_span": "zonder meubels",
+    "clothing": [],
+    "place": "room",
+    "action": null
+   },
+   "seconds": 11.577,
+   "prompt_tokens": 812,
+   "completion_tokens": 58,
+   "fidelity": {
+    "valid": true,
+    "count": false,
+    "negation_presence": true,
+    "negation_phrase": true,
+    "clothing_exact": true,
+    "clothing_hits": 0,
+    "clothing_pred": 0,
+    "clothing_gold": 0
+   }
+  },
+  {
+   "id": "f10",
+   "lang": "en",
+   "text": "Two girls in swimsuits at the pool",
+   "raw": "{\"scene\": \"two girls in swimsuits at the pool\", \"count_kind\": \"exact\", \"count_value\": 2, \"negated\": null, \"negation_span\": null, \"clothing\": [\"swimsuit\"], \"place\": \"pool\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "two girls in swimsuits at the pool",
+    "count_kind": "exact",
+    "count_value": 2,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "swimsuit"
+    ],
+    "place": "pool",
+    "action": null
+   },
+   "seconds": 13.324,
+   "prompt_tokens": 813,
+   "completion_tokens": 61,
+   "fidelity": {
+    "valid": true,
+    "count": true,
+    "negation_presence": true,
+    "negation_phrase": null,
+    "clothing_exact": true,
+    "clothing_hits": 1,
+    "clothing_pred": 1,
+    "clothing_gold": 1
+   }
+  },
+  {
+   "id": "f10",
+   "lang": "nl",
+   "text": "Twee meisjes in badpak bij het zwembad",
+   "raw": "{\"scene\": \"two girls in swim trunks at the swimming pool\", \"count_kind\": \"exact\", \"count_value\": 2, \"negated\": null, \"negation_span\": null, \"clothing\": [\"swim trunks\"], \"place\": \"swimming pool\", \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "two girls in swim trunks at the swimming pool",
+    "count_kind": "exact",
+    "count_value": 2,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "swim trunks"
+    ],
+    "place": "swimming pool",
+    "action": null
+   },
+   "seconds": 13.424,
+   "prompt_tokens": 816,
+   "completion_tokens": 66,
+   "fidelity": {
+    "valid": true,
+    "count": true,
+    "negation_presence": true,
+    "negation_phrase": null,
+    "clothing_exact": false,
+    "clothing_hits": 0,
+    "clothing_pred": 1,
+    "clothing_gold": 1
+   }
+  },
+  {
+   "id": "f11",
+   "lang": "en",
+   "text": "A man in a hoodie holding a bag",
+   "raw": "{\"scene\": \"a man in a hoodie holding a bag\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"hoodie\", \"bag\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a man in a hoodie holding a bag",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "bag",
+     "hoodie"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 12.973,
+   "prompt_tokens": 813,
+   "completion_tokens": 62,
+   "fidelity": {
+    "valid": true,
+    "count": true,
+    "negation_presence": true,
+    "negation_phrase": null,
+    "clothing_exact": true,
+    "clothing_hits": 2,
+    "clothing_pred": 2,
+    "clothing_gold": 2
+   }
+  },
+  {
+   "id": "f11",
+   "lang": "nl",
+   "text": "Een man in een hoodie met een tas",
+   "raw": "{\"scene\": \"a man in a hoodie with a bag\", \"count_kind\": \"exact\", \"count_value\": 1, \"negated\": null, \"negation_span\": null, \"clothing\": [\"hoodie\", \"bag\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "a man in a hoodie with a bag",
+    "count_kind": "exact",
+    "count_value": 1,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "bag",
+     "hoodie"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 12.837,
+   "prompt_tokens": 813,
+   "completion_tokens": 62,
+   "fidelity": {
+    "valid": true,
+    "count": true,
+    "negation_presence": true,
+    "negation_phrase": null,
+    "clothing_exact": true,
+    "clothing_hits": 2,
+    "clothing_pred": 2,
+    "clothing_gold": 2
+   }
+  },
+  {
+   "id": "f12",
+   "lang": "en",
+   "text": "Four people in jeans and boots",
+   "raw": "{\"scene\": \"four people in jeans and boots\", \"count_kind\": \"exact\", \"count_value\": 4, \"negated\": null, \"negation_span\": null, \"clothing\": [\"jeans\", \"boots\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "four people in jeans and boots",
+    "count_kind": "exact",
+    "count_value": 4,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "boots",
+     "jeans"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 11.771,
+   "prompt_tokens": 811,
+   "completion_tokens": 61,
+   "fidelity": {
+    "valid": true,
+    "count": true,
+    "negation_presence": true,
+    "negation_phrase": null,
+    "clothing_exact": true,
+    "clothing_hits": 2,
+    "clothing_pred": 2,
+    "clothing_gold": 2
+   }
+  },
+  {
+   "id": "f12",
+   "lang": "nl",
+   "text": "Vier mensen in spijkerbroek en laarzen",
+   "raw": "{\"scene\": \"four people in spiker boots and jeans\", \"count_kind\": \"exact\", \"count_value\": 4, \"negated\": null, \"negation_span\": null, \"clothing\": [\"jeans\", \"shoes\"], \"place\": null, \"action\": null} ",
+   "notes": [],
+   "reading": {
+    "scene": "four people in spiker boots and jeans",
+    "count_kind": "exact",
+    "count_value": 4,
+    "negated": null,
+    "negation_span": null,
+    "clothing": [
+     "jeans",
+     "shoes"
+    ],
+    "place": null,
+    "action": null
+   },
+   "seconds": 14.212,
+   "prompt_tokens": 818,
+   "completion_tokens": 63,
+   "fidelity": {
+    "valid": true,
+    "count": true,
+    "negation_presence": true,
+    "negation_phrase": null,
+    "clothing_exact": false,
+    "clothing_hits": 1,
+    "clothing_pred": 2,
+    "clothing_gold": 2
+   }
+  }
+ ]
+}

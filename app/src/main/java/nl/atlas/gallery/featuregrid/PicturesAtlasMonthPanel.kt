@@ -7,11 +7,13 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,6 +38,10 @@ import java.text.NumberFormat
 import java.time.Month
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlinx.coroutines.flow.first
+import nl.atlas.gallery.featuredesign.AtlasHeaderPart
+import nl.atlas.gallery.featuredesign.OpenHeaderHeight
+import nl.atlas.gallery.featuredesign.scrolledFromTop
 
 /** State is scoped to the exact mounted Pictures catalogue. No fling of the
  * underlying gallery is launched for a gesture that moved the atlas. */
@@ -156,8 +162,24 @@ internal fun Modifier.picturesAtlasPull(
     .nestedScroll(connection)
 }
 
+/**
+ * The hint is a part of the header, so it leaves with the photos (#2353). It comes and goes only
+ * while the page is at its top: anywhere else the photos would jump, or keep room for nothing.
+ */
 @Composable
-internal fun PicturesAtlasHint() {
+internal fun PicturesAtlasHintAtTop(grid: LazyGridState, header: OpenHeaderHeight, wanted: Boolean, hidden: Boolean) {
+    remember(header, wanted) {
+        if (!Snapshot.withoutReadObservation { grid.scrolledFromTop() }) header.hasHint = wanted
+    }
+    LaunchedEffect(header, wanted) {
+        snapshotFlow { grid.scrolledFromTop() }.first { !it }
+        header.hasHint = wanted
+    }
+    if (header.hasHint && !hidden) AtlasHeaderPart { PicturesAtlasHint() }
+}
+
+@Composable
+private fun PicturesAtlasHint() {
     Text("Pull down for your atlas",
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.labelMedium,

@@ -1,6 +1,8 @@
 package nl.atlas.gallery.featuredesign
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -10,8 +12,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -31,10 +40,30 @@ internal data class CollectionLandingMember(
 )
 
 /**
+ * Everything the landing draws that comes from the library. While a finger is on
+ * the list the landing keeps drawing the frame it had at touch-down, so a
+ * library refresh that adds a named row or ends a loading line cannot push
+ * "People and pets" (or any row) away under the finger (#2153: a churning
+ * library moved the category 329 px between DOWN and UP). The live frame
+ * shows as soon as the last finger lifts.
+ */
+private data class LandingFrame(
+    val favourites: CollectionLandingMember?,
+    val favouritesState: CollectionSourceState,
+    val favouritesFailure: String?,
+    val members: List<CollectionLandingMember>,
+    val access: CollectionAccess,
+    val load: CollectionLoad,
+    val albumsState: CollectionSourceState,
+    val peopleState: CollectionSourceState,
+    val types: CollectionTypeBand?
+)
+
+/**
  * The transitional L5 landing. Category destinations stay separate from named
  * member details. The host owns the scroll state across navigation, the
  * grant-fenced member projection and all action-time authorization checks.
- * Only existing destinations belong here; ONE-5 owns the future gear/bands.
+ * Only existing destinations belong here; ONE-5 owns the gear and the other bands.
  */
 @Composable
 internal fun CollectionsLanding(
@@ -51,14 +80,29 @@ internal fun CollectionsLanding(
     /** HIDE-1 (#585): visible hidden count (null while unknown) and its collection. */
     hiddenCount: Int? = null,
     onOpenHidden: (() -> Unit)? = null,
+    /** TRASH-1 (#1188): Android's Trash; null on API 29. */
+    onOpenTrash: (() -> Unit)? = null,
     onRequestAccess: (() -> Unit)? = null,
     albumsState: CollectionSourceState = CollectionSourceState.READY,
     peopleState: CollectionSourceState = CollectionSourceState.READY,
+    /** FAV-1 (#1189): the first row, always; null when there are no favourites. */
+    favourites: CollectionLandingMember? = null,
+    favouritesState: CollectionSourceState = CollectionSourceState.READY,
+    /** Why it could not load, as the error itself says it. */
+    favouritesFailure: String? = null,
+    /** COLLECT-1 (#576): Videos, Screenshots and the other types, under the rows with names. */
+    types: CollectionTypeBand? = null,
     preview: @Composable (MediaRecord, Modifier) -> Unit
 ) {
+    val live = LandingFrame(favourites, favouritesState, favouritesFailure, members, access, load,
+        albumsState, peopleState, types)
+    val latest by rememberUpdatedState(live)
+    var held by remember { mutableStateOf<LandingFrame?>(null) }
+    val frame = held ?: live
     Column(modifier.fillMaxSize().testTag("atlas-collections-landing")) {
         AtlasGalleryHeader(
             title = "Collections",
+            headline = AtlasHeadline.Page,
             onOpenLibraryStatus = onSettings,
             menuItems = listOf(
                 AtlasHeaderMenuItem("Stories", "atlas-albums-menu-stories",
@@ -71,13 +115,29 @@ internal fun CollectionsLanding(
         )
         LazyColumn(
             state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth().testTag("atlas-collections-list"),
+            modifier = Modifier.weight(1f).fillMaxWidth()
+                // Observes only (Initial pass, nothing consumed): taps, scrolls
+                // and long presses reach the rows unchanged.
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        held = latest
+                        try {
+                            do {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                            } while (event.changes.any { it.pressed })
+                        } finally {
+                            held = null
+                        }
+                    }
+                }
+                .testTag("atlas-collections-list"),
             contentPadding = PaddingValues(
                 start = AtlasSpace.Gutter, end = AtlasSpace.Gutter,
                 bottom = AtlasSpace.Section + LocalAtlasBottomChrome.current
-            )
+            ).aboveResultCards()
         ) {
-            if (access == CollectionAccess.OFF) {
+            if (frame.access == CollectionAccess.OFF) {
                 item {
                     Text("Collections need photo access",
                         style = MaterialTheme.typography.bodyMedium,
@@ -87,14 +147,15 @@ internal fun CollectionsLanding(
                     }
                 }
             } else {
-                if (access == CollectionAccess.PARTIAL) {
+                if (frame.access == CollectionAccess.PARTIAL) {
                     item {
                         Text("Showing collections from your selected photos",
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(vertical = 12.dp))
                     }
                 }
-                when (load) {
+                favouritesRow(frame.favourites, frame.favouritesState, frame.favouritesFailure, onRetry, preview)
+                when (frame.load) {
                     CollectionLoad.LOADING -> {
                         item {
                             Text("Loading collections…",
@@ -102,7 +163,7 @@ internal fun CollectionsLanding(
                                 modifier = Modifier.padding(vertical = 12.dp))
                         }
                         // A source that already failed says so while another still loads.
-                        sourceLines(albumsState, peopleState, failedOnly = true, onRetry)
+                        sourceLines(frame.albumsState, frame.peopleState, failedOnly = true, onRetry)
                     }
                     CollectionLoad.FAILED -> item {
                         Column {
@@ -112,15 +173,15 @@ internal fun CollectionsLanding(
                         }
                     }
                     CollectionLoad.READY -> {
-                        val settled = albumsState == CollectionSourceState.READY &&
-                            peopleState == CollectionSourceState.READY
-                        if (members.isEmpty() && settled) item {
+                        val settled = frame.albumsState == CollectionSourceState.READY &&
+                            frame.peopleState == CollectionSourceState.READY
+                        if (frame.members.isEmpty() && frame.favourites == null && settled) item {
                             Text("No named collections available",
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.padding(vertical = 12.dp))
                         }
                         // Default page-local slots only: no saved URI/person/path keys.
-                        items(members) { member ->
+                        items(frame.members) { member ->
                             CollectionMemberRow(
                                 name = member.name,
                                 countLabel = member.kindLabel + " · " + member.countLabel,
@@ -131,7 +192,7 @@ internal fun CollectionsLanding(
                             )
                         }
                         // COLL-LOAD-1 (#1798): a late or failed source speaks for itself only.
-                        sourceLines(albumsState, peopleState, failedOnly = false, onRetry)
+                        sourceLines(frame.albumsState, frame.peopleState, failedOnly = false, onRetry)
                     }
                 }
             }
@@ -151,6 +212,7 @@ internal fun CollectionsLanding(
                     )
                 }
             }
+            if (frame.access != CollectionAccess.OFF) typeRows(frame.types, onRetry, preview)
             // HIDE-1 (#585): a utility row with label and count, never covers.
             if (onOpenHidden != null && access != CollectionAccess.OFF) item {
                 Row(
@@ -166,6 +228,19 @@ internal fun CollectionsLanding(
                     if (hiddenCount != null) Text(hiddenCount.toString(),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (onOpenTrash != null && access != CollectionAccess.OFF) item {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .heightIn(min = AtlasSpace.MinimumTarget)
+                        .clickable(role = Role.Button, onClickLabel = "Open Trash", onClick = onOpenTrash)
+                        .padding(vertical = 12.dp)
+                        .testTag("atlas-collections-trash-row"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Trash", style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -189,22 +264,29 @@ private fun LazyListScope.sourceLines(
         val noun = if (source == "albums") "Albums" else "People"
         item(key = "collections-source-$source") {
             if (state == CollectionSourceState.FAILED) {
-                Row(Modifier.fillMaxWidth().testTag("atlas-collections-source-failed-$source"),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text("$noun could not load",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f))
-                    TextButton(onClick = onRetry,
-                        modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)) {
-                        Text("Retry")
-                    }
-                }
+                CollectionsSourceFailed(source, noun, onRetry)
             } else {
                 Text("Loading ${noun.lowercase()}…",
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(vertical = 12.dp)
                         .testTag("atlas-collections-source-loading-$source"))
             }
+        }
+    }
+}
+
+@Composable
+internal fun CollectionsSourceFailed(source: String, noun: String, onRetry: () -> Unit, reason: String? = null) {
+    Row(Modifier.fillMaxWidth().testTag("atlas-collections-source-failed-$source"),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("$noun could not load", style = MaterialTheme.typography.bodyMedium)
+            if (reason != null) Text(reason, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        TextButton(onClick = onRetry,
+            modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)) {
+            Text("Retry")
         }
     }
 }

@@ -1,0 +1,4 @@
+# FIND-1 (#180) the Search key on an album page and on Pictures (PageSearchScenesJourneyTest).
+find1-180-journey-album-language-file-light
+find1-180-journey-album-no-results-light
+find1-180-journey-pictures-language-file-light

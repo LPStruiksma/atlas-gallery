@@ -113,7 +113,8 @@ class ExternalPickerLargeTextJourneyTest {
         compose.onNodeWithTag(ExternalPickerTags.TOP_CANCEL).assertIsDisplayed()
         compose.capture("picker-573-largetext-multiple")
         compose.tap(hasTestTag(ExternalPickerTags.DONE))
-        assertEquals(android.app.Activity.RESULT_OK, scenario.result.resultCode)
-        assertSameItem(media.second, scenario.result.resultData!!.data)
+        val result = compose.awaitAnswer(scenario)
+        assertEquals(android.app.Activity.RESULT_OK, result.resultCode)
+        assertSameItem(media.second, result.resultData!!.data)
     }
 }

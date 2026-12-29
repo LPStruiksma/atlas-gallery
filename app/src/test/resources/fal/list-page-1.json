@@ -1,0 +1,126 @@
+{
+ "models": [
+  {
+   "endpoint_id": "fal-ai/nano-banana-pro/edit",
+   "metadata": {
+    "display_name": "Nano Banana Pro",
+    "category": "image-to-image",
+    "status": "active"
+   },
+   "retires_at": null,
+   "replacement": null
+  },
+  {
+   "endpoint_id": "google/nano-banana-3/edit",
+   "metadata": {
+    "display_name": "Nano Banana 3 Edit",
+    "category": "image-to-image",
+    "status": "active"
+   },
+   "retires_at": null,
+   "replacement": null
+  },
+  {
+   "endpoint_id": "google/nano-banana-2.1/edit",
+   "metadata": {
+    "display_name": "Nano Banana 2.1 Edit",
+    "category": "image-to-image",
+    "status": "active"
+   },
+   "retires_at": null,
+   "replacement": null
+  },
+  {
+   "endpoint_id": "fal-ai/nano-banana-2/edit",
+   "metadata": {
+    "display_name": "Nano Banana 2",
+    "category": "image-to-image",
+    "status": "active"
+   },
+   "retires_at": null,
+   "replacement": null
+  },
+  {
+   "endpoint_id": "fal-ai/birefnet/v2",
+   "metadata": {
+    "display_name": "Birefnet Background Removal V2",
+    "category": "image-to-image",
+    "status": "active"
+   },
+   "retires_at": null,
+   "replacement": null
+  },
+  {
+   "endpoint_id": "fal-ai/nano-banana/edit",
+   "metadata": {
+    "display_name": "Nano Banana",
+    "category": "image-to-image",
+    "status": "active"
+   },
+   "retires_at": null,
+   "replacement": null
+  },
+  {
+   "endpoint_id": "openai/gpt-image-2.6/sunburst/edit",
+   "metadata": {
+    "display_name": "GPT Image 2.6 Sunburst Edit",
+    "category": "image-to-image",
+    "status": "active"
+   },
+   "retires_at": null,
+   "replacement": null
+  },
+  {
+   "endpoint_id": "openai/gpt-image-2/edit",
+   "metadata": {
+    "display_name": "GPT Image 2 API",
+    "category": "image-to-image",
+    "status": "active"
+   },
+   "retires_at": null,
+   "replacement": null
+  },
+  {
+   "endpoint_id": "openai/gpt-image-2.5/sunburst/edit",
+   "metadata": {
+    "display_name": "GPT Image 2.5 Sunburst Edit ",
+    "category": "image-to-image",
+    "status": "active"
+   },
+   "retires_at": null,
+   "replacement": null
+  },
+  {
+   "endpoint_id": "bytedance/seedream/v5.5/edit",
+   "metadata": {
+    "display_name": "Seedream 5.5 Edit",
+    "category": "image-to-image",
+    "status": "active"
+   },
+   "retires_at": null,
+   "replacement": null
+  },
+  {
+   "endpoint_id": "openai/gpt-image-2.5/flare/edit",
+   "metadata": {
+    "display_name": "GPT Image 2.5 Flare Edit",
+    "category": "image-to-image",
+    "status": "active"
+   },
+   "retires_at": null,
+   "replacement": null
+  },
+  {
+   "endpoint_id": "openai/gpt-image-2.6/flare/edit",
+   "metadata": {
+    "display_name": "GPT Image 2.6 Flare Edit",
+    "category": "image-to-image",
+    "status": "active"
+   },
+   "retires_at": null,
+   "replacement": null
+  }
+ ],
+ "next_cursor": "Mg",
+ "has_more": true
+}

@@ -1,0 +1,234 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1968" height="524" viewBox="0 0 1968 524" font-family="Inter, Arial, sans-serif">
+<title>Drag to full screen landscape-gesture light</title>
+<rect width="1968" height="524" fill="#FFFFFF"/>
+<g transform="translate(12,12) scale(0.5)">
+<rect width="832" height="384" fill="#000"/>
+<g transform="translate(53.86,80.18)">
+<rect width="407.73" height="271.82" fill="#F5F7FF"/>
+<path d="M0 146.78 L73.39 76.11 L138.63 141.35 L228.33 54.36 L318.03 135.91 L407.73 84.26 V271.82 H0 Z" fill="#6D86B5"/>
+<rect y="157.66" width="407.73" height="114.16" fill="#8CC8E8"/>
+<circle cx="318.03" cy="59.8" r="19.03" fill="#FFD35A"/>
+<rect x="191.63" y="81.55" width="14.27" height="86.98" fill="#F6F0E8"/>
+<path d="M185.52 84.26 L205.9 84.26 L195.71 65.24 Z" fill="#C43A47"/>
+<path d="M89.7 184.84 l0 -43.49 l28.54 43.49 Z" fill="#FFF" opacity=".92"/>
+<path d="M277.26 184.84 l0 -43.49 l28.54 43.49 Z" fill="#FFF" opacity=".92"/>
+</g>
+<clipPath id="dA"><rect x="483.0" y="0.0" width="349.0" height="384.0" rx="24.0"/></clipPath>
+<g clip-path="url(#dA)"><rect x="483.0" y="0.0" width="349.0" height="408.0" fill="#FBFBF8"/>
+<line x1="483.0" y1="0.5" x2="832.0" y2="0.5" stroke="#E3E4EC" stroke-width="1"/>
+<g transform="translate(0,0.0)">
+<rect x="634.57" y="46.18" width="36" height="4" rx="2" fill="#5A5F7A"/>
+<text x="503.0" y="82.81" font-size="12.5" textLength="181.25" lengthAdjust="spacingAndGlyphs" fill="#2639C9">20 November 2026 at 14:32</text>
+<text x="503.0" y="118.42" font-size="32.0" textLength="129.92" lengthAdjust="spacingAndGlyphs" font-weight="700" fill="#0E1030">Utrecht</text>
+<rect x="503.0" y="144.18" width="48" height="48" rx="4" fill="#8A9BB5"/>
+<text x="527.0" y="174.18" text-anchor="middle" font-size="18" font-weight="600" fill="#FFF">A</text>
+<text x="503.0" y="206.38" font-size="12.0" textLength="27.84" lengthAdjust="spacingAndGlyphs" fill="#5A5F7A">Anna</text>
+<rect x="575.0" y="144.18" width="48" height="48" rx="4" fill="#B58A9B"/>
+<text x="599.0" y="174.18" text-anchor="middle" font-size="18" font-weight="600" fill="#FFF">B</text>
+<text x="575.0" y="206.38" font-size="12.0" textLength="27.84" lengthAdjust="spacingAndGlyphs" fill="#5A5F7A">Bram</text>
+<rect x="647.0" y="144.18" width="48" height="48" rx="4" fill="#9BB58A"/>
+<text x="671.0" y="174.18" text-anchor="middle" font-size="18" font-weight="600" fill="#FFF">S</text>
+<text x="647.0" y="206.38" font-size="12.0" textLength="34.8" lengthAdjust="spacingAndGlyphs" fill="#5A5F7A">Sanne</text>
+<rect x="521.91" y="241.18" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="532.91" y="290.38" text-anchor="middle" font-size="12.0" fill="#0E1030">Share</text>
+<rect x="581.74" y="241.18" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="592.74" y="290.38" text-anchor="middle" font-size="12.0" fill="#0E1030">Edit</text>
+<rect x="641.57" y="241.18" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="652.57" y="290.38" text-anchor="middle" font-size="12.0" fill="#0E1030">Add to</text>
+<text x="652.57" y="306.38" text-anchor="middle" font-size="12.0" fill="#0E1030">album</text>
+<rect x="701.39" y="241.18" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="712.39" y="290.38" text-anchor="middle" font-size="12.0" fill="#0E1030">Delete</text>
+<circle cx="765.21" cy="252.18" r="2.2" fill="#0E1030"/>
+<circle cx="772.21" cy="252.18" r="2.2" fill="#0E1030"/>
+<circle cx="779.21" cy="252.18" r="2.2" fill="#0E1030"/>
+<text x="772.21" y="290.38" text-anchor="middle" font-size="12.0" fill="#0E1030">More</text>
+<text x="503.0" y="340.08" font-size="14.0" textLength="178.64" lengthAdjust="spacingAndGlyphs" font-weight="600" fill="#5A5F7A">More from this evening</text>
+<g transform="translate(503.0,356.18)"><clipPath id="dAt0"><rect width="72" height="72" rx="4"/></clipPath><g clip-path="url(#dAt0)"><g transform="translate(0,0)">
+<rect width="216" height="72" fill="#101A33"/>
+<path d="M0 38.88 L38.88 20.16 L73.44 37.44 L120.96 14.4 L168.48 36.0 L216 22.32 V72 H0 Z" fill="#26375C"/>
+<rect y="41.76" width="216" height="30.24" fill="#122943"/>
+<circle cx="168.48" cy="15.84" r="5.04" fill="#FFD35A"/>
+<rect x="101.52" y="21.6" width="7.56" height="23.04" fill="#F6F0E8"/>
+<path d="M98.28 22.32 L109.08 22.32 L103.68 17.28 Z" fill="#C43A47"/>
+<path d="M47.52 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+<path d="M146.88 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+</g></g></g>
+<g transform="translate(583.0,356.18)"><clipPath id="dAt1"><rect width="72" height="72" rx="4"/></clipPath><g clip-path="url(#dAt1)"><g transform="translate(-40,0)">
+<rect width="216" height="72" fill="#F5F7FF"/>
+<path d="M0 38.88 L38.88 20.16 L73.44 37.44 L120.96 14.4 L168.48 36.0 L216 22.32 V72 H0 Z" fill="#6D86B5"/>
+<rect y="41.76" width="216" height="30.24" fill="#8CC8E8"/>
+<circle cx="168.48" cy="15.84" r="5.04" fill="#FFD35A"/>
+<rect x="101.52" y="21.6" width="7.56" height="23.04" fill="#F6F0E8"/>
+<path d="M98.28 22.32 L109.08 22.32 L103.68 17.28 Z" fill="#C43A47"/>
+<path d="M47.52 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+<path d="M146.88 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+</g></g></g>
+<g transform="translate(663.0,356.18)"><clipPath id="dAt2"><rect width="72" height="72" rx="4"/></clipPath><g clip-path="url(#dAt2)"><g transform="translate(-80,0)">
+<rect width="216" height="72" fill="#101A33"/>
+<path d="M0 38.88 L38.88 20.16 L73.44 37.44 L120.96 14.4 L168.48 36.0 L216 22.32 V72 H0 Z" fill="#26375C"/>
+<rect y="41.76" width="216" height="30.24" fill="#122943"/>
+<circle cx="168.48" cy="15.84" r="5.04" fill="#FFD35A"/>
+<rect x="101.52" y="21.6" width="7.56" height="23.04" fill="#F6F0E8"/>
+<path d="M98.28 22.32 L109.08 22.32 L103.68 17.28 Z" fill="#C43A47"/>
+<path d="M47.52 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+<path d="M146.88 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+</g></g></g>
+</g></g>
+<linearGradient id="dAf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FBFBF8" stop-opacity="0"/><stop offset="1" stop-color="#FBFBF8" stop-opacity="1"/></linearGradient>
+<rect x="483.0" y="312.0" width="349.0" height="72.0" fill="url(#dAf)"/>
+<rect x="56.44" y="32.18" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
+<rect x="323.0" y="32.18" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
+<rect x="65.44" y="41.18" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="332.0" y="41.18" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="380.0" y="41.18" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="428.0" y="41.18" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+</g>
+<text x="12" y="218.0" font-size="11" font-weight="700" fill="#111318">A sheet visible</text>
+<g transform="translate(12,238.0) scale(0.5)">
+<rect width="832" height="384" fill="#000"/>
+<g transform="translate(90.93,40.09)">
+<rect width="491.86" height="327.91" fill="#F5F7FF"/>
+<path d="M0 177.07 L88.53 91.81 L167.23 170.51 L275.44 65.58 L383.65 163.96 L491.86 101.65 V327.91 H0 Z" fill="#6D86B5"/>
+<rect y="190.19" width="491.86" height="137.72" fill="#8CC8E8"/>
+<circle cx="383.65" cy="72.14" r="22.95" fill="#FFD35A"/>
+<rect x="231.17" y="98.37" width="17.22" height="104.93" fill="#F6F0E8"/>
+<path d="M223.8 101.65 L248.39 101.65 L236.09 78.7 Z" fill="#C43A47"/>
+<path d="M108.21 222.98 l0 -52.47 l34.43 52.47 Z" fill="#FFF" opacity=".92"/>
+<path d="M334.46 222.98 l0 -52.47 l34.43 52.47 Z" fill="#FFF" opacity=".92"/>
+</g>
+<clipPath id="dB"><rect x="483.0" y="192.0" width="349.0" height="192.0" rx="24.0"/></clipPath>
+<g clip-path="url(#dB)"><rect x="483.0" y="192.0" width="349.0" height="216.0" fill="#FBFBF8"/>
+<line x1="483.0" y1="192.5" x2="832.0" y2="192.5" stroke="#E3E4EC" stroke-width="1"/>
+<g transform="translate(0,192.0)">
+<rect x="634.57" y="46.18" width="36" height="4" rx="2" fill="#5A5F7A"/>
+<text x="503.0" y="82.81" font-size="12.5" textLength="181.25" lengthAdjust="spacingAndGlyphs" fill="#2639C9">20 November 2026 at 14:32</text>
+<text x="503.0" y="118.42" font-size="32.0" textLength="129.92" lengthAdjust="spacingAndGlyphs" font-weight="700" fill="#0E1030">Utrecht</text>
+<rect x="503.0" y="144.18" width="48" height="48" rx="4" fill="#8A9BB5"/>
+<text x="527.0" y="174.18" text-anchor="middle" font-size="18" font-weight="600" fill="#FFF">A</text>
+<text x="503.0" y="206.38" font-size="12.0" textLength="27.84" lengthAdjust="spacingAndGlyphs" fill="#5A5F7A">Anna</text>
+<rect x="575.0" y="144.18" width="48" height="48" rx="4" fill="#B58A9B"/>
+<text x="599.0" y="174.18" text-anchor="middle" font-size="18" font-weight="600" fill="#FFF">B</text>
+<text x="575.0" y="206.38" font-size="12.0" textLength="27.84" lengthAdjust="spacingAndGlyphs" fill="#5A5F7A">Bram</text>
+<rect x="647.0" y="144.18" width="48" height="48" rx="4" fill="#9BB58A"/>
+<text x="671.0" y="174.18" text-anchor="middle" font-size="18" font-weight="600" fill="#FFF">S</text>
+<text x="647.0" y="206.38" font-size="12.0" textLength="34.8" lengthAdjust="spacingAndGlyphs" fill="#5A5F7A">Sanne</text>
+<rect x="521.91" y="241.18" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="532.91" y="290.38" text-anchor="middle" font-size="12.0" fill="#0E1030">Share</text>
+<rect x="581.74" y="241.18" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="592.74" y="290.38" text-anchor="middle" font-size="12.0" fill="#0E1030">Edit</text>
+<rect x="641.57" y="241.18" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="652.57" y="290.38" text-anchor="middle" font-size="12.0" fill="#0E1030">Add to</text>
+<text x="652.57" y="306.38" text-anchor="middle" font-size="12.0" fill="#0E1030">album</text>
+<rect x="701.39" y="241.18" width="22.0" height="22.0" rx="5" fill="none" stroke="#0E1030" stroke-width="1.6"/>
+<text x="712.39" y="290.38" text-anchor="middle" font-size="12.0" fill="#0E1030">Delete</text>
+<circle cx="765.21" cy="252.18" r="2.2" fill="#0E1030"/>
+<circle cx="772.21" cy="252.18" r="2.2" fill="#0E1030"/>
+<circle cx="779.21" cy="252.18" r="2.2" fill="#0E1030"/>
+<text x="772.21" y="290.38" text-anchor="middle" font-size="12.0" fill="#0E1030">More</text>
+<text x="503.0" y="340.08" font-size="14.0" textLength="178.64" lengthAdjust="spacingAndGlyphs" font-weight="600" fill="#5A5F7A">More from this evening</text>
+<g transform="translate(503.0,356.18)"><clipPath id="dBt0"><rect width="72" height="72" rx="4"/></clipPath><g clip-path="url(#dBt0)"><g transform="translate(0,0)">
+<rect width="216" height="72" fill="#101A33"/>
+<path d="M0 38.88 L38.88 20.16 L73.44 37.44 L120.96 14.4 L168.48 36.0 L216 22.32 V72 H0 Z" fill="#26375C"/>
+<rect y="41.76" width="216" height="30.24" fill="#122943"/>
+<circle cx="168.48" cy="15.84" r="5.04" fill="#FFD35A"/>
+<rect x="101.52" y="21.6" width="7.56" height="23.04" fill="#F6F0E8"/>
+<path d="M98.28 22.32 L109.08 22.32 L103.68 17.28 Z" fill="#C43A47"/>
+<path d="M47.52 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+<path d="M146.88 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+</g></g></g>
+<g transform="translate(583.0,356.18)"><clipPath id="dBt1"><rect width="72" height="72" rx="4"/></clipPath><g clip-path="url(#dBt1)"><g transform="translate(-40,0)">
+<rect width="216" height="72" fill="#F5F7FF"/>
+<path d="M0 38.88 L38.88 20.16 L73.44 37.44 L120.96 14.4 L168.48 36.0 L216 22.32 V72 H0 Z" fill="#6D86B5"/>
+<rect y="41.76" width="216" height="30.24" fill="#8CC8E8"/>
+<circle cx="168.48" cy="15.84" r="5.04" fill="#FFD35A"/>
+<rect x="101.52" y="21.6" width="7.56" height="23.04" fill="#F6F0E8"/>
+<path d="M98.28 22.32 L109.08 22.32 L103.68 17.28 Z" fill="#C43A47"/>
+<path d="M47.52 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+<path d="M146.88 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+</g></g></g>
+<g transform="translate(663.0,356.18)"><clipPath id="dBt2"><rect width="72" height="72" rx="4"/></clipPath><g clip-path="url(#dBt2)"><g transform="translate(-80,0)">
+<rect width="216" height="72" fill="#101A33"/>
+<path d="M0 38.88 L38.88 20.16 L73.44 37.44 L120.96 14.4 L168.48 36.0 L216 22.32 V72 H0 Z" fill="#26375C"/>
+<rect y="41.76" width="216" height="30.24" fill="#122943"/>
+<circle cx="168.48" cy="15.84" r="5.04" fill="#FFD35A"/>
+<rect x="101.52" y="21.6" width="7.56" height="23.04" fill="#F6F0E8"/>
+<path d="M98.28 22.32 L109.08 22.32 L103.68 17.28 Z" fill="#C43A47"/>
+<path d="M47.52 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+<path d="M146.88 48.96 l0 -11.52 l15.12 11.52 Z" fill="#FFF" opacity=".92"/>
+</g></g></g>
+</g></g>
+<rect x="56.44" y="32.18" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
+<rect x="323.0" y="32.18" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
+<rect x="65.44" y="41.18" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="332.0" y="41.18" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="380.0" y="41.18" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="428.0" y="41.18" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<circle cx="416.0" cy="172.8" r="18" fill="#FFD60A" opacity="0.6"/></g>
+<text x="12" y="444.0" font-size="11" font-weight="700" fill="#111318">B finger down, progress 50% (sheet follows)</text>
+<g transform="translate(452.0,12)">
+<g transform="translate(0.0,0.0) scale(1.0)">
+<rect width="832.0" height="384.0" fill="#000"/>
+<rect width="832.0" height="384.0" fill="#F5F7FF"/>
+<path d="M0 207.36 L149.76 107.52 L282.88 199.68 L465.92 76.8 L648.96 192.0 L832.0 119.04 V384.0 H0 Z" fill="#6D86B5"/>
+<rect y="222.72" width="832.0" height="161.28" fill="#8CC8E8"/>
+<circle cx="648.96" cy="84.48" r="26.88" fill="#FFD35A"/>
+<rect x="391.04" y="115.2" width="29.12" height="122.88" fill="#F6F0E8"/>
+<path d="M378.56 119.04 L420.16 119.04 L399.36 92.16 Z" fill="#C43A47"/>
+<path d="M183.04 261.12 l0 -61.44 l58.24 61.44 Z" fill="#FFF" opacity=".92"/>
+<path d="M565.76 261.12 l0 -61.44 l58.24 61.44 Z" fill="#FFF" opacity=".92"/>
+<rect width="832.0" height="92.18" fill="#000" opacity="0.35"/>
+<rect x="56.44" y="32.18" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
+<rect x="654.13" y="32.18" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
+<rect x="510.13" y="284.0" width="280.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="527.13" y="301.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="583.13" y="301.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="639.13" y="301.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="695.13" y="301.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<circle cx="755.13" cy="312.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="762.13" cy="312.0" r="2.2" fill="#ECEDF0"/>
+<circle cx="769.13" cy="312.0" r="2.2" fill="#ECEDF0"/>
+<rect x="251.4" y="37.18" width="329.2" height="30.0" rx="6" fill="#000" opacity="0.6"/>
+<text x="416.0" y="56.18" text-anchor="middle" fill="#F2F3F8" font-size="15.0">20 November 2026 at 14:32 in Utrecht</text>
+<rect x="251.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
+<rect x="248.78" y="277.5" width="49.0" height="61.0" rx="10.5" fill="none" stroke="#000" stroke-width="1.0"/>
+<rect x="250.28" y="279.0" width="46.0" height="58.0" rx="9.0" fill="none" stroke="#FFF" stroke-width="2.0"/>
+<rect x="299.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
+<rect x="347.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
+<rect x="395.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
+<rect x="443.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
+<rect x="203.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
+<rect x="155.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
+<rect x="107.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
+<rect x="59.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
+</g>
+<rect width="832" height="384" fill="none" stroke="#FF2D55" stroke-width="1"/></g>
+<text x="452.0" y="410.0" font-size="11" font-weight="700" fill="#111318">C full screen, chrome shown (1:1)</text>
+<text x="1304.0" y="28.0" font-size="11.5" font-weight="700" fill="#2639C9">Drag to full screen, landscape-gesture, light: left half-scale frames, right 1:1 result</text>
+<text x="1304.0" y="44.5" font-size="10.5" font-weight="400" fill="#111318">A sheet visible → B mid-drag 50% → C full screen (chrome shown). Same photo throughout.</text>
+<text x="1304.0" y="58.0" font-size="10.5" font-weight="400" fill="#111318">C actions, MediaActionSet order: Share · Edit · Add to album · Delete · More</text>
+<text x="1304.0" y="71.5" font-size="10.5" font-weight="400" fill="#111318">C layout: side-by-side, strip visible; reflow level 0; subject (lighthouse) visible 100%</text>
+<text x="1304.0" y="85.0" font-size="10.5" font-weight="400" fill="#111318">C hit checks: collisions none, outside envelope none, system zones none, centre zone clear</text>
+<text x="1304.0" y="98.5" font-size="10.5" font-weight="400" fill="#111318"></text>
+<text x="1304.0" y="112.0" font-size="11.5" font-weight="700" fill="#2639C9">Back and return to details (PROPOSED; ONE-8 owns production placement)</text>
+<text x="1304.0" y="128.5" font-size="10.5" font-weight="400" fill="#111318">Back (sheet visible or hidden): closes the viewer to the page under it; the sheet is a state, not a</text>
+<text x="1304.0" y="142.0" font-size="10.5" font-weight="400" fill="#111318">layer, so Back never needs two presses. Return to details: swipe up on the photo, the Details button</text>
+<text x="1304.0" y="155.5" font-size="10.5" font-weight="400" fill="#111318">(48 dp, top group), or TalkBack action &quot;Show details&quot; on the media node. Sheet drag state survives</text>
+<text x="1304.0" y="169.0" font-size="10.5" font-weight="400" fill="#111318">rotation and pager changes (details stay visible across photos, as the Details layer does today).</text>
+<text x="1304.0" y="182.5" font-size="10.5" font-weight="400" fill="#111318"></text>
+<text x="1304.0" y="196.0" font-size="11.5" font-weight="700" fill="#2639C9">Gesture arbitration (PROPOSED; highest first)</text>
+<text x="1304.0" y="212.5" font-size="10.5" font-weight="400" fill="#111318">1 System zones: side back, bottom home, top shade always win; nothing here asks for an exclusion.</text>
+<text x="1304.0" y="226.0" font-size="10.5" font-weight="400" fill="#111318">2 Seek drag (video, full screen): consumes the drag; never moves the sheet or pager.</text>
+<text x="1304.0" y="239.5" font-size="10.5" font-weight="400" fill="#111318">3 Filmstrip drag/tap (full screen): scrubs; never toggles chrome.</text>
+<text x="1304.0" y="253.0" font-size="10.5" font-weight="400" fill="#111318">4 Buttons ≥ 48 dp: press that slides off cancels.</text>
+<text x="1304.0" y="266.5" font-size="10.5" font-weight="400" fill="#111318">5 Sheet scroll: vertical drag inside the sheet scrolls it; at the top edge it does not dismiss.</text>
+<text x="1304.0" y="280.0" font-size="10.5" font-weight="400" fill="#111318"></text>
+<text x="1304.0" y="293.5" font-size="11.5" font-weight="700" fill="#2639C9">Reduced motion (system Remove animations / animator scale 0)</text>
+<text x="1304.0" y="310.0" font-size="10.5" font-weight="400" fill="#111318">Sheet follows the finger during the drag (direct manipulation, not animation). On release it snaps</text>
+<text x="1304.0" y="323.5" font-size="10.5" font-weight="400" fill="#111318">in 0 ms instead of the 200 ms Lift slide; photo resize and slab appearance are a 100 ms crossfade or</text>
+<text x="1304.0" y="337.0" font-size="10.5" font-weight="400" fill="#111318">instant; no parallax or overshoot. Chrome toggle fade 200 ms → 0 ms. TalkBack announces</text>
+<text x="1304.0" y="350.5" font-size="10.5" font-weight="400" fill="#111318"></text>
+<text x="1304.0" y="364.0" font-size="10.5" font-weight="400" fill="#111318">Tags: PROPOSED = target metric from this generator; ESTIMATED = text width at</text>
+<text x="1304.0" y="377.5" font-size="10.5" font-weight="400" fill="#111318">0.58 em (re-measure on the build PR); MEASURED = inset or cutout copied from a</text>
+<text x="1304.0" y="391.0" font-size="10.5" font-weight="400" fill="#111318">runtime frame of the CURRENT viewer; COMPUTED = derived here. Nothing on this</text>
+<text x="1304.0" y="404.5" font-size="10.5" font-weight="400" fill="#111318">board is a runtime capture of the target.</text>
+</svg>

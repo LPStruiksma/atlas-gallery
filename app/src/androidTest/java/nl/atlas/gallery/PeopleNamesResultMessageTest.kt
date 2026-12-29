@@ -171,7 +171,7 @@ abstract class PeopleNamesResultJourney(dark: Boolean, fontScale: Float, private
             assertGone("Exported 0 People names and 0 reviews")
             compose.openPeopleSection()
             assertGone("Exported 0 People names and 0 reviews")
-            compose.tap(hasTestTag("atlas-nav-search"))
+            compose.openGlobalSearch()
             compose.waitForNode(hasTestTag("atlas-search-field"))
             assertGone("Exported 0 People names and 0 reviews")
             compose.activityRule.scenario.recreate()

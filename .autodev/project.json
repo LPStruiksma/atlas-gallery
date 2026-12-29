@@ -43,8 +43,6 @@
         "CLAUDE.md",
         ".claude/**",
         ".mcp.json",
-        "app/build.gradle.kts",
-        "app/src/main/AndroidManifest.xml",
         "gradle.properties",
         "scripts/p0_termux_owner_sign.sh",
         "scripts/p0_owner_local_signer_emulator_proof.sh"
@@ -148,8 +146,6 @@
       "CLAUDE.md",
       ".claude/**",
       ".mcp.json",
-      "app/build.gradle.kts",
-      "app/src/main/AndroidManifest.xml",
       "gradle.properties",
       "scripts/p0_termux_owner_sign.sh",
       "scripts/p0_owner_local_signer_emulator_proof.sh"

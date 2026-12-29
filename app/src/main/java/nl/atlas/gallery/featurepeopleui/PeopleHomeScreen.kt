@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featurepeopleui
 
+import nl.atlas.gallery.SearchInside
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuredesign.CollectionPhotoStrip
 import nl.atlas.gallery.featuredesign.AtlasLoadingArc
@@ -24,19 +25,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PeopleOutline
 import androidx.compose.material.icons.filled.PersonOutline
-import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Card
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,7 +41,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
@@ -68,16 +65,24 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.peopleScanLine
 import nl.atlas.gallery.peopleStatusLine
+import nl.atlas.gallery.steadyNoMatchText
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.AtlasHeadline
+import nl.atlas.gallery.featuredesign.AtlasOrderDirection
+import nl.atlas.gallery.featuredesign.AtlasOrderKey
+import nl.atlas.gallery.featuredesign.AtlasOrderLine
 import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
+import nl.atlas.gallery.featuresearch.atlasBarSaysNoMatch
+import nl.atlas.gallery.featuresearch.ScopedSearchState
+import nl.atlas.gallery.featuresearch.hasScopedChips
 import nl.atlas.gallery.featuresearch.scopedNameMatches
 import nl.atlas.gallery.featureface.NativeFaceObservationId
+import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeopleui.PeopleSortChoice
 import nl.atlas.gallery.featurepeopleui.PeopleSortKey
@@ -85,6 +90,21 @@ import nl.atlas.gallery.featurepeopleui.PeopleSortStats
 import nl.atlas.gallery.featurepeopleui.orderPeopleEntries
 import nl.atlas.gallery.featurepeopleui.PeopleSortEntry
 import java.util.Locale
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material.icons.outlined.GridView
+import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featuredesign.AtlasViewSheet
+import nl.atlas.gallery.featuredesign.aboveResultCards
+import nl.atlas.gallery.featuredesign.TileDensityControl
+import nl.atlas.gallery.featuredesign.rememberTileDensity
+import nl.atlas.gallery.featuredesign.tileDensitySection
+import nl.atlas.gallery.featuredesign.rememberTileDensityMotion
+import nl.atlas.gallery.featuredesign.TileDensitySkip
 
 /**
  * The People page's review queues (ONE-6A #1806, ONE_ATLAS §2.4 and §6), shown
@@ -152,9 +172,17 @@ fun PeopleHomeScreen(
     modifier: Modifier = Modifier,
     onStartDiscovery: (() -> Unit)? = null,
     onScanNow: (() -> Unit)? = null,
+    manualScanActive: Boolean = false,
+    manualScanStopping: Boolean = false,
+    manualNotificationDenied: Boolean = false,
+    onStopManualScan: (() -> Unit)? = null,
     onPauseDiscovery: (() -> Unit)? = null,
     onResumeDiscovery: (() -> Unit)? = null,
     onOpenReview: (() -> Unit)? = null,
+    /** #1646: an "Add name" circle opens this group's own page, not the general review. */
+    onOpenUnnamedGroup: ((FaceClusterId) -> Unit)? = null,
+    /** #1646: the scroll place, held by the host while a page covers People. */
+    gridState: LazyGridState = rememberLazyGridState(),
     /** Native confirmed People, kept separate from imported V4 numeric IDs. */
     nativePeopleReview: PeopleHomeSummary? = null,
     nativePeopleSourceGeneration: String? = null,
@@ -189,12 +217,33 @@ fun PeopleHomeScreen(
     nativePortrait: @Composable (NativeFaceObservationId) -> Unit = { DefaultPortrait() },
     importedPhotoRows: Map<Long, List<MediaRecord>> = emptyMap(),
     nativePhotoRows: Map<PersonKey, List<MediaRecord>> = emptyMap(),
-    photoPreview: @Composable (MediaRecord, Modifier) -> Unit = { _, _ -> }
+    photoPreview: @Composable (MediaRecord, Modifier) -> Unit = { _, _ -> },
+    /**
+     * PINCH-ALL (#1643): People's own tile size (Expanded, Compact), changed by
+     * pinch or the View sheet. Null: no View icon and no pinch (callers that
+     * do not offer it, such as pickers, keep today's rows).
+     */
+    tileDensity: TileDensityControl? = null,
+    /** Compact's square cover (cropped); defaults to [photoPreview]. */
+    compactCover: (@Composable (MediaRecord, Modifier) -> Unit)? = null,
+    /** #1920: the tab's own search when the host keeps it across Back and rotation. */
+    search: ScopedSearchState? = null,
+    /** #1920: what album and date chips work on; null offers no chips. */
+    albumSearch: PeopleAlbumSearch? = null,
+    /** #181: the photos of the people shown now, as a place to search in by face or with a picture. */
+    inside: (() -> SearchInside?)? = null
 ) {
+    val coverPreview = compactCover ?: photoPreview
     val discovery = state.discovery.restrictedToGrant(currentPermissionEpoch)
     val locale = LocalConfiguration.current.locales[0]
-    var searchText by remember(currentPermissionEpoch) { mutableStateOf("") }
-    var sortSheetOpen by rememberSaveable { mutableStateOf(false) }
+    val ownSearch = remember(currentPermissionEpoch) { ScopedSearchState() }
+    val tabSearch = search ?: ownSearch
+    var searchText by tabSearch.queryState
+    val chips = tabSearch.facets
+    val chipsActive = albumSearch != null && chips.hasScopedChips()
+    val photoIndex = (albumSearch as? PeopleAlbumSearch.Ready)?.index
+    val peopleInChips by producePeoplePresent(photoIndex, chips.takeIf { chipsActive })
+    val chipsPending = chipsActive && peopleInChips == null
     // The native review snapshot is grant-scoped and never mixed with imported
     // V4 numeric IDs. Its confirmed names appear in the same People grid.
     val currentNative = nativePeopleReview?.takeIf {
@@ -249,7 +298,16 @@ fun PeopleHomeScreen(
         }
         orderPeopleEntries(keyed, sortChoice).map { all[it.id] }
     }
-    val filteredTiles = tiles.filter { tile ->
+    // #1920: chips keep the people on the photos they leave. Which photos show
+    // an unnamed group is not known here, so chips never claim one is among them.
+    val inChips = if (!chipsActive) tiles else tiles.filter { tile ->
+        when (tile) {
+            is PeopleGridTile.Imported -> peopleInChips?.imported?.contains(tile.profile.personId) == true
+            is PeopleGridTile.Native -> peopleInChips?.named?.contains(tile.tile.person.value) == true
+            is PeopleGridTile.Unnamed -> false
+        }
+    }
+    val filteredTiles = inChips.filter { tile ->
         if (searchText.isBlank()) true
         else when (tile) {
             is PeopleGridTile.Imported -> tile.profile.name.isNotBlank() &&
@@ -274,31 +332,60 @@ fun PeopleHomeScreen(
         // #664: pause/resume have one home, under Settings > People.
     }
     val helpRows = peopleHelpRows(helpQueues, discovery.unknownObservations, scan.review)
+    /** Like a named person: only while the roster on screen is still the live one. */
+    fun openGroup(tile: PeopleGridTile.Unnamed): (() -> Unit)? {
+        val open = onOpenUnnamedGroup ?: return null
+        val live = liveNativePeopleAtAction ?: return null
+        return { if (currentNative != null && live() === currentNative) open(FaceClusterId(tile.face)) }
+    }
+    var viewOpen by rememberSaveable { mutableStateOf(false) }
+    val density = rememberTileDensityMotion(tileDensity, gridState, startPadding = 16.dp)
     Column(modifier.fillMaxSize().testTag("atlas-people-screen")) {
         AtlasGalleryHeader(
             title = "People",
+            headline = AtlasHeadline.Page,
             menuItems = overflow,
             onOpenLibraryStatus = onOpenLibraryStatus,
+            // SORT-UI #1797: the shared order line under the title, not a sheet.
+            orderLine = { PeopleOrderLine(sortChoice, onSortChoice) },
             actions = {
-                IconButton(onClick = { sortSheetOpen = true },
-                    modifier = Modifier.size(48.dp).testTag("atlas-people-sort-open")) {
-                    Icon(Icons.Filled.Sort, contentDescription = "Sort people")
+                // ONE_ATLAS §3: the one View icon beside Search; More stays last.
+                if (tileDensity != null) IconButton(onClick = { viewOpen = true },
+                    modifier = Modifier.size(AtlasSpace.MinimumTarget).testTag("atlas-people-view")) {
+                    Icon(Icons.Outlined.GridView, contentDescription = "View")
                 }
                 AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                     historyScope = SearchHistoryScope.PEOPLE,
+                    barNoMatchText = steadyNoMatchText(
+                        if (filteredTiles.isEmpty() && tiles.isNotEmpty() && !chipsPending)
+                            "No people match ${tabSearch.described}" else null,
+                        pending = chipsPending, page = tabSearch),
                     onScopeChange = { scope ->
                         if (scope == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
-                    })
+                    },
+                    onClosed = { tabSearch.clear() },
+                    kept = search,
+                    inside = inside,
+                    scopeChip = if (albumSearch != null) PEOPLE_SCOPE_CHIP else null,
+                    suggestionsTool = if (albumSearch != null) ({
+                        PeopleAlbumPanel(tabSearch, photoIndex, coverPreview)
+                    }) else null)
             }
         )
-        if (sortSheetOpen) PeopleSortSheet(sortChoice, onSortChoice) { sortSheetOpen = false }
         if (restoring && tiles.isEmpty()) PeopleRestorationProgress()
         PeopleScanLine(discovery, locale,
-            onTurnOn = scan.start.takeIf { tiles.isNotEmpty() })
+            onTurnOn = scan.start.takeIf { tiles.isNotEmpty() },
+            manualScanActive = manualScanActive,
+            manualScanStopping = manualScanStopping,
+            manualNotificationDenied = manualNotificationDenied,
+            onStopManualScan = onStopManualScan
+        )
         if (restoring && tiles.isEmpty()) return@Column
         if (filteredTiles.isEmpty()) {
-            if (tiles.isNotEmpty()) {
-                AtlasEmptyState(title = "No matching people",
+            if (chipsPending) {
+                PeopleChipsProgress()
+            } else if (tiles.isNotEmpty()) {
+                if (!atlasBarSaysNoMatch()) AtlasEmptyState(title = "No matching people",
                     titleTag = "atlas-people-no-match")
             } else {
                 // A library with faces to name but nobody named yet still gets
@@ -310,26 +397,84 @@ fun PeopleHomeScreen(
             }
             return@Column
         }
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().testTag("atlas-people-home"),
+        val compact = tileDensity?.stop == PEOPLE_COMPACT
+        Box(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            // Compact: as many 120 dp covers as fit (two on S24+ portrait, five in
+            // landscape so the first row's names stay above the fold); Expanded
+            // is today's one full-width row per person.
+            columns = if (compact) GridCells.Adaptive(120.dp) else GridCells.Fixed(1),
+            state = gridState,
+            modifier = Modifier.fillMaxSize()
+                .then(density.modifier)
+                .testTag("atlas-people-home"),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            // #2200: the host pads this page above the bar, so only the result cards are added.
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)
+                .aboveResultCards()
         ) {
             // Always the first item, even while it is empty: the queue counts
             // arrive after the rows, and a card inserted above keyed rows
-            // would land above the viewport (LazyColumn keeps the first row
+            // would land above the viewport (the list keeps the first row
             // as its scroll anchor). Review of #1816. Gaps are each item's own
             // bottom padding, so the empty head adds no space.
-            item(key = "people-head") {
-                if (searchText.isBlank() && helpRows.isNotEmpty()) {
+            item(key = TileDensitySkip("people-head"), span = { GridItemSpan(maxLineSpan) }) {
+                if (searchText.isBlank() && !chipsActive && helpRows.isNotEmpty()) {
                     Box(Modifier.padding(bottom = 20.dp)) { PeopleHelpCard(helpRows, locale) }
                 }
             }
             items(filteredTiles, key = { tile -> when (tile) {
                 is PeopleGridTile.Imported -> "v4-${tile.profile.personId}"
                 is PeopleGridTile.Native -> "native-${tile.tile.person.value}"
-                is PeopleGridTile.Unnamed -> "unnamed-${unnamedTiles.indexOf(tile)}"
+                // The group, not its position: the list keeps its place when groups change order.
+                is PeopleGridTile.Unnamed -> "unnamed-${tile.face.localHex}"
             } }) { tile ->
-                Box(Modifier.padding(bottom = 20.dp)) { when (tile) {
+                if (compact) Box(Modifier.padding(bottom = 16.dp)) { when (tile) {
+                    is PeopleGridTile.Imported -> {
+                        val first = importedPhotoRows[tile.profile.personId].orEmpty().firstOrNull()
+                        CompactPersonTile(tile.profile.name,
+                            if (tile.profile.name.isBlank()) null
+                            else peopleMediaCountLabel(tile.profile.accessiblePhotos, 0, locale),
+                            description = tile.profile.name.takeIf { it.isNotBlank() }?.let {
+                                peopleMediaCountContentDescription(it, tile.profile.accessiblePhotos, 0, locale)
+                            },
+                            tag = "atlas-people-profile-${tile.profile.personId}",
+                            onOpen = { onOpenProfile(tile.profile.personId) },
+                            onAddName = { onOpenProfile(tile.profile.personId) }) { m ->
+                            if (first != null) coverPreview(first, m) else Box(m) { portrait(tile.profile) }
+                        }
+                    }
+                    is PeopleGridTile.Native -> {
+                        val counts = currentNative?.people?.get(tile.tile.person)
+                        val photos = counts?.photoCount ?: 0
+                        val videos = counts?.videoCount ?: 0
+                        val canOpen = currentNative != null && onOpenNativePersonAlbum != null &&
+                            liveNativePeopleAtAction != null
+                        val first = nativePhotoRows[tile.tile.person].orEmpty().firstOrNull()
+                        CompactPersonTile(tile.tile.name, peopleMediaCountLabel(photos, videos, locale),
+                            description = peopleMediaCountContentDescription(tile.tile.name, photos, videos, locale),
+                            tag = "atlas-native-person-album",
+                            onOpen = if (!canOpen) null else {
+                                {
+                                    if (liveNativePeopleAtAction?.invoke() === currentNative)
+                                        onOpenNativePersonAlbum?.invoke(tile.tile.person)
+                                }
+                            }, onAddName = null) { m ->
+                            when {
+                                first != null -> coverPreview(first, m)
+                                tile.tile.face != null -> Box(m) { nativePortrait(tile.tile.face) }
+                                else -> Box(m, contentAlignment = Alignment.Center) { DefaultPortrait() }
+                            }
+                        }
+                    }
+                    is PeopleGridTile.Unnamed -> {
+                        val open = openGroup(tile)
+                        CompactPersonTile("", null, description = null, tag = "atlas-people-unnamed",
+                            onOpen = open, onAddName = open) { m ->
+                            Box(m) { nativePortrait(tile.face) }
+                        }
+                    }
+                } } else Box(Modifier.padding(bottom = 20.dp)) { when (tile) {
                     is PeopleGridTile.Imported ->
                         ProfileTile(tile.profile, onOpenProfile, portrait, locale,
                             importedPhotoRows[tile.profile.personId].orEmpty(), photoPreview,
@@ -341,58 +486,112 @@ fun PeopleHomeScreen(
                             nativePhotoRows[tile.tile.person].orEmpty(), photoPreview,
                             Modifier.fillMaxWidth())
                     is PeopleGridTile.Unnamed ->
-                        UnnamedGroupTile(tile, onOpenReview, nativePortrait,
+                        UnnamedGroupTile(tile, openGroup(tile), nativePortrait,
                             Modifier.fillMaxWidth())
                 } }
+            }
+        }
+        density.Announcement()
+        }
+    }
+    if (viewOpen && tileDensity != null) AtlasViewSheet(
+        listOf(tileDensitySection(tileDensity, PEOPLE_TILE_HINTS) { density.select(it, null) }),
+        onDismiss = { viewOpen = false })
+}
+
+/** People's stops, largest first (brief r3b): today's rows, then the photo-first roster. */
+val PEOPLE_TILE_LABELS = listOf("Expanded", "Compact")
+const val PEOPLE_EXPANDED = 0
+const val PEOPLE_COMPACT = 1
+/** "Several", never "two across": Compact is responsive (r3a item 2). */
+internal val PEOPLE_TILE_HINTS = listOf("Name, count and three photos per person",
+    "Several people side by side, photo first")
+
+/** The host's People tile size, stored for People only (Expanded by default). */
+@Composable
+fun rememberPeopleTileDensity(): TileDensityControl =
+    rememberTileDensity("people", PEOPLE_TILE_LABELS, PEOPLE_EXPANDED)
+
+/**
+ * PINCH-ALL Compact (frames 04, 06, 10): a rounded-square real photo, then
+ * the name (wrapping, never shrunk) and count. An unnamed person shows a
+ * lapis "Add name" as its own 48 dp target.
+ */
+@Composable
+private fun CompactPersonTile(
+    name: String,
+    count: String?,
+    description: String?,
+    tag: String,
+    onOpen: (() -> Unit)?,
+    onAddName: (() -> Unit)?,
+    cover: @Composable (Modifier) -> Unit
+) {
+    Column(Modifier.fillMaxWidth()
+        .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
+        .then(if (description != null) Modifier.semantics(mergeDescendants = true) {
+            contentDescription = description } else Modifier)
+        .testTag(tag)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(AtlasSpace.CoverCorner))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .testTag("atlas-people-compact-cover")) { cover(Modifier.fillMaxSize()) }
+        if (name.isBlank()) {
+            TextButton(onClick = { onAddName?.invoke() }, enabled = onAddName != null,
+                modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget).testTag("atlas-people-add-name"),
+                contentPadding = PaddingValues(horizontal = 0.dp)) {
+                Text("Add name", style = MaterialTheme.typography.titleMedium)
+            }
+        } else {
+            Spacer(Modifier.height(8.dp))
+            Text(name, Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleMedium)
+            count?.let {
+                Text(it, Modifier.fillMaxWidth().testTag("atlas-people-count"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
 }
 
-/** Compact sheet; the sort icon is in the header, not the overflow menu. */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-@Composable
-private fun PeopleSortSheet(
-    selected: PeopleSortChoice,
-    onSelect: (PeopleSortChoice) -> Unit,
-    onDismiss: () -> Unit
-) {
-    ModalBottomSheet(onDismissRequest = onDismiss,
-        modifier = Modifier.testTag("atlas-people-sort-sheet")) {
-        Text("Sort people", style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-            PeopleSortKey.entries.forEach { key ->
-                listOf(false, true).forEach { descending ->
-                    val option = PeopleSortChoice(key, descending)
-                    val label = when (key) {
-                        PeopleSortKey.MEDIA_COUNT -> if (descending)
-                            "Media count, most first" else "Media count, fewest first"
-                        PeopleSortKey.NAME -> if (descending) "Name, Z–A" else "Name, A–Z"
-                        PeopleSortKey.MOST_RECENT -> if (descending)
-                            "Most recent, newest first" else "Most recent, oldest first"
-                        PeopleSortKey.FIRST_APPEARANCE -> if (descending)
-                            "First appearance, newest first" else "First appearance, oldest first"
-                        PeopleSortKey.RANDOM -> if (descending) "Random, reverse" else "Random"
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clickable {
-                            onSelect(option)
-                            onDismiss()
-                        }.testTag("atlas-people-sort-${key.name}-${if (descending) "desc" else "asc"}")
-                            .padding(horizontal = 24.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(selected = selected == option, onClick = null)
-                        Text(label, modifier = Modifier.padding(start = 12.dp),
-                            style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-            Spacer(Modifier.height(20.dp))
-        }
-    }
+internal fun peopleSortLabel(key: PeopleSortKey): String = when (key) {
+    PeopleSortKey.MEDIA_COUNT -> "Media count"
+    PeopleSortKey.NAME -> "Name"
+    PeopleSortKey.MOST_RECENT -> "Most recent"
+    PeopleSortKey.FIRST_APPEARANCE -> "First appearance"
+    PeopleSortKey.RANDOM -> "Random"
 }
+
+internal fun peopleSortDirection(key: PeopleSortKey): AtlasOrderDirection = when (key) {
+    PeopleSortKey.MEDIA_COUNT -> AtlasOrderDirection.COUNT
+    PeopleSortKey.NAME -> AtlasOrderDirection.NAME
+    PeopleSortKey.MOST_RECENT, PeopleSortKey.FIRST_APPEARANCE -> AtlasOrderDirection.TIME
+    PeopleSortKey.RANDOM -> AtlasOrderDirection.SHUFFLE
+}
+
+/**
+ * SORT-UI #1797: People sorts on the shared order line. Picking a key keeps
+ * the direction; the direction tap flips it. On Random the tap flips the
+ * stable shuffle, which shows a new arrangement ("Shuffled", shuffle again)
+ * and keeps both former Random choices reachable.
+ */
+@Composable
+private fun PeopleOrderLine(selected: PeopleSortChoice, onSelect: (PeopleSortChoice) -> Unit) =
+    AtlasOrderLine(
+        keys = PeopleSortKey.entries.map {
+            AtlasOrderKey(it.name, peopleSortLabel(it), peopleSortDirection(it),
+                "atlas-people-sort-" + it.name)
+        },
+        selectedId = selected.key.name,
+        descending = selected.descending,
+        onSelectKey = { id ->
+            PeopleSortKey.entries.firstOrNull { it.name == id }
+                ?.let { onSelect(selected.copy(key = it)) }
+        },
+        onDirection = { onSelect(selected.copy(descending = !selected.descending)) },
+        keyTag = "atlas-people-sort-open",
+        directionTag = "atlas-people-sort-direction",
+        menuTag = "atlas-people-sort-menu"
+    )
 
 private data class NativePersonTile(
     val person: PersonKey,
@@ -406,18 +605,18 @@ private sealed interface PeopleGridTile {
     data class Unnamed(val face: NativeFaceObservationId, val faceCount: Int) : PeopleGridTile
 }
 
-/** #579: an unnamed group; tapping opens review, where it can be named. */
+/** #579, #1646: an unnamed group; tapping opens its own page, where it can be named. */
 @Composable
 private fun UnnamedGroupTile(
     tile: PeopleGridTile.Unnamed,
-    onOpenReview: (() -> Unit)?,
+    onOpen: (() -> Unit)?,
     nativePortrait: @Composable (NativeFaceObservationId) -> Unit,
     modifier: Modifier
 ) {
     // Full-width list row: a 64 dp face, not a screen-wide circle (#1725 review).
     Row(
         modifier = modifier
-            .then(if (onOpenReview != null) Modifier.clickable { onOpenReview() } else Modifier)
+            .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
             .testTag("atlas-people-unnamed"),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -485,35 +684,79 @@ private fun peopleScanControls(
  * page has its own "Discover faces" button instead.
  */
 @Composable
-private fun PeopleScanLine(state: FaceDiscoveryUiState, locale: Locale, onTurnOn: (() -> Unit)?) {
-    val line = peopleScanLine(state, locale) ?: return
-    val off = state.statusNote == null && state.phase == FaceDiscoveryPhase.READY
+private fun PeopleScanLine(
+    state: FaceDiscoveryUiState,
+    locale: Locale,
+    onTurnOn: (() -> Unit)?,
+    manualScanActive: Boolean = false,
+    manualScanStopping: Boolean = false,
+    manualNotificationDenied: Boolean = false,
+    onStopManualScan: (() -> Unit)? = null
+) {
+    val line = when {
+        manualScanStopping -> "Stopping face scan"
+        else -> peopleScanLine(state, locale) ?: if (manualScanActive) "Preparing face scan" else return
+    }
+    val off = !manualScanActive && !manualScanStopping &&
+        state.statusNote == null && state.phase == FaceDiscoveryPhase.READY
     if (off && onTurnOn == null) return
-    val active = state.statusNote == null && (state.phase == FaceDiscoveryPhase.SCANNING ||
-        state.phase == FaceDiscoveryPhase.GROUPING)
-    Row(Modifier.fillMaxWidth().heightIn(min = 32.dp).semantics { stateDescription = line }
-        .padding(horizontal = 16.dp, vertical = 2.dp)
-        // "Off" is not scan progress, so it keeps its own tag.
-        .testTag(if (off) "atlas-people-scan-off" else "atlas-people-progress-line"),
-        verticalAlignment = Alignment.CenterVertically) {
-        if (active) {
-            val progress = if (state.phase == FaceDiscoveryPhase.GROUPING) null else state.progress
-            AtlasLoadingArc(progress, size = 28.dp, tag = "atlas-people-progress")
-            Spacer(Modifier.width(10.dp))
-        }
-        Text(line,
-            modifier = Modifier.weight(1f, fill = !off)
-                .semantics { stateDescription = line }.testTag("atlas-people-status"),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            // One line at 100% font; large text may take a second line
-            // rather than cut off the count.
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (off && onTurnOn != null) {
-            TextButton(onClick = onTurnOn,
-                modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-people-start")) {
-                Text("Turn on", style = MaterialTheme.typography.labelLarge)
+    val active = !manualScanStopping && state.statusNote == null &&
+        (state.phase == FaceDiscoveryPhase.SCANNING || state.phase == FaceDiscoveryPhase.GROUPING)
+    val showStop = manualScanActive && !manualScanStopping && onStopManualScan != null
+    val stackStop = showStop && LocalDensity.current.fontScale >= 1.5f
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().heightIn(min = if (showStop) 48.dp else 32.dp)
+            .semantics { stateDescription = line }
+            .padding(horizontal = 16.dp, vertical = 2.dp)
+            // "Off" is not scan progress, so it keeps its own tag.
+            .testTag(if (off) "atlas-people-scan-off" else "atlas-people-progress-line"),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (active) {
+                val progress = if (state.phase == FaceDiscoveryPhase.GROUPING) null else state.progress
+                AtlasLoadingArc(progress, size = 28.dp, tag = "atlas-people-progress")
+                Spacer(Modifier.width(10.dp))
             }
+            Text(line,
+                modifier = Modifier.weight(1f, fill = !off)
+                    .semantics { stateDescription = line }.testTag("atlas-people-status"),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                // One line at 100% font; large text may take a second line
+                // rather than cut off the count.
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (off && onTurnOn != null) {
+                TextButton(onClick = onTurnOn,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-people-start")) {
+                    Text("Turn on", style = MaterialTheme.typography.labelLarge)
+                }
+            } else if (showStop && !stackStop) {
+                TextButton(
+                    onClick = onStopManualScan!!,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-people-scan-stop")
+                ) {
+                    Text("Stop", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+        if (showStop && stackStop) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                TextButton(
+                    onClick = onStopManualScan!!,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-people-scan-stop")
+                ) {
+                    Text("Stop", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+        if (manualScanActive && manualNotificationDenied) {
+            Text(
+                "Notifications are off. Allow notifications so face scanning can stay active in the background.",
+                modifier = Modifier.fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp)
+                    .testTag("atlas-people-notification-denied"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
@@ -706,63 +949,4 @@ private fun RecentPersonStrip(
 private fun DefaultPortrait() {
     Icon(Icons.Filled.PersonOutline, "No verified portrait",
         Modifier.fillMaxSize(0.6f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-}
-
-/**
- * A real, reversible Lane P detection-review operation. There is NO
- * "Same person" button: locating a face is not identifying its owner.
- * I/P must supply a confirmed, grant-scoped observation and journal callbacks.
- */
-@Composable
-fun UnknownFaceReviewCard(
-    candidate: DetectedFaceReviewCandidate,
-    onDecide: (NativeFaceReviewCommand) -> Unit,
-    /** Current grant supplied by I; wrong epoch hides the entire review card. */
-    currentPermissionEpoch: String?,
-    modifier: Modifier = Modifier,
-    sourcePreview: @Composable () -> Unit = {
-        Icon(Icons.Filled.PhotoLibrary, "Photo preview not available",
-            Modifier.size(56.dp))
-    }
-) {
-    if (!candidate.key.validFor(currentPermissionEpoch)) return
-    // The source epoch and native UID are rechecked at click time; X checks
-    // current committed epoch + processed face UID atomically in SQLite.
-    fun sendDecision(decision: DetectionReviewChoice) {
-        nativeReviewCommandOrNull(candidate.key, decision, currentPermissionEpoch)
-            ?.let(onDecide)
-    }
-    // Stable, nonsensitive test tag. Never log a private MediaStore source key.
-    Card(modifier = modifier.fillMaxWidth().testTag("atlas-unknown-face-review"),
-        shape = RoundedCornerShape(AtlasTokens.Radii.PersonCard)) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.fillMaxWidth().height(168.dp)
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest,
-                    RoundedCornerShape(AtlasTokens.Radii.PersonCover)),
-                contentAlignment = Alignment.Center) { sourcePreview() }
-            Text(candidate.title, style = MaterialTheme.typography.titleMedium)
-            Text(candidate.explanation, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (candidate.decision == DetectionReviewChoice.UNREVIEWED) {
-                Row(Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { sendDecision(DetectionReviewChoice.LATER) }
-                    ) { Text("Later") }
-                    Button(onClick = {
-                        sendDecision(DetectionReviewChoice.NOT_A_FACE)
-                    }) { Text("Not a face") }
-                }
-            } else {
-                Text(
-                    if (candidate.decision == DetectionReviewChoice.LATER) "Postponed"
-                    else "Marked as not a face",
-                    style = MaterialTheme.typography.labelMedium
-                )
-                TextButton(onClick = {
-                    sendDecision(DetectionReviewChoice.UNREVIEWED)
-                }) { Text("Undo decision") }
-            }
-        }
-    }
 }

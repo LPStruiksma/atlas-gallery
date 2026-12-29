@@ -40,33 +40,33 @@ The target never asks the system to exclude an edge. Every primary control and e
 
 | Viewport | Scenario | Reflow level | Free media band | Scene features | Video gap (≥8) | Hit collisions | Outside envelope | Over cutout | In any system zone | Seek endpoints OK |
 |---|---|---|---|---|---|---|---|---|---|---|
-| portrait-gesture | photo | 0 | 478.18 | 6/6 PASS | — | 0 | 0 | 0 | 0 | — |
-| portrait-gesture | photo-font200 | 0 | 436.18 | 5/6 PASS | — | 0 | 0 | 0 | 0 | — |
-| portrait-gesture | photo-font200-longplace | 0 | 436.18 | 5/6 PASS | — | 0 | 0 | 0 | 0 | — |
-| portrait-gesture | photo-no-place | 0 | 498.18 | 6/6 PASS | — | 0 | 0 | 0 | 0 | — |
-| portrait-gesture | photo-no-date | 0 | 524.18 | 6/6 PASS | — | 0 | 0 | 0 | 0 | — |
-| portrait-gesture | photo-1-top-action | 0 | 478.18 | 6/6 PASS | — | 0 | 0 | 0 | 0 | — |
-| portrait-gesture | video-short | 0 | 418.18 | 6/6 PASS | 12.0 | 0 | 0 | 0 | 0 | ✓ |
-| portrait-gesture | video-long | 0 | 418.18 | 6/6 PASS | 12.0 | 0 | 0 | 0 | 0 | ✓ |
-| portrait-gesture | video-long-font200 | 0 | 332.18 | 5/6 PASS | 12.0 | 0 | 0 | 0 | 0 | ✓ |
-| landscape-gesture | photo | 0 | 107.82 | 4/6 PASS | — | 0 | 0 | 0 | 0 | — |
-| landscape-gesture | photo-font200 | 0 | 107.82 | 4/6 PASS | — | 0 | 0 | 0 | 0 | — |
-| landscape-gesture | photo-font200-longplace | 0 | 107.82 | 4/6 PASS | — | 0 | 0 | 0 | 0 | — |
-| landscape-gesture | photo-no-place | 0 | 107.82 | 4/6 PASS | — | 0 | 0 | 0 | 0 | — |
-| landscape-gesture | photo-no-date | 0 | 107.82 | 4/6 PASS | — | 0 | 0 | 0 | 0 | — |
-| landscape-gesture | photo-1-top-action | 0 | 107.82 | 4/6 PASS | — | 0 | 0 | 0 | 0 | — |
-| landscape-gesture | video-short | 0 | 47.82 | 4/6 PASS | 12.0 | 0 | 0 | 0 | 0 | ✓ |
-| landscape-gesture | video-long | 0 | 47.82 | 4/6 PASS | 12.0 | 0 | 0 | 0 | 0 | ✓ |
-| landscape-gesture | video-long-font200 | 1 | 111.82 | 5/6 PASS | 12.0 | 0 | 0 | 0 | 0 | ✓ |
-| landscape-narrow-gesture-computed | photo | 0 | 83.82 | 4/6 PASS | — | 0 | 0 | 0 | 0 | — |
-| landscape-narrow-gesture-computed | photo-font200 | 0 | 83.82 | 4/6 PASS | — | 0 | 0 | 0 | 0 | — |
-| landscape-narrow-gesture-computed | photo-font200-longplace | 0 | 83.82 | 4/6 PASS | — | 0 | 0 | 0 | 0 | — |
-| landscape-narrow-gesture-computed | photo-no-place | 0 | 83.82 | 4/6 PASS | — | 0 | 0 | 0 | 0 | — |
-| landscape-narrow-gesture-computed | photo-no-date | 0 | 83.82 | 4/6 PASS | — | 0 | 0 | 0 | 0 | — |
-| landscape-narrow-gesture-computed | photo-1-top-action | 0 | 83.82 | 4/6 PASS | — | 0 | 0 | 0 | 0 | — |
-| landscape-narrow-gesture-computed | video-short | 0 | 23.82 | 4/6 PASS | 12.0 | 0 | 0 | 0 | 0 | ✓ |
-| landscape-narrow-gesture-computed | video-long | 0 | 23.82 | 4/6 PASS | 12.0 | 0 | 0 | 0 | 0 | ✓ |
-| landscape-narrow-gesture-computed | video-long-font200 | 0 | 23.82 | 4/6 PASS | 12.0 | 0 | 0 | 0 | 0 | ✓ |
+| portrait-gesture | photo | 0 | 490.18 | 6/6 PASS | — | 0 | 0 | 0 | 0 | — |
+| portrait-gesture | photo-font200 | 0 | 448.18 | 5/6 PASS | — | 0 | 0 | 0 | 0 | — |
+| portrait-gesture | photo-font200-longplace | 0 | 448.18 | 5/6 PASS | — | 0 | 0 | 0 | 0 | — |
+| portrait-gesture | photo-no-place | 0 | 510.18 | 6/6 PASS | — | 0 | 0 | 0 | 0 | — |
+| portrait-gesture | photo-no-date | 0 | 536.18 | 6/6 PASS | — | 0 | 0 | 0 | 0 | — |
+| portrait-gesture | photo-1-top-action | 0 | 490.18 | 6/6 PASS | — | 0 | 0 | 0 | 0 | — |
+| portrait-gesture | video-short | 0 | 430.18 | 6/6 PASS | 12.0 | 0 | 0 | 0 | 0 | ✓ |
+| portrait-gesture | video-long | 0 | 430.18 | 6/6 PASS | 12.0 | 0 | 0 | 0 | 0 | ✓ |
+| portrait-gesture | video-long-font200 | 0 | 344.18 | 5/6 PASS | 12.0 | 0 | 0 | 0 | 0 | ✓ |
+| landscape-gesture | photo | 0 | 183.82 | 6/6 PASS | — | 0 | 0 | 0 | 0 | — |
+| landscape-gesture | photo-font200 | 0 | 183.82 | 6/6 PASS | — | 0 | 0 | 0 | 0 | — |
+| landscape-gesture | photo-font200-longplace | 0 | 183.82 | 6/6 PASS | — | 0 | 0 | 0 | 0 | — |
+| landscape-gesture | photo-no-place | 0 | 183.82 | 6/6 PASS | — | 0 | 0 | 0 | 0 | — |
+| landscape-gesture | photo-no-date | 0 | 183.82 | 6/6 PASS | — | 0 | 0 | 0 | 0 | — |
+| landscape-gesture | photo-1-top-action | 0 | 183.82 | 6/6 PASS | — | 0 | 0 | 0 | 0 | — |
+| landscape-gesture | video-short | 1 | 191.82 | 6/6 PASS | — | 0 | 0 | 0 | 0 | ✓ |
+| landscape-gesture | video-long | 1 | 191.82 | 6/6 PASS | — | 0 | 0 | 0 | 0 | ✓ |
+| landscape-gesture | video-long-font200 | 1 | 191.82 | 6/6 PASS | — | 0 | 0 | 0 | 0 | ✓ |
+| landscape-narrow-gesture-computed | photo | 0 | 159.82 | 6/6 PASS | — | 0 | 0 | 0 | 0 | — |
+| landscape-narrow-gesture-computed | photo-font200 | 0 | 159.82 | 6/6 PASS | — | 0 | 0 | 0 | 0 | — |
+| landscape-narrow-gesture-computed | photo-font200-longplace | 0 | 159.82 | 6/6 PASS | — | 0 | 0 | 0 | 0 | — |
+| landscape-narrow-gesture-computed | photo-no-place | 0 | 159.82 | 6/6 PASS | — | 0 | 0 | 0 | 0 | — |
+| landscape-narrow-gesture-computed | photo-no-date | 0 | 159.82 | 6/6 PASS | — | 0 | 0 | 0 | 0 | — |
+| landscape-narrow-gesture-computed | photo-1-top-action | 0 | 159.82 | 6/6 PASS | — | 0 | 0 | 0 | 0 | — |
+| landscape-narrow-gesture-computed | video-short | 1 | 147.82 | 6/6 PASS | — | 0 | 0 | 0 | 0 | ✓ |
+| landscape-narrow-gesture-computed | video-long | 1 | 147.82 | 6/6 PASS | — | 0 | 0 | 0 | 0 | ✓ |
+| landscape-narrow-gesture-computed | video-long-font200 | 1 | 127.82 | 6/6 PASS | — | 0 | 0 | 0 | 0 | ✓ |
 
 Reading the system-zone column: **0** means no semantic hit rectangle intersects a side back-gesture zone or any of the four mandatory-gesture edges in that frame, so back, home, status-shade and bar-reveal gestures cannot collide with a control or a drag, and no exclusion request is relied on. Back sits at x = envelope-left + 8 dp (portrait 37.9 dp), clear of the 29.9 dp back zone; the top row starts below the 55.8 dp mandatory-top edge in portrait.
 

@@ -1,0 +1,21 @@
+# ORG-LIVE (#1788): living albums journey in MainActivity (LivingAlbumsJourneyTest), light and dark.
+orglive-1788-new-album-kind-light
+orglive-1788-rule-sheet-empty-light
+orglive-1788-rule-search-keyboard-light
+orglive-1788-rule-sheet-one-light
+orglive-1788-album-saved-light
+orglive-1788-added-this-week-light
+orglive-1788-removed-undo-light
+orglive-1788-edit-rules-light
+orglive-1788-pinned-light
+orglive-1788-albums-home-light
+orglive-1788-new-album-kind-dark
+orglive-1788-rule-sheet-empty-dark
+orglive-1788-rule-search-keyboard-dark
+orglive-1788-rule-sheet-one-dark
+orglive-1788-album-saved-dark
+orglive-1788-added-this-week-dark
+orglive-1788-removed-undo-dark
+orglive-1788-edit-rules-dark
+orglive-1788-pinned-dark
+orglive-1788-albums-home-dark

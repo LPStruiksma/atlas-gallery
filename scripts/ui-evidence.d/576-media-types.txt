@@ -1,0 +1,11 @@
+# COLLECT-1 (#576): the rows "By type" in Collections and their pages, on the real host (MediaTypesJourneyTest).
+types-576-rows-light-100
+types-576-selfie-light-100
+types-576-large_file-light-100
+types-576-recent-light-100
+types-576-empty-light-100
+types-576-rows-dark-200
+types-576-selfie-dark-200
+types-576-large_file-dark-200
+types-576-recent-dark-200
+types-576-empty-dark-200

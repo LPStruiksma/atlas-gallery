@@ -71,29 +71,49 @@ private class LocalProviderHarness : Closeable {
     fun restart() { port = number(send("""{"action":"restart"}"""), "port") }
     fun advance(milliseconds: Long) { send("""{"action":"advance","milliseconds":$milliseconds}""") }
 
+    fun limit(bytes: Int) { send("""{"action":"limit","bytes":$bytes}""") }
+    fun interruptFinalize() { send("""{"action":"interrupt"}""") }
+    private fun stats() = send("""{"action":"stats"}""")
+    fun advances() = number(stats(), "advances")
+    fun offsets() = (stats().fields["offsets"] as JsonValue.Arr).values.map { (it as JsonValue.Num).lexeme.toLong() }
+    fun states() = (stats().fields["states"] as JsonValue.Arr).values.map { (it as JsonValue.Str).value }
+
     val transport = ProviderTransport { request ->
         val connection = URL("http://127.0.0.1:$port" + request.path).openConnection() as HttpURLConnection
+        var streaming = false
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 5000
             connection.readTimeout = 5000
             connection.requestMethod = request.method
             connection.setRequestProperty("Authorization", "Bearer " + request.token.value)
+            request.range?.let { connection.setRequestProperty("Range", it.header) }
             request.body?.let { body ->
                 connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json")
+                connection.setRequestProperty("Content-Type",
+                    if (request.chunk == null) "application/json" else "application/octet-stream")
                 connection.setFixedLengthStreamingMode(body.size)
                 connection.outputStream.use { it.write(body) }
             }
             val status = connection.responseCode
+            if (status < 0) throw java.io.IOException("No HTTP response for " + request.path.substringBefore('?'))
             val headers = connection.headerFields.entries.flatMap { (name, values) ->
                 if (name == null) emptyList() else values.map { name to it }
+            }
+            if (request.path.contains("/media/") && status in listOf(200, 206)) {
+                val input = object : java.io.FilterInputStream(connection.inputStream) {
+                    override fun close() {
+                        try { super.close() } finally { connection.disconnect() }
+                    }
+                }
+                streaming = true
+                return@ProviderTransport ProviderResponse(status, headers, ByteArray(0), input)
             }
             val data = (if (status >= 400) connection.errorStream else connection.inputStream)
                 ?.use { it.readBytes() } ?: ByteArray(0)
             ProviderResponse(status, headers, data)
         } finally {
-            connection.disconnect()
+            if (!streaming) connection.disconnect()
         }
     }
 
@@ -157,7 +177,7 @@ class RealProviderAdapterTest {
 
     @Test fun realTwoPrincipalLifecyclePartialListingAndRevocation() = LocalProviderHarness().use { h ->
         val fixture = png()
-        val selection = SelectedContent(SelectedReader { ref -> SelectedBytes(ref, "image/png", fixture.copyOf()) })
+        val selection = SelectedContent(SelectedReader { ref -> SelectedStream(ref, "image/png", fixture.inputStream()) })
         val (alice, _) = connect(h, "alice")
         val (bob, _) = connect(h, "bob", selection)
         val created = value(alice.execute(prepare(alice, null, Kind.CREATE, "create", Payload(title = "Synthetic"))))
@@ -181,7 +201,19 @@ class RealProviderAdapterTest {
         value(alice.snapshot(album))
         assertEquals(2, alice.projection(album).count)
         val item = ItemId(album, uploaded.items.first())
-        assertArrayEquals(fixture, value(alice.openMedia(item)).bytes)
+        val received = ByteArrayOutputStream()
+        val media = value(alice.openMedia(item) { bytes, n -> received.write(bytes, 0, n) })
+        assertEquals(200, media.status)
+        assertArrayEquals(fixture, received.toByteArray())
+        received.reset()
+        assertEquals(206, value(alice.openMedia(item, MediaRange(1, 4)) { bytes, n ->
+            received.write(bytes, 0, n)
+        }).status)
+        assertArrayEquals(fixture.copyOfRange(1, 5), received.toByteArray())
+        val unsatisfied = value(alice.openMedia(item, MediaRange(fixture.size.toLong())))
+        assertEquals(416, unsatisfied.status)
+        assertEquals(fixture.size.toLong(), unsatisfied.total)
+        assertTrue(unsatisfied.diagnostic.toString().contains("requested range not satisfiable"))
         value(bob.snapshot(album))
         value(alice.execute(prepare(alice, album, Kind.REMOVE_OTHER_ITEM, "remove-item", Payload(target = item.id))))
         denied(bob.openMedia(item))
@@ -254,7 +286,7 @@ class RealProviderAdapterTest {
 
     @Test fun everyEndpointAdmitsOnlyCurrentTypedFailureAndClearsEntitlements() = LocalProviderHarness().use { h ->
         val fixture = png()
-        val selection = SelectedContent(SelectedReader { ref -> SelectedBytes(ref, "image/png", fixture.copyOf()) })
+        val selection = SelectedContent(SelectedReader { ref -> SelectedStream(ref, "image/png", fixture.inputStream()) })
         val (owner, token) = connect(h, "alice", selection)
         val original = prepare(owner, null, Kind.CREATE, "matrix-create", Payload(title = "Synthetic"))
         val album = value(owner.execute(original)).album
@@ -392,7 +424,7 @@ class RealProviderAdapterTest {
             val selected = SelectedContent(SelectedReader { ref ->
                 if (ref == "two" && revoked) throw SelectionFailure(Diagnostic.from(
                     mapOf("reason" to "Synthetic second-item access revoked"), emptySet()))
-                SelectedBytes(ref, "image/png", fixture.copyOf())
+                SelectedStream(ref, "image/png", fixture.inputStream())
             })
             client = SharedAdapter(ProviderTransport { request ->
                 if (request.path == "/v1/command") sends++
@@ -491,4 +523,406 @@ class RealProviderAdapterTest {
         assertEquals("bob", value(client.list()).principal.id)
     }
 
+    // Same structural MP4 as the provider suite, with a generated mdat body.
+    private fun video(size: Int, change: () -> Boolean = { false }): java.io.InputStream {
+        fun box(type: String, data: ByteArray) = ByteBuffer.allocate(8 + data.size)
+            .putInt(8 + data.size).put(type.toByteArray()).put(data).array()
+        val track = box("hdlr", ByteArray(8) + "vide".toByteArray() + ByteArray(12)) +
+            box("minf", box("stbl", box("stsd", ByteArray(8))))
+        val header = box("ftyp", "isom".toByteArray() + ByteArray(4) + "isom".toByteArray()) +
+            box("moov", box("trak", box("mdia", track)))
+        val prefix = header + ByteBuffer.allocate(8).putInt(size - header.size).put("mdat".toByteArray()).array()
+        return object : java.io.InputStream() {
+            var position = 0
+            override fun read(): Int {
+                val one = ByteArray(1)
+                return if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 255
+            }
+            override fun read(bytes: ByteArray, offset: Int, length: Int): Int {
+                if (position == size) return -1
+                val count = minOf(length, size - position)
+                bytes.fill((if (change()) 1 else 0).toByte(), offset, offset + count)
+                if (position < prefix.size)
+                    prefix.copyInto(bytes, offset, position, minOf(prefix.size, position + count))
+                position += count
+                return count
+            }
+        }
+    }
+
+    private val grid = 1024 * 1024 + 17
+    private fun owner(h: LocalProviderHarness, content: SelectedContent, transport: ProviderTransport):
+        Pair<SharedAdapter, AlbumId> {
+        val client = SharedAdapter(transport, content)
+        client.connect(h.credential("alice"))
+        value(client.list())
+        val album = value(client.execute(prepare(client, null, Kind.CREATE, "new", Payload(title = "Trips")))).album
+        return client to album
+    }
+
+    @Test fun gatewayPageStaysInTheDiagnosticOfAMediaReadAndAChunk() = LocalProviderHarness().use { h ->
+        val fixture = png()
+        var broken = ""
+        val content = SelectedContent(SelectedReader { ref -> SelectedStream(ref, "image/png", fixture.inputStream()) })
+        val (client, album) = owner(h, content, ProviderTransport { req ->
+            if ((broken == "media" && "/media/" in req.path) || (broken == "chunk" && req.chunk != null))
+                ProviderResponse(502, listOf("Content-Type" to "text/html; charset=utf-8"),
+                    "<h1>upstream storage unavailable</h1>".toByteArray())
+            else h.transport.execute(req)
+        })
+        val uploaded = value(client.execute(prepare(client, album, Kind.CONTRIBUTE, "whole", Payload(listOf("one")))))
+        val item = ItemId(album, uploaded.items.single())
+        val second = prepare(client, album, Kind.CONTRIBUTE, "refused", Payload(listOf("two")))
+        broken = "chunk"
+        val chunk = client.execute(second) as AdapterResult.Failed
+        assertTrue("${chunk.diagnostic}", "upstream storage unavailable" in chunk.diagnostic.toString())
+        value(client.snapshot(album))
+        broken = "media"
+        val media = client.openMedia(item) as AdapterResult.Failed
+        assertTrue("${media.diagnostic}", "upstream storage unavailable" in media.diagnostic.toString())
+    }
+
+    @Test fun lostRepliesAndInterruptedFinalizeResumeOnSameAdapterExactlyOnce() = LocalProviderHarness().use { h ->
+        val size = 9 * 1024 * 1024 + 123
+        var inaccessible = false
+        val content = SelectedContent { ref ->
+            check(!inaccessible) { "Committed recovery reopened the selection" }
+            SelectedStream(ref, "video/mp4", video(size))
+        }
+        var lose = "reserve"
+        var receipts = 0
+        val sent = mutableListOf<Long>()
+        val (client, album) = owner(h, content, ProviderTransport { req ->
+            req.chunk?.let { sent.add(it.offset) }
+            if (req.path == "/v1/receipt") receipts++
+            val reply = h.transport.execute(req)
+            if ((lose == "reserve" && req.path == "/v1/uploads") ||
+                (lose == "chunk" && req.chunk?.offset == 4L * grid) ||
+                (lose == "finalize" && req.path.endsWith("/finalize"))) {
+                throw java.io.IOException("Lost $lose reply")
+            }
+            reply
+        })
+        val original = prepare(client, album, Kind.CONTRIBUTE, "video", Payload(listOf("clip")))
+        val before = h.advances()
+        fun resume(): PreparedCommand {
+            h.restart()
+            value(client.list())
+            value(client.snapshot(album))
+            denied(client.execute(original), CommandStatus.CONFLICT)
+            denied(client.rebind(original.copy(command = original.command.copy(operation = "different"))),
+                CommandStatus.CONFLICT)
+            return value(client.rebind(original))
+        }
+        denied(client.execute(original), CommandStatus.OFFLINE)
+        lose = "chunk"
+        denied(client.execute(resume()), CommandStatus.OFFLINE)
+        assertEquals(5, h.offsets().size)
+        lose = ""
+        val attempt = resume()
+        h.interruptFinalize()
+        denied(client.execute(attempt), CommandStatus.OFFLINE)
+        assertEquals(listOf("CLOSED"), h.states())
+        assertEquals(before, h.advances())
+        lose = "finalize"
+        denied(client.execute(resume()), CommandStatus.OFFLINE)
+        inaccessible = true
+        assertTrue(value(client.execute(resume())).recovered)
+        assertEquals(1, receipts)
+        assertEquals((0 until size step grid).map { it.toLong() }, h.offsets())
+        assertEquals(sent, h.offsets())
+        assertEquals(before + 1, h.advances())
+        assertEquals(1, value(client.snapshot(album)).items.size)
+    }
+
+    @Test fun staleFinalizeTakesOverVerifiedSelectionWithoutResending() = LocalProviderHarness().use { h ->
+        val (other, token) = connect(h, "alice")
+        val album = value(other.execute(prepare(other, null, Kind.CREATE, "new", Payload(title = "Trips")))).album
+        var stale = true
+        val client = SharedAdapter(ProviderTransport { request ->
+            if (stale && request.path.endsWith("/finalize")) {
+                stale = false
+                value(other.execute(prepare(other, album, Kind.INVITE, "invite",
+                    Payload(target = "friend", inviteRole = Role.VIEWER))))
+            }
+            h.transport.execute(request)
+        }, SelectedContent { SelectedStream(it, "image/png", png().inputStream()) })
+        client.connect(token)
+        value(client.list())
+        val op = prepare(client, album, Kind.CONTRIBUTE, "stale", Payload(listOf("one", "two")))
+        denied(client.execute(op), CommandStatus.CONFLICT)
+        assertEquals(listOf("CLOSED"), h.states())
+        assertEquals(2, h.offsets().size)
+        val next = value(client.takeover(op, "fresh"))
+        assertEquals(2, value(client.execute(next)).items.size)
+        assertEquals(listOf("TAKEN_OVER", "COMMITTED"), h.states())
+        assertEquals(2, h.offsets().size)
+        assertEquals(2, value(client.snapshot(album)).items.size)
+    }
+
+    @Test fun laterPieceChangesBeforeReleaseAndCancellationKeepsBothFailures() = LocalProviderHarness().use { h ->
+        var changed = false
+        var sent = 0
+        val content = SelectedContent { SelectedStream(it, "video/mp4", video(3 * grid) { changed }) }
+        val (client, album) = owner(h, content, ProviderTransport { request ->
+            val response = h.transport.execute(request)
+            if (request.chunk != null) {
+                sent++
+                changed = true
+            }
+            if (request.path.endsWith("/cancel")) throw java.io.IOException("Lost cancellation acknowledgement")
+            response
+        })
+        val result = client.execute(prepare(client, album, Kind.CONTRIBUTE, "mutate", Payload(listOf("clip"))))
+        denied(result)
+        val diagnostic = (result as AdapterResult.Failed).diagnostic.toString()
+        assertTrue(diagnostic.contains("clip"))
+        assertTrue(diagnostic.contains("Selected content or length changed"))
+        assertTrue(diagnostic.contains("Lost cancellation acknowledgement"))
+        assertEquals(1, sent)
+        assertEquals(listOf("CANCELLED"), h.states())
+        value(client.list())
+        assertTrue(value(client.snapshot(album)).items.isEmpty())
+    }
+
+    @Test fun alreadyReceivedReferenceRevokedOnResumeCancelsWholeSelection() = LocalProviderHarness().use { h ->
+        var revoked = false
+        val content = SelectedContent {
+            if (it == "first" && revoked) throw SecurityException("synthetic revoked grant")
+            SelectedStream(it, "image/png", png().inputStream())
+        }
+        val (client, album) = owner(h, content, ProviderTransport { request ->
+            val response = h.transport.execute(request)
+            if (request.chunk != null) {
+                revoked = true
+                throw java.io.IOException("lost acknowledgement")
+            }
+            response
+        })
+        val op = prepare(client, album, Kind.CONTRIBUTE, "revoked", Payload(listOf("first", "second")))
+        denied(client.execute(op), CommandStatus.OFFLINE)
+        value(client.list())
+        value(client.snapshot(album))
+        val failed = client.execute(value(client.rebind(op)))
+        denied(failed)
+        assertTrue(failed.toString().contains("first"))
+        assertTrue(failed.toString().contains("synthetic revoked grant"))
+        assertEquals(listOf("CANCELLED"), h.states())
+        assertEquals(listOf(0L), h.offsets())
+        assertTrue(value(client.snapshot(album)).items.isEmpty())
+    }
+
+    @Test fun growingGeneratedStreamsKeepLiveHeapBoundedAcrossLoopback() = LocalProviderHarness().use { h ->
+        val runtime = Runtime.getRuntime()
+        fun retained(): Long {
+            runtime.gc()
+            return runtime.totalMemory() - runtime.freeMemory()
+        }
+        var size = 0
+        var baseline = 0L
+        var peak = 0L
+        fun sample() { peak = maxOf(peak, retained() - baseline) }
+        val content = SelectedContent { ref ->
+            val input = object : java.io.FilterInputStream(video(size)) {
+                var readCount = 0
+                override fun read(b: ByteArray, off: Int, len: Int): Int {
+                    val n = super.read(b, off, len)
+                    if (n > 0) readCount += n
+                    if (readCount == size && n > 0) sample()
+                    return n
+                }
+            }
+            SelectedStream(ref, "video/mp4", input)
+        }
+        val (client, album) = owner(h, content, ProviderTransport { req ->
+            val response = h.transport.execute(req)
+            if (req.chunk?.let { it.offset + it.length == size.toLong() } == true || response.media != null) sample()
+            response
+        })
+        for (mib in listOf(2, 12, 32)) {
+            size = mib * 1024 * 1024
+            peak = 0
+            baseline = retained()
+            val op = prepare(client, album, Kind.CONTRIBUTE, "size-$mib", Payload(listOf("clip")))
+            val uploaded = value(client.execute(op))
+            value(client.snapshot(album))
+            var received = 0
+            value(client.openMedia(ItemId(album, uploaded.items.single())) { _, n ->
+                received += n
+                if (received == size) sample()
+            })
+            assertEquals(size, received)
+            // Includes transport, source, digest metadata and VM noise. A single
+            // retained full-size input or output at 32 MiB exceeds this budget.
+            assertTrue("size=$size live heap growth=$peak", peak < 12L * grid)
+        }
+    }
+
+    @Test fun mediaDeliversBeforeEofAndClosesOnShortBodyCancellationAndSupersession() = LocalProviderHarness().use { h ->
+        var mode = ""
+        var closed = false
+        var delivered = 0
+        val content = SelectedContent { SelectedStream(it, "image/png", png().inputStream()) }
+        val (client, album) = owner(h, content, ProviderTransport { req ->
+            val response = h.transport.execute(req)
+            val source = response.media ?: return@ProviderTransport response
+            val stream = object : java.io.FilterInputStream(source) {
+                var first = true
+                override fun read(b: ByteArray, off: Int, len: Int): Int {
+                    if (!first) {
+                        assertTrue("consumer must run before the next read", delivered > 0)
+                        if (mode == "short") return -1
+                    }
+                    first = false
+                    return super.read(b, off, minOf(3, len))
+                }
+                override fun close() {
+                    closed = true
+                    super.close()
+                }
+            }
+            val headers = if (mode == "mismatch") response.headers + ("Content-Range" to "bytes 0-2/3")
+                else response.headers
+            ProviderResponse(200, headers, ByteArray(0), stream)
+        })
+        val item = ItemId(album, value(client.execute(prepare(client, album, Kind.CONTRIBUTE, "media",
+            Payload(listOf("image"))))).items.single())
+        for (case in listOf("complete", "short", "cancel", "mismatch", "supersede")) {
+            value(client.snapshot(album))
+            mode = case
+            closed = false
+            delivered = 0
+            val result = client.openMedia(item) { _, n ->
+                delivered += n
+                if (case == "cancel") throw java.util.concurrent.CancellationException("consumer stopped")
+                if (case == "supersede") value(client.snapshot(album))
+            }
+            assertTrue(case, closed)
+            when (case) {
+                "complete" -> assertEquals(png().size.toLong(), value(result).length)
+                "supersede" -> {
+                    assertEquals(AdapterResult.Superseded, result)
+                    assertTrue(delivered in 1..3)
+                }
+                else -> {
+                    denied(result, CommandStatus.ERROR)
+                    if (case == "short") assertTrue(result.toString().contains("Short media body"))
+                    if (case == "cancel") assertTrue(result.toString().contains("consumer stopped"))
+                    if (case == "mismatch") assertEquals(0, delivered)
+                }
+            }
+        }
+    }
+
+    @Test fun knownInvalidationStopsAfterOneChunkAndRemoteDenialAfterOneDrainedRequest() {
+        for (event in listOf("signout", "switch", "read", "remove", "ack")) LocalProviderHarness().use { h ->
+            val (alice, _) = connect(h, "alice")
+            val album = value(alice.execute(prepare(alice, null, Kind.CREATE, "new", Payload(title = "Trips")))).album
+            var proof: InviteBearer? = null
+            value(alice.execute(prepare(alice, album, Kind.INVITE, "invite",
+                Payload(target = "friend", inviteRole = Role.CONTRIBUTOR))) { proof = it })
+            var sent = 0
+            var finalizes = 0
+            lateinit var bob: SharedAdapter
+            bob = SharedAdapter(ProviderTransport { req ->
+                if (req.path.endsWith("/finalize")) finalizes++
+                val response = h.transport.execute(req)
+                val chunk = req.chunk
+                if (chunk != null && ++sent == 1) {
+                    when (event) {
+                        "signout" -> value(bob.signout())
+                        "switch" -> bob.connect(h.credential("other"))
+                        "read" -> value(bob.snapshot(album))
+                        "remove" -> value(alice.execute(prepare(alice, album, Kind.REMOVE_MEMBER,
+                            "remove", Payload(target = "bob"))))
+                        "ack" -> return@ProviderTransport ProviderResponse(200, response.headers,
+                            response.bytes.toString(Charsets.UTF_8).replace(chunk.digest, "wrong").toByteArray())
+                    }
+                }
+                response
+            }, SelectedContent { SelectedStream(it, "video/mp4", video(3 * grid)) })
+            bob.connect(h.credential("bob"))
+            value(bob.list())
+            val pending = value(bob.redeem(requireNotNull(proof)))
+            value(bob.execute(prepare(bob, null, Kind.ACCEPT, "accept", Payload(target = pending.reference))))
+            value(bob.list())
+            val result = bob.execute(prepare(bob, album, Kind.CONTRIBUTE, "transfer", Payload(listOf("video"))))
+            when (event) {
+                "remove" -> denied(result)
+                "ack" -> denied(result, CommandStatus.ERROR)
+                else -> assertEquals(AdapterResult.Superseded, result)
+            }
+            assertEquals(event, if (event == "remove") 2 else 1, sent)
+            assertEquals(event, listOf(0L), h.offsets())
+            assertEquals(0, finalizes)
+            assertTrue(value(alice.snapshot(album)).items.isEmpty())
+        }
+    }
+
+    @Test fun rotatedCredentialCannotContinueOldUploadButCanTakeOverAndRecoverReceipt() =
+        LocalProviderHarness().use { h ->
+            var lose = true
+            val content = SelectedContent { SelectedStream(it, "image/png", png().inputStream()) }
+            val (client, album) = owner(h, content, ProviderTransport { req ->
+                val response = h.transport.execute(req)
+                if (lose && req.chunk != null) {
+                    lose = false
+                    throw java.io.IOException("lost reply")
+                }
+                response
+            })
+            val op = prepare(client, album, Kind.CONTRIBUTE, "old", Payload(listOf("photo")))
+            denied(client.execute(op), CommandStatus.OFFLINE)
+            client.connect(h.credential("bob"))
+            value(client.list())
+            denied(client.rebind(op))
+            client.connect(h.credential("alice"))
+            value(client.list())
+            value(client.snapshot(album))
+            val deniedGeneration = client.execute(value(client.rebind(op)))
+            denied(deniedGeneration)
+            assertTrue(deniedGeneration.toString().contains("earlier credential generation"))
+            val next = value(client.takeover(op, "replacement"))
+            val committed = value(client.execute(next))
+            assertEquals(listOf(0L), h.offsets())
+            val rotated = h.credential("alice")
+            client.connect(rotated)
+            value(client.list())
+            val revision = value(client.snapshot(album)).revision
+            val receipt = value(client.recover(value(client.rebind(next)), album, revision))
+            assertTrue(receipt.recovered)
+            assertEquals(committed.items, receipt.items)
+            val fresh = SharedAdapter(h.transport)
+            fresh.connect(rotated)
+            value(fresh.list())
+            value(fresh.snapshot(album))
+            val recovered = value(fresh.recover(value(fresh.rebind(next)), album, revision))
+            assertEquals(committed.items, recovered.items)
+            assertEquals(listOf(0L), h.offsets())
+        }
+
+    @Test fun providerCapacityAndMalformedReservationStopBeforeAnyChunk() = LocalProviderHarness().use { h ->
+        var corrupt = false
+        var sent = 0
+        val content = SelectedContent { SelectedStream(it, "image/png", png().inputStream()) }
+        val (client, album) = owner(h, content, ProviderTransport { req ->
+            if (req.chunk != null || req.path.endsWith("/finalize")) sent++
+            val reply = h.transport.execute(req)
+            if (corrupt && req.path == "/v1/uploads") ProviderResponse(reply.status, reply.headers,
+                reply.bytes.toString(Charsets.UTF_8).replace("second-op", "other-op").toByteArray())
+            else reply
+        })
+        h.limit(10)
+        val refused = client.execute(prepare(client, album, Kind.CONTRIBUTE, "first-op", Payload(listOf("photo"))))
+        denied(refused, CommandStatus.ERROR)
+        assertTrue(refused.toString().contains("item photo exceeds the per-item limit of 10 bytes"))
+        assertTrue(refused.toString().contains("413"))
+        h.limit(1024)
+        corrupt = true
+        val wrong = client.execute(prepare(client, album, Kind.CONTRIBUTE, "second-op", Payload(listOf("photo"))))
+        denied(wrong, CommandStatus.ERROR)
+        assertTrue(wrong.toString().contains("Reservation command mismatch"))
+        assertEquals(0, sent)
+        assertTrue(value(client.snapshot(album)).items.isEmpty())
+    }
 }

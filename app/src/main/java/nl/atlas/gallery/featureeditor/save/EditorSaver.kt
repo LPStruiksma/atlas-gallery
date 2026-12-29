@@ -2,6 +2,7 @@ package nl.atlas.gallery.featureeditor.save
 
 import android.app.RecoverableSecurityException
 import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.IntentSender
@@ -10,14 +11,22 @@ import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.clearViewerMetadataCache
 import nl.atlas.gallery.featureaiedit.save.AiEditImageFormat
 import nl.atlas.gallery.featureaiedit.save.AiEditXmp
+import nl.atlas.gallery.featurecollections.OwnPhotoWrites
+import nl.atlas.gallery.featureeditor.engine.EditHistory
 import nl.atlas.gallery.featureeditor.engine.EditRecipe
+import nl.atlas.gallery.featureeditor.engine.RecipeJson
+import nl.atlas.gallery.featureeditor.engine.isContentHash
+import nl.atlas.gallery.featureeditor.tools.ai.AiPatchStore
+import nl.atlas.gallery.featureeditor.tools.ai.AiToolHost
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
@@ -91,6 +100,7 @@ internal class OpenedEditorSource internal constructor(
     val recipe: EditRecipe?,
     private val baseBytes: ByteArray,
 ) {
+    val aiTools by lazy { AiToolHost(UUID.randomUUID().toString(), readableSha) { UUID.randomUUID().toString() } }
     fun renderBytes(): ByteArray = baseBytes.copyOf()
 }
 
@@ -123,6 +133,8 @@ internal class EditorSaver(
     private val afterCopyPublish: (Uri) -> Unit = {},
     private val beforeRead: (Uri) -> Unit = {},
     private val afterCopyDelete: (Uri) -> Unit = {},
+    /** Albums hear about a write over an existing photo, so it stays in them (#1584). */
+    private val ownWrites: OwnPhotoWrites? = null,
 ) {
     private val resolver: ContentResolver = context.contentResolver
 
@@ -130,6 +142,25 @@ internal class EditorSaver(
         val name: String, val relativePath: String, val volume: String,
         val mime: String, val dateTaken: Long?, val identity: String,
     )
+
+    /** Saved copies and interrupted writes can reopen after the current editor is gone. */
+    suspend fun sweepPatches(patches: AiPatchStore, history: EditHistory) = withContext(Dispatchers.IO) {
+        if (!patches.hasFiles()) return@withContext
+        mutex.withLock {
+            val keep = history.referencedContentHashes().toMutableSet()
+            for (entry in store.entries()) {
+                store.recipe(entry.uri)?.let { keep += it.referencedContentHashes() }
+                val sha = entry.nextRecipeSha
+                if (sha.isNotEmpty()) {
+                    require(isContentHash(sha)) { "Invalid pending recipe hash $sha" }
+                    val bytes = File(store.dir(entry.uri), "recipe-$sha").readBytes()
+                    check(EditorSaveStore.sha256(bytes) == sha) { "Damaged pending recipe $sha" }
+                    keep += RecipeJson.decode(bytes.toString(Charsets.UTF_8)).referencedContentHashes()
+                }
+            }
+            patches.sweep(keep)
+        }
+    }
 
     // ------------------------------------------------------------------ public API
 
@@ -140,15 +171,7 @@ internal class EditorSaver(
     suspend fun openSource(uri: Uri): OpenedEditorSource = withContext(Dispatchers.IO) {
         mutex.withLock {
             recoverBlocking()
-            val identity = mediaIdentity(uri)
-            val version = sourceRowVersion(uri)
-            val readable = readPlain(uri)
-            val original = readOriginalOrNull(uri)
-            val readableSha = EditorSaveStore.sha256(readable)
-            check(mediaIdentity(uri) == identity && sourceRowVersion(uri) == version &&
-                EditorSaveStore.sha256(readPlain(uri)) == readableSha) {
-                "Media changed while opening editor source"
-            }
+            val (identity, version, readable, original, readableSha) = settledSource(uri)
             val current = original ?: readable
             val record = store.entry(uri.toString())
             check(record == null || record.state == EditorSaveStore.State.COMMITTED) {
@@ -264,6 +287,8 @@ internal class EditorSaver(
                     EditorSaveStore.sha256(readWritable(uri)) != observedSha)
                     return@withLock RecoveryResolution.ChangedAgain
                 writeVerified(uri, bytes)
+                // The interrupted attempt already announced these bytes.
+                announceWritten(uri, bytes)
                 if (e.state == EditorSaveStore.State.WRITING) store.commitInPlace(e.uri)
                 else store.clear(e.uri)
                 RecoveryResolution.Resolved
@@ -307,7 +332,7 @@ internal class EditorSaver(
         // The recipe returned by reopen applies to the actual base, not the rendered source.
         val recipeBase = if (unchanged) checkNotNull(store.baseFile(source.toString())).readBytes() else current
         val baseMime = if (unchanged) checkNotNull(record).baseMime else facts.mime
-        val encoded = encode(recipeBase, facts.copy(mime = baseMime), image, recipe, output.format, keepLocation)
+        val encoded = encode(recipeBase, baseMime, image, recipe, output.format, keepLocation, opened.aiTools)
         openedConflict(opened)?.let { return it }
         return when (mode) {
             SaveMode.IN_PLACE -> saveInPlace(source, facts, current, recipeBase, baseMime, encoded, recipe, output.format)
@@ -337,7 +362,7 @@ internal class EditorSaver(
         }
     }
 
-    private class Encoded(
+    internal class Encoded(
         val bytes: ByteArray, val clip: ClipOutcome, val hdr: HdrOutcome, val xmpCarried: Boolean,
     )
 
@@ -358,7 +383,7 @@ internal class EditorSaver(
         check(mediaIdentity(uri) == facts.identity && readWritable(uri).contentEquals(current)) {
             "Media changed before Save; journal retained"
         }
-        writeVerified(uri, encoded.bytes)
+        overwrite(uri, current, encoded.bytes)
         store.commitInPlace(key)
         return EditorSaveResult.Saved(uri, facts.name, SaveMode.IN_PLACE, format,
             encoded.clip, encoded.hdr, encoded.xmpCarried)
@@ -477,9 +502,9 @@ internal class EditorSaver(
 
     // ------------------------------------------------------------------ encode
 
-    private fun encode(
-        sourceBytes: ByteArray, facts: SourceFacts, image: EditedImageSource, recipe: EditRecipe,
-        format: AiEditImageFormat, keepLocation: Boolean,
+    internal fun encode(
+        sourceBytes: ByteArray, sourceMime: String, image: EditedImageSource, recipe: EditRecipe,
+        format: AiEditImageFormat, keepLocation: Boolean, aiTools: AiToolHost,
     ): Encoded {
         val sourceIsJpeg = JpegMetadata.isJpeg(sourceBytes)
         var hdr = HdrOutcome.NONE
@@ -519,8 +544,14 @@ internal class EditorSaver(
         }
 
         // XMP: carry the source's descriptive packet without its old layout; add a clip descriptor.
-        val sourceXmp = sourceXmp(sourceBytes, facts.mime)?.let { JpegMetadata.sanitizeForCarry(it, keepLocation) }
-        val carryBody = sourceXmp?.let(JpegMetadata::descriptions)
+        val label = aiTools.requiresAiLabel(EditHistory(recipe))
+        // The label owns CreatorTool and DigitalSourceType: the source's own values must go first.
+        val sourceXmp = sourceXmp(sourceBytes, sourceMime)?.let { JpegMetadata.sanitizeForCarry(it, keepLocation) }
+            ?.let { if (label) JpegMetadata.withoutAiLabelProperties(it) else it }
+        val sourceBody = sourceXmp?.let(JpegMetadata::descriptions)
+        val carryBody = if (label) {
+            checkNotNull(JpegMetadata.descriptions(AiEditXmp.packet)) { "Cannot parse AI label XMP" } + sourceBody.orEmpty()
+        } else sourceBody
         val motion = if (sourceIsJpeg) JpegMetadata.motion(sourceBytes) else JpegMetadata.Motion.None
         var clip = when {
             motion is JpegMetadata.Motion.None -> ClipOutcome.NONE
@@ -534,7 +565,9 @@ internal class EditorSaver(
             val encoderXmp = JpegMetadata.readXmp(bytes) // Ultra HDR writes its own packet
             var packet = when {
                 encoderXmp != null -> if (carryBody != null)
-                    JpegMetadata.appendDescriptions(encoderXmp, carryBody) ?: encoderXmp else encoderXmp
+                    (if (label) JpegMetadata.withoutAiLabelProperties(encoderXmp) else encoderXmp)
+                        ?.let { JpegMetadata.appendDescriptions(it, carryBody) } ?: encoderXmp else encoderXmp
+                label && sourceBody == null -> AiEditXmp.packet
                 carryBody != null -> JpegMetadata.packet(carryBody)
                 else -> null
             }
@@ -558,7 +591,7 @@ internal class EditorSaver(
                 bytes += sourceBytes.copyOfRange(sourceBytes.size - clipMotion.length, sourceBytes.size)
             }
         } else if (carryBody != null) {
-            val packet = JpegMetadata.packet(carryBody)
+            val packet = if (label && sourceBody == null) AiEditXmp.packet else JpegMetadata.packet(carryBody)
             if (JpegMetadata.validPacket(packet)) {
                 val embedded = AiEditXmp.embed(bytes, format, packet)
                 if (AiEditXmp.read(embedded, format)?.let(JpegMetadata::validPacket) == true) {
@@ -567,7 +600,13 @@ internal class EditorSaver(
                 }
             }
         }
-        return Encoded(bytes, clip, hdr, xmpCarried)
+        if (label) {
+            val written = if (format == AiEditImageFormat.JPEG) JpegMetadata.readXmp(bytes) else AiEditXmp.read(bytes, format)
+            check(written != null && written.contains(AiEditXmp.DIGITAL_SOURCE_TYPE) && written.contains(AiEditXmp.CREATOR_TOOL)) {
+                "Cannot safely embed the required AI label in $format XMP"
+            }
+        }
+        return Encoded(bytes, clip, hdr, xmpCarried && sourceBody != null)
     }
 
     private fun sourceXmp(bytes: ByteArray, mime: String): String? = runCatching {
@@ -622,7 +661,7 @@ internal class EditorSaver(
         check(mediaIdentity(uri) == e.identity && readWritable(uri).contentEquals(current)) {
             "Media changed before Revert; journal retained"
         }
-        writeVerified(uri, bytes)
+        overwrite(uri, current, bytes)
         store.clear(key)
         return RevertResult.Reverted
     }
@@ -666,7 +705,7 @@ internal class EditorSaver(
                         store.originalBytes(e)
                         store.verifyNext(e)
                         when (sha) {
-                            e.pendingSha -> store.commitInPlace(e.uri)
+                            e.pendingSha -> { announceWritten(uri, current); store.commitInPlace(e.uri) }
                             e.beforeWriteSha -> store.abortPending(e.uri)
                             else -> error("Interrupted or externally changed Save; explicit resolution required")
                         }
@@ -674,7 +713,7 @@ internal class EditorSaver(
                     EditorSaveStore.State.REVERTING -> {
                         store.originalBytes(e)
                         when (sha) {
-                            e.originalSha -> store.clear(e.uri)
+                            e.originalSha -> { announceWritten(uri, current); store.clear(e.uri) }
                             e.beforeWriteSha -> store.abortRevert(e.uri)
                             else -> error("Interrupted or externally changed Revert; explicit resolution required")
                         }
@@ -805,6 +844,38 @@ internal class EditorSaver(
         }
     }
 
+    private data class SourceRead(
+        val identity: String, val version: String, val readable: ByteArray, val original: ByteArray?,
+        val readableSha: String,
+    )
+
+    /**
+     * The photo and its MediaStore row, read while neither changed. Android scans a photo once more
+     * just after it was written and stamps its row again, so an open straight after a Save can meet
+     * that. A read that saw a change is thrown away and done again; a photo that keeps changing is
+     * still refused.
+     */
+    private suspend fun settledSource(uri: Uri): SourceRead {
+        repeat(OPEN_READS) { attempt ->
+            if (attempt > 0) delay(OPEN_READ_AGAIN_MILLIS)
+            val identity = mediaIdentity(uri)
+            val version = sourceRowVersion(uri)
+            val readable = readPlain(uri)
+            val original = readOriginalOrNull(uri)
+            val readableSha = EditorSaveStore.sha256(readable)
+            val identityAfter = mediaIdentity(uri)
+            val versionAfter = sourceRowVersion(uri)
+            val shaAfter = EditorSaveStore.sha256(readPlain(uri))
+            if (identityAfter == identity && versionAfter == version && shaAfter == readableSha) {
+                return SourceRead(identity, version, readable, original, readableSha)
+            }
+            Log.w("AtlasEditor", "Photo changed while opening, read ${attempt + 1} of $OPEN_READS: " +
+                "row $version -> $versionAfter, same item ${identityAfter == identity}, " +
+                "same bytes ${shaAfter == readableSha}")
+        }
+        error("Media changed while opening editor source")
+    }
+
     private fun sourceRowVersion(uri: Uri): String {
         val columns = mutableListOf(MediaStore.Images.Media.DATE_MODIFIED, MediaStore.Images.Media.SIZE)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) columns += MediaStore.Images.Media.GENERATION_MODIFIED
@@ -834,6 +905,28 @@ internal class EditorSaver(
         return resolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Cannot read $uri")
     }
 
+    /** Replaces the bytes of an existing photo; its albums know before and after. */
+    private fun overwrite(uri: Uri, current: ByteArray, next: ByteArray) {
+        announce(uri) { volume, id -> beforeWrite(volume, id, uri.toString(), current, next) }
+        writeVerified(uri, next)
+        announceWritten(uri, next)
+    }
+
+    private fun announceWritten(uri: Uri, written: ByteArray) =
+        announce(uri) { volume, id -> afterWrite(volume, id, uri.toString(), written) }
+
+    /** Album bookkeeping never fails a Save; the album then keeps the photo as a choice. */
+    private fun announce(uri: Uri, block: OwnPhotoWrites.(volume: String, id: Long) -> Unit) {
+        val albums = ownWrites ?: return
+        try {
+            val volume = resolver.query(uri, arrayOf(MediaStore.Images.Media.VOLUME_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: error("No volume for $uri")
+            albums.block(volume, ContentUris.parseId(uri))
+        } catch (failure: Exception) {
+            Log.w("ATLAS_COLLECTIONS", "Albums could not record the editor's write to $uri", failure)
+        }
+    }
+
     /** Truncate-and-write, then read back: the item must hold exactly [bytes]. */
     private fun writeVerified(uri: Uri, bytes: ByteArray) {
         resolver.openOutputStream(uri, "wt")?.use { it.write(bytes); it.flush() }
@@ -858,6 +951,8 @@ internal class EditorSaver(
     companion object {
         private val mutex = Mutex()
         private const val JPEG_QUALITY = 95
+        private const val OPEN_READS = 5
+        private const val OPEN_READ_AGAIN_MILLIS = 100L
 
         private val excludedTags = setOf(
             ExifInterface.TAG_ORIENTATION, ExifInterface.TAG_IMAGE_WIDTH, ExifInterface.TAG_IMAGE_LENGTH,

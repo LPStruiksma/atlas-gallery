@@ -5,7 +5,6 @@ import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -18,10 +17,13 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.MainActivity
@@ -57,22 +59,22 @@ import java.util.TimeZone
 import java.util.UUID
 
 /*
- * SWAP-P1E (#1298), prerequisite for #1202: a diagnostic baseline of the current "Choose photos"
- * chooser (S8), reached through the real MainActivity, viewer ⋮ > Swap person > Choose photos,
- * with the production AtlasSwapPersonHost.photosToPick() behind it. No fake host.
+ * SWAP-P1E (#1298) and #1202: the "Choose photos" chooser (S8), reached through the real
+ * MainActivity, viewer ⋮ > Swap person > Choose photos, with the production
+ * AtlasSwapPersonHost behind it. No fake host.
  *
- * Synthetic MediaStore fixtures only: SyntheticFace cartoon faces (drawn in code), plain colour
- * photos, and one much older face photo marked with a green top band (the "reference" a user
- * would look for). Two layouts separate the two limits live main has (scan the newest 120
- * stills, show at most 36 photos with a face):
+ * Synthetic MediaStore fixtures only: SyntheticFace cartoon faces (drawn in code), striped
+ * photos without a face, and one much older face photo marked with a green top band (the
+ * "reference" a user would look for). Two layouts, one for each limit the first chooser had
+ * (it looked at the newest 120 stills and showed at most 36 photos with a face):
  *  - display cap: 125 newer face photos, then the reference;
- *  - scan cap: 100 newest plain photos, 21 face photos (the 21st, 121st newest overall, has a
- *    magenta band), then the reference.
+ *  - scan cap: 100 newest photos without a face, 21 face photos, then the reference.
  *
- * The test asserts only fixture facts and that the real entry reaches the real chooser. What the
- * chooser shows is recorded (logcat tag ATLAS_SWAP_P1E, one JSON line, and screenshots), never
- * asserted, so the test stays valid when #1202 changes the chooser. Renders are declared in
- * scripts/ui-evidence.d/1298-swap-p1e-baseline.txt. Report: docs/design/swap-p1-preflight/.
+ * #1700 took both limits away: the chooser shows the whole library. So the test now asserts
+ * what the owner asked for in #1202: the old photo can be reached and chosen. What else the
+ * sheet offers is recorded (logcat tag ATLAS_SWAP_P1E, one JSON line, and screenshots). Renders
+ * are declared in scripts/ui-evidence.d/1298-swap-p1e-baseline.txt. The report on the first
+ * chooser, with its numbers: docs/design/swap-p1-preflight/.
  */
 
 @RunWith(AndroidJUnit4::class)
@@ -100,7 +102,7 @@ abstract class SwapChoosePhotosBaseline(
     /**
      * Real thumbnails decode after Compose reports idle (run 46385182187 captured a blank grid),
      * so wait for drawn content first: [tiles] waits until a fully visible chooser tile has real
-     * pixels, then the whole screen must hold still. An empty chooser is captured as it is.
+     * pixels, then the whole screen must hold still.
      */
     private fun shot(name: String, tiles: Boolean = false) {
         compose.waitForIdle()
@@ -110,18 +112,8 @@ abstract class SwapChoosePhotosBaseline(
         saveUiEvidence("p1e-$scenario-$name.png")
     }
 
-    /**
-     * Records whether [action] succeeded as `<key>Ok`, and on failure its full stack trace as
-     * `<key>Error`, so an expected out-of-range refusal is told apart from a broken probe.
-     */
-    private fun probe(into: JSONObject, key: String, action: () -> Unit) {
-        val result = runCatching(action)
-        into.put("${key}Ok", result.isSuccess)
-        result.exceptionOrNull()?.let { into.put("${key}Error", android.util.Log.getStackTraceString(it)) }
-    }
-
     private fun anyTileDrawn(): Boolean {
-        val tiles = compose.onAllNodes(hasTestTag("swap-choose-photo"))
+        val tiles = compose.onAllNodes(chooserTile)
         return tiles.fetchSemanticsNodes().withIndex().filter { it.value.visibilityProblem() == null }.any { (i, _) ->
             runCatching { drawn(tiles[i].captureWhole().asAndroidBitmap()) }.getOrDefault(false)
         }
@@ -129,7 +121,8 @@ abstract class SwapChoosePhotosBaseline(
 
     /**
      * More than a flat fill in the tile's centre (away from the corner selection circle): a drawn
-     * synthetic face has background, skin, hair and eye colours there; an undrawn tile has one.
+     * synthetic face has background, skin, hair and eye colours there and a photo without a
+     * face has three stripes; an undrawn tile has one.
      */
     private fun drawn(bitmap: android.graphics.Bitmap): Boolean {
         val colours = HashSet<Int>()
@@ -141,18 +134,15 @@ abstract class SwapChoosePhotosBaseline(
     }
 
     private fun tile(uri: Uri) = hasTestTag("atlas-timeline-media-${ContentUris.parseId(uri)}")
+    private val inChooser = hasAnyAncestor(hasTestTag("swap-choose-grid"))
+    private val chooserTile = SemanticsMatcher("a photo tile of the chooser") { node ->
+        node.config.getOrNull(SemanticsProperties.TestTag).orEmpty().startsWith("atlas-timeline-media-")
+    } and inChooser
 
     private fun back() {
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
     }
-
-    /** The JPEGs photosToPick() wrote for this session (it clears the folder on every call). */
-    private fun pickFiles(): List<File> =
-        File(context.cacheDir, "atlas-identity-entry").listFiles().orEmpty()
-            .mapNotNull { File(it, "pick").takeIf(File::isDirectory) }
-            .flatMap { it.listFiles().orEmpty().filter { f -> f.name.endsWith(".jpg") } }
-            .sortedBy { it.name.substringBefore('.').toIntOrNull() ?: Int.MAX_VALUE }
 
     private fun collect(node: SemanticsNode, out: JSONArray) {
         val c = node.config
@@ -162,7 +152,7 @@ abstract class SwapChoosePhotosBaseline(
             c.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()?.let { "desc=$it" },
             c.getOrNull(SemanticsProperties.EditableText)?.let { "editable=$it" }
         )
-        // The 36 photo tiles carry only their tag; keep one line per distinct entry.
+        // Keep one line per distinct entry.
         if (parts.isNotEmpty()) {
             val line = parts.joinToString(" ")
             if ((0 until out.length()).none { out.getString(it) == line }) out.put(line)
@@ -197,27 +187,9 @@ abstract class SwapChoosePhotosBaseline(
         compose.tap(hasTestTag("swap-choose-photos"))
         compose.waitForNode(hasTestTag("swap-choose-sheet"), 30_000L)
         val chooser = JSONObject()
-        var loaded = true
-        try {
-            compose.awaitThat("chooser photos to appear", timeoutMs = 240_000L) {
-                compose.exists(hasTestTag("swap-choose-photo"))
-            }
-        } catch (e: AssertionError) {
-            // A contradiction to the expected cap is recorded, not forced: an empty chooser is a result.
-            loaded = false
-            chooser.put("loadError", e.message)
-        }
-        chooser.put("photosAppeared", loaded)
+        compose.awaitThat("chooser photos to appear", timeoutMs = 60_000L) { compose.exists(chooserTile) }
         chooser.put("loadMillis", SystemClock.uptimeMillis() - opened)
-        assertTrue("the real chooser sheet is open", compose.exists(hasTestTag("swap-choose-sheet")))
-        shot("chooser-top", tiles = loaded)
-
-        val files = pickFiles()
-        chooser.put("pickFiles", files.size)
-        val markers = files.map { fixtureMarker(it) }
-        chooser.put("referenceShown", markers.any { it == "green" })
-        chooser.put("photo121Shown", markers.any { it == "magenta" })
-        chooser.put("markerPositions", JSONArray(markers.mapIndexedNotNull { i, m -> m?.let { "$i:$it" } }))
+        shot("chooser-top", tiles = true)
 
         val texts = JSONArray()
         collect(compose.onNodeWithTag("swap-choose-sheet", useUnmergedTree = true).fetchSemanticsNode(), texts)
@@ -228,13 +200,15 @@ abstract class SwapChoosePhotosBaseline(
         chooser.put("hasAlbums", "album" in all)
         chooser.put("hasDateOrYear", Regex("\\b(19|20)\\d\\d\\b|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec").containsMatchIn(all))
 
-        // Grid size, read from the grid itself: the last index scrolls, one past it does not.
-        val grid = compose.onNodeWithTag("swap-choose-grid")
-        if (files.isNotEmpty()) {
-            probe(chooser, "scrollToLast") { grid.performScrollToIndex(files.size - 1) }
+        // #1202: the photo of two years ago, behind more photos than either old limit let
+        // through, is in the chooser and can be chosen.
+        val grid = hasTestTag("atlas-timeline-grid") and inChooser
+        val reference = tile(fixtures.reference) and inChooser
+        compose.onNode(grid).performScrollToNode(reference)
+        compose.tap(reference, timeoutMs = 30_000L) {
+            compose.exists(hasTestTag("swap-choose-count") and hasText("1 chosen", substring = true))
         }
-        shot("chooser-end", tiles = loaded && files.isNotEmpty())
-        probe(chooser, "scrollPastLast") { grid.performScrollToIndex(files.size) }
+        shot("chooser-end", tiles = true)
         report.put("chooser", chooser)
         // The date order the host sorted by, read again now (a media rescan could change it).
         report.put("fixtureOrderAtChooser", fixtures.orderStillHolds(context))
@@ -248,25 +222,6 @@ abstract class SwapChoosePhotosBaseline(
         back()
     }
 
-    /** Which band colour, if any, the photo carries in its top rows (JPEG-tolerant). */
-    private fun fixtureMarker(file: File): String? {
-        val b = BitmapFactory.decodeFile(file.path) ?: return null
-        try {
-            var r = 0; var g = 0; var bl = 0; var n = 0
-            val y = (b.height * 0.02f).toInt().coerceIn(0, b.height - 1)
-            for (x in b.width / 4 until b.width * 3 / 4 step 8) {
-                val p = b.getPixel(x, y); r += Color.red(p); g += Color.green(p); bl += Color.blue(p); n++
-            }
-            if (n == 0) return null
-            r /= n; g /= n; bl /= n
-            return when {
-                g > 140 && r < 90 && bl < 90 -> "green"
-                r > 150 && bl > 150 && g < 90 -> "magenta"
-                else -> null
-            }
-        } finally { b.recycle() }
-    }
-
     companion object {
         const val TAG = "ATLAS_SWAP_P1E"
         const val LOG_PART_CHARS = 3_000
@@ -274,9 +229,9 @@ abstract class SwapChoosePhotosBaseline(
 }
 
 /**
- * Synthetic MediaStore rows, newest first: [plainNewest] plain photos, [faceNewer] face photos,
- * then one face photo two years older (green band). The 121st newest row, if it is a face, has a
- * magenta band. Only these rows are removed afterwards; the shared media grants stay as they were.
+ * Synthetic MediaStore rows, newest first: [plainNewest] photos without a face, [faceNewer] face
+ * photos, then one face photo two years older (green band). Only these rows are removed
+ * afterwards; the shared media grants stay as they were.
  */
 private class ChooserFixtures(
     private val scenario: String,
@@ -299,20 +254,16 @@ private class ChooserFixtures(
             val detector = OnnxFaceDetector.fromAssets(context.assets)
             try {
                 val now = System.currentTimeMillis()
-                val faces = JSONArray()
                 newer = List(plainNewest + faceNewer) { i ->
                     val taken = now - (i + 1) * 60_000L
-                    if (i < plainNewest) plain(context, i, taken)
-                    else face(context, "p1e-face-$i.jpg", i, taken, if (i == WINDOW) MAGENTA else null) { bitmap ->
-                        faces.put(detector.detectFaces(bitmap).count { it.width >= 12f && it.height >= 12f })
-                    }
+                    if (i < plainNewest) plain(context, i, taken) else face(context, "p1e-face-$i.jpg", i, taken)
                 }
                 val refTaken = now - REFERENCE_AGE_MS
                 var referenceFaces = 0
                 reference = face(context, "p1e-reference.jpg", 7, refTaken, GREEN) { bitmap ->
                     referenceFaces = detector.detectFaces(bitmap).count { it.width >= 12f && it.height >= 12f }
                 }
-                record(context, faces, referenceFaces, refTaken)
+                record(context, referenceFaces, refTaken)
                 base.evaluate()
             } finally {
                 runCatching { detector.close() }
@@ -332,7 +283,7 @@ private class ChooserFixtures(
     }
 
     /** Fixture provenance, asserted: count, date order, and an eligible reference with one face. */
-    private fun record(context: Context, faces: JSONArray, referenceFaces: Int, refTaken: Long) {
+    private fun record(context: Context, referenceFaces: Int, refTaken: Long) {
         val resolver = context.contentResolver
         val ordered = idsNewestFirst(context)
         val expected = (newer + reference).map(ContentUris::parseId)
@@ -360,24 +311,26 @@ private class ChooserFixtures(
             put("path", PATH)
             put("plainNewest", plainNewest)
             put("faceNewer", faceNewer)
-            put("faceDetectionsPerNewerFacePhoto", faces)
             put("referenceAgeDays", REFERENCE_AGE_MS / 86_400_000L)
             put("referenceFaces", referenceFaces)
             put("referenceEligible", eligible)
             put("rowsNewestFirstVerified", ordered.size)
             put("galleryImagesTotal", gallery)
             put("galleryImagesNewerThanReference", newerThanReference)
-            put("magentaAtNewestRank", if (WINDOW >= plainNewest && WINDOW < plainNewest + faceNewer) WINDOW + 1 else null)
         })
     }
 
     private fun plain(context: Context, i: Int, taken: Long): Uri {
         val bitmap = Bitmap.createBitmap(480, 480, Bitmap.Config.ARGB_8888)
-        bitmap.eraseColor(Color.HSVToColor(floatArrayOf(190f + (i % 6) * 12f, .35f, .55f + (i % 4) * .08f)))
+        val canvas = Canvas(bitmap)
+        // Three stripes, so a drawn photo can be told from an empty tile.
+        for (stripe in 0..2) canvas.drawRect(0f, stripe * 160f, 480f, (stripe + 1) * 160f, Paint().apply {
+            color = Color.HSVToColor(floatArrayOf(190f + (i % 6) * 12f, .2f + stripe * .3f, .9f - stripe * .25f))
+        })
         return try { insertJpeg(context, "p1e-plain-$i.jpg", taken, bitmap) } finally { bitmap.recycle() }
     }
 
-    private fun face(context: Context, name: String, i: Int, taken: Long, band: Int?, inspect: (Bitmap) -> Unit): Uri {
+    private fun face(context: Context, name: String, i: Int, taken: Long, band: Int? = null, inspect: (Bitmap) -> Unit = {}): Uri {
         val spec = SyntheticFace.Spec(480, 480, 0.44f + (i % 7) * 0.02f, 0.5f, 0.82f + (i % 5) * 0.04f)
         val bitmap = SyntheticFace.bitmap(spec)
         return try {
@@ -428,10 +381,7 @@ private class ChooserFixtures(
 
     companion object {
         const val PATH = "Pictures/ATLAS-Swap-P1E-1298/"
-        /** Zero-based newest rank 120 = the 121st newest still; live main scans 120 (MAX_PICK_SCAN). */
-        const val WINDOW = 120
         const val REFERENCE_AGE_MS = 730L * 86_400_000L
         val GREEN = Color.rgb(0, 200, 0)
-        val MAGENTA = Color.rgb(220, 0, 220)
     }
 }

@@ -16,11 +16,21 @@ internal data class GalleryPublishedInventory(
     /** True for the on-disk snapshot shown at cold start before the first scan. */
     val fromCache: Boolean = false,
     /** True only for a grant-matched incremental observer publication. */
-    val incremental: Boolean = false
+    val incremental: Boolean = false,
+    /** Stable layout generation; [epoch] remains the authoritative publication ticket. */
+    val catalogueEpoch: Long = epoch
 ) {
     init {
         require(epoch >= 0L) { "Invalid gallery inventory epoch" }
+        require(catalogueEpoch in 0L..epoch) { "Invalid catalogue epoch" }
     }
+
+    /** An unchanged, grant-identical scan confirms records without resetting layout. */
+    fun refreshedWith(ticket: Long, refreshedItems: List<MediaRecord>,
+                      grant: GalleryMediaGrant): GalleryPublishedInventory =
+        GalleryPublishedInventory(ticket, refreshedItems, grant,
+            catalogueEpoch = if (refreshedItems === items && observedGrant == grant &&
+                grant.hasAny) catalogueEpoch else ticket)
 
     /**
      * The grant a real scan was bound to; null for the cold-start cache so
@@ -38,6 +48,16 @@ internal data class GalleryPublishedInventory(
      */
     fun matchesGrantedScope(grant: GalleryMediaGrant): Boolean =
         !fromCache && grant.hasAny && observedGrant != null && observedGrant == grant
+
+    /**
+     * #2280: whether this catalogue may stay on screen, epoch and all, when a full
+     * scan under [grant] found exactly its rows. Not the disk cache (no scan stands
+     * behind it), not after a failed scan (the page may wait for a newer epoch), and
+     * not hand-picked photos: each of their publications drops the decoded pictures
+     * ([DecodedImageFence]).
+     */
+    fun staysAfterUnchangedScan(grant: GalleryMediaGrant, failedEpoch: Long): Boolean =
+        matchesGrantedScope(grant) && !grant.selectionScoped && epoch > failedEpoch
 
     /**
      * #505: the gallery opens straight into the last published (or cached)

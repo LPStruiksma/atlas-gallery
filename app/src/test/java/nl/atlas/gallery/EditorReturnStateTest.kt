@@ -89,4 +89,15 @@ class EditorReturnStateTest {
         val ignored = EditorReturnState()
         assertSame(ignored, ignored.savedInPlace("file:///sdcard/x.jpg"))
     }
+
+    @Test
+    fun theSamePhotoEditedInTwoViewersGetsTwoKeys() {
+        val uri = "content://media/external/images/media/7"
+        val keys = List(2) {
+            val opened = EditorReturnState.forNewViewer()
+            assertFalse("nothing was edited yet", opened.mustReload(uri))
+            editedPhotoMemoryKey(uri, opened.savedInPlace(uri).revision, 2400)
+        }
+        assertNotEquals("the second edit must not show the first one's picture", keys[0], keys[1])
+    }
 }

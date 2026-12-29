@@ -23,13 +23,17 @@ class PersonRouteRotationStateTest {
         val before = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
         val selectionHolder = before.pendingSelectionRotationState
         val personSelectionHolder = before.pendingPersonSelectionRotationState
-        compose.runOnUiThread { before.nativePersonAlbumState.value = request }
+        compose.runOnUiThread {
+            before.editNav { it.copy(tab = 2, nativePersonAlbum = request) }
+            before.settleNav()
+        }
         compose.activityRule.scenario.recreate()
         val after = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
         assertSame(before, after)
         assertSame(selectionHolder, after.pendingSelectionRotationState)
         assertSame(personSelectionHolder, after.pendingPersonSelectionRotationState)
-        assertEquals(request, after.nativePersonAlbumState.value)
-        compose.runOnUiThread { after.nativePersonAlbumState.value = null }
+        // NAV-1 (#1808): the person page is an entry of the one back stack.
+        assertEquals(request, after.navView.value.state.nativePersonAlbum)
+        compose.runOnUiThread { after.popNav() }
     }
 }

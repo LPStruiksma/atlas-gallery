@@ -185,6 +185,27 @@ internal object JpegMetadata {
         xml(doc).takeIf(::validPacket)
     }.getOrNull()
 
+    private const val XMP_BASIC = "http://ns.adobe.com/xap/1.0/"
+    private const val IPTC_EXT = "http://iptc.org/std/Iptc4xmpExt/2008-02-29/"
+
+    /**
+     * Drops the two properties the AI label sets ([AiEditXmp]) from every description, as an
+     * attribute or a child element: XMP allows a property once per packet, and strict readers
+     * reject the whole packet on a second one. Null when [packet] cannot be parsed.
+     */
+    fun withoutAiLabelProperties(packet: String): String? = runCatching {
+        val doc = parse(packet) ?: return null
+        val root = rdf(doc) ?: return null
+        for (description in elements(root)) {
+            for ((namespace, name) in listOf(XMP_BASIC to "CreatorTool", IPTC_EXT to "DigitalSourceType")) {
+                description.removeAttributeNS(namespace, name)
+                elements(description).filter { it.namespaceURI == namespace && it.localName == name }
+                    .forEach { description.removeChild(it) }
+            }
+        }
+        xml(doc).takeIf(::validPacket)
+    }.getOrNull()
+
     /** Clone RDF children with their inherited namespace bindings before detaching them. */
     fun descriptions(sourcePacket: String): String? = runCatching {
         val doc = parse(sourcePacket) ?: return null

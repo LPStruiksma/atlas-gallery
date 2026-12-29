@@ -37,14 +37,24 @@ image_complete() {
   return 1
 }
 
+# The runner searches this directory before platform-tools (#1110).
+install_menu_wrapper() {
+  local bin="$ANDROID_HOME/cmdline-tools/latest/bin" error
+  if ! error=$(install -DT -m 755 "$(dirname "$0")/ci_adb_hold_menu_key.sh" "$bin/adb" 2>&1); then
+    echo "::warning::Could not install MENU wrapper: $error" >&2
+  fi
+}
+
 for ((attempt = 1; attempt <= attempts; attempt++)); do
   if image_complete; then
     echo "PASS: $package already installed"
+    install_menu_wrapper
     exit 0
   fi
   echo "Installing $package (attempt $attempt of $attempts)"
   if sdkmanager --install "$package" --channel=0 > /dev/null && image_complete; then
     echo "PASS: $package installed (attempt $attempt of $attempts)"
+    install_menu_wrapper
     exit 0
   fi
   echo "Install of $package failed or left an incomplete image (attempt $attempt of $attempts)"

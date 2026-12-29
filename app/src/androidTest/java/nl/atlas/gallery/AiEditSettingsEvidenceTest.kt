@@ -183,7 +183,7 @@ class AiEditSettingsEvidenceTest {
             // Blank secure field, service named above it; nothing is read back from the vault.
             compose.onNodeWithTag("aie-change-key").performClick()
             waitFor("aie-change-key-form")
-            compose.onNodeWithTag("aie-title").assertTextContains("Change key")
+            compose.onNodeWithTag("atlas-header-title").assertTextContains("Change key")
             compose.onNodeWithTag("aie-change-key-service").assertTextContains("Google Gemini")
             compose.onNode(hasContentDescription("Key for Google Gemini"), useUnmergedTree = true)
                 .assertExists()
@@ -224,7 +224,7 @@ class AiEditSettingsEvidenceTest {
             // Cancel (Back) before Save: same service, old key and status.
             compose.onNodeWithTag("aie-back").performClick()
             waitFor("aie-key-saved")
-            compose.onNodeWithTag("aie-title").assertTextContains("Google Gemini")
+            compose.onNodeWithTag("atlas-header-title").assertTextContains("Google Gemini")
             compose.onNodeWithText("Key works").assertExists()
             assertGeminiOld()
             assertOthersUnchanged()
@@ -534,7 +534,7 @@ class AiEditSettingsEvidenceTest {
             row.performScrollTo().assertTextContains("fal.ai").performClick()
             waitFor("aie-service-row-many-7")
             compose.onNodeWithTag("aie-add-service").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithTag("aie-title").assertIsDisplayed()
+            compose.onNodeWithTag("atlas-header-title").assertIsDisplayed()
             shot("aie-19-many-$t")
         } finally {
             app.deleteSharedPreferences(prefsName)

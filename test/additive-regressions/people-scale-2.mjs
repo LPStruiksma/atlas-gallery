@@ -21,7 +21,8 @@ assert.match(body('cachedPublicationSeed'), /it\.epoch == epoch && it\.model == 
 assert.match(body('cachedPublicationSeed'), /it\.published == gen\.published && it\.sqliteChanges == sqliteChanges/);
 assert.match(body('publish'), /cachedPublicationSeed\(epoch, version, gen, revision, totalChanges\(db\)\)/);
 assert.match(body('publish'), /cached\?\.state[\s\S]*buildClusterState\(db, version, onlyMaterialized = true\)/);
-assert.match(body('publish'), /cached\?\.membership \?: membershipRows\(db, canonical = seed\)/);
+// #2349: a warm part derives the old membership from its own seed, after the grouping, and never re-reads it.
+assert.match(body('publish'), /ClusterPublication\.publish\(seed, pending\)[\s\S]*cached\?\.let \{ ClusterPublication\.membership\(it\.state\) \}\s*\?: membershipRows\(db, canonical = seed\)/);
 
 // The full persisted membership check remains on the cold path. Warm parts
 // verify individual changed rows, with all checks inside the transaction.
@@ -29,10 +30,14 @@ assert.match(body('publish'), /if \(cached == null\) \{\s*check\(membershipMatch
 assert.match(body('publish'), /for \(\(face, anchor\) in delta\.upsert\)[\s\S]*SELECT anchor_uid FROM cluster_members/);
 assert.match(body('publish'), /for \(face in delta\.delete\)[\s\S]*SELECT 1 FROM cluster_members/);
 assert.match(body('publish'), /"Cluster publication lost members"/);
-assert.match(body('publish'), /"Cluster publication fence was not cleared"/);
+// #2380: a publication of a few new faces ends with the same fence.
+for (const name of ['publish', 'placeNewFaces']) assert.match(body(name), /closeGeneration\(db, more/, name);
+assert.match(body('closeGeneration'), /"Cluster publication fence was not cleared"/);
 assert.match(body('publishCommitted'), /val published = write \{ db -> publish\(db, epoch, force, scanFinished\) \}/);
 assert.match(body('publishCommitted'), /catch \(e: Throwable\) \{\s*publicationSeed = null\s*throw e/);
-assert.match(body('publishCommitted'), /sqliteChanges = totalChanges\(writableDatabase\)/);
+// #2383: counted inside the transaction. Outside it, another connection of the pool answers 0.
+assert.match(body('publish'), /PublicationSeed\(epoch, version, revision \+ 1,\s*expected\.size, totalChanges\(db\), state\)/);
+assert.doesNotMatch(store, /totalChanges\(writableDatabase\)/);
 
 // Writes outside the publication must never retain a possibly stale seed.
 for (const name of ['commitSnapshot', 'invalidatePermissionScope', 'completeEmbeddings']) {

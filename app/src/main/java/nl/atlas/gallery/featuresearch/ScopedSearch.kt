@@ -18,15 +18,26 @@ fun scopedMediaMatches(
     people: List<PersonEntry>,
     query: String,
     scope: AtlasSearchScope = AtlasSearchScope.THIS_SCREEN,
-    cancellationCheckpoint: () -> Unit = {}
+    cancellationCheckpoint: () -> Unit = {},
+    /** Optional shared facet selection, owned by this screen's grant epoch. */
+    facets: LocalSearchFacets = LocalSearchFacets(text = query),
+    /** Caller-resolved only from current authorized native People membership. */
+    nativePersonUris: Map<String, Set<String>> = emptyMap(),
+    /** Current grant-authorized provider identity; never infer volume from folder text. */
+    mediaVolumeOf: (MediaRecord) -> String? = { it.volumeName }
 ): List<MediaRecord> {
     val source = if (scope == AtlasSearchScope.LIBRARY) libraryMedia else screenMedia
-    if (query.isBlank()) return source
+    // The text argument is the live search-box value. An older chip snapshot
+    // must not silently replace it: a restrictive edit could otherwise be
+    // dropped while the screen renders broader matches.
+    val effectiveFacets = facets.copy(text = query)
+    if (query.isBlank() && !effectiveFacets.hasActiveFilterFacets()) return source
     return searchWithFacets(
         media = source,
         people = people,
-        filters = LocalSearchFacets(text = query),
-        mediaVolumeOf = { it.volumeName },
+        filters = effectiveFacets,
+        nativePersonUris = nativePersonUris,
+        mediaVolumeOf = mediaVolumeOf,
         cancellationCheckpoint = cancellationCheckpoint
     )
 }

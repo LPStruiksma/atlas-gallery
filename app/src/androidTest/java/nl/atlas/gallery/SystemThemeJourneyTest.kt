@@ -122,7 +122,9 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
     @Test fun mainScreenSystemBarIconsMatchSystemTheme() {
         waitFor(hasTestTag("atlas-nav-photos"))
         listOf("photos", "search").forEach { tab ->
-            compose.onNodeWithTag("atlas-nav-$tab").performClick()
+            // BRAND-L7 (#660): the sphere opens the screen's own search first.
+            if (tab == "search") compose.openGlobalSearch()
+            else compose.onNodeWithTag("atlas-nav-$tab").performClick()
             settle()
             compose.activityRule.scenario.onActivity { activity ->
                 val controller = WindowCompat.getInsetsController(
@@ -168,9 +170,20 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
         saveUiEvidence("theme-662-photo-dna-$mode.png")
         saveUiEvidence("theme-681-photo-dna-$mode.png")
 
-        // The viewer stays dark with light bar icons under either setting.
+        // #142: the details sheet follows the setting and runs under the navigation bar.
         compose.onAllNodes(hasTestTag("atlas-photo-dna-thumb")).onFirst().performClick()
         waitFor(hasTestTag("atlas-photo-counter"))
+        compose.openViewerDetails()
+        settle()
+        compose.activityRule.scenario.onActivity {
+            val bars = WindowCompat.getInsetsController(it.window, it.window.decorView)
+            assertFalse("status bar icons over the photo are dark under $mode",
+                bars.isAppearanceLightStatusBars)
+            assertEquals("navigation bar icons on the sheet under $mode", !dark,
+                bars.isAppearanceLightNavigationBars)
+        }
+        // Full screen the viewer stays dark with light bar icons under either setting.
+        compose.showViewerFullScreen()
         settle()
         compose.activityRule.scenario.onActivity {
             val bars = WindowCompat.getInsetsController(it.window, it.window.decorView)
@@ -200,6 +213,8 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
             hasText("ATLAS-Theme-Fixture", substring = true))
         settle()
         saveUiEvidence("parity-24-albums-detail-$mode.png")
+        // BRAND-V16 (#802): the detail count is the plain "3 photos", never "3 items".
+        waitFor(hasTestTag("atlas-header-subtitle") and hasText(" photo", substring = true))
         // On entry, the detail title, Back and sort remain visible in both themes.
         compose.onNodeWithTag("atlas-photos-sort").assertIsDisplayed()
         compose.onNodeWithTag("atlas-header-back").assertIsDisplayed()
@@ -369,6 +384,8 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
         if (tab == "people") {
             compose.openPeopleSection()
             waitFor(hasTestTag("atlas-people-home"))
+        } else if (tab == "search") {
+            compose.openGlobalSearch()
         } else {
             compose.onNodeWithTag("atlas-nav-$tab").performClick()
         }
@@ -474,7 +491,7 @@ private class NightModeRule(private val dark: Boolean) : TestRule {
 }
 
 /** Invented, locally drawn images: two identical copies and one different. */
-private class ThemeFixtures : TestRule {
+internal class ThemeFixtures : TestRule {
     private val inserted = mutableListOf<Uri>()
 
     override fun apply(base: Statement, description: Description): Statement =

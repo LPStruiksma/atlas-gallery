@@ -123,20 +123,23 @@ class CollectionLedgerTest {
     }
 
     @Test
-    fun changedContentDropsTheStaleFingerprint() {
+    fun changedContentPreservesTheOriginalFingerprintAndMembership() {
         val original = photo(1)
         val a = ledger.createList("A", 1)
         val refId = ledger.add(a.id, listOf(original), 5).refIds.single()
         assertTrue(ledger.setFingerprint(refId, fingerprint(1, original.sizeBytes)))
-        assertTrue(ledger.refsWithoutFingerprint(10).isEmpty())
+        assertTrue(ledger.refsToSample(MediaByteView.REDACTED, 10).isEmpty())
 
         val edited = listOf(photo(1, size = 123L))
         val stored = ledger.refs()
         ledger.applyResolutions(stored, MediaRefResolver.resolve(stored.map { it.ref }, edited, FULL))
-        assertNull(ledger.refs().single().ref.fingerprint)
-        assertEquals(123L, ledger.refs().single().ref.signature.sizeBytes)
-        // A fingerprint of the old size can no longer be stored against the new file.
-        assertEquals(false, ledger.setFingerprint(refId, fingerprint(1, original.sizeBytes)))
+        val retained = ledger.members(a.id).single().stored
+        assertEquals(refId, retained.id)
+        assertEquals(MediaRefReason.REPLACED_AT_PATH, retained.reason)
+        assertEquals(stored.single().ref.fingerprint, retained.ref.fingerprint)
+        assertEquals(original.sizeBytes, retained.ref.signature.sizeBytes)
+        assertNull(retained.ref.binding)
+        assertTrue(ledger.refsToSample(MediaByteView.REDACTED, 10).isEmpty())
     }
 
     @Test
@@ -242,7 +245,8 @@ class CollectionLedgerTest {
             val restored = fresh.collections().single()
             assertEquals(trip.uid, restored.uid)
             val members = fresh.members(restored.id)
-            val shown = CollectionView.of(members, MediaRefResolver.resolve(members.map { it.stored.ref }, newPhone, FULL))
+            val shown = CollectionView.of(members, MediaRefResolver.resolve(members.map { it.stored.ref }, newPhone, FULL,
+                { record, view -> if (record.id == 102L) fingerprint(22, record.sizeBytes, view) else null }))
             assertEquals(listOf(101L, 102L), shown.records.map { it.id })
             assertEquals(2, shown.missing)
             assertEquals(2, fresh.counts().unresolvedRefs)
@@ -267,6 +271,97 @@ class CollectionLedgerTest {
         }
     }
 
+
+    @Test
+    fun bindingSurvivesReopenButNotARestoredDatabaseFromAnotherInstallation() {
+        val context = RuntimeEnvironment.getApplication()
+        val name = "binding-${CollectionLedger.newUid()}.db"
+        val record = photo(7, source = nl.atlas.gallery.MediaDateSource.MODIFIED)
+        try {
+            CollectionLedger(context, name).use { local ->
+                local.add(local.createList("Trip", 1).id, listOf(record), 2)
+            }
+            CollectionLedger(context, name).use { reopened ->
+                assertEquals(LocalRowBinding(7, 0), reopened.refs().single().ref.binding)
+                reopened.writableDatabase.execSQL("UPDATE refs SET installation='other-installation'")
+            }
+            CollectionLedger(context, name).use { restored ->
+                val member = restored.members(restored.collections().single().id).single()
+                assertNull(member.stored.ref.binding)
+                assertEquals(MediaRefState.MISSING, member.stored.state)
+                assertEquals(2L, member.addedAtMillis)
+                assertNull(MediaRefResolver.resolve(listOf(member.stored.ref), listOf(record), FULL).single().record)
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun anEmptyOrDamagedInstallationFileIsReplacedAndTheAlbumSurvives() {
+        val context = RuntimeEnvironment.getApplication()
+        val file = java.io.File(context.noBackupFilesDir, "collections-installation")
+        val name = "damaged-${CollectionLedger.newUid()}.db"
+        val record = photo(7)
+        try {
+            CollectionLedger(context, name).use { it.add(it.createList("Trip", 1).id, listOf(record), 2) }
+            for (damaged in listOf("", "1-1-1-1-1", "\u0000\u0000\u0000")) {
+                file.writeText(damaged)
+                CollectionLedger(context, name).use { reopened ->
+                    val stored = reopened.refs()
+                    assertNull(stored.single().ref.binding)
+                    val resolved = MediaRefResolver.resolve(stored.map { it.ref }, listOf(record), FULL)
+                    reopened.applyResolutions(stored, resolved)
+                    assertEquals(MediaRefState.LIVE, reopened.refs().single().state)
+                }
+                val written = file.readText()
+                assertEquals(written, java.util.UUID.fromString(written).toString())
+                // The new ID holds: the next open keeps the binding.
+                CollectionLedger(context, name).use { assertNotNull(it.refs().single().ref.binding) }
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun anOwnWriteIsKeptLocallyAndNeverExported() {
+        val record = photo(8)
+        val before = fingerprint(1, record.sizeBytes)
+        val next = fingerprint(2, 500)
+        ledger.add(ledger.createList("Trip", 1).id, listOf(record), 2)
+        assertEquals(0, ledger.expectOwnWrite(record.volumeName, 9, listOf(before), next))
+        assertEquals(1, ledger.expectOwnWrite(record.volumeName, 8, listOf(before), next))
+        val stored = ledger.refs().single().ref
+        assertEquals(before, stored.fingerprint)
+        assertEquals(next, stored.ownWrite)
+        assertNull(ledger.exportManifest(3).refs.single().ownWrite)
+        // Different bytes in the row take no part.
+        assertEquals(0, ledger.expectOwnWrite(record.volumeName, 8, listOf(fingerprint(3, record.sizeBytes)), next))
+    }
+
+    @Test
+    fun transplantCannotCarryLocalBindingEvenWithIdenticalRowVersionAndGeneration() {
+        val record = photo(8, source = nl.atlas.gallery.MediaDateSource.MODIFIED)
+        ledger.add(ledger.createList("Trip", 1).id, listOf(record), 2)
+        val local = ledger.refs().single().ref
+        assertNotNull(local.binding)
+        val exported = ledger.exportManifest(3)
+        assertNull(exported.refs.single().binding)
+        val text = CollectionManifestCodec.encode(exported)
+        assertTrue(!text.contains("binding") && !text.contains("generation") && !text.contains("installation"))
+        for (manifest in listOf(CollectionManifestCodec.decode(text), exported.copy(refs = listOf(local)))) {
+            CollectionLedger(RuntimeEnvironment.getApplication(), name = null).use { other ->
+                other.importManifest(manifest)
+                val imported = other.refs().single().ref
+                assertNull(imported.binding)
+                assertEquals(local.uid, imported.uid)
+                assertEquals(MediaRefState.AMBIGUOUS,
+                    MediaRefResolver.resolve(listOf(imported), listOf(record), FULL).single().state)
+                assertEquals(1, other.counts().memberships)
+            }
+        }
+    }
 
     @Test
     fun foreignV1ManifestIsAdditiveAndKeepsLocalTitle() {

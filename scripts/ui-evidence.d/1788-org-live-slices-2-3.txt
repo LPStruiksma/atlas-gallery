@@ -1,0 +1,17 @@
+# ORG-LIVE slices 2+3 (#1788): category rule + Save as living album from Search (LivingAlbumsSearchJourneyTest), light and dark.
+orglive-1788-category-rule-sheet-light
+orglive-1788-category-search-keyboard-light
+orglive-1788-category-album-light
+orglive-1788-category-after-rescan-light
+orglive-1788-search-save-living-light
+orglive-1788-save-from-search-name-light
+orglive-1788-save-from-search-rule-light
+orglive-1788-saved-search-album-light
+orglive-1788-category-rule-sheet-dark
+orglive-1788-category-search-keyboard-dark
+orglive-1788-category-album-dark
+orglive-1788-category-after-rescan-dark
+orglive-1788-search-save-living-dark
+orglive-1788-save-from-search-name-dark
+orglive-1788-save-from-search-rule-dark
+orglive-1788-saved-search-album-dark

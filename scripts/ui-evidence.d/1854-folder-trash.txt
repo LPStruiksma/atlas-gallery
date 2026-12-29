@@ -1,0 +1,8 @@
+# #1854 Delete folder (FolderTrashJourneyTest, FolderTrashDark200JourneyTest).
+folder-trash-1854-light-menu
+folder-trash-1854-consent
+folder-trash-1854-cancelled
+folder-trash-1854-light-result
+folder-trash-1854-hidden-absent
+folder-trash-1854-dark200-menu
+folder-trash-1854-dark200-result

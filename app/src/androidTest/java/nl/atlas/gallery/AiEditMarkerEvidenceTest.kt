@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -20,7 +21,6 @@ import kotlinx.coroutines.CompletableDeferred
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.featurecuration.hashCurationBytes
-import nl.atlas.gallery.testkit.tap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -84,6 +84,7 @@ class AiEditMarkerEvidenceTest {
         // B, dark, 1.3x text: the original lists its versions and is never marked.
         openDetails(original.uri)
         compose.waitForNode(hasText("AI versions (2)"))
+        compose.onNodeWithText("AI versions (2)").performScrollTo()
         compose.onNodeWithTag("atlas-details-ai-edited").assertDoesNotExist()
         compose.onNodeWithText(AI_EDITED_LABEL).assertDoesNotExist()
         saveUiEvidence("aie-26-original-details-dark-large-text.png")
@@ -107,7 +108,7 @@ class AiEditMarkerEvidenceTest {
         openDetails(editTwo.uri)
         compose.waitForNode(hasTestTag("atlas-details-ai-edited"))
         compose.waitForNode(hasText("Resolution"))
-        compose.onNodeWithText(AI_EDITED_LABEL).assertIsDisplayed()
+        compose.onNodeWithText(AI_EDITED_LABEL).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Edited from…").assertDoesNotExist()
         saveUiEvidence("aie-26-edit-details-missing-original.png")
     }
@@ -135,6 +136,7 @@ class AiEditMarkerEvidenceTest {
         val nameRow = hasText(AiEditProvenanceMediaFixtures.EDIT_ONE) and
             hasAnyAncestor(hasTestTag("atlas-viewer-details"))
         compose.waitForNode(nameRow)
+        compose.onNode(nameRow).performScrollTo()
         compose.onNodeWithTag("atlas-details-ai-edited").assertDoesNotExist()
         compose.onNodeWithText(AI_EDITED_LABEL).assertDoesNotExist()
         compose.waitForIdle()
@@ -160,12 +162,13 @@ class AiEditMarkerEvidenceTest {
         compose.waitForIdle()
         saveUiEvidence("aie-26-edit-details-lineage-error.png")
 
-        // Close stays usable: system Back dismisses the sheet, the viewer remains.
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-        compose.awaitThat("Details closed by Back") {
-            !compose.exists(hasTestTag("atlas-viewer-details"))
-        }
+        // Close stays usable: the grab bar hides the sheet and the viewer remains;
+        // system Back (#142: the sheet is part of the viewer) returns to Photo DNA.
+        compose.showViewerFullScreen()
         compose.onNodeWithTag("atlas-viewer-details-open").assertExists()
+        compose.openViewerDetails()
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.awaitThat("viewer closed by Back") { !compose.exists(hasTestTag("atlas-viewer")) }
     }
 
     private fun showGallery(records: List<MediaRecord>) {
@@ -209,13 +212,12 @@ class AiEditMarkerEvidenceTest {
 
     private fun openDetails(uri: String) {
         compose.runOnIdle { opened = uri }
-        compose.waitForNode(hasTestTag("atlas-viewer-details-open"))
-        compose.tap(hasTestTag("atlas-viewer-details-open"))
-        compose.waitForNode(hasTestTag("atlas-viewer-details"))
+        compose.openViewerDetails()
     }
 
     private fun assertMarkerOrder(name: String, expectEditedFrom: Boolean) {
-        // The viewer header may show the filename too; measure the sheet's Name row.
+        // The file rows sit under the header and the actions (#142).
+        compose.onNodeWithText(AI_EDITED_LABEL).performScrollTo()
         val nameTop = compose.onNode(hasText(name) and
             hasAnyAncestor(hasTestTag("atlas-viewer-details"))).assertIsDisplayed()
             .fetchSemanticsNode().boundsInRoot.top
@@ -224,9 +226,10 @@ class AiEditMarkerEvidenceTest {
         assertTrue("marker below Name", marker.top > nameTop)
         if (expectEditedFrom) {
             compose.waitForNode(hasText("Edited from…"))
-            val editedFrom = compose.onNodeWithText("Edited from…")
-                .fetchSemanticsNode().boundsInRoot.top
-            assertTrue("marker above Edited from…", marker.bottom <= editedFrom)
+            // The row can still be below the open sheet's edge, where clipped bounds are empty (#142).
+            val markerBottom = compose.onNodeWithText(AI_EDITED_LABEL).getUnclippedBoundsInRoot().bottom
+            val editedFrom = compose.onNodeWithText("Edited from…").getUnclippedBoundsInRoot().top
+            assertTrue("marker ($markerBottom) above Edited from… ($editedFrom)", markerBottom <= editedFrom)
         }
     }
 

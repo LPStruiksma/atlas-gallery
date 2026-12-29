@@ -1,11 +1,9 @@
 package nl.atlas.gallery.featuredesign
 
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -98,18 +96,19 @@ fun AtlasLoadingArc(
     progress: Float?,
     modifier: Modifier = Modifier,
     size: Dp = AtlasTokens.Sphere.LoadingArc,
-    tag: String = "atlas-loading-arc"
+    tag: String = "atlas-loading-arc",
+    /** On a raised surface the default is the surface's own colour: pass one that shows there. */
+    track: Color = MaterialTheme.colorScheme.surfaceVariant
 ) {
     val context = LocalContext.current
     val still = remember(context) { AtlasMotion.animationsDisabled(context) }
     val climb = if (progress != null || still) null else {
         val transition = rememberInfiniteTransition(label = "atlas-loading-arc")
         transition.animateFloat(0f, 1f,
-            infiniteRepeatable(tween(1_600, easing = LinearEasing), RepeatMode.Restart),
+            infiniteRepeatable(AtlasMotion.loop(1_600), RepeatMode.Restart),
             label = "atlas-loading-climb")
     }
     val fraction = (progress ?: climb?.value ?: 0.5f).coerceIn(0f, 1f)
-    val track = MaterialTheme.colorScheme.surfaceVariant
     val sphere = AtlasHeldSphere.fill
     // Same semantics as Material's progress indicators: a range when the
     // progress is known, an indeterminate progress bar otherwise.

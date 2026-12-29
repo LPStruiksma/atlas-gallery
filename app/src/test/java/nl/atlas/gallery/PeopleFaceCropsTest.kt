@@ -107,6 +107,25 @@ class PeopleFaceCropsTest {
         assertTrue("worst crop edge $worst", worst <= FaceCropGeometry.TARGET_EDGE + 2)
     }
 
+    /** The one large face: more of the photo's own pixels, read at a whole fraction of its size. */
+    @Test fun theLargeFaceIsSharperAndNeverReadsAHugePhotoWhole() {
+        // The same 12 megapixel photo as above: the small crop was 192 px wide.
+        val p = FaceCropGeometry.largePlan(4000, 3000, IndexedFaceBox(0.45f, 0.45f, 0.55f, 0.55f))!!
+        inside(p)
+        assertEquals(600, p.right - p.left, 2)
+        assertEquals("not enlarged", 4000, p.decodeWidth)
+        val close = FaceCropGeometry.largePlan(4000, 3000, IndexedFaceBox(0.2f, 0.2f, 0.7f, 0.8f))!!
+        inside(close)
+        assertEquals(FaceCropGeometry.LARGE_EDGE, maxOf(close.right - close.left, close.bottom - close.top), 2)
+        for ((width, height, part) in listOf(Triple(8160, 6120, 2), Triple(16320, 12240, 4), Triple(3000, 12000, 3))) {
+            val huge = FaceCropGeometry.largePlan(width, height, IndexedFaceBox(0.5f, 0.5f, 0.505f, 0.505f))!!
+            inside(huge)
+            assertEquals(maxOf(width, height) / part, maxOf(huge.decodeWidth, huge.decodeHeight))
+            assertTrue(maxOf(huge.decodeWidth, huge.decodeHeight) <= FaceCropGeometry.LARGE_DECODE_EDGE)
+        }
+        assertNull(FaceCropGeometry.largePlan(0, 0, IndexedFaceBox(0f, 0f, 1f, 1f)))
+    }
+
     @Test fun unusableSizeHasNoPlan() {
         assertNull(FaceCropGeometry.plan(0, 100, IndexedFaceBox(0f, 0f, 1f, 1f)))
         assertNull(FaceCropGeometry.plan(100, -1, IndexedFaceBox(0f, 0f, 1f, 1f)))

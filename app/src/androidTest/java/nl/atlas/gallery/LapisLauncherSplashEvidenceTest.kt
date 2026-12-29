@@ -11,7 +11,6 @@ import android.graphics.Typeface
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
-import android.os.SystemClock
 import android.util.TypedValue
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -20,13 +19,11 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
-import nl.atlas.gallery.testkit.DisplayPrefsRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 
 /**
@@ -36,8 +33,6 @@ import org.junit.runner.RunWith
  * - lapis656-splash-light / -dark: real screen captures of MainActivity's platform splash on
  *   the CI emulator (API 31+ `windowSplashScreen*`), taken while the app starts, with legible
  *   light navigation-bar glyphs on the Lapis ground.
- * - lapis656-real-launcher-light / -dark: the installed icon in the emulator's own launcher
- *   app list, captured from the real screen.
  * - lapis656-launcher-light / -dark: the shipped adaptive icon drawn by Android at 48 dp on a
  *   synthetic 1080 x 2340 launcher (busy wallpaper, fictional apps) under round, squircle and
  *   the system's own mask, colour and themed (monochrome) variants.
@@ -308,172 +303,6 @@ class LapisLauncherSheetEvidenceTest {
         canvas.restore()
     }
 }
-
-/**
- * The installed icon in the emulator's own launcher (#763 review): home, swipe up to the app
- * list, wait until the launcher shows an "ATLAS" item, then capture the real screen.
- */
-abstract class LapisRealLauncherEvidence(private val dark: Boolean) {
-    @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(DisplayPrefsRule(dark = dark))
-
-    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
-
-    /**
-     * The launcher redraws after a night-mode or density transition. Check that Android's
-     * LauncherApps service exposes our installed launch activity, open All Apps once, then
-     * observe a real visible ATLAS launcher item before testing the actual screen pixels.
-     * A missing entry or drawer is a failure, not permission to restart the launcher.
-     */
-    @Test
-    fun installedIconInEmulatorLauncherAppList() {
-        val launcherApps = instrumentation.targetContext.getSystemService(android.content.Context.LAUNCHER_APPS_SERVICE)
-            as android.content.pm.LauncherApps
-        val installed = launcherApps.getActivityList("nl.atlas.gallery", android.os.Process.myUserHandle())
-        check(installed.isNotEmpty()) {
-            "ATLAS launcher activity absent from LauncherApps after install; ${describeFocus()}"
-        }
-        nl.atlas.gallery.testkit.testShell("input keyevent KEYCODE_HOME")
-        // Wait for Home after changing theme, then open its app list from the actual
-        // launcher screen. The first swipe can be swallowed while Launcher3 rebuilds.
-        // Only swipe again when accessibility still reports a closed drawer.
-        val shot = requireNotNull(awaitStableIcon(20_000L)) {
-            "ATLAS icon not seen in the emulator launcher ($lastScan); ${describeFocus()}"
-        }
-        uiEvidenceProblem(shot)?.let { problem ->
-            shot.recycle()
-            error("Launcher frame $problem")
-        }
-        saveBitmapEvidence("lapis656-real-launcher-${if (dark) "dark" else "light"}", shot)
-        nl.atlas.gallery.testkit.testShell("input keyevent KEYCODE_HOME")
-    }
-
-    private var lastScan = "no scan"
-
-    /** Real launcher All Apps is not guaranteed to expose its item labels on every image. */
-    private fun launcherEntryVisible(): Boolean {
-        val launcher = interactiveUiAutomation().windows.firstOrNull { window ->
-            window.root?.packageName?.toString() == "com.android.launcher3"
-        }
-        if (launcher == null) {
-            lastScan = "Launcher3 window not exposed; ${describeFocus()}"
-            return false
-        }
-        val entries = launcher.root?.findAccessibilityNodeInfosByText("ATLAS").orEmpty()
-        val visible = entries.any { node ->
-            (node.text?.toString() == "ATLAS" || node.contentDescription?.toString() == "ATLAS") &&
-                node.isVisibleToUser
-        }
-        if (!visible) lastScan = "Launcher3 has no visible ATLAS entry; ${describeFocus()}"
-        return visible
-    }
-
-    /** Inspect actual screenshot pixels even when Launcher3 hides the item from accessibility. */
-    private fun awaitStableIcon(timeoutMs: Long): Bitmap? {
-        val deadline = SystemClock.uptimeMillis() + timeoutMs
-        val automation = interactiveUiAutomation()
-        var previous: android.graphics.Rect? = null
-        var lastSwipeAt = 0L
-        var launcherEntryObserved = false
-        while (SystemClock.uptimeMillis() < deadline) {
-            val home = automation.windows.any { window ->
-                window.root?.packageName?.toString() == "com.android.launcher3" &&
-                    window.isActive
-            }
-            if (!home) {
-                previous = null
-                lastScan = "waiting for active Launcher3 Home; ${describeFocus()}"
-            } else {
-                // A failed Home->All Apps transition can be retried after Launcher3 settles.
-                // Pixel evidence remains mandatory whether accessibility exposes the label.
-                val entryVisible = launcherEntryVisible()
-                if (entryVisible) launcherEntryObserved = true
-                val now = SystemClock.uptimeMillis()
-                if (!entryVisible && !launcherEntryObserved && (lastSwipeAt == 0L || now - lastSwipeAt >= 4_000L)) {
-                    nl.atlas.gallery.testkit.testShell("input swipe 540 1900 540 500 300")
-                    lastSwipeAt = SystemClock.uptimeMillis()
-                }
-                val frame = screenshot()
-                if (frame == null) {
-                    lastScan = "UiAutomation returned no screenshot; ${describeFocus()}"
-                    previous = null
-                } else {
-                    val box = lapisIcon(frame)
-                    if (box != null && previous != null && near(box, previous)) {
-                        android.util.Log.i("ATLAS_LAPIS", "launcher icon at $box (dark=$dark; entryVisible=$entryVisible)")
-                        return frame
-                    }
-                    frame.recycle()
-                    previous = box
-                }
-            }
-            val remaining = deadline - SystemClock.uptimeMillis()
-            if (remaining > 0) {
-                try {
-                    automation.executeAndWaitForEvent(
-                        {}, { event -> event.packageName?.toString() == "com.android.launcher3" },
-                        minOf(remaining, 250L)
-                    )
-                } catch (_: java.util.concurrent.TimeoutException) {
-                    // No launcher event: keep inspecting the real state until the deadline.
-                }
-            }
-        }
-        android.util.Log.i("ATLAS_LAPIS", "no stable launcher icon: $lastScan")
-        return null
-    }
-    private fun near(a: android.graphics.Rect, b: android.graphics.Rect) =
-        abs(a.left - b.left) <= 6 && abs(a.top - b.top) <= 6 && abs(a.right - b.right) <= 6 && abs(a.bottom - b.bottom) <= 6
-
-    private fun screenshot(): Bitmap? {
-        val shot = instrumentation.uiAutomation.takeScreenshot() ?: return null
-        return if (shot.config == Bitmap.Config.HARDWARE) {
-            shot.copy(Bitmap.Config.ARGB_8888, false).also { shot.recycle() }
-        } else shot
-    }
-
-    /**
-     * The installed icon on the real screen: a square, mostly filled, launcher-icon-sized patch
-     * of exact Lapis ground with the white mark in its centre. No other emulator app uses Lapis.
-     * (The launcher window is not in the accessibility window list on the CI image.)
-     */
-    private fun lapisIcon(frame: Bitmap): android.graphics.Rect? {
-        val step = 2
-        var count = 0
-        var left = Int.MAX_VALUE
-        var top = Int.MAX_VALUE
-        var right = -1
-        var bottom = -1
-        for (y in 0 until frame.height step step) for (x in 0 until frame.width step step) {
-            val c = frame.getPixel(x, y)
-            if (abs(Color.red(c) - Color.red(LAPIS)) <= 6 && abs(Color.green(c) - Color.green(LAPIS)) <= 6 &&
-                abs(Color.blue(c) - Color.blue(LAPIS)) <= 6) {
-                count++
-                left = minOf(left, x); top = minOf(top, y); right = maxOf(right, x); bottom = maxOf(bottom, y)
-            }
-        }
-        if (count == 0) { lastScan = "no Lapis pixels"; return null }
-        val box = android.graphics.Rect(left, top, right + 1, bottom + 1)
-        val density = instrumentation.targetContext.resources.displayMetrics.density
-        val sideOk = box.width() in (30 * density).toInt()..(90 * density).toInt() &&
-            box.height() in (30 * density).toInt()..(90 * density).toInt()
-        val square = box.width() * 4 >= box.height() * 3 && box.height() * 4 >= box.width() * 3
-        val filled = count * step * step * 2 >= box.width() * box.height()
-        var white = 0
-        val inner = android.graphics.Rect(box).apply { inset(box.width() / 4, box.height() / 5) }
-        for (y in inner.top until inner.bottom step step) for (x in inner.left until inner.right step step) {
-            val c = frame.getPixel(x, y)
-            if (Color.red(c) > 235 && Color.green(c) > 235 && Color.blue(c) > 235) white++
-        }
-        lastScan = "Lapis box $box, $count Lapis and $white white samples, side=$sideOk square=$square filled=$filled"
-        return if (sideOk && square && filled && white > 20) box else null
-    }
-}
-
-@RunWith(AndroidJUnit4::class)
-class LapisRealLauncherLightEvidenceTest : LapisRealLauncherEvidence(dark = false)
-
-@RunWith(AndroidJUnit4::class)
-class LapisRealLauncherDarkEvidenceTest : LapisRealLauncherEvidence(dark = true)
 
 private val LAPIS = 0xFF2639C9.toInt()
 

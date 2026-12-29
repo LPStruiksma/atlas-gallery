@@ -21,6 +21,8 @@ internal object StartupPreferenceWarmup {
         "atlas_featuregrid_density",
         "atlas_people_discovery",
         "atlas_v4_live_sync",
+        // VIDEO-AUTO (#1652): read on Main when a viewer page settles.
+        ViewerVideoAutoplay.PREFS,
     )
 
     /** Blocking; call from a background thread. */

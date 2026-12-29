@@ -7,18 +7,22 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.People
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -34,6 +38,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,10 +57,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.PersonEntry
+import nl.atlas.gallery.featuredesign.AtlasPageHeadline
 import nl.atlas.gallery.CatalogSourceKey
+
+/** Up to this many suggestion sources are matched while composing; more go to a worker. */
+private const val FEW_SUGGESTION_SOURCES = 40
 
 /**
  * No search engine inside Compose. Lane I drives an off-main-thread,
@@ -91,8 +102,9 @@ fun LocalSearchControls(
         Icon(Icons.Filled.Person, null, Modifier.fillMaxSize().padding(6.dp))
     },
     /**
-     * #644: the current query has results. The All · Photos · Videos filter
-     * shows only then (or while a type is picked, so it can be undone).
+     * #644: a search is on, and the All · Photos · Videos filter shows only then (or while a
+     * type is picked, so it can be undone). #177: also when it finds nothing, or the row above
+     * the results jumps in and out while typing.
      */
     hasResults: Boolean = false,
     /** #644: Search has no title bar, so its one ⋮ also opens Library status. */
@@ -107,22 +119,38 @@ fun LocalSearchControls(
     onRemoveRecent: (SearchHistoryEntry) -> Unit = {},
     /** FIND-3a: a submitted search as words plus picked people, for history. */
     onSubmittedSearch: ((SearchHistoryEntry) -> Unit)? = null,
+    /**
+     * BRAND-L7 (#660): the bottom bar's Details entry asked for the extra
+     * filters. They open as the ⋮ Filters item opens them, then
+     * [onFiltersRequestHandled] lets the caller drop the request.
+     */
+    openFiltersRequested: Boolean = false,
+    onFiltersRequestHandled: () -> Unit = {},
     /** Count of accessible photos in the current named People publication. */
     personPhotoCounts: Map<String, Int> = emptyMap(),
     /** Grant-bound, previously computed quick choices; never scan media in Compose. */
     quickMedia: Set<SearchStartChoice> = emptySet(),
     onAllPeople: (() -> Unit)? = null,
     /**
-     * #1756: relationship/group labels the owner wrote for people who are in the
-     * current photo grant, already prepared off the main thread. Empty hides the
-     * "People in [group]" suggestion; the caller resolves a picked label to photos.
+     * ORG-LIVE slice 3 (#1788): saves this search's chips as a living album.
+     * Null when the search holds something a living rule cannot mean exactly.
      */
-    groupLabels: List<String> = emptyList()
+    onSaveAsLivingAlbum: (() -> Unit)? = null
 ) {
+    // #1919: Either resets to Together once fewer than two people are picked,
+    // on every path that changes the facets (chip ✕, Clear people, recents).
+    @Suppress("NAME_SHADOWING")
+    val onFiltersChange: (LocalSearchFacets) -> Unit = { next ->
+        onFiltersChange(next.normalizedPeopleMode())
+    }
     val submitted: (LocalSearchFacets) -> Unit = { next ->
         onSubmittedQuery(personSearchLabel(namedPeople, next))
         onSubmittedSearch?.invoke(
-            SearchHistoryEntry(next.text.trim(), next.nativePersonKeys.toList()))
+            SearchHistoryEntry(next.text.trim(), next.nativePersonKeys.toList(),
+                // #1931: Either is kept only when the native chips are the whole
+                // people selection, so the replay means exactly what was run.
+                if (next.nativePersonKeys.size >= 2 && next.confirmedPersonIds.isEmpty())
+                    next.peopleMode else SearchPeopleMode.TOGETHER))
     }
     // This private, transient picker input must not survive either a photo
     // regrant OR a reviewed People-catalog replacement. The identity wrapper
@@ -132,11 +160,21 @@ fun LocalSearchControls(
     }
     val currentRecents = history.forGrant(currentPermissionEpoch)
     var extraFilters by remember { mutableStateOf(false) }
+    LaunchedEffect(openFiltersRequested) {
+        if (openFiltersRequested) {
+            extraFilters = true
+            onFiltersRequestHandled()
+        }
+    }
     var overflowOpen by remember { mutableStateOf(false) }
     Column(
         modifier = modifier.fillMaxWidth().testTag("atlas-local-search"),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        // EDITORIAL-0B (#2044): Search start opens with the 52 sp headline;
+        // it folds away once a word, person, date or filter is picked, and
+        // while the keyboard is up, so recents stay above the keyboard.
+        if (filters == LocalSearchFacets() && !hasResults) AtlasPageHeadline("Search")
         // Samsung Search: one rounded field with ⋮ beside it; × resets.
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -193,37 +231,46 @@ fun LocalSearchControls(
                 }
             }
         }
-        // #1756: picked groups sit as removable chips, like picked people.
-        if (filters.groupLabels.isNotEmpty()) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(filters.groupLabels.toList().size) { index ->
-                    val label = filters.groupLabels.toList()[index]
-                    InputChip(
-                        selected = true,
-                        onClick = { onFiltersChange(filters.copy(groupLabels = filters.groupLabels - label)) },
-                        label = { Text(label, maxLines = 1) },
-                        trailingIcon = {
-                            Icon(Icons.Filled.Close, "Remove group $label",
-                                Modifier.size(InputChipDefaults.IconSize))
-                        },
-                        shape = SearchChipShape,
-                        modifier = Modifier.testTag("atlas-search-group-chip")
-                    )
-                }
-            }
-        }
         // #554: picked people sit as removable chips right under the field.
         val pickedPeople = remember(namedPeople, filters.nativePersonKeys) {
             filters.nativePersonKeys.mapNotNull { key -> namedPeople.firstOrNull { it.key == key } }
         }
-        if (pickedPeople.isNotEmpty()) {
+        if (pickedPeople.isNotEmpty() || filters.dateWindow != null) {
+            val chipRow = rememberLazyListState()
+            // #1931: a newly picked date is brought into view even if the row
+            // was scrolled along the people before it was picked.
+            LaunchedEffect(filters.dateWindow) {
+                if (filters.dateWindow != null) chipRow.scrollToItem(0)
+            }
             LazyRow(
+                state = chipRow,
+                modifier = Modifier.testTag("atlas-search-chip-row"),
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                // #1919: the picked date sits with the people, one removable chip.
+                // #1931: FIRST in the row, so a newly picked date is on screen
+                // without scrolling, however long the person chips are.
+                filters.dateWindow?.let { window ->
+                    item {
+                        val label = describeSearchDateWindow(window)
+                        InputChip(
+                            selected = true,
+                            onClick = { onFiltersChange(filters.clearDateFilter()) },
+                            label = { Text(label, maxLines = 1) },
+                            leadingIcon = {
+                                Icon(Icons.Filled.CalendarMonth, null,
+                                    Modifier.size(InputChipDefaults.IconSize))
+                            },
+                            trailingIcon = {
+                                Icon(Icons.Filled.Close, "Remove date $label",
+                                    Modifier.size(InputChipDefaults.IconSize))
+                            },
+                            shape = SearchChipShape,
+                            modifier = Modifier.testTag("atlas-search-date-chip")
+                        )
+                    }
+                }
                 items(pickedPeople.size) { index ->
                     val person = pickedPeople[index]
                     InputChip(
@@ -244,6 +291,12 @@ fun LocalSearchControls(
                         modifier = Modifier.testTag("atlas-search-person-chip")
                     )
                 }
+            }
+        }
+        // #1919: two or more people (native chips and reviewed picks alike).
+        if (filters.offersPeopleModeSwitch()) {
+            SearchPeopleModeSwitch(filters.peopleMode, Modifier.padding(horizontal = 16.dp)) {
+                onFiltersChange(filters.withPeopleMode(it))
             }
         }
         // #554: name suggestions, face circle plus name, above everything else.
@@ -277,50 +330,12 @@ fun LocalSearchControls(
                 }
             }
         }
-        // #1756: "People in [group]" next to the name matches; picking it shows the
-        // members and their photos together, like one named person.
-        val groupMatches = remember(groupLabels, filters.groupLabels, filters.text) {
-            matchGroupLabels(groupLabels.filter { label ->
-                filters.groupLabels.none { plainSearchText(it) == plainSearchText(label) } },
-                filters.text)
-        }
-        if (groupMatches.isNotEmpty()) {
-            Column(Modifier.fillMaxWidth().testTag("atlas-search-group-suggestions")) {
-                groupMatches.forEach { match ->
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .clickable {
-                                val next = filters.copy(text = match.remainder,
-                                    groupLabels = filters.groupLabels + match.label)
-                                onFiltersChange(next)
-                                submitted(next)
-                            }
-                            .heightIn(min = 56.dp).padding(horizontal = 16.dp)
-                            .testTag("atlas-search-group-suggestion"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        Box(Modifier.size(40.dp).clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                            contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.People, null, Modifier.size(24.dp))
-                        }
-                        Text("People in ${match.label}", style = MaterialTheme.typography.bodyLarge,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-        }
         if (recentSearches != null) {
             if (filters.text.isBlank() && pickedPeople.isEmpty()) RecentSearchPills(
                 entries = recentSearches,
-                labelOf = { entry ->
-                    personSearchLabel(namedPeople, LocalSearchFacets(text = entry.text,
-                        nativePersonKeys = entry.personKeys.toSet()))
-                },
+                labelOf = { entry -> recentPillLabel(namedPeople, entry) },
                 onPick = { entry ->
-                    val next = filters.copy(text = entry.text,
-                        nativePersonKeys = entry.personKeys.toSet())
+                    val next = replayRecentSearch(filters, entry)
                     onFiltersChange(next)
                     submitted(next)
                 },
@@ -389,7 +404,7 @@ fun LocalSearchControls(
                         AssistChip(onClick = {
                             val next = when (choice) {
                                 SearchStartChoice.VIDEOS -> filters.copy(kind = SearchMediaKind.VIDEOS)
-                                SearchStartChoice.FAVOURITES -> filters.copy(quickFacet = SearchQuickFacet.FAVOURITES)
+                                SearchStartChoice.FAVOURITES -> filters.withFavourites(true)
                                 SearchStartChoice.SCREENSHOTS -> filters.copy(quickFacet = SearchQuickFacet.SCREENSHOTS)
                                 SearchStartChoice.THIS_MONTH_EARLIER_YEARS -> filters.copy(quickFacet = SearchQuickFacet.THIS_MONTH_EARLIER_YEARS)
                                 SearchStartChoice.LARGEST_FILES -> filters.copy(quickFacet = SearchQuickFacet.LARGEST_FILES)
@@ -402,7 +417,7 @@ fun LocalSearchControls(
                 }
             }
         }
-        if (filters.quickFacet != null) {
+        if (filters.quickFacet != null && filters.quickFacet != SearchQuickFacet.FAVOURITES) {
             FilterChip(selected = true,
                 onClick = { onFiltersChange(filters.copy(quickFacet = null)) },
                 label = { Text(filters.quickFacet.name.replace('_', ' ').lowercase()
@@ -467,18 +482,43 @@ fun LocalSearchControls(
         }
         // The completed worker answer is fenced to both the query and the
         // publication/grant identity, including on the first recomposition.
-        val suggestions = if (suggestionState.first == publicationKey &&
-            suggestionState.second == typedSuggestions &&
-            indexedSuggestions != null && !currentPermissionEpoch.isNullOrBlank())
-            suggestionState.third else emptyList()
+        // #2266: a handful is matched at once, and the app never hands over more than ten. A page that comes
+        // back from the folder picker, or that reads a changed library, has its suggestions in the very same
+        // frame; the results under them jumped up and down with every favourite.
+        val few = remember(publicationKey, typedSuggestions) {
+            if (suggestionSources.size > FEW_SUGGESTION_SOURCES) null
+            else IndexedSearchSuggestions(suggestionSources).search(typedSuggestions)
+        }
+        val suggestions = when {
+            currentPermissionEpoch.isNullOrBlank() -> emptyList()
+            few != null -> few
+            suggestionState.first == publicationKey && suggestionState.second == typedSuggestions &&
+                indexedSuggestions != null -> suggestionState.third
+            else -> emptyList()
+        }
         // #644: at rest, Search by face and Find similar are Search suggestions
         // (Samsung's place for them), not a row of extra chrome above results.
         val atRest = filters == LocalSearchFacets() && personMatches.isEmpty()
         val showFace = atRest && onSearchByFace != null
         val showSimilar = atRest && onFindSimilar != null
-        if (suggestions.isNotEmpty() || showFace || showSimilar) {
+        // #1919: the same date parser as every scoped bar; one Date suggestion.
+        val datePhrase = remember(filters.text, filters.dateWindow, dateNowMillis / 60_000L) {
+            scopedDateSuggestion(filters, filters.text, dateNowMillis)
+        }
+        if (suggestions.isNotEmpty() || showFace || showSimilar || datePhrase != null) {
             SearchSectionHeader("Suggestions")
             SearchChipFlow {
+                if (datePhrase != null) {
+                    AssistChip(
+                        onClick = { onFiltersChange(filters.withDatePhrase(datePhrase)
+                            .copy(text = datePhrase.remainder)) },
+                        label = { Text(datePhrase.label, maxLines = 1) },
+                        leadingIcon = { Icon(Icons.Filled.CalendarMonth, null) },
+                        shape = SearchChipShape,
+                        modifier = Modifier.semantics {
+                            contentDescription = "Date ${datePhrase.label}, add as filter"
+                        }.testTag("atlas-search-date-suggestion"))
+                }
                 // Stateless chips without keys: a SearchSuggestionSource key is
                 // not Bundle-saveable and could write private album paths into
                 // saved state.
@@ -529,10 +569,12 @@ fun LocalSearchControls(
                 }
             }
         }
-        if (hasResults || filters.kind != SearchMediaKind.ALL) LazyRow(
+        if (hasResults || filters.kind != SearchMediaKind.ALL || filters.favouritesOn) LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // FAV-1 (#1189): combines with the type and every other filter.
+            if (filters.offersFavourites(quickMedia)) item { FavouritesFilterChip(filters, onFiltersChange) }
             items(SearchMediaKind.entries) { kind ->
                 FilterChip(
                     selected = filters.kind == kind,
@@ -579,7 +621,7 @@ fun LocalSearchControls(
             // unfiltered state without offering a way to clear that interval.
             if (dateOptions.none { it.window == filters.dateWindow }) {
                 Text(
-                    "An earlier date selection is still active.",
+                    "Date · ${describeSearchDateWindow(filters.dateWindow)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp)
@@ -597,10 +639,14 @@ fun LocalSearchControls(
             }
         }
         if (filters.hasActiveFilterFacets()) {
-            Row(
+            // #1788 review: a FlowRow, so at 200% text "Clear filters" moves to its own line
+            // instead of being squeezed beside "Save as living album" one letter per line.
+            FlowRow(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.End
+                horizontalArrangement = Arrangement.End,
+                verticalArrangement = Arrangement.Center
             ) {
+                if (onSaveAsLivingAlbum != null) SaveAsLivingAlbumButton(onSaveAsLivingAlbum)
                 TextButton(
                     onClick = { onFiltersChange(filters.clearFiltersKeepingQuery()) },
                     modifier = Modifier.testTag("atlas-search-clear-filters")
@@ -609,12 +655,15 @@ fun LocalSearchControls(
         }
         if (filters.albumPaths.isNotEmpty() || filters.albumLocations.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Selected albums · any", style = MaterialTheme.typography.labelMedium)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                // The label takes what the button leaves, so at 200% "Clear albums" keeps its words.
+                Text("Selected albums · any", style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.weight(1f))
                 TextButton(onClick = {
                     onFiltersChange(filters.copy(albumPaths = emptySet(),
                         albumLocations = emptySet()))
-                }) { Text("Clear albums") }
+                }, modifier = Modifier.testTag("atlas-search-albums-clear")) { Text("Clear albums") }
             }
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -651,7 +700,8 @@ fun LocalSearchControls(
         if (people.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("People together · all selected", style = MaterialTheme.typography.labelMedium)
+                Text(if (filters.peopleMode == SearchPeopleMode.EITHER) "People · any selected"
+                    else "People together · all selected", style = MaterialTheme.typography.labelMedium)
                 if (filters.confirmedPersonIds.isNotEmpty()) {
                     TextButton(onClick = {
                         onFiltersChange(filters.copy(confirmedPersonIds = emptySet(),
@@ -708,7 +758,8 @@ fun LocalSearchControls(
                 }
             }
         }
-        if (filters.confirmedPersonIds.isNotEmpty()) {
+        if (filters.confirmedPersonIds.isNotEmpty() &&
+            (filters.peopleMode == SearchPeopleMode.TOGETHER || filters.onlyTheseIndexedFaces)) {
             Column(Modifier.padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 FilterChip(
@@ -751,8 +802,37 @@ fun LocalSearchControls(
  * "Susanne 2019": picked names in pick order of [people], then the words.
  */
 internal fun personSearchLabel(people: List<SearchPerson>, filters: LocalSearchFacets): String =
-    (people.filter { it.key in filters.nativePersonKeys }.map { it.name } +
-        filters.groupLabels + listOf(filters.text.trim())).filter { it.isNotEmpty() }.joinToString(" ")
+    searchHistoryDisplay(people.filter { it.key in filters.nativePersonKeys }.map { it.name },
+        filters.text, if (filters.nativePersonKeys.size >= 2) filters.peopleMode else SearchPeopleMode.TOGETHER)
+
+/**
+ * #1931: "Mila Daan 2019" for Together, "Mila or Daan 2019" for Either, so a
+ * recent pill says which of the two it replays.
+ */
+internal fun searchHistoryDisplay(names: List<String>, text: String, mode: SearchPeopleMode): String {
+    val people = names.filter { it.isNotBlank() }
+        .joinToString(if (mode == SearchPeopleMode.EITHER && names.size >= 2) " or " else " ")
+    return listOf(people, text.trim()).filter { it.isNotEmpty() }.joinToString(" ")
+}
+
+/**
+ * #1931: a one-line recent pill for two or more people names each by their
+ * first name ("Mila or Daan beach"), so the Together/Either word stays in view
+ * even when full names are long. One person keeps the full name.
+ */
+internal fun recentPillLabel(people: List<SearchPerson>, entry: SearchHistoryEntry): String {
+    val names = people.filter { it.key in entry.personKeys }.map { it.name }
+    val shown = if (names.size >= 2) names.map { it.trim().substringBefore(' ') } else names
+    return searchHistoryDisplay(shown, entry.text, entry.effectivePeopleMode)
+}
+
+/**
+ * #1931: a recent search comes back exactly as it ran: its words, its people
+ * and their Together/Either. Every other facet keeps the caller's state, as before.
+ */
+internal fun replayRecentSearch(filters: LocalSearchFacets, entry: SearchHistoryEntry): LocalSearchFacets =
+    filters.copy(text = entry.text, nativePersonKeys = entry.personKeys.toSet(),
+        peopleMode = entry.effectivePeopleMode).normalizedPeopleMode()
 
 /** #134: Samsung-style pill. Chips stay M3's 32 dp; M3 adds the 48 dp touch area. */
 internal val SearchChipShape: Shape = CircleShape
@@ -772,4 +852,21 @@ private fun SearchChipFlow(content: @Composable () -> Unit) {
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) { content() }
+}
+
+/**
+ * ORG-LIVE slice 3 (#1788): the one "Save as living album" action of a search
+ * with chips, in Search and in the scoped search bars. Quiet text action (the
+ * Search page keeps its own primary), 48 dp target.
+ */
+@Composable
+internal fun SaveAsLivingAlbumButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    TextButton(onClick = onClick,
+        modifier = modifier.heightIn(min = 48.dp).semantics {
+            contentDescription = "Save as living album: an album that fills itself from these chips"
+        }.testTag("atlas-search-save-living")) {
+        Icon(Icons.Outlined.Autorenew, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("Save as living album", maxLines = 1)
+    }
 }

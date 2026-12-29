@@ -153,9 +153,10 @@ private class AlbumCopyMetadataFixture {
             val pngOk = pngResult.published
             val jpgCopy = findCopy(target, jpgName)
             val pngCopy = findCopy(target, pngName)
-            val copiedGps = jpgCopy?.let { uri ->
-                requireNotNull(resolver.openInputStream(uri)).use { gps(it.readBytes()) }
+            val copiedJpeg = jpgCopy?.let { uri ->
+                requireNotNull(resolver.openInputStream(uri)).use { it.readBytes() }
             }
+            val copiedGps = copiedJpeg?.let { gps(it) }
             val copiedDate = pngCopy?.let { record(it) }
             val copiedJpgDate = jpgCopy?.let { record(it) }
             Log.i("ATLAS_PERF10", "COPY-1 JPEG sourceDate=${jpgSource.takenAtMillis} sourceBasis=${jpgSource.dateSource} sourceModified=${jpgSource.modifiedAtSeconds} copyDate=${copiedJpgDate?.takenAtMillis} copyBasis=${copiedJpgDate?.dateSource} copyModified=${copiedJpgDate?.modifiedAtSeconds}")
@@ -169,14 +170,20 @@ private class AlbumCopyMetadataFixture {
                 "sourceDate=${pngSource.takenAtMillis} sourceBasis=${pngSource.dateSource} " +
                 "copyDate=${copiedDate?.takenAtMillis} copyBasis=${copiedDate?.dateSource} " +
                 "locationGranted=$locationGranted locationUnavailable=${jpgResult.locationUnavailable}")
-            assertTrue("JPEG copy should publish; gpsLost=$gpsLost", jpgOk && jpgCopy != null)
-            assertTrue("PNG copy should publish; dateChanged=$dateChanged", pngOk && pngCopy != null)
+            assertTrue("JPEG copy should publish; gpsLost=$gpsLost result=$jpgResult", jpgOk && jpgCopy != null)
+            assertTrue("PNG copy should publish; dateChanged=$dateChanged result=$pngResult", pngOk && pngCopy != null)
+            val destinationNames = requireNotNull(resolver.query(images, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
+                "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(target.relativePath), null)).use { cursor ->
+                buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
+            }
+            assertEquals("Exactly one copy per source", listOf(jpgName, pngName), destinationNames.sorted())
             assertEquals("Preserve displayed timeline date", pngSource.takenAtMillis, copiedDate?.takenAtMillis)
             assertEquals("Preserve old modified time, not an invented capture date",
                 MediaDateSource.MODIFIED, copiedDate?.dateSource)
             assertEquals("Keep the original JPEG displayed date", jpgSource.takenAtMillis, copiedJpgDate?.takenAtMillis)
             if (locationGranted) {
                 assertEquals("Authorized copy must retain source GPS", originalGps, copiedGps)
+                assertArrayEquals("Authorized copy must preserve the original JPEG bytes", jpeg, copiedJpeg)
                 assertFalse("Authorized copy must not warn", jpgResult.locationUnavailable)
             } else {
                 assertTrue("Without location grant the foreign JPEG is redacted", gpsLost)

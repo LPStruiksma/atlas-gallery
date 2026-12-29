@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +42,7 @@ import nl.atlas.gallery.featurepeopleui.PersonPageTarget
 import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
 import nl.atlas.gallery.featurepeopleui.needsSplittingLists
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.AtlasHeadline
 
 /** #212 v3: Loading while the review snapshot settles; Unavailable on a stale/revoked grant or read error. */
 internal enum class NeedsSplittingLoad { Loading, Ready, Unavailable }
@@ -51,7 +54,9 @@ internal fun NeedsSplittingRoute(
     people: PeopleHomeSummary?,
     hiddenOnly: Boolean,
     onBack: () -> Unit,
-    onOpen: (PersonPageTarget) -> Unit
+    onOpen: (PersonPageTarget) -> Unit,
+    /** #1646: kept by the host while a group's page covers this list. */
+    listState: LazyListState = rememberLazyListState()
 ) {
     val version by host.changes.collectAsState()
     val epoch = people?.permissionEpoch
@@ -88,7 +93,7 @@ internal fun NeedsSplittingRoute(
                 val current = if (hiddenOnly) latest.hidden else latest.visible
                 if (current.any { it.target == row.target }) onOpen(row.target)
             }
-        })
+        }, listState = listState)
 }
 
 @Composable
@@ -101,12 +106,14 @@ internal fun NeedsSplittingScreen(
     onOpen: (NeedsSplittingRow) -> Unit,
     load: NeedsSplittingLoad =
         if (authorized) NeedsSplittingLoad.Ready else NeedsSplittingLoad.Unavailable,
-    onRetry: (() -> Unit)? = null
+    onRetry: (() -> Unit)? = null,
+    listState: LazyListState = rememberLazyListState()
 ) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
         .testTag(if (hiddenOnly) "atlas-hidden-needs-splitting" else "atlas-needs-splitting")) {
         AtlasGalleryHeader(
             title = if (hiddenOnly) "Hidden · Needs splitting" else "Needs splitting",
+            headline = AtlasHeadline.Sub,
             onBack = onBack)
         if (load == NeedsSplittingLoad.Loading) {
             // Quiet loading: never a "(0)" or stale rows while the snapshot settles.
@@ -133,7 +140,7 @@ internal fun NeedsSplittingScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
-            LazyColumn(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), state = listState) {
                 items(rows, key = { it.key }) { row ->
                     Row(Modifier.fillMaxWidth().clickable { onOpen(row) }
                         .padding(horizontal = 20.dp, vertical = 10.dp)

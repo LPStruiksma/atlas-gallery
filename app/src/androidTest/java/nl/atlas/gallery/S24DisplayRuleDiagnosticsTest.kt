@@ -103,6 +103,8 @@ class S24DisplayRuleDiagnosticsTest {
             assertSame(testFailure, loggedCause)
             assertTrue(wrapped.suppressed.contains(snapshotError))
             val message = wrapped.message.orEmpty()
+            assertEquals("Original failure: $testFailure", message.lines()[1])
+            assertTrue(message.contains("event=rule-failure windows=$fieldValue"))
             assertTrue(message.contains("Diagnostic read failures (1):"))
             assertTrue(message.contains("Caused by: java.lang.IllegalStateException: accessibility binder died"))
             assertTrue(message.contains("Suppressed: java.lang.SecurityException: window token denied"))

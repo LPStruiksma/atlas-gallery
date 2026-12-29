@@ -1,0 +1,9 @@
+# LIFE-2 (#1794): S24+ active manual face scan, speed test, 200% font, denied notification and native System UI notifications.
+life2-1794-people-scan-light
+life2-1794-people-scan-dark
+life2-1794-people-scan-font200-light
+life2-1794-settings-active-light
+life2-1794-settings-active-dark
+life2-1794-settings-active-font200-dark
+life2-1794-shade-scan-light
+life2-1794-shade-speed-dark

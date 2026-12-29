@@ -18,10 +18,13 @@ test('Path navigation is a dedicated accessible 48dp target with no external act
     assert.match(details, /minWidth = 48\.dp, minHeight = 48\.dp/);
     assert.match(viewer, /actionsEnabled = access == ViewerAccess\.LIBRARY/);
     assert.match(viewer, /onOpenFolder = if \(access == ViewerAccess\.LIBRARY\)/);
-    assert.match(host, /active\.epoch == viewerAccessEpoch && active\.showable\(grants\)/);
+    // KEEP-1 (#2181): the live grant decides, never the bare publication number.
+    assert.match(host, /readGalleryMediaGrant\(context\) == grants &&\s*detailsAccessHolds\(viewerGrantAtOpen, viewerAccessEpoch, grants,\s*active\.epoch, active\.showable\(grants\)\)/);
+    assert.match(host, /if \(!detailsLayerAllowed\(\)\) \{\s*LaunchedEffect\(layers, grants\) \{\s*detailsLayers = emptyList\(\)/);
     assert.match(host, /it\.relativePath == photo\.relativePath/);
-    assert.match(host, /BackHandler \{ detailsLayers = detailsLayers\.popDetailsLayer\(\) \}/);
-    assert.match(host, /rememberAsyncRoutedAlbumSelection\(sorted, folder\)/);
+    assert.match(host, /fun popDetailsLayerNow\(\) \{[\s\S]*?val next = detailsLayers\.popDetailsLayer\(\)[\s\S]*?nestedDetailsOpen = nestedDetailsOpen\.filterKeys \{ it < next\.size \}[\s\S]*?detailsLayers = next[\s\S]*?retainDetailsNow\(\)/);
+    assert.match(host, /BackHandler \{\s*popDetailsLayerNow\(\)/);
+    assert.match(host, /rememberAsyncRoutedAlbumSelection\(detailsSorted, folder\)/);
     assert.match(host, /"atlas-details-folder-album"/);
     assert.match(host, /AtlasFeatureGrid\(/);
     assert.match(instrumented, /fun folderActionIsAccessibleAndPassesExactMediaRecord/);

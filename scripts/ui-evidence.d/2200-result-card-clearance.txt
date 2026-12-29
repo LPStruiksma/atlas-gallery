@@ -1,0 +1,10 @@
+# #2200 The last row of a page scrolls clear of the result card (ResultCardClearanceJourneyTest,
+# ResultCardClearanceDark200JourneyTest, ResultCardClearancePeopleJourneyTest).
+result-card-2200-light-albums
+result-card-2200-light-collections
+result-card-2200-light-pictures
+result-card-2200-light-people
+result-card-2200-dark200-albums
+result-card-2200-dark200-collections
+result-card-2200-dark200-pictures
+result-card-2200-dark200-people

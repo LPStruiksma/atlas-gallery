@@ -1,0 +1,11 @@
+# #2098 FIND-1A: scene search on a person's page (PersonSceneSearchJourneyTest): language file absent, searching, results light, dark and 200% font, raw failure, nothing found, a person with one photo; and the app's own page from People and from Collections (PersonSceneSearchEntrancesJourneyTest).
+person-scene-2098-language-file
+person-scene-2098-searching
+person-scene-2098-results
+person-scene-2098-results-dark
+person-scene-2098-results-font200
+person-scene-2098-failure
+person-scene-2098-no-match
+person-scene-2098-one-photo
+person-scene-2098-from-people
+person-scene-2098-from-collections

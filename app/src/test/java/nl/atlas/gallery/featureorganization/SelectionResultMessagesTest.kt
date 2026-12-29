@@ -56,6 +56,15 @@ class SelectionResultMessagesTest {
         assertEquals("A newer result", restored.current!!.text)
     }
 
+    /** #1648: its buttons can't be saved, and a sentence without them is no offer. */
+    @Test fun anOfferIsNeverSaved() {
+        messages.show("Moved 1 item to Trash")
+        messages.show("Let Atlas delete without asking?", passing = true)
+        val saver = SelectionResultMessages.Saver
+        val snapshot = with(saver) { with(object : androidx.compose.runtime.saveable.SaverScope { override fun canBeSaved(value: Any) = true }) { save(messages) } }!!
+        assertNull(saver.restore(snapshot)!!.current)
+    }
+
     @Test fun expiryIsNotRefreshedByASecondSnapshot() {
         messages.show("Copy complete", SelectionResultDuration.SHORT)
         clock += 2_000L

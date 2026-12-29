@@ -18,7 +18,17 @@ import nl.atlas.gallery.featureaiedit.save.AiEditSaver
 import nl.atlas.gallery.featureidentity.install.IdentityModelInstaller
 
 class AtlasApplication : Application() {
+    internal val editFeedback = UserEditFeedback()
+    internal val userEdits = UserEditScope(report = editFeedback::show)
+
+    override fun onTerminate() {
+        userEdits.close()
+        LastCrashRecorder.uninstall()
+        super.onTerminate()
+    }
+
     override fun onCreate() {
+        startStartupTrace(this)
         super.onCreate()
         Trace.beginSection("atlas.startup.critical")
         try {
@@ -27,6 +37,10 @@ class AtlasApplication : Application() {
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                 runCatching { PerformanceSession.restoreSaved() }
             }
+            // LIFE-2: restore the last completed speed-test report without starting a run.
+            SpeedTestSession.install(this)
+            // FEEL-1-PHONE (#1861): the Speed test's smoothness journeys need the Activity on screen.
+            nl.atlas.gallery.featureperf.ForegroundActivity.install(this)
             registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
                 override fun onActivityPaused(activity: android.app.Activity) = PerformanceSession.flushOnPause()
                 override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) = Unit
@@ -44,6 +58,8 @@ class AtlasApplication : Application() {
             UsageRecorder.install(this)
             // Persist one privacy-redacted trace before Android's original crash handler runs.
             LastCrashRecorder.install(this)
+            // #2324: an ANR in Export diagnostics names the version that froze.
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { noteVersionForProcessExit(this@AtlasApplication) }
             // Finish interrupted AI-copy cleanup after process death. No gallery
             // scanning or upload is triggered; pending writes remain unpublished.
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
@@ -56,9 +72,12 @@ class AtlasApplication : Application() {
                 runCatching { IdentityModelInstaller.watch(this@AtlasApplication) }
             }
             // #555: ATLAS's micro-thumbnail store; only used under full media access.
+            startupTrace?.mark(StartupPhase.THUMBNAILS)
             MicroThumbnails.install(this)
             ThumbnailPipeline.autoWarm = !runningUnderInstrumentation()
+            startupTrace?.mark(StartupPhase.GRANT)
             readGalleryMediaGrant(this).let { MicroThumbnails.applyGrant(it.images, it.videos, it.selected) }
+            startupTrace?.mark(StartupPhase.GRANTED)
             SingletonImageLoader.setSafe { context ->
                 ImageLoader.Builder(context)
                     .components {
@@ -80,9 +99,13 @@ class AtlasApplication : Application() {
                     // DerivedState" in recordInvalidation).
                     .interceptorCoroutineContext(Dispatchers.Main.immediate)
                     .build()
+                    // #1209: no decoded photo outlives the access it was read under.
+                    .also { loader -> decodedImageFence.emptyOnLoss { loader.memoryCache?.clear() } }
             }
+            startupTrace?.mark(StartupPhase.INSTALLED)
         } finally {
             Trace.endSection()
         }
+        startupTrace?.mark(StartupPhase.EXIT)
     }
 }

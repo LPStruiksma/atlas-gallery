@@ -5,9 +5,13 @@ import android.content.SharedPreferences
 import nl.atlas.gallery.featureaiedit.network.EditHttpAuth
 import nl.atlas.gallery.featureaiedit.network.EditHttpConfig
 import nl.atlas.gallery.featureaiedit.provider.hosted.fal.TransportFalExchange
+import nl.atlas.gallery.featureaiedit.provider.selfhost.RunPodWire
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.net.URI
+import java.security.MessageDigest
 import java.util.Locale
 
 /** Only service metadata is persisted here. Keys are stored separately in Keystore-backed vault. */
@@ -62,6 +66,7 @@ data class ProviderProfile(
      */
     fun authentication(secret: String?): EditHttpAuth? = when {
         kind == ProviderKind.FAL && authType != ProviderAuthType.KEY_SCHEME -> null
+        kind == ProviderKind.RUNPOD && authType != ProviderAuthType.BEARER -> null
         authType == ProviderAuthType.NONE -> EditHttpAuth.None
         secret == null -> null
         authType == ProviderAuthType.BEARER -> EditHttpAuth.Bearer(secret)
@@ -85,6 +90,7 @@ class ProviderSettingsStore(context: Context) {
         "atlas_ai_edit_endpoints_v1", Context.MODE_PRIVATE)
     // The given context, so an isolated test context also isolates the vault directory.
     private val vault = ProviderCredentialVault(context)
+    private val workflowRoot = File(context.noBackupFilesDir, "ai_edit_workflows")
 
     /** Every stored entry in storage order, including kinds this build does not know. */
     private fun entries(): List<JSONObject> = try {
@@ -254,10 +260,50 @@ class ProviderSettingsStore(context: Context) {
         if (wasDefault) editor.remove("defaultProviderId")
         editor.apply()
         vault.delete(id)
+        deleteCustomWorkflow(id)
         if (!wasDefault) return null
         val next = profiles().firstOrNull(eligible) ?: return null
         setDefault(next.id)
         return next
+    }
+
+    private fun workflowFile(id: String): File {
+        require(id.matches(ID))
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(id.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+        return File(workflowRoot, "$digest.json")
+    }
+
+    /** Stores a validated ComfyUI API-format workflow JSON for a custom RunPod profile. */
+    @Synchronized fun saveCustomWorkflow(id: String, json: String) {
+        val problem = RunPodWire.validateWorkflowTemplate(json)
+        require(problem == null) { problem ?: "Invalid custom workflow" }
+        val target = workflowFile(id)
+        check(workflowRoot.isDirectory || workflowRoot.mkdirs())
+        val temp = File.createTempFile(".wf-", ".tmp", workflowRoot)
+        try {
+            FileOutputStream(temp).use {
+                it.write(json.toByteArray(Charsets.UTF_8))
+                it.fd.sync()
+            }
+            check(temp.renameTo(target)) { "Workflow store unavailable" }
+        } finally {
+            temp.delete()
+        }
+    }
+
+    @Synchronized fun customWorkflow(id: String): String? {
+        if (!id.matches(ID)) return null
+        val file = workflowFile(id)
+        if (!file.isFile || file.length() !in 1..1_000_000L) return null
+        return try { file.readText(Charsets.UTF_8) } catch (_: Exception) { null }
+    }
+
+    @Synchronized fun deleteCustomWorkflow(id: String) {
+        if (!id.matches(ID)) return
+        val file = workflowFile(id)
+        if (file.exists()) file.delete()
     }
 
     var keepLocationInUploads: Boolean
@@ -284,6 +330,9 @@ class ProviderSettingsStore(context: Context) {
                 uri.rawPath?.endsWith("/") == true && uri.normalize() == uri &&
                 (profile.modelId == null || profile.modelId.matches(MODEL_ID)) &&
                 (profile.authType != ProviderAuthType.KEY_SCHEME || profile.kind == ProviderKind.FAL) &&
+                (profile.kind != ProviderKind.RUNPOD ||
+                    (profile.authType == ProviderAuthType.BEARER &&
+                        RunPodWire.endpointFromBase(profile.baseUrl) != null)) &&
                 (profile.authType != ProviderAuthType.CUSTOM_HEADER ||
                     (profile.headerName.matches(Regex("[A-Za-z][A-Za-z0-9-]{0,63}")) &&
                         profile.headerName.lowercase(Locale.ROOT) !in

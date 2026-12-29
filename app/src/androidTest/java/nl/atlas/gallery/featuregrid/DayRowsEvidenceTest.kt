@@ -405,6 +405,7 @@ class DayRowsEvidenceTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         SingletonImageLoader.get(instrumentation.targetContext).memoryCache?.clear()
         MicroThumbnails.memory.clear()
+        MicroThumbnails.tiny.clear()
         val scenario = ActivityScenario.launch(ComponentActivity::class.java)
         lateinit var activity: ComponentActivity
         lateinit var list: LazyListState

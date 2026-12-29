@@ -5,6 +5,7 @@ import androidx.compose.foundation.interaction.Interaction
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
@@ -12,14 +13,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * #698: the delayed second scroll-to-top never overrides a user's scroll.
+ * #698: the delayed second scroll-to-top never overrides a user's scroll, nor the
+ * place of a photo the user went to in the meantime.
  * Each test waits until the guard listens before it emits, so no emit is
  * lost and nothing depends on wall-clock delays.
  */
 class ScrollResetGuardTest {
     private fun source() = MutableSharedFlow<Interaction>(extraBufferCapacity = 16)
 
-    private suspend fun MutableSharedFlow<Interaction>.awaitListener() {
+    /** The user stays on the timeline: no open photo, no other layout. */
+    private val stays = MutableStateFlow(false)
+
+    private suspend fun MutableSharedFlow<*>.awaitListener() {
         subscriptionCount.first { it > 0 }
     }
 
@@ -27,7 +32,7 @@ class ScrollResetGuardTest {
         val grid = source()
         val orderShown = CompletableDeferred<Unit>()
         val result = async {
-            awaitReadyUnlessUserDrags(listOf(grid), 15_000L) { orderShown.await() }
+            awaitReadyUnlessUserDrags(listOf(grid), stays, 15_000L) { orderShown.await() }
         }
         grid.awaitListener()
         grid.emit(DragInteraction.Start())
@@ -41,7 +46,7 @@ class ScrollResetGuardTest {
         val grid = source()
         val orderShown = CompletableDeferred<Unit>()
         val result = async {
-            awaitReadyUnlessUserDrags(listOf(grid), 15_000L) { orderShown.await() }
+            awaitReadyUnlessUserDrags(listOf(grid), stays, 15_000L) { orderShown.await() }
         }
         grid.awaitListener()
         orderShown.complete(Unit)
@@ -54,7 +59,7 @@ class ScrollResetGuardTest {
         val photos = source()
         val album = source()
         val result = async {
-            awaitReadyUnlessUserDrags(listOf(photos, album), 15_000L) {
+            awaitReadyUnlessUserDrags(listOf(photos, album), stays, 15_000L) {
                 CompletableDeferred<Unit>().await()
             }
         }
@@ -63,9 +68,27 @@ class ScrollResetGuardTest {
         assertFalse(result.await())
     }
 
+    @Test fun aPhotoOpenedBeforeTheNewOrderCancelsTheReset() = runBlocking<Unit> {
+        val timelineLeft = MutableStateFlow(false)
+        val orderShown = CompletableDeferred<Unit>()
+        val result = async {
+            awaitReadyUnlessUserDrags(listOf(source()), timelineLeft, 15_000L) { orderShown.await() }
+        }
+        timelineLeft.awaitListener()
+        timelineLeft.value = true
+        assertFalse(result.await())
+        // Back from the photo shows the new order: it is too late for the reset.
+        timelineLeft.value = false
+        orderShown.complete(Unit)
+    }
+
+    @Test fun aPhotoAlreadyOpenWinsTheTie() = runBlocking<Unit> {
+        assertFalse(awaitReadyUnlessUserDrags(listOf(source()), MutableStateFlow(true), 15_000L) { })
+    }
+
     @Test fun timingOutDoesNotReset() = runBlocking<Unit> {
         val grid = source()
-        assertFalse(awaitReadyUnlessUserDrags(listOf(grid), 50L) {
+        assertFalse(awaitReadyUnlessUserDrags(listOf(grid), stays, 50L) {
             CompletableDeferred<Unit>().await()
         })
     }

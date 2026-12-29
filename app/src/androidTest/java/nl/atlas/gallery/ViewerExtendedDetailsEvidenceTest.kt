@@ -109,7 +109,7 @@ class ViewerExtendedDetailsEvidenceTest {
                     Box(Modifier.fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)) {
                         // The viewer's one details surface, fully open, so
-                        // every row can be captured (always on the viewer's black).
+                        // every row can be captured (#142: on the theme's own ground).
                         // key(dark): each theme pass starts at the top. The dark pass
                         // scrolls to "Name"; without a fresh scroll state the light
                         // pass measured a scrolled-away heading (#1727 CI).

@@ -15,7 +15,7 @@ The separate proposal branch `atlas/lane-i-150k-refresh-diagnostics-20261024` is
 Safe tag **`ATLAS_SCAN`** has these bounded fields only:
 
 - Failure: `event=failed ticket=N code=SNAPSHOT_CHANGED|VERSION_UNAVAILABLE|SECURITY|PROVIDER_BUSY|SQLITE|PROVIDER_CANCELLED|PROVIDER_IPC|PROVIDER_STATE|INVALID_ROW|IO|UNKNOWN observer_changed=true|false grant=SAME|DIFFERENT|UNKNOWN latest=true|false revoked=true|false elapsed_s=N`
-- Success: `event=published ticket=N elapsed_s=N`
+- Success: `event=published ticket=N elapsed_s=N`, or `event=unchanged ticket=N elapsed_s=N` when the scan found exactly the library on screen, which then stays (#2280)
 - `elapsed_s` is monotonic, truncated to integer seconds and capped at 600. An enum is derived only from fixed Java/Android exception types. **No** exception `message`, `toString`, Throwable, stack trace, media key, URI, path, filename, private roster, content source or grant token is sent to Logcat.
 
 ## Reproduction on the *existing synthetic emulator*, not a physical device
@@ -45,7 +45,7 @@ Retain only `event`, `ticket`, `code`, `observer_changed`, `grant`, `latest`, `r
 2. **`VERSION_UNAVAILABLE`:** verify mounted-volume/provider readiness; do not silently assume version 0 or publish an empty list. Any retry must first recheck current permission/mount scope.
 3. **`PROVIDER_BUSY`/`SQLITE`/`PROVIDER_IPC` or `UNKNOWN`:** Lane M isolates the exact operation and safe subtype, with an emulator witness. Do not auto-retry an unknown category or log raw messages.
 4. **`SECURITY` or `grant=DIFFERENT|UNKNOWN` or `revoked=true`:** **never** retry old-authorization work automatically. Require a new explicit access-scoped request.
-5. A green **success** requires `event=published` for the current ticket, a real nonempty gallery and no source/permission regression; a log line alone does not establish UI acceptance.
+5. A green **success** requires `event=published` (or `event=unchanged`) for the current ticket, a real nonempty gallery and no source/permission regression; a log line alone does not establish UI acceptance.
 
 Before promoting any fix, execute **real** `:app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest` and synthetic API35 `connectedDebugAndroidTest` on the free emulator, then repeat controlled 150k cold-load tests. Keep Claude's **572/572 + 60 pass/5 skip** candidate evidence separate: it belongs to `78be8fe9`, not to the diagnostic proposal. Do not merge into `main`, sign permanent APKs, spend on hosted CI or operate the owner's S24+ without separate authorization.
 

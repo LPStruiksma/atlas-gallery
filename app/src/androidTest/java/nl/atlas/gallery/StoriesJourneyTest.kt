@@ -161,7 +161,7 @@ class StoriesJourneyTest {
 }
 
 /** Invented, locally drawn images only; never real photos. */
-private class SyntheticStoryFixtures : TestRule {
+internal class SyntheticStoryFixtures : TestRule {
     private val inserted = mutableListOf<Uri>()
 
     override fun apply(base: Statement, description: Description): Statement =

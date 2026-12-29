@@ -14,5 +14,6 @@ assert.match(settings, /atlas-settings-last-crash/);
 assert.match(settings, /atlas-settings-last-crash-copy/);
 assert.match(settings, /atlas-settings-last-crash-share/);
 assert.match(activity, /Intent\.ACTION_SEND/);
-assert.match(activity, /ClipboardManager/);
+assert.match(activity, /onCopyLastCrash = [^}]*copyReport\(context, "Last crash", report/);
+assert.match(read('app/src/main/java/nl/atlas/gallery/ReportClipboard.kt'), /ClipboardManager/);
 console.log('crash-capture-33 source contracts passed');

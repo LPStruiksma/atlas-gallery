@@ -21,12 +21,12 @@ import kotlinx.coroutines.withContext
  * bytes into it, checks the byte count, then publishes it; the original is
  * never opened for writing. A failed or cancelled copy deletes its own
  * half-written row. Move only changes RELATIVE_PATH (and DISPLAY_NAME on a
- * name clash) after Android's own write-consent dialog, so bytes never move
+ * name clash) after Android's own write consent, so bytes never move
  * through ATLAS. Call everything off the main thread.
  */
 object MediaStoreAlbumTransfer {
     /** MediaStore's "external" is the primary volume; inserts need a concrete name. */
-    private fun concreteVolume(volume: String): String =
+    internal fun concreteVolume(volume: String): String =
         if (volume == MediaStore.VOLUME_EXTERNAL) MediaStore.VOLUME_EXTERNAL_PRIMARY else volume
 
     /** Display names already in the target folder that ATLAS can see. */

@@ -36,13 +36,30 @@ class TimelineIndexPerfTest {
             media, sort, density, localZone, Locale.UK, mergeSparseDaysBelow = merge, clock = clock
         )
         val context = "$tag $sort $density $localZone merge=$merge"
+        // HABIT-1 intentionally changes only day labels for the device-local
+        // current and previous day. Preserve the frozen PERF-13 oracle itself;
+        // normalize those two labels for the structural differential check.
+        val today = LocalDate.now(clock.withZone(localZone))
+        val legacyDate = DateTimeFormatter.ofPattern("d MMM", Locale.UK)
+        fun normalized(label: String): String = when (label) {
+            "Today" -> today.format(legacyDate)
+            "Yesterday" -> today.minusDays(1).format(legacyDate)
+            else -> label
+        }
+        fun normalizedSlot(slot: TimelineSlot): TimelineSlot = when (slot) {
+            is TimelineSlot.Header -> slot.copy(label = normalized(slot.label))
+            else -> slot
+        }
         assertEquals("$context grouped", before.grouped, after.grouped)
-        assertEquals("$context slots including stable keys and media indices", before.slots, after.slots)
-        assertEquals("$context headers including occurrence indices", before.headers, after.headers)
+        assertEquals("$context slots including stable keys and media indices",
+            before.slots, after.slots.map(::normalizedSlot))
+        assertEquals("$context headers including occurrence indices",
+            before.headers, after.headers.map { it.copy(header = it.header.copy(label = normalized(it.header.label))) })
         assertArrayEquals("$context media-entry mapping", before.mediaEntryPositions, after.mediaEntryPositions)
         for (i in media.indices) {
             val entry = after.entryForMedia(i)
-            assertEquals("$context bubble $i", before.bubbleForEntry(entry), after.bubbleForEntry(entry))
+            assertEquals("$context bubble $i", before.bubbleForEntry(entry),
+                after.bubbleForEntry(entry)?.let(::normalized))
         }
     }
 

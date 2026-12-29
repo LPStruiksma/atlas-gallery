@@ -130,4 +130,28 @@ class SameSpotServiceTest {
         spot.prepare(library)
         assertEquals(2, spot.find(now, library)!!.visits.size)
     }
+
+    /** TRIP-ROUTE (#1786): a library asked for while a fill runs is read once that fill completes. */
+    @Test fun prepareIfIdleQueuesTheNewestLibraryUntilTheRunningFillEnds() = runBlocking {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val reads = java.util.Collections.synchronizedList(mutableListOf<Long>())
+        val reader = object : PhotoLocationReader {
+            override fun read(record: MediaRecord): PhotoLocationRead {
+                if (record.id == 1L) gate.await()
+                reads += record.id
+                return PhotoLocationRead.Located(oia)
+            }
+        }
+        val spot = SameSpotService(reader, PhotoLocationIndex(tempFile()), { true },
+            scope = CoroutineScope(Dispatchers.Default), zone = { zone })
+        val first = listOf(now)
+        val added = record(9, at(2025, 3, 1))
+        spot.prepareIfIdle(first)
+        spot.prepareIfIdle(listOf(now, added))   // first fill still running: queued, not dropped
+        gate.countDown()
+        val deadline = System.currentTimeMillis() + 5_000
+        while (spot.knownLocation(added) == null && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        assertEquals(oia, spot.knownLocation(added))
+        assertEquals(1, reads.count { it == 1L })
+    }
 }

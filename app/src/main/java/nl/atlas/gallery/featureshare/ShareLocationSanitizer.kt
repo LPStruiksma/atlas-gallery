@@ -32,6 +32,7 @@ class ShareLocationSanitizer(private val root: File) {
         data class Verified(
             val mime: String, val size: Long, val sha256: String, val source: SourceRevision,
             val originalLocation: OriginalLocation, val handle: VerifiedHandle,
+            val secondaryImageDropped: Boolean = false,
         ) : Result
         data class Declined(val format: Format, val reason: String) : Result
         data object Stale : Result
@@ -72,12 +73,25 @@ class ShareLocationSanitizer(private val root: File) {
             val transformed = when (format) {
                 Format.PNG -> sanitizePng(bytes)
                 Format.WEBP -> sanitizeWebp(bytes)
-                Format.JPEG -> return Result.Declined(format, "JPEG declined: safe orientation-only EXIF reconstruction and MPF dependency verification are unavailable")
-                Format.HEIC, Format.HEIF -> return Result.Declined(format, "ISO-BMFF declined: no independent item/property/location verifier exists in current dependencies")
+                Format.JPEG -> JpegLocationSanitizer.clean(bytes).let {
+                    Transform("image/jpeg", it.bytes, it.knowledge, it.secondaryImageDropped)
+                }
+                Format.HEIC, Format.HEIF -> try {
+                    val copy = HeifLocationSanitizer.sanitize(bytes)
+                    Transform(if (format == Format.HEIC) "image/heic" else "image/heif", copy.bytes, copy.knowledge)
+                } catch (e: IllegalArgumentException) {
+                    return Result.Declined(format, e.stackTraceToString())
+                }
                 Format.UNKNOWN -> return Result.Declined(format, "unrecognized container signature")
             }
-            if (transformed.mime != before.declaredMime) return Result.Declined(format, "declared MIME does not match bytes")
-            verify(transformed.bytes, format)
+            val isHeif = format == Format.HEIC || format == Format.HEIF
+            val mimeMatches = if (isHeif) before.declaredMime in setOf("image/heic", "image/heif")
+                else transformed.mime == before.declaredMime
+            if (!mimeMatches) {
+                return Result.Declined(format, "declared MIME does not match bytes: declared=${before.declaredMime} sniffed=${transformed.mime}")
+            }
+            // HEIF verifies the rebuilt graph and image bytes against the original before returning.
+            if (!isHeif) verify(transformed.bytes, format)
             if (cancel.canceled()) return Result.Canceled
             output = File(root, "verified-${UUID.randomUUID()}.bin")
             output.writeBytes(transformed.bytes)
@@ -86,7 +100,9 @@ class ShareLocationSanitizer(private val root: File) {
             val revision = SourceRevision(before, hex(digest.digest()))
             val handle = VerifiedHandle(output)
             output = null
-            return Result.Verified(transformed.mime, transformed.bytes.size.toLong(), outDigest, revision, transformed.knowledge, handle)
+            return Result.Verified(transformed.mime, transformed.bytes.size.toLong(), outDigest, revision, transformed.knowledge, handle, transformed.secondaryImageDropped)
+        } catch (e: JpegLocationSanitizer.Invalid) {
+            return Result.Declined(Format.JPEG, e.stackTraceToString())
         } catch (_: CancellationException) {
             return Result.Canceled
         } catch (t: Throwable) {
@@ -96,7 +112,7 @@ class ShareLocationSanitizer(private val root: File) {
         }
     }
 
-    private data class Transform(val mime: String, val bytes: ByteArray, val knowledge: OriginalLocation)
+    private data class Transform(val mime: String, val bytes: ByteArray, val knowledge: OriginalLocation, val secondaryImageDropped: Boolean = false)
     private fun sanitizePng(b: ByteArray): Transform {
         val chunks = pngChunks(b)
         if (chunks.first().type != "IHDR" || chunks.last().type != "IEND") error("invalid PNG ordering")
@@ -145,6 +161,7 @@ class ShareLocationSanitizer(private val root: File) {
         when (format) {
             Format.PNG -> require(pngChunks(b).all { it.type in PNG_SAFE })
             Format.WEBP -> require(webpChunks(b).all { it.first in setOf("VP8 ", "VP8L", "ICCP", "ALPH") })
+            Format.JPEG -> JpegLocationSanitizer.verify(b)
             else -> error("not verifiable")
         }
     }
@@ -154,7 +171,11 @@ class ShareLocationSanitizer(private val root: File) {
         b.size >= 8 && b.copyOfRange(0, 8).contentEquals(PNG_SIG) -> Format.PNG
         b.size >= 12 && String(b, 0, 4) == "RIFF" && String(b, 8, 4) == "WEBP" -> Format.WEBP
         b.size >= 3 && b[0] == 0xff.toByte() && b[1] == 0xd8.toByte() -> Format.JPEG
-        b.size >= 12 && String(b, 4, 4) == "ftyp" && String(b, 8, 4).startsWith("hei") -> if (String(b, 8, 4) == "heic") Format.HEIC else Format.HEIF
+        b.size >= 12 && String(b, 4, 4) == "ftyp" -> when (String(b, 8, 4)) {
+            "heic", "heix" -> Format.HEIC
+            "heif", "mif1" -> Format.HEIF
+            else -> Format.UNKNOWN
+        }
         else -> Format.UNKNOWN
     }
     companion object {

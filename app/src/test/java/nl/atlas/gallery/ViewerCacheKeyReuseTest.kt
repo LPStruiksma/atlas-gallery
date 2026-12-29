@@ -9,8 +9,9 @@ import org.junit.Test
 /** PERF-3 (#124): the viewer's borrowed first frame. Synthetic records only. */
 class ViewerCacheKeyReuseTest {
     private fun photo(
-        version: String? = "v1", generation: Long = 7L, width: Int = 4000, height: Int = 3000
-    ) = MediaRecord(42L, "content://media/external/images/media/42", "synthetic.jpg",
+        version: String? = "v1", generation: Long = 7L, width: Int = 4000, height: Int = 3000,
+        id: Long = 42L
+    ) = MediaRecord(id, "content://media/external/images/media/$id", "synthetic.jpg",
         "DCIM/Camera/", 1_000_000L, 1_700_000_000_000L, isVideo = false,
         modifiedAtSeconds = 1_700_000_000L, providerVersion = version,
         generationModified = generation, widthPixels = width, heightPixels = height)
@@ -58,6 +59,41 @@ class ViewerCacheKeyReuseTest {
             media.presentationCacheKeyOrNull(352, 1L, editorRevision = 5L)!! // edited copy
         )
         assertNull(viewerPlaceholderKey({ media.presentationCacheKeyOrNull(it, 1L) }, { it in others }))
+    }
+
+    @Test fun filmstripReturnIgnoresStaleCompletionsInAllSixOrders() {
+        // A1 -> B -> A3. Old work can finish even after cancellation. A3 has
+        // the same URI as A1. Exercise both provider edits and editor-only edits.
+        val a = photo()
+        val b = photo(id = 43L)
+        val px = 144
+        val epoch = 3L
+        for (editorOnly in listOf(false, true)) {
+            val current = if (editorOnly) a else photo(generation = 8L)
+            val revision = if (editorOnly) 1L else 0L
+            val keys = listOf(
+                mediaPreviewKey(a, px, epoch),
+                mediaPreviewKey(b, px, epoch),
+                current.presentationCacheKeyOrNull(px, epoch, editorRevision = revision)!!
+            )
+            for (first in keys.indices) for (second in keys.indices) {
+                if (first == second) continue
+                val order = listOf(first, second, 3 - first - second)
+                val cache = mutableMapOf<String, Int>()
+                for ((step, completed) in order.withIndex()) {
+                    cache[keys[completed]] = completed
+                    val key = viewerPlaceholderKey(
+                        { current.presentationCacheKeyOrNull(it, epoch, editorRevision = revision) },
+                        { it in cache }
+                    )
+                    // Determine the expected value by request identity, independently
+                    // of the production key. A collision must fail before or after A3.
+                    val expected = if (order.indexOf(2) <= step) 2 else null
+                    assertEquals("editorOnly=$editorOnly order=$order step=$step",
+                        expected, key?.let { cache[it] })
+                }
+            }
+        }
     }
 
     @Test fun unknownRevisionBorrowsNothingAndBuildsOneKeyAtMost() {

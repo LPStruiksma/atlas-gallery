@@ -1,12 +1,10 @@
 package nl.atlas.gallery.featureorganization
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
-
-/** Android's share sheet and binder transactions stay bounded; larger shares are refused. */
-const val MAX_BATCH_SHARE_ITEMS = 500
-
-/** Matches the fail-closed MediaStore preflight bound used before every Trash request. */
-const val MAX_BATCH_TRASH_ITEMS = 200
 
 /**
  * Host-owned multi-selection, bound to ONE immutable gallery list reference and
@@ -79,6 +77,36 @@ class GalleryBatchSelection private constructor(
             if (media.uri in uris) kept.add(media.uri)
         }
         return GalleryBatchSelection(current, currentEpoch, kept)
+    }
+
+    /**
+     * #1196: what stays selected when a batch ends, only ever a subset of this
+     * selection. Worker side: one pass over [remaining]. Null when nothing is left.
+     */
+    fun narrowedTo(remaining: Collection<String>): GalleryBatchSelection? {
+        val kept = remaining.filterTo(HashSet(remaining.size * 2)) { it in uris }
+        return if (kept.isEmpty()) null else GalleryBatchSelection(source, epoch, kept)
+    }
+
+    /** The same choice on another list of the same page; nothing is checked, so [rebasedOnto] has to follow. */
+    internal fun movedTo(other: List<MediaRecord>, otherEpoch: Long): GalleryBatchSelection =
+        GalleryBatchSelection(other, otherEpoch, uris)
+
+    /**
+     * #2317: the same choice on the newest library, without the photos that are gone, for an action that is
+     * tapped before the page has brought its selection over. [newest] is asked again after each pass, so
+     * what comes back never belongs to a library that was replaced meanwhile.
+     */
+    internal suspend fun onNewest(newest: () -> Pair<List<MediaRecord>, Long>): GalleryBatchSelection {
+        while (true) {
+            val (items, now) = newest()
+            val moved = withContext(Dispatchers.Default) {
+                val worker = currentCoroutineContext()
+                rebasedOnto(items, now) { worker.ensureActive() }
+            }
+            val (after, epochAfter) = newest()
+            if (after === items && epochAfter == now) return moved
+        }
     }
 
     /** Tap in Photos selection mode: toggles one item and never leaves the mode. */

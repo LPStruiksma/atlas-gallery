@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -69,8 +70,8 @@ class VisualSearchResultsScreenTest {
                        duplicates: Int = 0) =
         VisualQueryResult(VisualQueryStatus.OK, hits.toList(), duplicates, 100, false, false, pose)
 
-    /** A band badge sits inside its clickable tile, whose semantics merge it: look in the unmerged tree. */
-    private fun band(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true)
+    /** A badge sits inside its clickable tile, whose semantics merge it: look in the unmerged tree. */
+    private fun badge(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true)
 
     @Test fun typedStatesAndResults() {
         var state by mutableStateOf<VisualSearchUiState>(VisualSearchUiState.Loading)
@@ -104,8 +105,11 @@ class VisualSearchResultsScreenTest {
         val related = VisualHit(media(2, 1500L), 0.61f, VisualMatchBand.RELATED)
         state = VisualSearchUiState.Results(result(strong, related))
         compose.onNodeWithTag("atlas-visual-search-grid").assertExists()
-        band("atlas-visual-hit-0-strong").assertExists()
-        band("atlas-visual-hit-1-related").assertExists()
+        compose.onNodeWithTag("atlas-visual-search-strong-header").assertContentDescriptionEquals("Very similar, 1 result")
+        compose.onNodeWithTag("atlas-visual-search-related-header").assertContentDescriptionEquals("Related, 1 result")
+        compose.onNodeWithTag("atlas-visual-hit-0").assertContentDescriptionEquals("Result 1, Very similar")
+        compose.onNodeWithTag("atlas-visual-hit-1").assertContentDescriptionEquals("Result 2, Related, video at 0:01")
+        badge("atlas-visual-hit-0-strong").assertDoesNotExist()
         compose.waitUntil(5_000) { loaded.size >= 2 }
         compose.onNodeWithTag("atlas-visual-hit-1").performClick()
         compose.runOnIdle { assertEquals(listOf(related.media), opened) }
@@ -124,8 +128,12 @@ class VisualSearchResultsScreenTest {
         state = VisualSearchUiState.Results(result(related.copy(score = 0.74f, pose = 0.9f),
             strong.copy(score = 0.70f, pose = 0.1f), pose = VisualPoseState.APPLIED))
         compose.onNodeWithTag("atlas-visual-search-pose-no-body").assertDoesNotExist()
-        band("atlas-visual-hit-0-related").assertExists()
-        band("atlas-visual-hit-1-strong").assertExists()
+        // Ranked by pose the two groups are mixed: no headings, and a very similar photo says so itself.
+        compose.onNodeWithTag("atlas-visual-search-strong-header").assertDoesNotExist()
+        compose.onNodeWithTag("atlas-visual-search-related-header").assertDoesNotExist()
+        compose.onNodeWithTag("atlas-visual-hit-0").assertContentDescriptionEquals("Result 1, Related, video at 0:01")
+        badge("atlas-visual-hit-0-strong").assertDoesNotExist()
+        badge("atlas-visual-hit-1-strong").assertExists()
 
         compose.onNodeWithTag("atlas-visual-search-back").performClick()
         compose.runOnIdle { assertEquals(1, back) }

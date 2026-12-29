@@ -37,11 +37,12 @@ For each applicable question, Review records yes/no with evidence from the candi
 2. Does More contain only actions on what is on screen, with Select first on a grid?
 3. Are sort, order, tile size and filters handled by the shared View sheet?
 4. Are messages shown in the one snackbar above the slab, with Undo when available, rather than a toast or top-of-screen line?
-5. Is an Atlas dialog used only before an action that cannot be undone and is not covered by Android, with a button naming the action and a Cancel button? This adds no confirmation: Delete moves to Trash with Undo, and Android-owned prompts remain without an extra Atlas prompt.
+5. Is an Atlas dialog used only before an action that cannot be undone and is not covered by Android, with a button naming the action and a Cancel button? This adds no confirmation: Delete moves to Trash with Undo, and Android-owned prompts remain without an extra Atlas prompt. Only where Android asks nothing (#1648) does Atlas ask before deleting for good.
 6. Do empty, error and loading use only the shared AtlasEmptyState and held-sphere line?
 7. Does every hold, pinch or swipe have a visible button or menu twin?
 8. Is every Settings row one of the four kinds (go somewhere, switch, choose, do it now), with status on the second line rather than a tappable value?
 9. Does user-facing copy use the vocabulary table's applicable terms, British spelling and full sentences, with no middle dots?
+10. Does the PR name the [conformance map](../design/CONFORMANCE.md) row(s) it touches, leave each touched component at least as conformant to One Atlas structure and the Editorial look as before, and add a row for any new component?
 
 A verified no is a Review finding: it blocks only when the candidate introduces the problem. Record pre-existing debt against its corresponding ONE unit instead. Mark inapplicable questions with a reason and unknowns with the missing evidence, not as verified no or yes. Existing required evidence and parity obligations still apply. These questions are a separate Review check, not additional weighted audit cells or an automated gate.
 

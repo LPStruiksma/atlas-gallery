@@ -10,8 +10,6 @@ import android.os.Build
 import android.provider.MediaStore
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -36,11 +34,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -51,11 +47,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -75,6 +76,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import coil3.SingletonImageLoader
@@ -86,6 +88,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featuremedia.video.VideoScrubMath
 
@@ -119,6 +122,9 @@ internal class ViewerVideoScrubBridge(
         private set
     private var controller: Controller? = null
     private var token = 0L
+    /** TIPS-1 (#1650): set by the viewer; called once when a scrub that really moved ends. */
+    var onScrubMoved: (() -> Unit)? = null
+    private var scrubMoved = false
 
     /**
      * #961 rev 4: the video the user folded the seeker back into its strip
@@ -131,8 +137,15 @@ internal class ViewerVideoScrubBridge(
     var seekerOnScreen by mutableStateOf(false)
         internal set
 
+    /** VIDEO-1 (#580): landscape, the video whose held seek bar made room for the frames. */
+    private var framesUri by mutableStateOf<String?>(null)
+    val framesOpen: Boolean get() = uri != null && framesUri == uri
+    fun openFrames() { if (durationMs > 0L) framesUri = uri }
+    fun closeFrames() { framesUri = null }
+
     fun foldSeeker(): Boolean {
         val u = uri ?: return false
+        if (framesOpen) { closeFrames(); return true }
         if (!seekerOnScreen || foldedUri == u) return false
         foldedUri = u
         return true
@@ -148,7 +161,7 @@ internal class ViewerVideoScrubBridge(
     var pendingNeighbour by mutableStateOf<Int?>(null)
 
     fun attach(uri: String, controller: Controller): Long {
-        if (uri != this.uri) { foldedUri = null; pendingNeighbour = null }
+        if (uri != this.uri) { foldedUri = null; pendingNeighbour = null; framesUri = null }
         this.uri = uri
         this.controller = controller
         scrubbing = false
@@ -174,6 +187,7 @@ internal class ViewerVideoScrubBridge(
         val c = controller ?: return
         if (!scrubbing) {
             scrubbing = true
+            scrubMoved = false
             c.beginScrub()
         }
     }
@@ -188,6 +202,7 @@ internal class ViewerVideoScrubBridge(
 
     fun scrubTo(ms: Long) {
         if (controller == null) return
+        if (scrubbing && ms != positionMs) scrubMoved = true
         positionMs = ms
         pendingSeekMs = ms
         if (!seekPosted) {
@@ -207,6 +222,7 @@ internal class ViewerVideoScrubBridge(
         positionMs = ms
         scrubbing = false
         c.endScrub(ms)
+        if (scrubMoved) { scrubMoved = false; onScrubMoved?.invoke() }
     }
 
     fun togglePlay() { controller?.togglePlay() }
@@ -227,6 +243,13 @@ internal val VIDEO_STRIP_TILE_WIDTH = 40.dp
 internal val VIDEO_STRIP_TILE_HEIGHT = 48.dp
 internal val VIDEO_STRIP_RADIUS = 8.dp
 private val VIDEO_PLAYHEAD_WIDTH = 2.dp
+
+/** DESIGN-8 (#142): a 1 dp black line around the white 2 dp ring, so it also reads on white media. */
+internal fun Modifier.viewerRingKeyline(radius: Dp): Modifier = drawBehind {
+    val line = 1.dp.toPx()
+    drawRoundRect(Color.Black, Offset(-line, -line), Size(size.width + 2 * line, size.height + 2 * line),
+        CornerRadius(radius.toPx() + line))
+}
 /** The expanded seeker sits this much higher than a resting strip tile, so the playhead line clears it. */
 private val VIDEO_SEEKER_LIFT = 4.dp
 private const val FRAME_TILE_PX_W = 112
@@ -241,8 +264,8 @@ internal const val VIDEO_SEEKER_PRESS_MS = 180L
  * timing is not in the decompiled set, so this is the strip's own 260 ms
  * ease (SAMSUNG_PARITY_SPEC §1 V14).
  */
-internal const val VIDEO_SEEKER_ANIM_MS = 260
-internal val VideoSeekerEasing = CubicBezierEasing(0.22f, 0.25f, 0f, 1f)
+internal const val VIDEO_SEEKER_ANIM_MS = AtlasMotion.FILMSTRIP_TAP_MS
+internal val VideoSeekerEasing = AtlasMotion.FilmstripTapEase
 private const val SEEKER_LOG = "AtlasVideoSeeker"
 /** One retriever at a time across all viewer videos (open, decode, close never overlap). */
 private val frameStripWorker = Dispatchers.IO.limitedParallelism(1)
@@ -271,7 +294,9 @@ internal fun ViewerVideoFrameStrip(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     thumbnailPixels: Int = 144,
-    foldable: Boolean = true
+    foldable: Boolean = true,
+    /** #580: in the landscape seek bar's place, opened by holding that bar. */
+    inBar: Boolean = false
 ) {
     val media = items[currentIndex]
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -289,7 +314,7 @@ internal fun ViewerVideoFrameStrip(
     var lastTile by remember(media.uri) { mutableStateOf(-1) }
     val latestBridge by rememberUpdatedState(bridge)
     val latestSelect by rememberUpdatedState(onSelect)
-    val open = !foldable || bridge.seekerOpen
+    val open = if (inBar) bridge.framesOpen else !foldable || bridge.seekerOpen
     val latestRunWidth by rememberUpdatedState(runWidthPx)
     val latestDuration by rememberUpdatedState(duration)
     val latestCount by rememberUpdatedState(count)
@@ -302,7 +327,7 @@ internal fun ViewerVideoFrameStrip(
     // Open on landing and on a press of the slot; fold on a tap outside or Back.
     LaunchedEffect(media.uri, open) {
         expand.animateTo(if (open) 1f else 0f,
-            tween(VIDEO_SEEKER_ANIM_MS, easing = VideoSeekerEasing))
+            AtlasMotion.rigid(VIDEO_SEEKER_ANIM_MS, VideoSeekerEasing))
     }
     androidx.activity.compose.BackHandler(enabled = foldable && open) { bridge.foldSeeker() }
     fun foldThenSelect(index: Int) {
@@ -315,9 +340,9 @@ internal fun ViewerVideoFrameStrip(
         val target = pendingNeighbour ?: return@LaunchedEffect
         // Let the fold run (the neighbours slide back to strip spacing), then
         // move. The pending neighbour keeps this layer composed until then.
-        expand.animateTo(0f, tween(
+        expand.animateTo(0f, AtlasMotion.rigid(
             (VIDEO_SEEKER_ANIM_MS * expand.value).roundToInt().coerceAtLeast(1),
-            easing = VideoSeekerEasing))
+            VideoSeekerEasing))
         latestBridge.pendingNeighbour = null
         latestSelect(target)
     }
@@ -329,14 +354,22 @@ internal fun ViewerVideoFrameStrip(
         if (duration <= 0L || runWidthPx <= 0f) return@LaunchedEffect
         offset.snapTo(VideoScrubMath.offsetForTime(latestBridge.livePositionMs(), runWidthPx, duration))
         while (true) {
-            if (!dragging && !latestBridge.scrubbing) {
-                val pos = latestBridge.livePositionMs()
+            // A scrub on the landscape seek bar moves the strip too (#142).
+            if (!dragging) {
+                val pos = if (latestBridge.scrubbing) latestBridge.positionMs else latestBridge.livePositionMs()
                 latestBridge.positionMs = pos
-                val shown = VideoScrubMath.stripLeadTime(pos, duration, latestBridge.playing,
-                    VIDEO_STRIP_PLAY_LEAD_MS)
+                val shown = VideoScrubMath.stripLeadTime(pos, duration,
+                    latestBridge.playing && !latestBridge.scrubbing, VIDEO_STRIP_PLAY_LEAD_MS)
                 offset.snapTo(VideoScrubMath.offsetForTime(shown, runWidthPx, duration))
             }
-            delay(if (latestBridge.playing) 32L else 180L)
+            delay(if (latestBridge.playing || latestBridge.scrubbing) 32L else 180L)
+        }
+    }
+
+    // #580: the finger that opened the strip by holding still moves through it, frame by frame.
+    LaunchedEffect(media.uri, runWidthPx, duration) {
+        snapshotFlow { if (latestBridge.scrubbing && !dragging) latestBridge.positionMs else -1L }.collect { at ->
+            if (at >= 0L && duration > 0L) offset.snapTo(VideoScrubMath.offsetForTime(at, runWidthPx, duration))
         }
     }
 
@@ -486,7 +519,7 @@ internal fun ViewerVideoFrameStrip(
         val centrePx = constraints.maxWidth / 2f
         val itemPx = with(density) { VIDEO_STRIP_ITEM_WIDTH.toPx() }
         val gapPx = itemPx - tileWidthPx
-        val liftPx = with(density) { VIDEO_SEEKER_LIFT.toPx() }
+        val liftPx = if (inBar) 0f else with(density) { VIDEO_SEEKER_LIFT.toPx() }
         val neighboursEachSide = VideoScrubMath.neighboursToDraw(constraints.maxWidth.toFloat(), itemPx)
         fun runLeft() = VideoScrubMath.seekerRunLeft(centrePx, tileWidthPx, offset.value, expand.value)
         fun runWidth() = VideoScrubMath.seekerRunWidth(tileWidthPx, runWidthPx, expand.value)
@@ -496,12 +529,15 @@ internal fun ViewerVideoFrameStrip(
         Box(Modifier
             .align(Alignment.BottomStart)
             .offset { IntOffset(runLeft().roundToInt(), lift()) }
-            .layout { measurable, _ ->
+            .layout { measurable, room ->
                 val w = runWidth().roundToInt().coerceAtLeast(1)
                 val h = VIDEO_STRIP_TILE_HEIGHT.roundToPx()
                 val placeable = measurable.measure(Constraints.fixed(w, h))
-                layout(w, h) { placeable.place(0, 0) }
+                // Never wider than its place (#580): Compose centres what is, and then the
+                // frame under the line belonged to another moment on a long video.
+                layout(w.coerceAtMost(room.maxWidth), h) { placeable.place(0, 0) }
             }
+            .viewerRingKeyline(VIDEO_STRIP_RADIUS)
             .clip(RoundedCornerShape(VIDEO_STRIP_RADIUS))
             .background(AtlasTokens.Colors.Viewer.FilmstripTrack)
             .border(AtlasTokens.Sphere.Halo, AtlasTokens.Colors.Viewer.FilmstripRing,
@@ -583,7 +619,7 @@ internal fun ViewerVideoFrameStrip(
         Box(Modifier.align(Alignment.BottomCenter)
             .graphicsLayer { alpha = expand.value }
             .width(VIDEO_PLAYHEAD_WIDTH)
-            .height(VIDEO_STRIP_TILE_HEIGHT + 8.dp)
+            .height(VIDEO_STRIP_TILE_HEIGHT + if (inBar) 4.dp else 8.dp)
             .clip(RoundedCornerShape(1.dp))
             .background(Color.White)
             .testTag("atlas-video-playhead"))
@@ -693,10 +729,9 @@ private val VIDEO_ROW_TARGET = 48.dp
 private val VIDEO_PILL_RADIUS = 22.dp
 
 /**
- * VIDEO-V2/V3 (#961): the video row when the filmstrip is the scrubber. Save
- * frame sits on the left (Samsung's place, left above the play control); the
- * compact play pill "▶ 0:08 / 0:22" sits in the centre. White on the viewer
- * scrim; no bars, labels or markers beyond these.
+ * VIDEO-V2 (#961): the video row when the filmstrip is the scrubber: the compact
+ * play pill "▶ 0:08 / 0:22" alone, white on the viewer scrim. Save frame is one
+ * of the named actions (#142).
  */
 @Composable
 internal fun ViewerVideoCompactRow(
@@ -705,45 +740,41 @@ internal fun ViewerVideoCompactRow(
     durationMs: Long,
     enabled: Boolean,
     onTogglePlay: () -> Unit,
-    onSaveFrame: (() -> Unit)?
+    modifier: Modifier = Modifier.fillMaxWidth()
 ) {
-    Box(Modifier.fillMaxWidth().height(VIDEO_ROW_TARGET).testTag("atlas-video-controls")) {
-        if (onSaveFrame != null) androidx.compose.material3.IconButton(
-            onClick = onSaveFrame,
-            enabled = enabled,
-            modifier = Modifier.align(Alignment.CenterStart)
-                .size(VIDEO_ROW_TARGET)
-                .clip(CircleShape)
-                .background(AtlasTokens.Colors.Viewer.Scrim)
-                .testTag("atlas-video-save-frame")
-        ) {
-            androidx.compose.material3.Icon(
-                androidx.compose.material.icons.Icons.Outlined.AddPhotoAlternate,
-                "Save frame as photo", tint = Color.White)
-        }
+    // In a narrow band play/pause stays a full 48 dp target and the timecode gives way.
+    BoxWithConstraints(modifier.height(VIDEO_ROW_TARGET).testTag("atlas-video-controls")) {
+        val showTimecode = maxWidth >= 156.dp
         Row(Modifier.align(Alignment.Center)
             .height(VIDEO_ROW_TARGET)
             .clip(RoundedCornerShape(VIDEO_PILL_RADIUS))
             .background(AtlasTokens.Colors.Viewer.Scrim)
-            .padding(end = 16.dp)
+            .then(if (showTimecode) Modifier.padding(end = 16.dp) else Modifier)
+            // The position stays readable (TalkBack, tests) where the band is too narrow for the timecode.
+            .semantics { stateDescription = "${viewerVideoTimecode(positionMs)} of ${viewerVideoTimecode(durationMs)}" }
             .testTag("atlas-video-play-pill"),
             verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.material3.IconButton(
-                onClick = onTogglePlay,
-                enabled = enabled,
-                modifier = Modifier.size(VIDEO_ROW_TARGET).testTag("atlas-video-play-pause")
-            ) {
-                androidx.compose.material3.Icon(
-                    if (playing) androidx.compose.material.icons.Icons.Filled.Pause
-                    else androidx.compose.material.icons.Icons.Filled.PlayArrow,
-                    if (playing) "Pause video" else "Play video", tint = Color.White)
-            }
-            androidx.compose.material3.Text(
+            ViewerPlayPause(playing, enabled, onTogglePlay)
+            if (showTimecode) androidx.compose.material3.Text(
                 "${viewerVideoTimecode(positionMs)} / ${viewerVideoTimecode(durationMs)}",
                 color = Color.White,
                 fontSize = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp),
                 modifier = Modifier.testTag("atlas-video-time"))
         }
+    }
+}
+
+@Composable
+internal fun ViewerPlayPause(playing: Boolean, enabled: Boolean, onTogglePlay: () -> Unit) {
+    androidx.compose.material3.IconButton(
+        onClick = onTogglePlay,
+        enabled = enabled,
+        modifier = Modifier.size(VIDEO_ROW_TARGET).testTag("atlas-video-play-pause")
+    ) {
+        androidx.compose.material3.Icon(
+            if (playing) androidx.compose.material.icons.Icons.Filled.Pause
+            else androidx.compose.material.icons.Icons.Filled.PlayArrow,
+            if (playing) "Pause video" else "Play video", tint = Color.White)
     }
 }
 

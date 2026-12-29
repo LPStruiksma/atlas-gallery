@@ -5,10 +5,12 @@ import java.util.Locale
 import java.util.concurrent.CancellationException
 import nl.atlas.gallery.featurevisual.nls.OfflineSceneTextEncoder
 import nl.atlas.gallery.featurevisual.nls.SceneHit
+import nl.atlas.gallery.featurevisual.nls.ScenePhaseTimings
 import nl.atlas.gallery.featurevisual.nls.SceneSearchResult
 import nl.atlas.gallery.featurevisual.nls.SceneTextEncoder
 import nl.atlas.gallery.featurevisual.nls.query.SceneQueryNormalizer
 import nl.atlas.gallery.featurevisual.nls.retrieval.SceneCandidateRanking
+import nl.atlas.gallery.featurevisual.nls.retrieval.SceneCodeShortlist
 import nl.atlas.gallery.featurevisual.nls.rerank.SceneCountNegationRerank
 import java.util.PriorityQueue
 import kotlin.math.max
@@ -21,6 +23,7 @@ import nl.atlas.gallery.featurevisual.pose.PoseRerank
 import nl.atlas.gallery.featurevisual.store.VisualIndexStore
 import nl.atlas.gallery.featurevisual.store.VisualIndexedVector
 import nl.atlas.gallery.featurevisual.store.VisualMedia
+import nl.atlas.gallery.featurevisual.store.VisualVectorCode
 import nl.atlas.gallery.featurevisual.store.VisualVectorCursor
 
 /**
@@ -90,19 +93,31 @@ class VisualQueryEngine(
         encoder: SceneTextEncoder,
         observedCounts: (VisualMedia) -> SceneObservedCounts,
         limit: Int = SceneCandidateRanking.MAX_TOP_K,
-        isCancelled: () -> Boolean = { false }
+        isCancelled: () -> Boolean = { false },
+        /**
+         * NLS-3C (#248): canonical media keys of the chip-filtered set (people,
+         * dates, albums). Null ranks the whole index; a set ranks only its rows,
+         * so the top K is taken inside the filtered set, never cut down after.
+         */
+        allowedMediaKeys: Set<String>? = null
     ): SceneSearchResult {
         require(limit in 1..SceneCandidateRanking.MAX_TOP_K) { "Invalid scene limit $limit" }
         var stop: String? = null
-        fun stopped(): Boolean {
+        // PERF-SEARCH-1 (#2155): the Android grant check (three permission reads
+        // behind it) runs at every stage boundary and once per vector page, as for
+        // Find similar, not once or twice per vector row. Per row only the cheap
+        // cancel/interrupt check runs; revocation found at the next page or at the
+        // final check still discards everything read.
+        fun stopped(checkGrant: Boolean = true): Boolean {
             if (stop == null) stop = when {
                 isCancelled() || Thread.currentThread().isInterrupted -> "CANCELLED"
-                !stillGranted() -> "REVOKED"
+                checkGrant && !stillGranted() -> "REVOKED"
                 source.modelVersion != OfflineSceneTextEncoder.IMAGE_MODEL_VERSION -> "MODEL_MISMATCH"
                 else -> null
             }
             return stop != null
         }
+        fun rowStopped(): Boolean = stopped(checkGrant = false)
         fun aborted() = SceneSearchResult.Stopped(checkNotNull(stop) { "Scene ranking aborted without a stop reason" })
         if (stopped()) return aborted()
         val normalized = when (val input = SceneQueryNormalizer.normalize(query, locale)) {
@@ -121,10 +136,15 @@ class VisualQueryEngine(
         if (stopped()) return aborted()
         val semantics = SceneCountNegationRerank.parse(normalized)
         val hasCue = semantics.count != null || semantics.negatedClause != null
-        val candidates = sequence {
+        // One pass over the index in (key, frame) order, with every fence of the
+        // stored pages: grant per page, snapshot, model, epoch and order per row.
+        fun <R> pagedRows(
+            read: (VisualVectorCursor?) -> List<R>, cursorOf: (R) -> VisualVectorCursor,
+            mediaOf: (R) -> VisualMedia, modelOf: (R) -> String
+        ): Sequence<R> = sequence {
             var after: VisualVectorCursor? = null
             while (!stopped()) {
-                val page = source.page(after, PAGE_SIZE)
+                val page = read(after)
                 check(page.size <= PAGE_SIZE) { "Oversized visual vector page: ${page.size}" }
                 if (stopped()) break
                 // An initially empty source has no hits; a nonempty snapshot that
@@ -134,32 +154,81 @@ class VisualQueryEngine(
                     break
                 }
                 for (row in page) {
-                    if (stopped()) break
-                    if (row.modelVersion != OfflineSceneTextEncoder.IMAGE_MODEL_VERSION ||
-                        row.cursor.modelVersion != row.modelVersion) {
+                    if (rowStopped()) break
+                    val cursor = cursorOf(row)
+                    val media = mediaOf(row)
+                    val model = modelOf(row)
+                    if (model != OfflineSceneTextEncoder.IMAGE_MODEL_VERSION ||
+                        cursor.modelVersion != model) {
                         stop = "MODEL_MISMATCH"
                         break
                     }
                     val previous = after
-                    if (previous != null && previous.permissionEpoch != row.cursor.permissionEpoch) {
+                    if (previous != null && previous.permissionEpoch != cursor.permissionEpoch) {
                         stop = "STALE"
                         break
                     }
-                    check(previous == null || isAfter(row.cursor, previous)) { "Visual pages out of order" }
-                    check(row.cursor.mediaKey == row.media.key && row.cursor.frameMs == row.media.frameMs) {
+                    check(previous == null || isAfter(cursor, previous)) { "Visual pages out of order" }
+                    check(cursor.mediaKey == media.key && cursor.frameMs == media.frameMs) {
                         "Visual cursor and media identity differ"
                     }
-                    after = row.cursor
-                    yield(SceneCandidateRanking.Candidate(row.media.key, row.media.revision, row.media.frameMs, row.vector))
+                    after = cursor
+                    if (allowedMediaKeys != null && media.key !in allowedMediaKeys) continue
+                    yield(row)
                 }
                 if (page.size < PAGE_SIZE) break
             }
-        }.iterator()
-        val ranked = SceneCandidateRanking.rank(
-            embedding, candidates, if (hasCue) SceneCountNegationRerank.TOP_K else limit,
-            stillAuthorized = { !stopped() }, isCancelled = { stopped() },
-            excludedMediaKeys = excludedMediaKeys()
-        )
+        }
+        val rankLimit = if (hasCue) SceneCountNegationRerank.TOP_K else limit
+        val excluded = excludedMediaKeys()
+        val codeSource = source as? VisualVectorCodeSource
+        var shortlisted: SceneCodeShortlist.Result? = null
+        val ranked = ScenePhaseTimings.timed(ScenePhaseTimings.SCAN) {
+            // #2322 slice 2: the resident copy, when the store can serve this epoch from it.
+            val resident = if (excluded == null) null else (source as? VisualResidentCodeSource)
+                ?.let { ScenePhaseTimings.timed(ScenePhaseTimings.RESIDENT) {
+                    it.residentCodes { stillGranted() && !Thread.currentThread().isInterrupted }
+                } }
+            val candidates: Iterator<SceneCandidateRanking.Candidate> = if (resident != null && excluded != null) {
+                // The fences of the paged scan: a non-empty snapshot must still be
+                // the published one, the grant is checked per 512 rows, cancel per row.
+                if (!resident.isEmpty && !source.isCurrent()) stop = "STALE"
+                val list = if (stop != null) SceneCodeShortlist.Result(emptyList(), 0, 0)
+                    else SceneCodeShortlist.selectResident(embedding, resident, rankLimit, excluded,
+                        allowedMediaKeys, isCancelled = { rowStopped() }, pageStopped = { stopped() },
+                        checkEvery = PAGE_SIZE)
+                shortlisted = list
+                list.codes.asSequence().map {
+                    SceneCandidateRanking.Candidate(it.media.key, it.media.revision, it.media.frameMs, it.decode())
+                }.iterator()
+            } else if (codeSource != null && excluded != null) {
+                // #2322: rank every row on its stored int8 codes, then decode only a
+                // shortlist and give it to the exact ranking below, which scores
+                // those rows exactly as before.
+                val rows = pagedRows({ codeSource.codePage(it, PAGE_SIZE) }, { it.cursor },
+                    { it.media }, { it.modelVersion }).iterator()
+                val list = SceneCodeShortlist.select(embedding, rows, rankLimit, excluded,
+                    isCancelled = { rowStopped() })
+                shortlisted = list
+                list.codes.asSequence().map {
+                    SceneCandidateRanking.Candidate(it.media.key, it.media.revision, it.media.frameMs, it.decode())
+                }.iterator()
+            } else {
+                pagedRows({ source.page(it, PAGE_SIZE) }, { it.cursor }, { it.media }, { it.modelVersion })
+                    .map { SceneCandidateRanking.Candidate(it.media.key, it.media.revision, it.media.frameMs, it.vector) }
+                    .iterator()
+            }
+            val exact = SceneCandidateRanking.rank(
+                embedding, candidates, rankLimit,
+                stillAuthorized = { !rowStopped() }, isCancelled = { rowStopped() },
+                excludedMediaKeys = excluded
+            )
+            val list = shortlisted
+            // The counts stay those of the whole scan, not of the shortlist.
+            if (list != null && exact is SceneCandidateRanking.Result.Ranked) {
+                exact.copy(scanned = list.scanned, skippedInvalid = list.skippedInvalid + exact.skippedInvalid)
+            } else exact
+        }
         if (stopped()) return aborted()
         if (ranked is SceneCandidateRanking.Result.Aborted) {
             // Ranking can observe a thread interruption directly.
@@ -187,15 +256,15 @@ class VisualQueryEngine(
             if (!source.isCurrent()) return SceneSearchResult.Stopped("STALE")
             val negativeCandidates = sequence {
                 for (hit in hits) {
-                    if (stopped()) break
+                    if (rowStopped()) break
                     val vector = source.lookup(hit.media)
-                    if (stopped()) break
+                    if (rowStopped()) break
                     if (vector != null) yield(SceneCandidateRanking.Candidate(
                         hit.media.key, hit.media.revision, hit.media.frameMs, vector))
                 }
             }.iterator()
             val negative = SceneCandidateRanking.rank(negativeEmbedding, negativeCandidates,
-                stillAuthorized = { !stopped() }, isCancelled = { stopped() },
+                stillAuthorized = { !rowStopped() }, isCancelled = { rowStopped() },
                 excludedMediaKeys = excludedMediaKeys())
             if (stopped()) return aborted()
             if (negative is SceneCandidateRanking.Result.Aborted) return SceneSearchResult.Stopped("CANCELLED")
@@ -206,11 +275,11 @@ class VisualQueryEngine(
         }
         if (!source.isCurrent()) return SceneSearchResult.Stopped("STALE")
         val evidence = hits.mapIndexed { index, hit ->
-            if (stopped()) return aborted()
+            if (rowStopped()) return aborted()
             // A padded ordinal preserves the existing stable semantic tie order
             // without ambiguous concatenation of media keys and frame timestamps.
             val counts = if (semantics.count != null) observedCounts(hit.media) else SceneObservedCounts()
-            if (stopped()) return aborted()
+            if (rowStopped()) return aborted()
             SceneCountNegationRerank.Candidate(index.toString().padStart(3, '0'), hit.cosine,
                 counts.faceCount, counts.personCount, negativeScores[hit.media])
         }
@@ -401,9 +470,15 @@ class StoreVisualVectorSource(
     private val store: VisualIndexStore,
     private val epoch: String,
     override val modelVersion: String
-) : VisualVectorSource {
+) : VisualResidentCodeSource {
+    override fun residentCodes(keepGoing: () -> Boolean): nl.atlas.gallery.featurevisual.store.ResidentCodes? =
+        store.codeSnapshots.resident(epoch, modelVersion, keepGoing)
+
     override fun page(after: VisualVectorCursor?, limit: Int): List<VisualIndexedVector> =
         store.loadActiveVectors(epoch, modelVersion, after, limit)
+
+    override fun codePage(after: VisualVectorCursor?, limit: Int): List<VisualVectorCode> =
+        store.loadActiveVectorCodes(epoch, modelVersion, after, limit)
 
     override fun lookup(media: VisualMedia): FloatArray? {
         // The store keeps an image at frame -1 and a keyframe at its frame_ms (>= 0).
