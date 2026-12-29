@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import android.Manifest
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
@@ -161,6 +162,12 @@ class PeopleVisualResumeRetentionTest {
                 if (!resumeTest && !grantPhase) {
                     base.evaluate() // the method skips itself without touching fixtures
                     return
+                }
+                // Alone in a shard (a carried-forward run) no earlier test has
+                // granted photo access. The grant-loss phases get theirs from CI.
+                if (resumeTest) {
+                    listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
+                        .forEach { instrumentation.uiAutomation.grantRuntimePermission(target.packageName, it) }
                 }
                 // Each active phase owns its worker registration. The app
                 // singleton and the worker provider are independent globals.
