@@ -273,7 +273,7 @@ internal class MicroThumbnailStore(
 
     // Set only while [scan] with a yield runs: which folders its total already counts.
     // A copy written or removed there afterwards is added to [walkDelta]; one in a
-    // folder not yet reached is seen by the walk itself. Guarded by this.
+    // folder listed but not yet reached is seen by the walk itself. Guarded by this.
     private var walked: BooleanArray? = null
     private var walkDelta = 0L
 
@@ -305,8 +305,18 @@ internal class MicroThumbnailStore(
                 synchronized(this) { used.set(shards.sumOf { it.bytes }) }
                 return true
             }
-            val folders = root.listEntries() ?: return true.also { synchronized(this) { used.compareAndSet(-1L, 0L) } }
-            synchronized(this) { walked = BooleanArray(shards.size); walkDelta = 0L }
+            // One lock for the listing and the marks: a folder that is not there yet counts as walked
+            // (with nothing in it), so a first copy that makes it during the walk is still counted.
+            val folders = synchronized(this) {
+                val listed = root.listEntries()
+                if (listed == null) used.compareAndSet(-1L, 0L) else {
+                    walked = BooleanArray(shards.size) { true }.also { done ->
+                        for (folder in listed) folder.name.toIntOrNull(16)?.let { if (it in done.indices) done[it] = false }
+                    }
+                    walkDelta = 0L
+                }
+                listed
+            } ?: return true
             try {
                 var total = 0L
                 for (folder in folders) {
