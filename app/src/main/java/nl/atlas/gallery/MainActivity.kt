@@ -9034,6 +9034,14 @@ private fun GridTilePreview(
     val context = LocalContext.current
     val probe = ThumbnailPipeline.probe
     val photoDraw = LocalPerfA1PhotoDraw.current
+    val ticket = if (photoDraw != null) nl.atlas.gallery.featureperf.LocalStartupTicket.current else null
+    val tile = if (ticket != null) remember(request, publicationEpoch, ticket.second) {
+        startupTrace?.tile(ticket.first, ticket.second)
+    } else null
+    if (tile != null) {
+        DisposableEffect(tile) { onDispose { tile.event(TileStage.DISPOSE) } }
+        SideEffect { tile.event(TileStage.APPLY) }
+    }
     val sharpLoaded = if (photoDraw != null) remember(request) { mutableStateOf(false) } else null
     val sharpCached = remember(request) {
         request.memoryCacheKey?.let { key ->
@@ -9052,9 +9060,17 @@ private fun GridTilePreview(
         if (sharpCached || fallback != null || !MicroThumbnails.active) null
         else gridTileMicroMemoryKey(cacheKeyPrefix)
     }
+    // The micro state may survive a change of sharp request. Never attribute a
+    // retained bitmap to a load on the replacement tile.
+    val microSource = if (tile != null) remember(microKey) { MicroSource() } else null
     var micro by remember(microKey) {
         mutableStateOf(microKey?.let { key ->
             MicroThumbnails.cached(key).also {
+                if (it == null) tile?.event(TileStage.MISS, StartupTile.MICRO)
+                else if (tile != null && microSource != null) {
+                    microSource.tileId = tile.id
+                    tile.available(StartupTile.MICRO)
+                }
                 (if (it != null) ThumbnailPipeline.stats.tilesReady else ThumbnailPipeline.stats.tilesWaited).incrementAndGet()
             }
         })
@@ -9072,6 +9088,9 @@ private fun GridTilePreview(
         sharpRequested[0] = true
     }
     val showSharp = sharpRequested[0]
+    if (tile != null) {
+        tile.composed(fallback != null, sharpCached, showSharp)
+    }
     if (!showSharp && sharp) {
         FastScrollSharpWaiter {
             sharpUnlocked = true
@@ -9082,8 +9101,15 @@ private fun GridTilePreview(
         // worth it while the sharp tile waits (fast fling, scrub); otherwise
         // it would decode the photo twice and take CPU from layout work.
         LaunchedEffect(microKey, showSharp) {
-            micro = runCatching { MicroThumbnails.loadFor(media, publicationEpoch, pixels, generate = !showSharp) }
-                .getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it else null } ?: micro
+            val generation = tile?.loading(StartupTile.MICRO)
+            val loaded = runCatching { MicroThumbnails.loadFor(media, publicationEpoch, pixels, generate = !showSharp) }
+                .getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it else null }
+            if (loaded != null && generation != null && tile != null && microSource != null) {
+                microSource.tileId = tile.id
+                microSource.generation = generation
+                tile.event(TileStage.SUCCESS, StartupTile.MICRO, generation)
+            }
+            micro = loaded ?: micro
         }
     }
     val currentOnImageSize by rememberUpdatedState(onImageSize)
@@ -9098,16 +9124,21 @@ private fun GridTilePreview(
             LaunchedEffect(shown) { drawSignal?.drawn() }
             val image = remember(shown) { shown.asImageBitmap() }
             Image(image, contentDescription = null, contentScale = scale,
-                modifier = Modifier.matchParentSize().photoDrawModifier(photoDraw, publicationEpoch))
+                modifier = Modifier.matchParentSize().photoDrawModifier(photoDraw, publicationEpoch, tile,
+                    if (fallback != null) StartupTile.FALLBACK else StartupTile.MICRO,
+                    if (fallback != null || microSource == null) 0
+                    else if (microSource.tileId == tile?.id) microSource.generation else -1))
         }
         if (showSharp) {
             AsyncImage(model = request, contentDescription = media.name,
                 contentScale = scale, modifier = Modifier.matchParentSize()
-                    .photoDrawModifier(photoDraw, publicationEpoch) { sharpLoaded?.value == true },
+                    .photoDrawModifier(photoDraw, publicationEpoch, tile, StartupTile.SHARP) { sharpLoaded?.value == true },
                 onState = { state ->
+                    if (tile != null && state is AsyncImagePainter.State.Loading) tile.loading(StartupTile.SHARP)
                     sharpLoaded?.value = state is AsyncImagePainter.State.Success
                     probe?.record(mediaUri, isMicroLayer = false, hasImage = state.painter != null)
                     if (state is AsyncImagePainter.State.Success) {
+                        tile?.sharpSucceeded()
                         gridReadProbe?.invoke("visible", media.id, state.result.dataSource)
                         drawSignal?.drawn()
                         val image = state.result.image

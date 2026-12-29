@@ -1454,6 +1454,7 @@ catalogues = {}
 draws = {}
 completed = None
 first_witness = None
+decoded = []
 origin = None
 try:
     for line in raw.splitlines():
@@ -1488,6 +1489,8 @@ try:
             row = t
             if name == 'complete':
                 completed = vsync
+        if name == 'decoded':
+            decoded.append(fields)
         if name in row:
             raise ValueError(f"duplicate phase: {line}")
         row[name] = ns
@@ -1582,6 +1585,101 @@ try:
           f"published_to_fresh_ns={scan['fresh']-t['published']} fresh_to_observed_ns={scan['observed']-scan['fresh']}",
           f"scan_return_ns={scan['fresh']-scan['scanned']} fresh_to_visible_ns={scan['visible']-scan['fresh']}",
           f"refresh_elapsed_ns={t['refresh']}")
+
+    # Keep the first content callback independent of both eligible vsyncs.
+    prefix = f"tile_trace pid={pid}"
+    winners = [fields for fields in decoded if int(fields['elapsed_ns']) == t['decoded']]
+    if len(winners) != 1:
+        raise ValueError(f"ambiguous decoded callbacks {winners}")
+    winner = winners[0]
+    token, layer, generation, end_ticket = (int(winner[k]) for k in ('tile','layer','generation','ticket'))
+    if layer not in (1, 2, 3):
+        raise ValueError(f"unknown layer: {winner}")
+    label = {1:'fallback', 2:'micro', 3:'sharp'}[layer]
+    if token <= 0 or generation < 0:
+        raise ValueError(f"missing tile or retained image from another request {winner}")
+    source(end_ticket)
+    events = {}
+    start_ticket = None
+    for line in raw.splitlines():
+        if not line.startswith('event=tile '):
+            continue
+        f = dict(pair.split('=') for pair in line.split())
+        if f['pid'] != pid or int(f['origin_ms']) != origin:
+            raise ValueError(f"tile pid or origin mismatch: {line}")
+        if int(f['tile']) != token:
+            continue
+        ticket = int(f['ticket'])
+        if start_ticket is None:
+            start_ticket = ticket
+        if ticket != start_ticket or ticket > end_ticket or int(f['catalogue']) != cache:
+            raise ValueError(f"inconsistent tile ticket or catalogue: {line}")
+        source(ticket)
+        stage, ns = f['stage'], int(f['elapsed_ns'])
+        chan, gen = int(f['layer']), int(f['generation'])
+        if not milestones[ticket]['witness'] <= ns <= t['decoded']:
+            raise ValueError(f"outside witness to decoded: {line}")
+        if stage == 'dispose':
+            raise ValueError(f"disposed winning tile: {line}")
+        if stage in ('compose','apply'):
+            if chan or gen or (stage == 'compose' and stage in events):
+                raise ValueError(f"inconsistent tile event: {line}")
+        elif chan != layer:
+            continue
+        elif stage in ('loading','success'):
+            if gen > generation and layer == 3:
+                raise ValueError(f"superseded generation={generation}: {line}")
+            if gen != generation:
+                continue
+        elif stage not in ('available','miss','request') or gen:
+            raise ValueError(f"invalid tile observation: {line}")
+        if stage in events and stage not in ('apply','request'):
+            raise ValueError(f"duplicate {stage}: {line}")
+        events.setdefault(stage, ns)
+    if 'compose' not in events:
+        raise ValueError(f"missing compose tile={token}")
+    if layer == 3 and generation == 0 and 'loading' in events:
+        raise ValueError(f"invalid loading generation: {events}")
+    begin, end = t['applied'], t['decoded']
+    if any(ns < events['compose'] for ns in events.values()):
+        raise ValueError(f"tile event before compose: {events}")
+    if events.get('loading', 0) > events.get('success', end):
+        raise ValueError(f"success before loading: {events}")
+    if (layer == 1 and generation) or (layer != 3 and not generation and 'success' in events):
+        raise ValueError(f"inconsistent synchronous layer: {winner}")
+    sync = layer != 3 and generation == 0
+    mode = 'unknown'
+    if sync and 'available' in events:
+        mode = 'synchronous'
+    elif not sync and 'loading' in events and 'success' in events:
+        mode = 'asynchronous'
+    if generation > 1:
+        events.pop('request', None)  # initial sharp composition cannot time a later attempt
+    if events.get('request', 0) > min(events.get('loading', end), events.get('success', end)):
+        raise ValueError(f"request after loading or success: {events}")
+    # Partition only at observed boundaries. Clip earlier work; never add a
+    # nested load span to the gaps or infer success from the draw.
+    points = [('applied', begin)]
+    for key in ('compose','request','loading','apply','available','success'):
+        if key in events:
+            if key == 'available' and not sync:
+                continue  # sharp cache hit or older micro, not the winning success
+            if events[key] >= begin:
+                points.append((key, events[key]))
+    points.sort(key=lambda pair: pair[1])
+    points.append(('decoded', end))
+    gaps = [f"{a}_to_{b}_ns={y-x}" for (a,x),(b,y) in zip(points, points[1:])]
+    load_overlap = 'unknown'
+    load_elapsed = 'unknown'
+    if 'loading' in events and 'success' in events:
+        load_elapsed = events['success'] - events['loading']
+        if 'apply' in events:
+            load_overlap = max(0, min(events['success'], events['apply']) - max(events['loading'], begin))
+    print(prefix, "matched", f"tile={token} layer={label} generation={generation} mode={mode}",
+          f"start_ticket={start_ticket} decoded_ticket={end_ticket} catalogue={cache}",
+          f"pre_applied_ns={max(0,begin-events['compose'])} load_overlap_ns={load_overlap} load_elapsed_ns={load_elapsed}",
+          *(f"{key}_ns={events.get(key,'unknown')}" for key in 'compose apply miss available request loading success'.split()),
+          *gaps)
 except (KeyError, ValueError) as error:
     print(prefix, "unknown reason=", repr(error))
 PY
@@ -1594,11 +1692,20 @@ perf_a1_phase_summary() {
 from pathlib import Path
 import sys
 samples = {}
+tiles = {}
 for path in sys.argv[1:]:
+    matched_pid = None
     for line in Path(path).read_text().splitlines():
         if line.startswith("startup pid=") and " outcome=metrics matched " in line:
             fields = dict(pair.split('=') for pair in line.split() if '=' in pair)
-            samples[fields['pid']] = fields
+            matched_pid = fields['pid']
+            samples[matched_pid] = fields
+        if line.startswith("tile_trace pid=") and " matched " in line:
+            tile = dict(pair.split('=') for pair in line.split() if '=' in pair)
+            if tile['pid'] == matched_pid:
+                tiles[matched_pid] = tile
+            else:
+                print(f"tile pid mismatch in {path}: {line} expected={matched_pid}")
 if len(samples) != 5:
     print(f"startup ranking unknown: {len(samples)}/5 distinct matched processes", *sys.argv[1:])
     sys.exit()
@@ -1615,6 +1722,25 @@ for group, names in (
     durations = {name: sorted(int(s[name + '_ns']) for s in samples.values()) for name in names.split()}
     for name, values in sorted(durations.items(), key=lambda item: item[1][2], reverse=True):
         print(f"startup {group}={name} median_ns={values[2]} min_ns={values[0]} max_ns={values[-1]}")
+if samples.keys() != tiles.keys():
+    print("tile ranking unknown: unmatched processes", samples.keys() ^ tiles.keys(), *sys.argv[1:])
+    sys.exit()
+print("tile elapsed gaps clipped to APPLIED. Load overlap is with APPLIED to tile apply.",
+      "Loading does not measure decoder start. Gaps include unobserved work or waits, CPU blocking unknown.")
+for pid, tile in tiles.items():
+    print(f"tile pid={pid} layer={tile['layer']} mode={tile['mode']}")
+gaps = {key for tile in tiles.values() for key in tile if '_to_' in key}
+for group, keys in [('tile_gap', gaps), ('tile_context', ['pre_applied_ns','load_elapsed_ns','load_overlap_ns'])]:
+    supported = {}
+    for key in sorted(keys):
+        values = sorted(int(tile[key]) for tile in tiles.values() if tile.get(key, 'unknown') != 'unknown')
+        if len(values) == 5:
+            supported[key] = values
+        else:
+            print(f"{group}={key[:-3]} unknown observations={len(values)}/5")
+    for key, values in sorted(supported.items(), key=lambda item: item[1][2], reverse=True):
+        print(f"{group}={key[:-3]} median_ns={values[2]} min_ns={values[0]} max_ns={values[-1]}")
+
 PY
 }
 
