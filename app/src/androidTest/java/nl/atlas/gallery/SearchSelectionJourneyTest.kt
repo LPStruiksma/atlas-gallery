@@ -59,7 +59,8 @@ abstract class SearchSelectionJourney(dark: Boolean, fontScale: Float, private v
         .outerRule(KeyboardRule(TestKeyboard.Fixed, fixedHeightPx = 420))
         .around(S24DisplayRule()).around(DisplayPrefsRule(dark, fontScale))
         .around(SyntheticHeaderFixtures(sizes = List(HARBOUR + HILLS) { 120 to 90 },
-            folderOf = { step -> if (step <= HARBOUR) "ATLAS-$WORD" else "ATLAS-Hills1187" }))
+            folderOf = { step -> if (step <= HARBOUR) "ATLAS-$WORD" else "ATLAS-Hills1187" },
+            nameOf = { step, taken -> datedPngName(taken, "SELECT_1187_$step") }))
         .around(compose)
 
     /** Types the album's name for the whole library; its photos, and only those, in the order on screen. */

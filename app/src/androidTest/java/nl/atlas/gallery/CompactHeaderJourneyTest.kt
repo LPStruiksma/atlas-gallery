@@ -285,6 +285,12 @@ internal fun writeUiEvidenceFile(name: String, bytes: ByteArray) {
     }
 }
 
+/** The scanner can drop DATE_TAKEN on a PNG. Keep the same local time in Atlas's filename hint (#2354). */
+internal fun datedPngName(taken: Long, suffix: String): String {
+    val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.ROOT).format(java.util.Date(taken))
+    return "IMG_${stamp}_$suffix.png"
+}
+
 /** Six invented, locally drawn images in one folder; never real photos. */
 internal class SyntheticHeaderFixtures(
     /** Pixel sizes per image; mixed shapes let the real-ratio view show its rows (#494). */
