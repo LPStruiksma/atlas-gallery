@@ -822,8 +822,13 @@ class PeopleVisualResumeRetentionTest {
     }
 
     private fun firstPortrait(unknown: Boolean): Boolean {
-        val matcher = if (unknown) hasTestTag("atlas-face-crop") and
-            hasAnyAncestor(hasTestTag("atlas-group-face-1")) and
+        // Only a decoded face has the crop node; its placeholder does not. The
+        // crop bleeds 3 dp past its tile on every side to hide its own corners,
+        // so it always counts as cut off: check and capture the tile instead.
+        if (unknown && !compose.exists(hasTestTag("atlas-face-crop") and
+                hasAnyAncestor(hasTestTag("atlas-group-face-1")) and
+                hasAnyAncestor(hasTestTag("atlas-unknown-faces-page")), useUnmergedTree = true)) return false
+        val matcher = if (unknown) hasTestTag("atlas-group-face-1") and
             hasAnyAncestor(hasTestTag("atlas-unknown-faces-page"))
         else fixturePreview and hasAnyAncestor(hasTestTag("atlas-native-person-album"))
         val tiles = compose.onAllNodes(matcher, useUnmergedTree = true)
