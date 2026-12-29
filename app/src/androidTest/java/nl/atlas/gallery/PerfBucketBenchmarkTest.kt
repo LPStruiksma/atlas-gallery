@@ -1,12 +1,14 @@
 package nl.atlas.gallery
 
 import android.app.Activity
+import android.database.ContentObserver
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.util.Log
 import android.view.Choreographer
 import android.view.FrameMetrics
@@ -38,6 +40,9 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+import nl.atlas.gallery.testkit.describeDevice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -89,7 +94,19 @@ class PerfBucketBenchmarkTest {
             try { return GalleryRepository(target).load() }
             catch (e: GalleryProviderSnapshotChanged) {
                 if (attempt >= 20) throw e
-                Thread.sleep(500)
+                // Wait for a provider notification when possible; rescan after a bounded
+                // timeout if publication raced observer registration (same pattern as PERF-A1A).
+                val changed = CountDownLatch(1)
+                val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                    override fun onChange(selfChange: Boolean) { changed.countDown() }
+                }
+                target.contentResolver.registerContentObserver(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer)
+                try {
+                    changed.await(500L, TimeUnit.MILLISECONDS)
+                } finally {
+                    target.contentResolver.unregisterContentObserver(observer)
+                }
             }
         }
     }
@@ -169,8 +186,8 @@ class PerfBucketBenchmarkTest {
             val witness = onMain { PerfBucketFrameWitness(activity.window).also { it.start() } }
             // Fresh publication is the app's own event; the host reads its timestamp, and the cached
             // completed frame comes from the production probe (ATLAS_PERF_A1), not from here.
-            waitFor("fresh publication", 300_000L) {
-                perfA1Log().contains("event=refreshed pid=$pid grant=1")
+            poll("fresh publication", 300_000L, 250L) {
+                if (perfA1Log().contains("event=refreshed pid=$pid grant=1")) Unit else null
             }
             scrub("current", activity, witness, expect, pid)
             report("current", witness, pid)
@@ -249,13 +266,21 @@ class PerfBucketBenchmarkTest {
         return out.get().getOrThrow()
     }
 
-    private fun waitFor(what: String, timeoutMs: Long, ready: () -> Boolean) {
+    /** Real-clock poll; the kit's awaitThat needs a Compose test rule (which pins Compose to the test clock, #2158). */
+    private fun <T : Any> pollOrNull(timeoutMs: Long, stepMs: Long, read: () -> T?): T? {
         val until = SystemClock.uptimeMillis() + timeoutMs
-        while (!ready()) {
-            check(SystemClock.uptimeMillis() < until) { "No $what within $timeoutMs ms" }
-            Thread.sleep(250)
+        val tick = CountDownLatch(1)
+        while (true) {
+            read()?.let { return it }
+            if (SystemClock.uptimeMillis() >= until) return null
+            tick.await(stepMs, TimeUnit.MILLISECONDS)
         }
     }
+
+    private fun <T : Any> poll(what: String, timeoutMs: Long, stepMs: Long, read: () -> T?): T =
+        checkNotNull(pollOrNull(timeoutMs, stepMs, read)) {
+            "No $what within $timeoutMs ms; ${describeDevice()}"
+        }
 
     private fun perfA1Log(): String {
         val fd = instrumentation.uiAutomation.executeShellCommand("logcat -d -v raw -s ATLAS_PERF_A1:I")
@@ -357,23 +382,23 @@ class PerfBucketBenchmarkTest {
         // grab it at once: the swipe rests before it lifts, so nothing flings on.
         var track: Bounds? = null
         for (attempt in 1..4) {
-            val grid = requireNotNull(waitBounds(activity, "atlas-ratio-gallery"))
+            val grid = poll("bounds of atlas-ratio-gallery", 60_000L, 50L) {
+                boundsOf(activity, "atlas-ratio-gallery")
+            }
             val loc = IntArray(2)
             onMain { activity.window.decorView.getLocationOnScreen(loc) }
             val x = loc[0] + grid.left + grid.width * 0.4f
             val y = loc[1] + grid.top + grid.height * 0.6f
             inject(path(x, y, y - 240f, 10, 16L).filter { it.action != MotionEvent.ACTION_UP } +
                 Ev(400L, MotionEvent.ACTION_UP, x, y - 240f))
-            val deadline = SystemClock.uptimeMillis() + 1_000L
-            while (SystemClock.uptimeMillis() < deadline && track == null) {
-                track = boundsOf(activity, "atlas-fast-scroll-hit-active")
-                if (track == null) Thread.sleep(20)
-            }
+            track = pollOrNull(1_000L, 20L) { boundsOf(activity, "atlas-fast-scroll-hit-active") }
             if (track != null) break
         }
-        requireNotNull(track) { "The scrub handle never showed" }
+        requireNotNull(track) { "The scrub handle never showed; ${describeDevice()}" }
         val trackNow = boundsOf(activity, "atlas-fast-scroll-hit-active") ?: track
-        val thumb = requireNotNull(waitBounds(activity, "atlas-fast-scroll-thumb-hit")) { "No scrub grab area" }
+        val thumb = poll("scrub grab area (atlas-fast-scroll-thumb-hit)", 60_000L, 50L) {
+            boundsOf(activity, "atlas-fast-scroll-thumb-hit")
+        }
         val loc = IntArray(2)
         onMain { activity.window.decorView.getLocationOnScreen(loc) }
         val grabX = loc[0] + thumb.left + thumb.width / 2f
@@ -425,15 +450,6 @@ class PerfBucketBenchmarkTest {
             "completed_by=${settled.by} visible_decoded=${ids.size} destination_ok=1 dest_month=${expect.destMonth} " +
             "dest_fraction=${fmt(expect.destFraction.toDouble())} dest_ids_allowed=${expect.destIds.size} " +
             "first_visible_id=${ids.first()} last_visible_id=${ids.last()} ${witness.summary()}")
-    }
-
-    private fun waitBounds(activity: Activity, wanted: String): Bounds? {
-        val until = SystemClock.uptimeMillis() + 60_000L
-        while (SystemClock.uptimeMillis() < until) {
-            boundsOf(activity, wanted)?.let { return it }
-            Thread.sleep(50)
-        }
-        return null
     }
 
     private companion object {
@@ -528,6 +544,8 @@ internal class PerfBucketFrameWitness(private val window: Window) {
     private val choreographer = Choreographer.getInstance()
     private val originElapsedNs = Process.getStartElapsedRealtime() * 1_000_000L
     private val pending = LinkedHashMap<Long, String>()
+    private val completionLock = ReentrantLock()
+    private val completionArrived = completionLock.newCondition()
     val completions = CopyOnWriteArrayList<Completion>()
     @Volatile private var currentVsyncNs = -1L
     private var metricCallbacks = 0
@@ -582,7 +600,10 @@ internal class PerfBucketFrameWitness(private val window: Window) {
             if (!wantPhoto) return
             wantPhoto = false
         }
-        completions += c
+        completionLock.withLock {
+            completions += c
+            completionArrived.signalAll()
+        }
     }
 
     private fun committed(vsync: Long) {
@@ -619,11 +640,14 @@ internal class PerfBucketFrameWitness(private val window: Window) {
 
     fun awaitCompletion(label: String, timeoutMs: Long): Completion? {
         val until = SystemClock.uptimeMillis() + timeoutMs
-        while (SystemClock.uptimeMillis() < until) {
-            completions.firstOrNull { it.label == label }?.let { return it }
-            Thread.sleep(5)
+        completionLock.withLock {
+            while (true) {
+                completions.firstOrNull { it.label == label }?.let { return it }
+                val remaining = until - SystemClock.uptimeMillis()
+                if (remaining <= 0L) return null
+                completionArrived.await(remaining, TimeUnit.MILLISECONDS)
+            }
         }
-        return completions.firstOrNull { it.label == label }
     }
 
     fun summary(): String =
