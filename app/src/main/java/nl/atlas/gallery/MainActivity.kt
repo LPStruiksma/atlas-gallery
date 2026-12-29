@@ -8927,8 +8927,11 @@ fun MediaPreview(
      * #1216: pre-read URI from the enclosing tile so a single tile composition
      * does not reconstruct [MediaRecord.uri] multiple times.
      */
-    mediaUri: String? = null
+    mediaUri: String? = null,
+    startupCell: Long = 0
 ) {
+    val path = if (gridTile && startupTrace != null) nl.atlas.gallery.featureperf.LocalStartupPath.current else null
+    val entry = path?.step(PathStage.MEDIA, parent = if (startupCell == 0L) path.id else startupCell)
     val context = LocalContext.current
     val publicationEpoch = LocalGalleryPublicationEpoch.current
     val imageRevision = if (forceFresh) refreshRevision else 0L
@@ -8945,7 +8948,7 @@ fun MediaPreview(
     if (gridTile && !observeLoaded && !forceFresh) {
         GridTilePreview(
             media, resolvedUri, cacheKeyPrefix, request, modifier, scale, pixels,
-            publicationEpoch, onImageSize, sharp
+            publicationEpoch, onImageSize, sharp, entry
         )
     } else if (onImageSize != null && !observeLoaded) {
         val currentOnImageSize by rememberUpdatedState(onImageSize)
@@ -9023,7 +9026,7 @@ internal fun gridTileMicroMemoryKey(cacheKeyPrefix: String?): String? =
 private fun GridTilePreview(
     media: MediaRecord, mediaUri: String, cacheKeyPrefix: String?, request: ImageRequest, modifier: Modifier, scale: ContentScale,
     pixels: Int, publicationEpoch: Long,
-    onImageSize: ((width: Int, height: Int) -> Unit)?, sharp: Boolean
+    onImageSize: ((width: Int, height: Int) -> Unit)?, sharp: Boolean, entry: StartupPath?
 ) {
     val recomposeProbe = LocalGridTileRecompositionProbe.current
     recomposeProbe?.onGridTilePreviewComposed?.invoke(media.id)
@@ -9034,9 +9037,9 @@ private fun GridTilePreview(
     val context = LocalContext.current
     val probe = ThumbnailPipeline.probe
     val photoDraw = LocalPerfA1PhotoDraw.current
-    val ticket = if (photoDraw != null) nl.atlas.gallery.featureperf.LocalStartupTicket.current else null
-    val tile = if (ticket != null) remember(request, publicationEpoch, ticket.second) {
-        startupTrace?.tile(ticket.first, ticket.second)
+    val ticket = if (photoDraw != null) nl.atlas.gallery.featureperf.LocalStartupPath.current else null
+    val tile = if (ticket != null) remember(request, publicationEpoch, ticket.catalogue) {
+        startupTrace?.tile(ticket.ticket, ticket.catalogue, entry?.id ?: 0)
     } else null
     if (tile != null) {
         DisposableEffect(tile) { onDispose { tile.event(TileStage.DISPOSE) } }

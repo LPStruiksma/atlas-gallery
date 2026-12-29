@@ -57,6 +57,53 @@ class StartupPhaseTraceTest {
         trace?.inventory(StartupPhase.OBSERVED, error("inventory"))
         trace?.milestone(StartupPhase.SCAN, 1)
         trace?.tile(error("ticket"), 0)
+        trace?.path(PathStage.DAY, error("ticket"), 0, 6)
+    }
+
+    @Test fun remembersPublisherAcrossReplacementAndConfirmationWithoutRetainingRows() {
+        val records = mutableListOf<String>()
+        var time = 900_000_000L
+        val trace = StartupPhaseTrace(42, 900, { ++time }) { records.add(it) }
+        val day = checkNotNull(trace.path(PathStage.DAY, 0, 0, 6))
+        val effect = checkNotNull(day.step(PathStage.CONSTRAINTS)?.step(PathStage.INPUTS)?.step(PathStage.EFFECT))
+        val slot = StartupPlanSlot()
+        val prefix = Any()
+        val attempt = checkNotNull(effect.step(PathStage.PREFIX))
+        val work = StartupWork(attempt)
+        work.mark(PathStage.WORKER)
+        work.mark(PathStage.FINISHED)
+        slot.publish(prefix, 6, work.mark(PathStage.RETURNED))
+        assertTrue(records.last().endsWith("node=10 parent=9 count=6 total=6 plan=5"))
+        val confirmed = checkNotNull(trace.path(PathStage.DAY, 1, 0, 6))
+        val rows = checkNotNull(slot.observe(prefix, 6, confirmed))
+        assertTrue(records.last().contains("ticket=1 catalogue=0 node=12 parent=10"))
+        val other = Any()
+        val reused = checkNotNull(confirmed.step(PathStage.REUSED))
+        slot.publish(other, 6, reused)
+        assertEquals(reused.id, slot.observe(other, 6, confirmed)?.plan)
+        val cell = checkNotNull(rows.step(PathStage.ROW)?.step(PathStage.CELL))
+        assertEquals(attempt.id, cell.plan)
+        val media = checkNotNull(confirmed.step(PathStage.MEDIA, parent = cell.id))
+        val tile = checkNotNull(trace.tile(1, 0, media.id))
+        assertTrue(records.last().endsWith("media=${media.id}"))
+        trace.milestone(StartupPhase.DECODED, 1, 0, photo = PhotoDraw(4, tile, 1, 0))
+        assertEquals(null, cell.step(PathStage.MEDIA))
+    }
+
+    @Test fun cancelledComputationCannotOwnRetainedRows() {
+        val records = mutableListOf<String>()
+        val trace = StartupPhaseTrace(42, 900, { 911_000_123L }) { records.add(it) }
+        val day = checkNotNull(trace.path(PathStage.DAY, 0, 0, 6))
+        val effect = checkNotNull(day.step(PathStage.EFFECT))
+        val work = StartupWork(checkNotNull(effect.step(PathStage.COMPLETE)))
+        work.mark(PathStage.WORKER)
+        effect.step(PathStage.CANCELLED)
+        assertTrue(records.last().contains("stage=cancelled "))
+        val slot = StartupPlanSlot()
+        val rows = checkNotNull(slot.observe(Any(), 6, day))
+        assertTrue(records[6].contains("stage=retained "))
+        assertEquals(7L, rows.plan)
+        assertFalse(records.any { "stage=published " in it })
     }
 
     @Test fun synchronousLayersKeepTheirOwnTileAndStopAtFirstContentDraw() {
