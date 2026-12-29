@@ -1432,6 +1432,192 @@ perf_a1_test_ran() {
   grep -Fq 'OK (1 test)' "$capture" &&
     [[ "$(tr -d '\r' <"$capture" | grep -Fxc 'INSTRUMENTATION_STATUS_CODE: 0' || true)" == "1" ]]
 }
+# Append the raw poll even if the separate threadtime dump failed. Only the six-image
+# arm is analysed. Unknown attribution never changes the A1 sample or retry decision.
+perf_a1_phases() {
+  python3 - "$@" 3<&0 <<'PY' | tee -a "$1"
+import os, sys
+_, record, pid, outcome, ms = sys.argv
+raw = os.fdopen(3).read()
+with open(record, 'a') as output:
+    output.write(raw + '\n')
+prefix = f"startup pid={pid} outcome={outcome}"
+if outcome != 'metrics':
+    print(prefix, "unknown reason=" + outcome)
+    sys.exit()
+
+# Process origin is millisecond-resolution. Pre-entry includes framework, VM and
+# app work. Registration can include composition and IO can overlap both.
+t = {'origin': 0}
+milestones = {}
+catalogues = {}
+draws = {}
+completed = None
+first_witness = None
+origin = None
+try:
+    for line in raw.splitlines():
+        if line.startswith('event=cached_draw '):
+            witness = dict(pair.split('=') for pair in line.split())
+            if witness['pid'] != pid or first_witness is not None:
+                raise ValueError(f"unexpected cached draw: {line}")
+            first_witness = witness['confirmed_by_ticket']
+        if not line.startswith('event=startup '):
+            continue
+        fields = dict(pair.split('=') for pair in line.split())
+        name = fields['phase']
+        if fields['pid'] != pid:
+            raise ValueError(f"unexpected pid: {line}")
+        start = int(fields['origin_ms'])
+        if origin is not None and start != origin:
+            raise ValueError(f"origin changed from {origin}: {line}")
+        origin = start
+        ns, vsync = int(fields['elapsed_ns']), int(fields['vsync_ns'])
+        if 'ticket' in fields:
+            ticket, catalogue = int(fields['ticket']), int(fields['catalogue'])
+            if name not in ('scan', 'scanned'):
+                if not 0 <= catalogue <= ticket or catalogues.setdefault(ticket, catalogue) != catalogue:
+                    raise ValueError(f"inconsistent catalogue: {line}")
+            if name == 'draw':
+                if vsync <= 0 or vsync in draws:
+                    raise ValueError(f"invalid or duplicate vsync: {line}")
+                draws[vsync] = (ns, ticket)
+                continue
+            row = milestones.setdefault(ticket, {})
+        else:
+            row = t
+            if name == 'complete':
+                completed = vsync
+        if name in row:
+            raise ValueError(f"duplicate phase: {line}")
+        row[name] = ns
+
+    def unique(name):
+        found = [ticket for ticket, row in milestones.items() if name in row]
+        if len(found) != 1:
+            raise ValueError(f"{name} tickets={found}")
+        return found[0]
+
+    cache = unique('published')
+    t['published'] = milestones[cache]['published']
+    if catalogues[cache] != cache:
+        raise ValueError(f"cache ticket={cache} catalogue={catalogues[cache]}")
+    if 'complete' not in t or completed not in draws:
+        raise ValueError(f"complete vsync={completed} eligible={draws}")
+    t['draw'], first = min(draws.values())
+    t['accepted'], accepted = draws[completed]
+
+    def source(ticket):
+        if catalogues[ticket] != cache or (ticket != cache and 'fresh' not in milestones.get(ticket, {})):
+            raise ValueError(f"draw ticket={ticket} catalogue={catalogues[ticket]} cache={cache}")
+        return 'original' if ticket == cache else 'confirmed'
+
+    first_source, accepted_source = source(first), source(accepted)
+    expected = 'none' if first == cache else str(first)
+    if first_witness != expected:
+        raise ValueError(f"cached_draw confirmed_by_ticket={first_witness} expected={expected}")
+    # The LaunchedEffect is a separate witness, possibly after completion.
+    fresh = unique('refresh')
+    scan = milestones[fresh]
+    t['refresh'] = scan['refresh']
+    stages = 'observed visible pictures witness applied decoded'.split()
+    for ticket, row in milestones.items():
+        if 'fresh' in row and (ticket <= cache or row['fresh'] < t['published']):
+            raise ValueError(f"inconsistent fresh ticket={ticket}: {row}")
+        if ticket in (fresh, first, accepted) and ticket != cache:
+            if not t['published'] <= row['scan'] <= row['scanned'] <= row['fresh']:
+                raise ValueError(f"unordered scan ticket={ticket}: {row}")
+        # A superseded publication can have just a prefix. Never splice a
+        # missing earlier milestone onto a later ticket to manufacture a span.
+        previous = 'published' if ticket == cache else 'fresh'
+        for key in stages:
+            if key in row and (previous not in row or row[previous] > row[key]):
+                raise ValueError(f"missing {previous} or {key} before {previous} ticket={ticket}: {row}")
+            previous = key
+    if fresh == cache or scan['visible'] > t['refresh']:
+        raise ValueError(f"fresh ticket={fresh} phases={scan} refresh={t['refresh']}")
+    for ticket, end in ((first, t['draw']), (accepted, t['accepted'])):
+        if milestones[ticket]['decoded'] > end:
+            raise ValueError(f"decoded after draw ticket={ticket}: {milestones[ticket]}")
+    # Follow the same catalogue across confirmation. A superseded cache
+    # observation is absent, never a zero-duration cache wait. These are
+    # earliest boundaries, not CPU times or a single recomposition.
+    for key in stages:
+        t[key] = min(row[key] for ticket, row in milestones.items()
+                     if catalogues.get(ticket) == cache and key in row)
+
+    def span(a, b):
+        if t[a] > t[b]:
+            raise ValueError(f"{a}={t[a]} after {b}={t[b]}")
+        return t[b] - t[a]
+
+    for chain in (
+        'origin app thumbnails grant granted installed exit activity content registered draw',
+        'content compose vm enqueue commit check checked published draw accepted complete',
+        'enqueue io read check',
+        'published refresh',
+    ):
+        keys = chain.split()
+        for a, b in zip(keys, keys[1:]):
+            span(a, b)
+    boundaries = ['published', *stages, 'draw']
+    splits = [f"{a}_to_{b}_ns={span(a,b)}" for a, b in zip(boundaries, boundaries[1:])]
+    overlap = max(0, min(scan['scanned'], t['applied']) - max(scan['scan'], t['witness']))
+    cache_ui = 'observed' if 'observed' in milestones[cache] else 'unobserved_superseded'
+    if abs(t['complete'] - round(float(ms) * 1_000_000)) > 500:
+        raise ValueError(f"complete={t['complete']} inconsistent with elapsed_ms={ms}")
+    print(prefix, "matched", f"pre_entry_ns={t['app']}", f"application_ns={span('app','exit')}",
+          f"thumbnail_setup_ns={span('thumbnails','installed')}", f"grant_ns={span('grant','granted')}",
+          f"to_activity_ns={span('exit','activity')}", f"activity_to_content_ns={span('activity','content')}",
+          f"registration_ns={span('content','registered')}", f"content_to_compose_ns={span('content','compose')}",
+          f"compose_ns={span('compose','commit')}", f"vm_to_enqueue_ns={span('vm','enqueue')}",
+          f"queue_ns={span('enqueue','io')}", f"io_ns={span('io','read')}",
+          f"resume_ns={span('read','check')}", f"live_grant_ns={span('check','checked')}",
+          f"publish_ns={span('checked','published')}", f"commit_to_publish_ns={span('commit','published')}",
+          f"publish_to_draw_ns={span('published','draw')}", f"renderer_ns={span('accepted','complete')}",
+          f"draw_to_accepted_ns={span('draw','accepted')}", *splits,
+          f"first_ticket={first} accepted_ticket={accepted}",
+          f"first_source={first_source} source={accepted_source} cache_ui={cache_ui}",
+          f"scan_ticket={fresh} scan_ns={scan['scanned']-scan['scan']} scan_overlap_ns={overlap}",
+          f"published_to_fresh_ns={scan['fresh']-t['published']} fresh_to_observed_ns={scan['observed']-scan['fresh']}",
+          f"scan_return_ns={scan['fresh']-scan['scanned']} fresh_to_visible_ns={scan['visible']-scan['fresh']}",
+          f"refresh_elapsed_ns={t['refresh']}")
+except (KeyError, ValueError) as error:
+    print(prefix, "unknown reason=", repr(error))
+PY
+}
+
+# Only successive critical-path boundaries participate in ranking. Nested setup,
+# registration, concurrent IO and refresh remain separate per-process evidence.
+perf_a1_phase_summary() {
+  python3 - "$@" <<'PY'
+from pathlib import Path
+import sys
+samples = {}
+for path in sys.argv[1:]:
+    for line in Path(path).read_text().splitlines():
+        if line.startswith("startup pid=") and " outcome=metrics matched " in line:
+            fields = dict(pair.split('=') for pair in line.split() if '=' in pair)
+            samples[fields['pid']] = fields
+if len(samples) != 5:
+    print(f"startup ranking unknown: {len(samples)}/5 distinct matched processes", *sys.argv[1:])
+    sys.exit()
+
+print("startup n=5 synthetic emulator, pre_entry includes framework, VM and app, origin resolution 1 ms")
+print("startup first catalogue milestones across tickets, elapsed gaps only. Scan overlap is with witness to applied.")
+for group, names in (
+    ('interval', 'pre_entry application to_activity activity_to_content content_to_compose '
+                 'compose commit_to_publish publish_to_draw renderer'),
+    ('subdivision', 'published_to_observed observed_to_visible visible_to_pictures pictures_to_witness '
+                    'witness_to_applied applied_to_decoded decoded_to_draw'),
+    ('context', 'scan scan_overlap scan_return published_to_fresh fresh_to_observed fresh_to_visible draw_to_accepted'),
+):
+    durations = {name: sorted(int(s[name + '_ns']) for s in samples.values()) for name in names.split()}
+    for name, values in sorted(durations.items(), key=lambda item: item[1][2], reverse=True):
+        print(f"startup {group}={name} median_ns={values[2]} min_ns={values[0]} max_ns={values[-1]}")
+PY
+}
+
 # PERF-A1A #546: six-row arm after the connected suite; scale arm on a dedicated hosted invocation.
 # The shell owns process-cold boundaries (the test runner cannot kill itself).
 # Every destructive action is scoped to one GitHub-hosted emulator.
@@ -1462,6 +1648,22 @@ run_perf_a1_cached_frame() (
     echo "::error::Cannot identify hosted emulator model/API"; exit 1;
   }
 
+  record_launch_failure() {
+    if [[ "$fixture_count" == "6" ]]; then
+      local file="ui-evidence/pictures-startup-phase-$(( ${#pids[@]} + 1 ))-launch.txt"
+      echo "head=$head outcome=$1 pidof=$pid" > "$file"
+      timeout 30 adb logcat -d -v threadtime -s ATLAS_PERF_A1:I >> "$file" 2>&1 || echo "logcat exit=$?" >> "$file"
+    fi
+  }
+  record_cold_attempt() {
+    if [[ "$fixture_count" == "6" ]]; then
+      echo "attempt=${#pids[@]} head=$head emulator=$model api=$api fixture_rows=$fixture_count" >> "$phase_record"
+      if [[ "$1" == retry_reporter_stall || "$1" == failed_no_completion ]]; then
+        echo "$stall_reason unmeasured_so_far=$unreported_frames max=$max_unreported_frames" >> "$phase_record"
+      fi
+      perf_a1_phases "$phase_record" "$pid" "$1" "${2:-0}" <<<"$capture"
+    fi
+  }
   local seeded=0 phase_seq=0
   mkdir -p ui-evidence
   a1_phase() {
@@ -1511,7 +1713,7 @@ run_perf_a1_cached_frame() (
   echo "ATLAS_PERF_A1 fixture_rows=$fixture_count zoom_stop=MEDIUM head=$head"
   a1_phase seed seedCachedPicturesOutsideTimedWindow
 
-  local -a times=() warm_times=() pids=()
+  local -a times=() warm_times=() pids=() phase_samples=()
   local i attempt pid capture line ms logged_pid ready refreshed
   # A cold launch whose first Photos draw was already the *fresh* publication
   # (the cache was never drawn) measures nothing: it is an invalid attempt, not
@@ -1548,10 +1750,17 @@ run_perf_a1_cached_frame() (
     adb shell am force-stop "$pkg"
     adb logcat -c || true
     adb shell am start -W -n "$pkg/.MainActivity" >/dev/null
-    pid="$(adb shell pidof "$pkg" | tr -d '\r')"
-    [[ "$pid" =~ ^[0-9]+$ ]] || { echo "::error::Missing cold app PID"; exit 1; }
+    pid="$(adb shell pidof "$pkg" | tr -d '\r')" || {
+      record_launch_failure "pidof_exit=$?"
+      echo "::error::Missing cold app PID"; exit 1
+    }
+    [[ "$pid" =~ ^[0-9]+$ ]] || {
+      record_launch_failure missing_pid
+      echo "::error::Missing cold app PID"; exit 1
+    }
     for prior in "${pids[@]}"; do
       [[ "$pid" != "$prior" ]] || {
+        record_launch_failure reused_pid
         echo "::error::Reused PID across independent cold samples"; exit 1;
       }
     done
@@ -1573,6 +1782,7 @@ run_perf_a1_cached_frame() (
     timeout 30 adb logcat -d -v threadtime -s ATLAS_PICTURES_PLAN:I ATLAS_PERF_A1:I ATLAS_SCAN:I > "$phase_record" 2>&1 || phase_status=$?
     echo "logcat exit=$phase_status" >> "$phase_record"
     [[ "$refreshed" == "1" ]] || {
+      record_cold_attempt failed_missing_refresh
       echo "::error::PERF-A1A fresh background publication did not follow cold render"; exit 1;
     }
     if [[ "$line" =~ ^mode=cold[[:space:]]pid=([0-9]+)[[:space:]]elapsed_ms=([0-9]+[.][0-9]+)[[:space:]]cached=1[[:space:]]draw=grid[[:space:]]frame=completed$ ]]; then
@@ -1612,21 +1822,28 @@ run_perf_a1_cached_frame() (
       printf '%s\n' "$capture" | grep "^event=frame_diag pid=$pid " | tail -4 || true
       if [[ "$draw_seen" == "0" && "$refreshed" == "1" ]] &&
          (( invalid_attempts < max_invalid_attempts )); then
+        record_cold_attempt retry_fresh_before_draw
         invalid_attempts=$(( invalid_attempts + 1 ))
         echo "ATLAS_PERF_A1 invalid_attempt index=$i pid=$pid reason=fresh_publication_before_cached_draw count=$invalid_attempts max=$max_invalid_attempts retry=new_process"
         continue
       fi
       if stall_reason="$(perf_a1_reporter_stall "$capture" "$pid" "$live_pid" "$fatal_events" "$PERF_A1_EVENTS_READ")" &&
          (( unreported_frames < max_unreported_frames )); then
+        record_cold_attempt retry_reporter_stall
         unreported_frames=$(( unreported_frames + 1 ))
         reseed=1
         echo "ATLAS_PERF_A1 unmeasured_attempt index=$i pid=$pid $stall_reason count=$unreported_frames max=$max_unreported_frames retry=new_process"
         continue
       fi
+      record_cold_attempt failed_no_completion
       echo "ATLAS_PERF_A1 not_retried index=$i pid=$pid $stall_reason unmeasured_so_far=$unreported_frames max=$max_unreported_frames"
       echo "::error::PERF-A1A has no attributable completed cached grid frame"; exit 1;
     fi
-    [[ "$logged_pid" == "$pid" && "$(adb shell pidof "$pkg" | tr -d '\r')" == "$pid" ]] || {
+    local measured_pid
+    measured_pid="$(adb shell pidof "$pkg" | tr -d '\r')" || measured_pid="pidof_exit=$? output=$measured_pid"
+    [[ "$logged_pid" == "$pid" && "$measured_pid" == "$pid" ]] || {
+      echo "expected_pid=$pid logged_pid=$logged_pid live_pid=$measured_pid" >> "$phase_record"
+      record_cold_attempt failed_pid
       echo "::error::PERF-A1A cached draw belonged to a different process"; exit 1;
     }
     cold_first="$(perf_a1_first_draw "$capture" "$pid")"
@@ -1675,6 +1892,8 @@ run_perf_a1_cached_frame() (
     if grep -q "^event=metrics_lost pid=$pid mode=cold " <<<"$capture"; then
       proved_by=commit; cold_by_commit=$(( cold_by_commit + 1 ))
     fi
+    record_cold_attempt "$proved_by" "$ms"
+    phase_samples+=("$phase_record")
     echo "ATLAS_PERF_A1 sample mode=cold index=$i pid=$pid ms=$ms n=1 frame=completed cached=1 first_draw=$cold_first completed_by=$proved_by emulator=$model api=$api head=$head fixture_rows=$fixture_count zoom_stop=MEDIUM"
 
     # #1045: a real stopped Activity must return in the same process.
@@ -1736,6 +1955,10 @@ run_perf_a1_cached_frame() (
     } END {
       printf "ATLAS_PERF_A1 aggregate mode=warm n=%d p50_ms=%.3f p90_ms=%.3f p95_ms=%.3f frame=completed emulator=%s api=%s head=%s completed_by_commit=%d fixture_rows=%d\n", NR, v[int((NR*50+99)/100)], v[int((NR*90+99)/100)], v[int((NR*95+99)/100)], model, api, head, commit, rows
     }'
+
+  if [[ "$fixture_count" == "6" ]]; then
+    perf_a1_phase_summary "${phase_samples[@]}"
+  fi
 
   # The six-row arm owns the migration/choice matrix, not 28 extra scale launches.
   # The scale journey is separate from all timed samples and their aggregate.
