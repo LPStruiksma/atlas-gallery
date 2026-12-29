@@ -1,0 +1,58 @@
+name: proof 591 bucket 250k (throwaway, never merged)
+on:
+  push:
+    branches: [claude/proof-591-bucket-250k]
+permissions:
+  contents: read
+jobs:
+  bucket:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    env:
+      CANDIDATE: efcbc214ada4151ba32e0f03abcf8babfedd50e0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE }}
+          persist-credentials: false
+      - name: Exact head
+        run: |
+          mkdir -p "$RUNNER_TEMP/perf-bucket"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          git rev-parse HEAD | tee "$RUNNER_TEMP/perf-bucket/checked-out.txt"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+          cache-disabled: true
+      - name: Enable KVM
+        run: bash scripts/ci_enable_kvm.sh
+      - name: Install API35 emulator image
+        env:
+          ATLAS_EMULATOR_API: '35'
+        run: bash scripts/ci_install_emulator_image.sh
+      - name: Run the 250k comparison
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: '35'
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: >-
+            bash -c 'set -o pipefail; timeout --kill-after=5m 325m env ATLAS_PERF_BUCKET_OUT="$RUNNER_TEMP/perf-bucket/out" bash scripts/run_perf_bucket_emulator.sh 2>&1 | tee "$RUNNER_TEMP/perf-bucket/benchmark.log"; s="${PIPESTATUS[0]}"; echo "benchmark_exit=$s" | tee -a "$RUNNER_TEMP/perf-bucket/checked-out.txt"; exit "$s"'
+      - name: Results table
+        if: always()
+        run: cat "$RUNNER_TEMP/perf-bucket/out/results.md" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ATLAS-PERF-BUCKET-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/perf-bucket/**
+          if-no-files-found: error
+          retention-days: 14
