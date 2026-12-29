@@ -13,7 +13,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.provider.MediaStore
-import android.util.Base64
 import android.util.Log
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
@@ -847,17 +846,13 @@ class PeopleVisualResumeRetentionTest {
         return Color.red(pixel) - Color.blue(pixel) > 40 && Color.blue(pixel) > 80
     }
 
-    // The existing people-busy-return PNG belongs to the original regression.
-    // Carry both additional captures in the shard's ATLAS_RESUME620 log, in
-    // the same numbered base64 format as GridThumbnailFlingBenchmarkTest.
-    private fun logReturn(label: String) {
-        val bitmap = compose.onRoot().captureWhole().asAndroidBitmap()
-        val bytes = ByteArrayOutputStream()
-        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes))
-        val lines = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP).chunked(3_000)
-        Log.i(TAG, "begin $label ${bitmap.width}x${bitmap.height} ${lines.size}")
-        lines.forEachIndexed { index, line -> Log.i(TAG, "$label $index $line") }
-        Log.i(TAG, "end $label")
+    // Saved as declared evidence files, not logcat lines: logd dropped the end
+    // of the second capture and the event line after it.
+    private fun saveReturn(name: String) {
+        val png = ByteArrayOutputStream()
+        check(compose.onRoot().captureWhole().asAndroidBitmap()
+            .compress(Bitmap.CompressFormat.PNG, 100, png))
+        writeUiEvidenceFile(uiEvidenceDisplayName(name), png.toByteArray())
     }
 
     @Test fun peopleAndUnknownFirstRowsOnLargeLibrary() {
@@ -906,8 +901,8 @@ class PeopleVisualResumeRetentionTest {
                     samples++
                     samples >= 3 && scanner.changes.value > version && batches.get() > before
                 }
-                logReturn(label)
                 Log.i(TAG, "event=retained step=$label samples=$samples batches=${batches.get()}")
+                saveReturn(if (unknown) "unknown-scan-return.png" else "people-scan-return.png")
             }
             assertEquals(grant, galleryPhotoGrantToken(target))
             assertEquals(150_000, vm.publishedInventory.value.items.size)
