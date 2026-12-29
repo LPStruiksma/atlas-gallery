@@ -41,6 +41,8 @@ import nl.atlas.gallery.featureeditor.render.IntRect
 import nl.atlas.gallery.featureeditor.render.PlanRenderer
 import nl.atlas.gallery.featureeditor.render.RenderBitmaps
 import nl.atlas.gallery.saveUiEvidence
+import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.exists
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -374,8 +376,10 @@ class FiltersPanelTest {
             saveUiEvidence("edit15-$theme-name-dialog.png")
             compose.onNodeWithTag("atlas-filters-name-save").performClick()
             compose.waitUntil(10_000L) { filter()?.lutId?.startsWith("custom-") == true }
-            compose.waitUntil(10_000L) {
-                stateOf("atlas-filters-tile-${filter()!!.lutId}")?.contains("loading") == false
+            // The edit names the new look before the panel has drawn its tile (#2214).
+            val savedTile = "atlas-filters-tile-${filter()!!.lutId}"
+            compose.awaitThat("the saved look's tile with its preview") {
+                compose.exists(hasTestTag(savedTile)) && stateOf(savedTile)?.contains("loading") == false
             }
             saveUiEvidence("edit15-$theme-saved-look.png")
 

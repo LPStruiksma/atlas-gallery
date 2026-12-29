@@ -1,7 +1,9 @@
 package nl.atlas.gallery.featuresearch.scene
 
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,10 +19,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,8 +71,14 @@ fun SceneSearchPanel(
     indexProgress: Pair<Int, Int>? = null,
     /** "Not now" was tapped for this Search visit: no setup card, lexical only. */
     setupDeclined: Boolean = false,
+    /** The results stand in the order the search ranked them in, not in another one the user chose (#177). */
+    ranked: Boolean = true,
     /** Null: the arc climbs on its own. A still frame (JVM renders) passes a fixed point. */
-    searchingProgress: Float? = null
+    searchingProgress: Float? = null,
+    /** The results line for this many scenes, on a page that does not show photos. */
+    found: ((Int) -> String)? = null,
+    /** Photos the words found themselves stand under this: an offer leaves room for them. */
+    matches: Boolean = false
 ) {
     val padded = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
     when (state) {
@@ -83,7 +98,7 @@ fun SceneSearchPanel(
         }
         is SceneSearchState.Unavailable -> when (state.problem) {
             SceneSearchProblem.NEEDS_LANGUAGE_FILE ->
-                if (!setupDeclined) LanguageFileCard(padded, languageFile, actions)
+                if (!setupDeclined) LanguageFileCard(padded, languageFile, actions, matches)
             SceneSearchProblem.INDEX_OFF -> SceneCard(padded,
                 "Search by what\u2019s in your photos",
                 "Turn on Visual search in Library status. Atlas looks at your photos on this phone only.",
@@ -124,12 +139,15 @@ fun SceneSearchPanel(
             .testTag("atlas-scene-results-line"), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 if (state.tiles.isEmpty()) "No scenes match \u201c${state.query}\u201d"
-                else "${count(state.tiles.size)} scene ${if (state.tiles.size == 1) "match" else "matches"}, best first",
+                else found?.invoke(state.tiles.size)
+                    ?: ("${count(state.tiles.size)} scene ${if (state.tiles.size == 1) "match" else "matches"}" +
+                        if (ranked) ", best first" else ""),
                 // Wraps at 200 % font rather than cutting the count off (preflight review).
                 Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = actions.onFeedback,
+            // The notes are about single photos.
+            if (found == null) TextButton(onClick = actions.onFeedback,
                 modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)
                     .testTag("atlas-scene-feedback")) { Text("Not right?") }
         }
@@ -137,15 +155,24 @@ fun SceneSearchPanel(
 }
 
 @Composable
-private fun LanguageFileCard(modifier: Modifier, file: SceneLanguageFile, actions: SceneSearchActions) {
+private fun LanguageFileCard(
+    modifier: Modifier, file: SceneLanguageFile, actions: SceneSearchActions, matches: Boolean
+) {
     // A cancelled download is back to "not downloaded", not a failure to explain.
     val setup = file.state.let {
         if (it is TokenizerSetupState.Failed && it.cause is java.util.concurrent.CancellationException)
             TokenizerSetupState.Absent else it
     }
+    // With large text or in landscape the whole offer fills the page, and the photos the words did find
+    // are out of sight under it (#180). It is short there, until the user asks for the rest.
+    var whole by rememberSaveable { mutableStateOf(false) }
+    val tight = LocalDensity.current.fontScale >= 1.5f ||
+        LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     when (setup) {
-        TokenizerSetupState.Absent, TokenizerSetupState.Ready -> SceneCard(modifier,
-            "Search by what\u2019s in your photos",
+        TokenizerSetupState.Absent, TokenizerSetupState.Ready -> if (matches && tight && !whole)
+            ShortOffer(modifier, onNotNow = actions.onNotNow, onMore = { whole = true })
+        else SceneCard(modifier,
+            OFFER,
             "Describe a moment, like \u201cMila on Daan\u2019s shoulders\u201d. Atlas needs a " +
                 "${megabytes(file.totalBytes)} language file once. It downloads from Google and stays " +
                 "on this phone; your photos and searches never leave it.",
@@ -164,6 +191,27 @@ private fun LanguageFileCard(modifier: Modifier, file: SceneLanguageFile, action
             primary = "Try again" to actions.onDownload,
             secondary = "Not now" to actions.onNotNow,
             tag = "atlas-scene-language-failed")
+    }
+}
+
+private const val OFFER = "Search by what\u2019s in your photos"
+
+/** The offer's name and its two ways on. What it costs and where it comes from is one tap away, before any download. */
+@Composable
+private fun ShortOffer(modifier: Modifier, onNotNow: () -> Unit, onMore: () -> Unit) {
+    Surface(modifier.widthIn(max = 600.dp).testTag("atlas-scene-language-offer"), shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface) {
+        // One row where it fits, else the buttons under the name.
+        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically) {
+            Text(OFFER, Modifier.padding(vertical = 4.dp), style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
+                TextButton(onNotNow, Modifier.heightIn(min = AtlasSpace.MinimumTarget)) { Text("Not now") }
+                TextButton(onMore, Modifier.heightIn(min = AtlasSpace.MinimumTarget)
+                    .semantics { contentDescription = "More about search by what\u2019s in your photos" }) { Text("More") }
+            }
+        }
     }
 }
 
@@ -192,14 +240,14 @@ private fun SceneCard(
                     modifier = Modifier.fillMaxWidth())
             }
             if (primary != null || secondary != null) {
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically) {
+                // With large text the two do not fit side by side: then under each other, never cut mid-word.
+                FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    itemVerticalAlignment = Alignment.CenterVertically) {
                     secondary?.let { (label, onClick) ->
                         TextButton(onClick, Modifier.heightIn(min = AtlasSpace.MinimumTarget)) { Text(label) }
                     }
                     primary?.let { (label, onClick) ->
-                        Spacer(Modifier.width(8.dp))
                         Button(onClick, Modifier.heightIn(min = AtlasSpace.MinimumTarget)) { Text(label) }
                     }
                 }

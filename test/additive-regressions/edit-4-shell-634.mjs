@@ -9,13 +9,13 @@ const viewer = readFileSync(root + 'GalleryViewer.kt', 'utf8');
 const host = readFileSync(root + 'featureeditor/ui/AtlasEditorHost.kt', 'utf8');
 const loader = readFileSync(root + 'featureeditor/ui/EditorPhotoLoader.kt', 'utf8');
 
-test('pencil and landscape Edit open Atlas Editor, More keeps the Samsung handoff', () => {
-  const pencil = viewer.slice(viewer.indexOf('testTag("atlas-edit-photo")') - 600, viewer.indexOf('testTag("atlas-edit-photo")'));
+test('the one named Edit opens Atlas Editor, More keeps the Samsung handoff', () => {
+  // #142: sheet, slab and landscape draw the same action, so it is wired once.
+  assert.equal((viewer.match(/"atlas-edit-photo"/g) || []).length, 1);
+  const pencil = viewer.slice(viewer.indexOf('"atlas-edit-photo"'), viewer.indexOf('"atlas-edit-photo"') + 200);
   assert.match(pencil, /atlasEditorUri = current\.uri/);
-  assert.doesNotMatch(pencil, /onEdit!!\(/);
-  const landscape = viewer.slice(viewer.indexOf('"atlas-viewer-landscape-menu-edit"'), viewer.indexOf('"atlas-viewer-landscape-menu-edit"') + 400);
-  assert.match(landscape, /atlasEditorUri = current\.uri/);
-  assert.match(viewer, /ViewerMoreRow\("atlas-viewer-samsung-editor", "Open in Samsung editor"\)/);
+  assert.doesNotMatch(pencil, /onEdit/);
+  assert.match(viewer, /ViewerMoreRow\("atlas-viewer-samsung-editor", "Open in Samsung editor"[,)]/);
   assert.match(viewer, /AtlasEditorHost\(/);
 });
 

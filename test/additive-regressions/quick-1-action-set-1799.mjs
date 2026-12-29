@@ -20,11 +20,14 @@ assert.doesNotMatch(pill, /if \(onTrash != null\) SelectionPillAction/);
 // Batch bar renders the policy order, not plan.presentedActions directly.
 assert.match(bar, /orderedActions\.forEach/);
 assert.doesNotMatch(bar, /plan\.presentedActions\.forEach/);
-// Viewer actions render only when the policy returned them.
-for (const a of ['FAVOURITE', 'EDIT', 'SHARE', 'DELETE']) {
-  assert.match(viewer, new RegExp(`MediaAction\\.${a} in viewerActions`));
+// Viewer actions exist only as rows of what the policy returned, in its order (#142):
+// the sheet and the slab draw the visible ones, More the rest.
+for (const a of ['SHARE', 'EDIT', 'SAVE_FRAME', 'ADD_TO_ALBUM', 'DELETE', 'FAVOURITE', 'FIND_SIMILAR', 'DETAILS']) {
+  assert.match(viewer, new RegExp(`add\\(MediaAction\\.${a}\\)`));
+  assert.match(viewer, new RegExp(`MediaAction\\.${a} -> ViewerMoreRow\\(`));
 }
-assert.doesNotMatch(viewer, /if \(showShare\) IconButton|if \(showEdit\) IconButton|if \(showTrash\) IconButton/);
+assert.match(viewer, /actionSet\.visible\.mapNotNull\(::actionRow\)/);
+assert.match(viewer, /actionSet\.more\.mapNotNull\(::actionRow\)/);
 // No other main-source file draws its own selection or viewer action controls.
 const own = ['atlas-selection-share', 'atlas-selection-trash', 'atlas-viewer-trash',
   'atlas-share-media', 'atlas-edit-photo'];

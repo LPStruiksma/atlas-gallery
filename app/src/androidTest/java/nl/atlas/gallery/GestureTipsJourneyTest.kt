@@ -138,6 +138,8 @@ abstract class GestureTipsJourney(private val dark: Boolean) {
 
         newForegroundSession()
         compose.tap(hasTestTag("atlas-timeline-media-${fixtures.ids[1]}"))
+        // The cue belongs to the full-screen photo (#142).
+        compose.showViewerFullScreen()
         awaitTip("Swipe up for details, or tap the info button")
         assertGlyph()
         assertEquals(true, prefs.getBoolean("shown_VIEWER_DETAILS", false))
@@ -154,6 +156,8 @@ abstract class GestureTipsJourney(private val dark: Boolean) {
         // An earlier session already showed the viewer details cue.
         startAgedSession()
         compose.tap(hasTestTag("atlas-timeline-media-${fixtures.ids[1]}"))
+        // The cue belongs to the full-screen photo (#142).
+        compose.showViewerFullScreen()
         awaitTip("Swipe up for details, or tap the info button")
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         compose.waitForNode(hasTestTag("atlas-nav-photos"))
@@ -188,6 +192,7 @@ abstract class GestureTipsJourney(private val dark: Boolean) {
         // Same session, past the first minute: the details cue must not replay.
         GestureTips.startProcessSessionForTest(SystemClock.elapsedRealtime() - 61_000L)
         compose.tap(hasTestTag("atlas-timeline-media-${fixtures.ids[1]}"))
+        compose.showViewerFullScreen()
         assertNoTipText("Swipe up for details, or tap the info button", 4_000L)
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         compose.waitForNode(hasTestTag("atlas-nav-photos"))
@@ -198,6 +203,8 @@ abstract class GestureTipsJourney(private val dark: Boolean) {
         assertFalse(prefs.getBoolean("shown_VIEWER_DETAILS", false))
         assertTrue(prefs.getBoolean("done_CLEAN_UP", false))
         compose.tap(hasTestTag("atlas-timeline-media-${fixtures.ids[1]}"))
+        // The cue belongs to the full-screen photo (#142).
+        compose.showViewerFullScreen()
         awaitTip("Swipe up for details, or tap the info button")
         saveUiEvidence("tips-1650-$theme-viewer-after-reset.png")
     }

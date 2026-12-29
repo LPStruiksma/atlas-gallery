@@ -5,12 +5,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -51,22 +53,28 @@ internal fun HoldLeavingScreen(
     screen: Int,
     arrived: Boolean,
     modifier: Modifier = Modifier,
+    /** #1681: what the screens show, if a moment behind the newest library. */
+    pictures: PicturesShown? = null,
     content: @Composable (screen: Int, leaving: Boolean) -> Unit
 ) {
     var shown by remember { mutableIntStateOf(screen) }
     val holding = shown != screen
     // Tiles load a moment after their layout is ready (run 48798725925, two blank frames
     // after the swap): wait for one tile to draw after the switch.
-    val baseline = remember(screen) { PhotoDrawSignal.count }
+    // #2280: only a tile of the arriving screen counts. A library that changes during the switch
+    // makes the leaving screen load its own tiles again, and one of those let it go too early.
+    val drawn = remember { Array(HOLD_SCREENS) { PhotoDrawSignal() } }
+    val photos = drawn[screen]
+    val baseline = remember(screen) { photos.count }
     LaunchedEffect(screen, arrived) {
         if (shown == screen) return@LaunchedEffect
         val start = android.os.SystemClock.uptimeMillis()
         android.util.Log.i("ATLAS_HOLD", "#1836 holding $shown -> $screen arrived=$arrived " +
-            "photos=${PhotoDrawSignal.count} baseline=$baseline")
+            "photos=${photos.count} baseline=$baseline")
         if (!arrived) {
             withContext(Dispatchers.Default) { delay(HOLD_MAX_MS) }
         } else {
-            while (PhotoDrawSignal.count == baseline &&
+            while (photos.count == baseline &&
                 android.os.SystemClock.uptimeMillis() - start < PHOTO_WAIT_MAX_MS) {
                 withFrameNanos { }
             }
@@ -74,7 +82,7 @@ internal fun HoldLeavingScreen(
             withFrameNanos { }
         }
         android.util.Log.i("ATLAS_HOLD", "#1836 release -> $screen arrived=$arrived " +
-            "photos=${PhotoDrawSignal.count} baseline=$baseline " +
+            "photos=${photos.count} baseline=$baseline " +
             "after=${android.os.SystemClock.uptimeMillis() - start}ms")
         shown = screen
     }
@@ -115,7 +123,11 @@ internal fun HoldLeavingScreen(
                             }
                         }
                     }
-                Box(slot) { content(id, leaving) }
+                Box(slot) {
+                    CompositionLocalProvider(LocalPhotoDrawSignal provides drawn[id],
+                        LocalScreenHeld provides leaving,
+                        LocalPicturesKeeper provides pictures?.keeper) { content(id, leaving) }
+                }
             }
         }
     }
@@ -130,13 +142,16 @@ internal const val HOLD_MAX_MS = 1_500L
 internal const val PHOTO_WAIT_MAX_MS = 600L
 
 /**
- * Counts photo tiles that have a picture to draw (main thread only, plain Int: nothing reads it
- * during composition, so a tile drawing never recomposes anything). [HoldLeavingScreen] compares
- * it before and after a layout switch.
+ * Counts one screen's photo tiles that have a picture to draw (main thread only, plain Int:
+ * nothing reads it during composition, so a tile drawing never recomposes anything).
+ * [HoldLeavingScreen] compares it before and after a layout switch.
  */
-internal object PhotoDrawSignal {
+internal class PhotoDrawSignal {
     var count = 0
         private set
 
     fun drawn() { count++ }
 }
+
+/** Where the photo tiles of the screen around them report; null outside a [HoldLeavingScreen]. */
+internal val LocalPhotoDrawSignal = staticCompositionLocalOf<PhotoDrawSignal?> { null }

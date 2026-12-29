@@ -83,6 +83,12 @@ abstract class SyntheticPersonDetailsJourney(private val dark: Boolean, private 
     private lateinit var store: FaceIndexStore
     private lateinit var host: PeopleDiscoveryHost
 
+    /** How many pictures, which folder and which drawing each 1-based one is; FIND-COMBO-3 (#1920) uses two folders. */
+    protected open val pictures: Int = 6
+    protected open fun folderOf(i: Int): String = FOLDER
+    protected open fun specOf(i: Int): SyntheticFace.Spec =
+        SyntheticFace.Spec(480, 480, 0.4f + 0.02f * i, 0.5f, 0.8f + 0.01f * i)
+
     /** Six cartoon faces of one invented person, dated ahead so they lead Pictures. */
     private val fixtures = object : TestRule {
         override fun apply(base: Statement, description: Description): Statement = object : Statement() {
@@ -191,15 +197,15 @@ abstract class SyntheticPersonDetailsJourney(private val dark: Boolean, private 
     private fun insert() {
         val noon = java.time.LocalDate.now().plusDays(4).atTime(12, 0)
             .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-        for (i in 1..6) {
-            val spec = SyntheticFace.Spec(480, 480, 0.4f + 0.02f * i, 0.5f, 0.8f + 0.01f * i)
+        for (i in 1..pictures) {
+            val spec = specOf(i)
             val taken = noon - i * 60_000L
             val name = "IMG_details1802_person_$i.png"
             val uri = requireNotNull(target.contentResolver.insert(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, name)
                     put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                    put(MediaStore.Images.Media.RELATIVE_PATH, FOLDER)
+                    put(MediaStore.Images.Media.RELATIVE_PATH, folderOf(i))
                     put(MediaStore.Images.Media.DATE_TAKEN, taken)
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 })) { "Could not create synthetic face fixture $i" }
@@ -221,9 +227,9 @@ abstract class SyntheticPersonDetailsJourney(private val dark: Boolean, private 
     }
 
     private fun delete() {
-        runCatching {
+        for (folder in (1..pictures).map(::folderOf).toSet()) runCatching {
             target.contentResolver.delete(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(FOLDER))
+                "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(folder))
         }
     }
 
@@ -259,17 +265,18 @@ abstract class DetailsPersonBackJourney(dark: Boolean, fontScale: Float) :
         compose.onNodeWithTag("atlas-timeline-grid")
             .performScrollToNode(hasTestTag("atlas-timeline-media-$first"))
         compose.onNodeWithTag("atlas-timeline-media-$first").performClick()
-        shown("viewer", hasTestTag("atlas-viewer-details-open"))
-        compose.onNodeWithTag("atlas-viewer-details-open").performClick()
-        shown("Details", hasTestTag("atlas-viewer-details"))
+        compose.openViewerDetails()
         shown("the named person in Details", hasText(PERSON_NAME))
         compose.onNodeWithTag("atlas-details-people").performScrollTo()
         compose.waitForIdle()
         saveUiEvidence("details-people-1802-$suffix-person-row.png")
 
         // Tap the person: their page opens ABOVE the photo.
+        freshPerformanceSamples()
         compose.onNodeWithTag("atlas-details-person-1").performClick()
         shown("person page layer", hasTestTag("atlas-details-layer-person"))
+        // #1020: every way to a person's page counts for the Performance page's person row.
+        compose.assertEntryIsCounted("action_a10_ms", "a person from Details")
         compose.waitForIdle()
         saveUiEvidence("details-people-1802-$suffix-person-page.png")
 
@@ -284,8 +291,7 @@ abstract class DetailsPersonBackJourney(dark: Boolean, fontScale: Float) :
         // REAL-USE-1 (#1925), autodev#2282 on the emulator (NAV-1 left it
         // JVM-only): Find this person → results → their album → Back →
         // results (→ Back → the photo it started from: #1935).
-        compose.backChain(BackStop("the photo without Details", hasTestTag("atlas-viewer")))
-        gone("Details", hasTestTag("atlas-viewer-details"))
+        // #142: it stays in the top row with the sheet open.
         shown("Find this person", hasTestTag("atlas-viewer-find-person"))
         compose.tap(hasTestTag("atlas-viewer-find-person"))
         // One face: Atlas asks to confirm it first (run 48887254449: "One face
@@ -296,8 +302,10 @@ abstract class DetailsPersonBackJourney(dark: Boolean, fontScale: Float) :
             compose.tap(hasTestTag("atlas-query-face-confirm"))
         }
         shown("face results", hasTestTag("atlas-face-results-grid"))
+        freshPerformanceSamples()
         compose.tap(hasTestTag("atlas-face-results-album"))
         gone("face results", hasTestTag("atlas-face-results-grid"))
+        compose.assertEntryIsCounted("action_a10_ms", "a person from Find this person")
         saveUiEvidence("real-use-1925-find-person-album-$suffix.png")
         // The next Back should land on the photo Find this person started from;
         // on main it lands on Pictures (#1935, red in every variant on PR #1930).

@@ -4,7 +4,9 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.nio.file.Files
 import java.security.MessageDigest
+import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.sin
@@ -203,7 +205,17 @@ class LocalEraseProviderContractTest : ImageEditProviderContract() {
         }
     }
 
-    override fun providerFor(fixture: Fixture): ImageEditProvider {
+    /** [LocalEraseProvider] submits a Future; the contract only hands out an [Executor]. */
+    private class OnExecutor(private val target: Executor) : AbstractExecutorService() {
+        override fun execute(command: Runnable) = target.execute(command)
+        override fun shutdown() = Unit
+        override fun shutdownNow(): List<Runnable> = emptyList()
+        override fun isShutdown() = false
+        override fun isTerminated() = false
+        override fun awaitTermination(timeout: Long, unit: TimeUnit) = false
+    }
+
+    override fun providerFor(fixture: Fixture, executor: Executor?): ImageEditProvider {
         val io = when (fixture) {
             Fixture.SUCCESS -> SyntheticEraseImageIo()
             Fixture.REFUSAL -> FixtureIo(error = EraseEngineRefusal("SYNTHETIC_REFUSAL", "fixture"))
@@ -211,7 +223,8 @@ class LocalEraseProviderContractTest : ImageEditProviderContract() {
             Fixture.SLOW_ASYNC -> FixtureIo(delayMillis = 60_000)
             Fixture.CANCELLABLE_ASYNC -> FixtureIo(delayMillis = 150)
         }
-        return LocalEraseProvider({ NoiseInpainter() }, io, pollWaitMillis = 50)
+        return if (executor == null) LocalEraseProvider({ NoiseInpainter() }, io, pollWaitMillis = 50)
+        else LocalEraseProvider({ NoiseInpainter() }, io, executor = OnExecutor(executor), pollWaitMillis = 50)
     }
 }
 

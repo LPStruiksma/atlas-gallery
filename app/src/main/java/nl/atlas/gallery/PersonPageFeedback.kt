@@ -29,6 +29,15 @@ internal sealed interface PersonPageChange {
         override val done get() = "$name is shown"
         override val undone get() = "$name is hidden again"
     }
+    /** YEARS-1 (#586). [hidden]: they are also hidden, and stay so when they are no longer ignored. */
+    data class Ignored(val name: String, val hidden: Boolean) : PersonPageChange {
+        override val done get() = "$name is ignored"
+        override val undone get() = noLongerIgnored(name, hidden)
+    }
+    data class NoLongerIgnored(val name: String, val hidden: Boolean) : PersonPageChange {
+        override val done get() = noLongerIgnored(name, hidden)
+        override val undone get() = "$name is ignored again"
+    }
     /** A first name for an unnamed group. */
     data class Named(val name: String) : PersonPageChange {
         override val done get() = "Named $name"
@@ -41,9 +50,13 @@ internal sealed interface PersonPageChange {
     /** Merge with… or a typed name that belongs to someone else (confirmed first). */
     data class Merged(val into: String, val group: Boolean) : PersonPageChange {
         override val done get() = if (group) "Added to $into" else "Merged into $into"
-        override val undone get() = done // No proved inverse: never offered (PeopleUndoJournal.supported).
+        // Offered only when it takes back a part of a split (PeopleUndoJournal.capture, #233).
+        override val undone get() = if (group) "No longer added to $into" else "No longer merged into $into"
     }
 }
+
+private fun noLongerIgnored(name: String, hidden: Boolean) =
+    if (hidden) "$name is no longer ignored, but still hidden" else "$name is back in People"
 
 /** "2 photos", "1 video", "3 items" when photos and videos are mixed. */
 internal fun personItems(photos: Int, videos: Int): String =

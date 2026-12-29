@@ -16,7 +16,8 @@ test("#1935 Back from face results resolves the origin against the live authoriz
   assert.match(resolver, /HiddenMedia\.isVisibleToAtlas/);
   const route = main.match(/onClose = \{\s*\/\/ The visible list while this route is open[\s\S]*?closeFaceSearch\(\)/)?.[0];
   assert.ok(route, "missing face-results onClose");
-  assert.match(route, /faceOrigin, scopedVisible, hiddenKeys,\s*authorized = currentCoverSourceOrNull\(\) != null &&\s*galleryAccessCurrent\(\) &&\s*!sortPending && !albumSelectionPending && !scopedPending &&\s*!personAlbumPending/);
+  assert.match(route, /faceOrigin, scopedVisible, hiddenKeys,\s*authorized = currentCoverSourceOrNull\(\) != null &&\s*galleryAccessCurrent\(\) && !browsingPending/);
+  assert.match(main, /val browsingPending = sortPending \|\| albumSelectionPending \|\| scopedPending \|\| personAlbumPending/);
 });
 
 const currentCoverSource = /val actual = readGalleryMediaGrant\(context\)[\s\S]*?if \(!actual\.hasAny \|\| actual != grants\) return null[\s\S]*?if \(publishedNow\.epoch != publishedGallery\.epoch \|\|\s*!publishedNow\.showable\(actual\)\) return null[\s\S]*?return media\.takeIf \{ publishedNow\.displayItems\(actual\) === allMedia \}/;

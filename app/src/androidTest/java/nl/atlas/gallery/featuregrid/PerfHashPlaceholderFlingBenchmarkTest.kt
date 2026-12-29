@@ -205,6 +205,7 @@ class PerfHashPlaceholderFlingBenchmarkTest {
             ThumbnailPipeline.probe = null
             MicroThumbnails.store?.clear()
             MicroThumbnails.memory.clear()
+            MicroThumbnails.tiny.clear()
             val edit = prefs.edit()
             prefs.all.keys.filter { it.startsWith(VIEW_KEY_PREFIX) }.forEach { edit.remove(it) }
             edit.commit()
@@ -253,6 +254,7 @@ class PerfHashPlaceholderFlingBenchmarkTest {
         ThumbnailPipeline.probe = probe
         SingletonImageLoader.get(context).memoryCache?.clear()
         MicroThumbnails.memory.clear()
+        MicroThumbnails.tiny.clear()
         val epoch = 1L
         val gridRef = AtomicReference<LazyGridState?>(null)
         val displayedRef = AtomicReference<TimelineDisplayedSlots?>(null)

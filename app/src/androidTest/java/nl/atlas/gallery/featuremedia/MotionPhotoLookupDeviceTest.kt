@@ -79,7 +79,7 @@ class MotionPhotoLookupDeviceTest {
     }
 
     /** One MotionPhoto_Data block (type 0x0a30), the SEFH directory that points back at it, and SEFT. */
-    private fun samsungTrailer(data: ByteArray, directoryLength: Int = 24): ByteArray {
+    internal fun samsungTrailer(data: ByteArray, directoryLength: Int = 24): ByteArray {
         val name = "MotionPhoto_Data".toByteArray()
         val blockSize = 8 + name.size + data.size
         return ByteBuffer.allocate(blockSize + 32).order(ByteOrder.LITTLE_ENDIAN)

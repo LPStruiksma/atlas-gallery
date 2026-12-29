@@ -1,0 +1,13 @@
+# FAV-1 (#1189): Favourites in Collections and Search, on the real host (FavouritesJourneyTest).
+fav1-1189-search-light-100
+fav1-1189-row-light-100
+fav1-1189-page-light-100
+fav1-1189-one-left-light-100
+fav1-1189-empty-light-100
+fav1-1189-no-favourites-light-100
+fav1-1189-search-dark-200
+fav1-1189-row-dark-200
+fav1-1189-page-dark-200
+fav1-1189-one-left-dark-200
+fav1-1189-empty-dark-200
+fav1-1189-no-favourites-dark-200

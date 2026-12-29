@@ -66,7 +66,7 @@ fun needsSplittingLists(state: PeopleClusterReviewState?): NeedsSplittingLists {
     }
     val facts = state.clusters.reviews.mixedGroups
     val named = state.clusters.reviews.confirmed.entries
-        .filter { it.key in state.clusters && it.value in state.names }
+        .filter { it.key in state.clusters && it.value in state.names && it.value !in state.ignored }
         .groupBy({ it.value }, { it.key })
         .mapNotNull { (person, members) ->
             if (members.size !in MixedGroup.MIN_MEMBERS..MixedGroup.MAX_MEMBERS ||

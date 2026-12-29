@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 
 /**
- * Presentation for an existing app-owned irreversible question; never wraps Android consent.
+ * Presentation for an existing app-owned irreversible question; never comes on top of Android's own.
  * ONE-14C (#1900): [modifier], [confirmTag] and [cancelTag] let a caller that folds its own
  * dialog into this shared one keep its test tags; existing callers are unchanged.
  */

@@ -5,8 +5,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -25,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
@@ -50,7 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.featurepeopleui.FaceDiscoveryPhase
-import nl.atlas.gallery.featureaiedit.settings.AiEditSettingsDialog
+import nl.atlas.gallery.featureaiedit.settings.AiEditSettingsPage
 import nl.atlas.gallery.featureaiedit.settings.ProviderSettingsStore
 
 /**
@@ -112,7 +115,11 @@ internal fun AtlasSettingsScreen(
     onRunSpeedTest: (suspend (progress: (Int, Int, String) -> Unit, stop: () -> Boolean) -> String)? = null,
     onCopySpeedTest: (String) -> Unit = {},
     /** #675: release notes bundled by the signed release job; null in debug builds. */
-    changelog: AtlasChangelog? = LocalContext.current.let { c -> remember(c) { AtlasChangelog.load(c) } }
+    changelog: AtlasChangelog? = LocalContext.current.let { c -> remember(c) { AtlasChangelog.load(c) } },
+    /** ONE-14B (#1899): the AI Edit page is shown instead of Settings; the host then hides its own header. */
+    aiEditOpen: MutableState<Boolean> = rememberSaveable { mutableStateOf(false) },
+    /** System bars the host already keeps clear, so the AI Edit page does not do it a second time. */
+    hostPadding: PaddingValues = PaddingValues()
 ) {
     var advanced by rememberSaveable { mutableStateOf(false) }
     var crashExpanded by rememberSaveable { mutableStateOf(false) }
@@ -175,9 +182,13 @@ internal fun AtlasSettingsScreen(
     fun usageMessage(text: String) {
         usageScope.launch { usageSnackbar.currentSnackbarData?.dismiss(); usageSnackbar.showSnackbar(text) }
     }
+    // Kept here, so Settings is where it was when the AI Edit page closes.
+    val scroll = rememberScrollState()
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+    if (aiEditOpen.value) AiEditSettingsPage(onClose = { aiEditOpen.value = false },
+        Modifier.consumeWindowInsets(hostPadding))
+    else Column(
+        Modifier.fillMaxSize().verticalScroll(scroll)
             .testTag("atlas-settings-screen")
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
@@ -223,14 +234,12 @@ internal fun AtlasSettingsScreen(
         SettingsGroup("Editing", "atlas-settings-ai-edit") {
             // #430: the row opens the "AI Edit" sub-screen; its label matches that title and
             // its value is the status (the default service), not a description.
-            var aiEditOpen by rememberSaveable { mutableStateOf(false) }
             val context = LocalContext.current
-            val defaultService = remember(context, aiEditOpen) {
+            val defaultService = remember(context) {
                 ProviderSettingsStore(context).defaultProvider()?.name
             }
             SettingsActionRow("AI Edit", "atlas-settings-ai-edit-open",
-                onClick = { aiEditOpen = true }, value = defaultService ?: "Not set up")
-            if (aiEditOpen) AiEditSettingsDialog(onClose = { aiEditOpen = false })
+                onClick = { aiEditOpen.value = true }, value = defaultService ?: "Not set up")
         }
         SettingsGroup("Advanced", "atlas-settings-advanced-group") {
             if (onRunSpeedTest != null) {
@@ -402,9 +411,12 @@ internal fun AtlasSettingsScreen(
             }
         }
         // #587: below Advanced too, so existing rows keep their place on screen.
-        if (onLibraryInsights != null) SettingsGroup("Library", "atlas-settings-library") {
-            SettingsActionRow("Library insights", "atlas-settings-library-insights",
+        val mediaManagement = currentMediaManagement()
+        val canAskOnce = mediaManagement.state != MediaManagementState.UNAVAILABLE
+        if (onLibraryInsights != null || canAskOnce) SettingsGroup("Library", "atlas-settings-library") {
+            if (onLibraryInsights != null) SettingsActionRow("Library insights", "atlas-settings-library-insights",
                 onLibraryInsights, "Size by folder, type and year")
+            if (canAskOnce) MediaManagementRow(mediaManagement)
         }
         // #427 review: below Advanced, so the existing groups keep their place on screen.
         if (searchHistoryOn != null) SettingsGroup("Search", "atlas-settings-search") {
@@ -456,7 +468,6 @@ internal fun AtlasSettingsScreen(
 @Composable
 private fun AtlasWhatsNewDialog(changelog: AtlasChangelog?, installedVersion: String,
                                 onClose: () -> Unit) {
-    // Same full-screen sub-screen shape as AI Edit settings (#430).
     val dark = LocalAtlasDark.current
     Dialog(
         onDismissRequest = onClose,
@@ -622,6 +633,37 @@ private fun VideoAutoplayRow() {
             Text("A video starts when you open it or swipe to it.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = on, onCheckedChange = null)
+    }
+}
+
+/**
+ * #1648: whether Android asks each time. A tap only opens Android's own screen for Atlas; the
+ * switch shows what Android says, read again when Atlas is back in front.
+ */
+@Composable
+private fun MediaManagementRow(media: MediaManagement) {
+    val context = LocalContext.current
+    val on = media.state == MediaManagementState.ON
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 64.dp)
+            .toggleable(value = on, role = Role.Switch, onValueChange = { media.open(context) })
+            .testTag("atlas-settings-media-management"),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            Text("Delete and move without asking each time", style = MaterialTheme.typography.bodyLarge)
+            Text("Android asks once. Deleted photos still go to the Trash.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            media.problem?.let {
+                Text("Android's screen did not open: $it",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("atlas-settings-media-management-problem"))
+            }
         }
         Spacer(Modifier.width(12.dp))
         Switch(checked = on, onCheckedChange = null)

@@ -254,6 +254,32 @@ launcher_anr_guard_1110() {
       ;;
   esac
 }
+
+# Standalone scale arm: no baseline APK upgrade or connected suite consumes its budget.
+# .github/workflows/perf-a1-scale.yml starts it, with its own timeout and artifact upload.
+if [[ "${ATLAS_PERF_A1_SCALE:-0}" == "1" ]]; then
+  [[ "${GITHUB_ACTIONS:-}" == "true" &&
+     "$(adb devices | awk '$2 == "device" { n++ } END { print n+0 }')" == "1" &&
+     "$(adb devices | awk '/^emulator-[0-9]+[[:space:]]+device$/ { n++ } END { print n+0 }')" == "1" &&
+     "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == "1" ]] || {
+    echo "::error::PERF-A1A scale-only entry requires one isolated hosted emulator"; exit 1;
+  }
+  [[ "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" && "$RECOVERY_ONLY" != "1" ]] || {
+    echo "::error::PERF-A1A scale-only entry cannot combine with recovery modes"; exit 1;
+  }
+  launcher_anr_guard_1110
+  mkdir -p ui-evidence
+  adb logcat -G 16M || true
+  adb logcat -c
+  gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
+  adb install -r "$NEW"
+  adb install -r "$TEST"
+  # The arm itself stands below the suite, which runs it too; read its functions from there.
+  source <(sed -n '/^perf_a1_read_fatal_events/,/^)$/p' "${BASH_SOURCE[0]}")
+  run_perf_a1_cached_frame 150000
+  exit 0
+fi
+
 launcher_anr_guard_1110
 if [[ "$SHARD_COUNT" -gt 1 && "${ATLAS_SYNTHETIC_MISMATCH:-0}" == "1" ]]; then
   echo "::error::The signer-mismatch lane must run unsharded"; exit 1
@@ -323,10 +349,15 @@ fi  # run_upgrade
 
 # Preserve whatever screenshots exist if any subsequent emulator phase fails.
 evidence_pulled=0
+codec_watch_pid=""
 pull_evidence_on_exit() {
   local status=$?
   local pull_exit=0
   trap - EXIT
+  if [[ -n "${codec_watch_pid:-}" ]]; then
+    kill "$codec_watch_pid" || true
+    wait "$codec_watch_pid" || echo "Codec watcher exit=$?"
+  fi
   if [[ "$evidence_pulled" != "1" ]]; then
     echo "::group::UI evidence pull on exit (status $status)"
     bash scripts/ci_ui_evidence.sh pull-on-exit || pull_exit=$?
@@ -444,6 +475,9 @@ if [[ "$run_upgrade" == "1" ]]; then
     [[ "$(adb devices | awk '$2 == "device" {n++} END {print n+0}')" == "1" ]] || { echo "::error::Expected one emulator"; exit 1; }
     adb uninstall nl.atlas.gallery.test
     adb uninstall nl.atlas.gallery
+    # #2420: everything else here runs the debug app; people get the release app.
+    gradle :app:assembleRelease --no-daemon --stacktrace
+    bash scripts/ci_release_app_opens.sh app/build/outputs/apk/release/app-release-unsigned.apk
   fi
 fi
 
@@ -491,6 +525,9 @@ if [[ -f scripts/ci-opt-in/thumbnail-fling && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !
   exit 0
 fi
 
+# The suite's own listener: it guards every test the script runs, also in a second try and a stress run.
+LISTENER=nl.atlas.gallery.testkit.AtlasRunListener
+
 # Opt-in stress run (docs/testing/EMULATOR_TESTS.md, "Stress a test"). A
 # head that commits scripts/ci-opt-in/stress-classes runs ONLY the tests it
 # lists, each as its own instrumentation run, on every shard: each shard is
@@ -516,12 +553,12 @@ if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !=
     for ((stress_run = 1; stress_run <= stress_count; stress_run++)); do
       adb logcat -c || true
       # </dev/null: adb shell would otherwise read the rest of the list.
-      # #440: the listener self-test needs its opt-in flag and the listener itself.
-      stress_extra=()
+      # #440: the listener self-test needs its opt-in flag.
+      stress_extra=(-e listener "$LISTENER")
       if [[ "$stress_target" == nl.atlas.gallery.testkit.AtlasRunListenerSelfTest* ]]; then
-        stress_extra=(-e atlas_listener_selftest true -e listener nl.atlas.gallery.testkit.AtlasRunListener)
+        stress_extra+=(-e atlas_listener_selftest true)
       fi
-      adb shell am instrument -w -r ${stress_extra[@]+"${stress_extra[@]}"} -e class "$stress_target" "$RUNNER" \
+      adb shell am instrument -w -r "${stress_extra[@]}" -e class "$stress_target" "$RUNNER" \
         > "$stress_out" 2>&1 < /dev/null || true
       if grep -Eq '^OK \([0-9]+ tests?\)' "$stress_out"; then
         echo "STRESS $stress_target run $stress_run/$stress_count: PASS"
@@ -543,7 +580,6 @@ fi
 
 # #440: normal suite shards check the emulator keyboard and record baseline drift
 # without changing U4 discovery, isolated tests, or the screenshot evidence.
-LISTENER=nl.atlas.gallery.testkit.AtlasRunListener
 keyboard_health_440() {
   local health_out="ui-evidence/keyboard-health-shard${SHARD_INDEX}.txt"
   local health_log="ui-evidence/keyboard-health-log-shard${SHARD_INDEX}.txt"
@@ -898,6 +934,10 @@ emulator_profile_1635() {
 keyboard_health_440 || exit 1
 # Register baseline on every shard, retaining the #1354 observer on shard 1.
 shard_args+=(-Pandroid.testInstrumentationRunnerArguments.listener="$LISTENER")
+if [[ "$PHASES" == "suite" ]]; then
+  python3 scripts/ci_codec_watch.py "ui-evidence/codec-shard$SHARD_INDEX.txt" &
+  codec_watch_pid=$!
+fi
 emulator_profile_1635
 display_boundary_1354_start
 display_startup_1354 before-set
@@ -910,6 +950,18 @@ gradle :app:connectedDebugAndroidTest "${shard_args[@]}" \
 launcher_anr_report_1110 "after the suite"
 display_boundary_1354_stop
 s24_display_968 reset
+if [[ "$PHASES" == "suite" ]]; then
+  if kill -0 "$codec_watch_pid" 2>/dev/null; then kill "$codec_watch_pid" || true; fi
+  codec_status=0
+  wait "$codec_watch_pid" || codec_status=$?
+  codec_watch_pid=""
+  # Only confirmed starvation skips isolated tests and diagnostic retries.
+  if [[ "$codec_status" == 42 ]]; then
+    if [[ "$connected_status" != 0 ]]; then exit "$connected_status"; fi
+    exit 42
+  fi
+  if [[ "$codec_status" != 0 ]]; then echo "::warning::Codec watcher exited $codec_status"; fi
+fi
 fresh_process_1040() {
   # Runs on the emulator's own display (these tests have no UI or display rule).
   # A second connectedDebugAndroidTest replaces the first run's results, so park
@@ -1040,7 +1092,7 @@ strictmode_baseline_417() {
 lapis_cold_start_splash_986() {
   local pkg=nl.atlas.gallery remote=/data/local/tmp/atlas-ui-evidence
   local original density theme night launch frame start_out start_pid selected note
-  local diag_file diag_pid
+  local diag_file diag_pid frames capture_pid launched
   local launch_failed=0 splash_failed=0
 
   adb install -r "$NEW" >/dev/null
@@ -1049,20 +1101,29 @@ lapis_cold_start_splash_986() {
   density="$(adb shell wm density | tr -d '\r' | sed -n 's/.*Physical density: *//p' | tail -1)"
   [[ "$density" =~ ^[0-9]+$ ]] || { echo "::error::U2 splash could not read display density"; return 1; }
 
-  # Preserve #925's lifecycle boundary: start no task until Launcher owns a stable focus and no
-  # system ANR window is present. This keeps Quickstep transitions out of consecutive launches.
+  # The instrumentation before this phase leaves its own empty activity open in the test APK's
+  # process, sometimes still under its white starting window (#2086).
+  adb shell am force-stop "$pkg.test"
+
+  # Preserve #925's lifecycle boundary: start no task until Launcher owns a stable focus, no
+  # system ANR window is present and no starting window of an earlier launch is left (#2086: it
+  # covered the next splash). This keeps Quickstep transitions out of consecutive launches.
   await_launcher_idle_925() {
-    local previous= focus= stable=0 deadline=$((SECONDS + 15))
+    local previous= focus= windows= left= stable=0 deadline=$((SECONDS + 15))
     adb shell input keyevent KEYCODE_HOME
     while (( SECONDS < deadline )); do
       # `dumpsys window windows` carries no focus lines on API 35; plain `dumpsys window` does
-      # (same source as SystemWindows.kt).
-      focus="$(adb shell dumpsys window | tr -d '\r' | sed 's/^[[:space:]]*//' |
-        grep -E '^(mCurrentFocus|mFocusedApp)=' | sort -u | head -2 || true)"
+      # (same source as SystemWindows.kt). It opens with the windows at the moment of the last
+      # ANR, which Android keeps for two hours: those are not on the screen now.
+      windows="$(adb shell dumpsys window | tr -d '\r' | sed 's/^[[:space:]]*//' |
+        awk '/^WINDOW MANAGER LAST ANR/ { old = 1 } /^WINDOW MANAGER POLICY STATE/ { old = 0 } !old' || true)"
+      focus="$(grep -E '^(mCurrentFocus|mFocusedApp)=' <<<"$windows" | sort -u | head -2 || true)"
+      left="$(grep -oE 'Splash Screen [^ }]+' <<<"$windows" | sort -u | head -3 || true)"
       if grep -Eqi "isn't responding|Application Not Responding|Application Error" <<<"$focus"; then
         echo "::error::U2 splash found a system ANR: $focus"; return 1
       fi
-      if grep -Eq 'com[.]android[.](launcher3|quickstep)' <<<"$focus" && [[ "$focus" == "$previous" ]]; then
+      if grep -Eq 'com[.]android[.](launcher3|quickstep)' <<<"$focus" &&
+         [[ "$focus" == "$previous" && -z "$left" ]]; then
         stable=$((stable + 1))
         (( stable >= 2 )) && return 0
       else
@@ -1071,7 +1132,7 @@ lapis_cold_start_splash_986() {
       previous="$focus"
       sleep 0.5
     done
-    echo "::error::U2 splash Launcher did not become idle: $focus"
+    echo "::error::U2 splash Launcher did not become idle: $focus${left:+; still shown: $left}"
     return 1
   }
 
@@ -1125,8 +1186,9 @@ cx, cy, radius, white = w // 2, h // 2, w // 6, 0
 for y in range(cy - radius, cy + radius, 6):
     for x in range(cx - radius, cx + radius, 6):
         white += near(rgb(x, y), (255, 255, 255))
-# #997: Preserve the full nav-band pixel distribution; the starting window may
-# use dark glyphs even though the app requests light glyphs in its theme.
+# #997: Numbers only, never a verdict on Atlas. On the API 35 emulator the navigation
+# buttons are drawn by the launcher (window Taskbar of com.android.launcher3, type
+# NAVIGATION_BAR) in its own colours, whatever the app's theme asks for.
 from collections import Counter
 band = int(48 * density)
 colours = Counter(rgb(x, y) for y in range(h - band, h, 2) for x in range(0, w, 2))
@@ -1138,8 +1200,7 @@ top = ",".join("#%02X%02X%02X:%d" % (*colour, count) for colour, count in colour
 print(f"lapis={lapis}/{samples} white={white} nav_dark={nav_dark} "
       f"nav_lapis={nav_lapis} nav_mid={nav_mid} nav_light={glyphs} "
       f"nav_top6={top} nav_glyphs={glyphs}")
-# Blocking: the splash is present (Lapis field + white mark). Nav-bar glyph contrast is reported
-# separately and is non-blocking until #997 is fixed (decision on #995, 2026-11-22).
+# Blocking: the splash is present (Lapis field + white mark).
 raise SystemExit(0 if lapis * 10 >= samples * 7 and white > 20 else 1)
 PY
   }
@@ -1152,6 +1213,21 @@ PY
     for launch in 1 2 3; do
       adb shell am force-stop "$pkg"
       start_out="/tmp/atlas-lapis-$theme-$launch-start.txt"
+      # Capture before and all through the launch, while the platform owns the window. On a busy
+      # emulator the first screencap can take longer than the whole cold start (#2086), so the
+      # app starts only once the first one is in.
+      frames="/tmp/atlas-lapis-$theme-$launch"
+      rm -rf "$frames"; mkdir -p "$frames"
+      (
+        for frame in $(seq 1 18); do
+          adb exec-out screencap -p > "$frames/$frame.part" || true
+          mv "$frames/$frame.part" "$frames/$frame.png"
+          echo "$frame $(date +%s%3N)" >> "$frames/times"
+        done
+      ) &
+      capture_pid=$!
+      while [[ ! -e "$frames/1.png" ]] && kill -0 "$capture_pid" 2>/dev/null; do sleep 0.05; done
+      launched="$(date +%s%3N)"
       adb shell am start -W -n "$pkg/.MainActivity" >"$start_out" 2>&1 &
       start_pid=$!
       # Capture window flags during the actual launch, not after Activity takeover.
@@ -1169,11 +1245,7 @@ PY
         diag_full_1110 "$diag_file" "Android API" adb shell getprop ro.build.version.sdk
       ) &
       diag_pid=$!
-      mkdir -p "/tmp/atlas-lapis-$theme-$launch"
-      # Capture immediately and concurrently with am start -W while the platform owns the window.
-      for frame in $(seq 1 16); do
-        adb exec-out screencap -p > "/tmp/atlas-lapis-$theme-$launch/$frame.png"
-      done
+      wait "$capture_pid" || true
       launch_failed=0
       wait "$start_pid" || launch_failed=1
       wait "$diag_pid" || true
@@ -1188,8 +1260,8 @@ PY
       frame_notes=
 
       if [[ "$launch_failed" == 0 ]]; then
-        for frame in $(seq 1 16); do
-          frame="/tmp/atlas-lapis-$theme-$launch/$frame.png"
+        for frame in $(seq 1 18); do
+          frame="$frames/$frame.png"
           if note="$(is_static_lapis_splash "$frame")"; then selected="$frame"; break; fi
           frame_notes+=" ${frame##*/}:[${note:-unreadable}]"
         done
@@ -1197,18 +1269,13 @@ PY
       {
         printf 'selected_frame=%s metrics=%s\n' "${selected:-none}" "${note:-none}"
         printf 'rejected_frames=%s\n' "${frame_notes:-none}"
+        printf 'captured_ms_after_launch=%s\n' \
+          "$(awk -v t="$launched" '{printf "%s%s:%d", s, $1, $2 - t; s=" "}' "$frames/times")"
       } >> "$diag_file"
       echo "U2 #997 raw window/navigation diagnostic: $diag_file"
       if [[ -n "$selected" ]]; then
         echo "PASS: U2 splash $theme launch $launch/3 ($note)"
-        nav_glyphs="${note##*nav_glyphs=}"
-        if [[ "$nav_glyphs" =~ ^[0-9]+$ ]] && (( nav_glyphs >= 40 )); then
-          echo "U2 NAV-CONTRAST $theme launch $launch/3: PASS (nav_glyphs=$nav_glyphs, non-blocking, #997)"
-        else
-          echo "::warning::U2 NAV-CONTRAST $theme launch $launch/3: FAIL (nav_glyphs=${nav_glyphs:-?} < 40 near-white pixels in the nav band; non-blocking, #997)"
-        fi
         adb push "$selected" "$remote/IMG_20010101_000000_lapis656-splash-$theme.png" >/dev/null
-        adb push "$selected" "$remote/IMG_20010101_000000_lapis997-nav-$theme-$launch.png" >/dev/null
       else
         echo "FAIL: U2 splash $theme launch $launch/3 (no qualifying frame; am-start status=$launch_failed)"
         echo "U2 splash $theme launch $launch frames (capture order):$frame_notes"
@@ -1254,6 +1321,11 @@ if [[ "$connected_status" != "0" ]]; then
       echo "::warning::ATLAS_RETRY first failure $retry_method; one retry follows"
     done
     retry_capture="$RUNNER_TEMP/atlas-connected-retry-shard-${SHARD_INDEX}.txt"
+    # The replay needs the display the suite had. On the emulator's own 1080x2400 every
+    # test that photographs without S24DisplayRule failed again, on the size of the picture.
+    # Set before the installs, so the navigation bar is back before the test starts.
+    s24_display_968 set
+    wm_cutout_1635
     retry_install=0
     # connectedDebugAndroidTest uninstalled both APKs, so this is a fresh
     # install: -g grants the runtime permissions the first run had (AGP
@@ -1262,29 +1334,25 @@ if [[ "$connected_status" != "0" ]]; then
     if [[ "$retry_install" == "0" ]]; then
       adb install -r -g "$TEST" || retry_install=$?
     fi
-    replay_pass=0
+    : > "$retry_capture"
     if [[ "$retry_install" == "0" ]]; then
       retry_csv="$(IFS=,; echo "${retry_methods[*]}")"
       retry_exit=0
-      adb shell am instrument -w -r -e class "$retry_csv" "$RUNNER" \
+      # The suite's listener, so the watch for standing tests (#2223) runs here too.
+      timeout 900 adb shell am instrument -w -r -e listener "$LISTENER" -e class "$retry_csv" "$RUNNER" \
         > "$retry_capture" 2>&1 || retry_exit=$?
       cat "$retry_capture"
-      # Normalize adb CRLF and require the complete selected test count.
-      if [[ "$retry_exit" == "0" ]] &&
-        grep -Eq "^OK \\(${#retry_methods[@]} tests?\\)$" <(tr -d '\r' < "$retry_capture") &&
-        ! grep -Eq "^FAILURES!!!|^INSTRUMENTATION_FAILED:|^Error in " "$retry_capture"; then
-        replay_pass=1
-      fi
+      echo "ATLAS_RETRY replay exit $retry_exit" | tee -a "$retry_summary"
     else
       echo "ATLAS_RETRY reinstall failed (exit $retry_install)" | tee -a "$retry_summary"
     fi
-    for retry_method in "${retry_methods[@]}"; do
-      if [[ "$replay_pass" == "1" ]]; then
-        printf 'ATLAS_RETRY first-failure method=%s replay=pass\n' "$retry_method" | tee -a "$retry_summary"
-      else
-        printf 'ATLAS_RETRY first-failure method=%s replay=fail\n' "$retry_method" | tee -a "$retry_summary"
-      fi
-    done
+    s24_display_968 reset
+    # One verdict per method: a test that passed its second try is not red because another
+    # test in the same command failed again.
+    while read -r retry_method retry_verdict retry_why; do
+      printf 'ATLAS_RETRY first-failure method=%s replay=%s%s\n' "$retry_method" "$retry_verdict" \
+        "${retry_why:+ ($retry_why)}" | tee -a "$retry_summary"
+    done < <(python3 scripts/ci_android_replay_verdicts.py "$retry_capture" "${retry_methods[@]}")
   fi
 fi
 # Defer the connected-test failure until the PRIV-3 lifecycle evidence has run.
@@ -1328,7 +1396,7 @@ perf_a1_reporter_stall() {
   # A failed or empty events read proves nothing about crashes: no exception.
   [[ "$events_read" == "ok" ]] || { echo "reason=crash_anr_read_failed status=$events_read"; return 1; }
   [[ -z "$fatal_events" ]] || { echo "reason=crash_or_anr_recorded"; return 1; }
-  grep -Fxq "event=cached_draw pid=$pid" <<<"$capture" || { echo "reason=no_cached_draw"; return 1; }
+  grep -Eq "^event=cached_draw pid=$pid( |$)" <<<"$capture" || { echo "reason=no_cached_draw"; return 1; }
   ! grep -Fxq "event=vsync_match pid=$pid" <<<"$capture" || { echo "reason=frame_was_matched"; return 1; }
   local diags n first_metric="" first_choreo="" last_choreo="" line
   diags="$(grep "^event=frame_diag pid=$pid mode=cold " <<<"$capture" || true)"
@@ -1347,12 +1415,124 @@ perf_a1_reporter_stall() {
   (( last_choreo > first_choreo )) || { echo "reason=ui_thread_not_drawing"; return 1; }
   echo "reason=frame_reporter_stalled metric_cb=$first_metric choreo_cb=$first_choreo..$last_choreo"
 }
-# PERF-A1A #546: run in the dedicated upgrade/proof lane (legacy shard 0).
+# #1439: whether the first Pictures page of a cold start was drawn from the cache alone
+# ("cache"), or only once the scan had confirmed the cache unchanged ("scan_ticket_<n>").
+# The app logs one cached_draw per start; the first is the cold one.
+perf_a1_first_draw() {
+  local capture="$1" pid="$2" line
+  line="$(grep -E "^event=cached_draw pid=$pid( |$)" <<<"$capture" | head -1 || true)"
+  if [[ "$line" =~ \ confirmed_by_ticket=none$ ]]; then echo cache
+  elif [[ "$line" =~ \ confirmed_by_ticket=([0-9]+)$ ]]; then echo "scan_ticket_${BASH_REMATCH[1]}"
+  else echo "unknown(${line:-no cached_draw line})"; fi
+}
+# "OK (1 test)" is also what a test prints that never ran (assumeTrue: status -4, @Ignore: -3).
+# Only status 0, which the raw output has once per finished test, says that it ran.
+perf_a1_test_ran() {
+  local capture="$1"
+  grep -Fq 'OK (1 test)' "$capture" &&
+    [[ "$(tr -d '\r' <"$capture" | grep -Fxc 'INSTRUMENTATION_STATUS_CODE: 0' || true)" == "1" ]]
+}
+# Append the raw poll even if the separate threadtime dump failed. Only the six-image
+# arm is analysed. Unknown attribution never changes the A1 sample or retry decision.
+perf_a1_phases() {
+  python3 - "$@" 3<&0 <<'PY' | tee -a "$1"
+import os, sys
+_, record, pid, outcome, ms = sys.argv
+raw = os.fdopen(3).read()
+with open(record, 'a') as output:
+    output.write(raw + '\n')
+prefix = f"startup pid={pid} outcome={outcome}"
+if outcome != 'metrics':
+    print(prefix, "unknown reason=" + outcome)
+    sys.exit()
+
+# Process origin is millisecond-resolution. Pre-entry includes framework, VM and
+# app work. Registration can include composition and IO can overlap both.
+t = {'origin': 0}
+vsync = {}
+origin = None
+try:
+    for line in raw.splitlines():
+        if not line.startswith('event=startup '):
+            continue
+        fields = dict(pair.split('=') for pair in line.split())
+        name = fields['phase']
+        if fields['pid'] != pid or name in t:
+            raise ValueError(f"unexpected pid or duplicate phase: {line}")
+        start = int(fields['origin_ms'])
+        if origin is not None and start != origin:
+            raise ValueError(f"origin changed from {origin}: {line}")
+        origin = start
+        t[name] = int(fields['elapsed_ns'])
+        vsync[name] = int(fields['vsync_ns'])
+
+    def span(a, b):
+        if t[a] > t[b]:
+            raise ValueError(f"{a}={t[a]} after {b}={t[b]}")
+        return t[b] - t[a]
+
+    for chain in (
+        'origin app thumbnails grant granted installed exit activity content registered draw',
+        'content compose vm enqueue commit check checked published draw complete',
+        'enqueue io read check',
+        'published refresh',
+    ):
+        keys = chain.split()
+        for a, b in zip(keys, keys[1:]):
+            span(a, b)
+    if vsync['draw'] <= 0 or vsync['draw'] != vsync['complete']:
+        raise ValueError(f"vsync draw={vsync['draw']} complete={vsync['complete']}")
+    if abs(t['complete'] - round(float(ms) * 1_000_000)) > 500:
+        raise ValueError(f"complete={t['complete']} inconsistent with elapsed_ms={ms}")
+    print(prefix, "matched", f"pre_entry_ns={t['app']}", f"application_ns={span('app','exit')}",
+          f"thumbnail_setup_ns={span('thumbnails','installed')}", f"grant_ns={span('grant','granted')}",
+          f"to_activity_ns={span('exit','activity')}", f"activity_to_content_ns={span('activity','content')}",
+          f"registration_ns={span('content','registered')}", f"content_to_compose_ns={span('content','compose')}",
+          f"compose_ns={span('compose','commit')}", f"vm_to_enqueue_ns={span('vm','enqueue')}",
+          f"queue_ns={span('enqueue','io')}", f"io_ns={span('io','read')}",
+          f"resume_ns={span('read','check')}", f"live_grant_ns={span('check','checked')}",
+          f"publish_ns={span('checked','published')}", f"commit_to_publish_ns={span('commit','published')}",
+          f"publish_to_draw_ns={span('published','draw')}", f"renderer_ns={span('draw','complete')}",
+          f"refresh_elapsed_ns={t['refresh']}")
+except (KeyError, ValueError) as error:
+    print(prefix, "unknown reason=", repr(error))
+PY
+}
+
+# Only successive critical-path boundaries participate in ranking. Nested setup,
+# registration, concurrent IO and refresh remain separate per-process evidence.
+perf_a1_phase_summary() {
+  python3 - "$@" <<'PY'
+from pathlib import Path
+import sys
+samples = {}
+for path in sys.argv[1:]:
+    for line in Path(path).read_text().splitlines():
+        if line.startswith("startup pid=") and " outcome=metrics matched " in line:
+            fields = dict(pair.split('=') for pair in line.split() if '=' in pair)
+            samples[fields['pid']] = fields
+if len(samples) != 5:
+    print(f"startup ranking unknown: {len(samples)}/5 distinct matched processes", *sys.argv[1:])
+    sys.exit()
+
+intervals = ('pre_entry application to_activity activity_to_content content_to_compose '
+             'compose commit_to_publish publish_to_draw renderer').split()
+print("startup n=5 synthetic emulator, pre_entry includes framework, VM and app, origin resolution 1 ms")
+durations = {name: sorted(int(s[name + '_ns']) for s in samples.values()) for name in intervals}
+for name, values in sorted(durations.items(), key=lambda item: item[1][2], reverse=True):
+    print(f"startup interval={name} median_ns={values[2]} min_ns={values[0]} max_ns={values[-1]}")
+PY
+}
+
+# PERF-A1A #546: six-row arm after the connected suite; scale arm on a dedicated hosted invocation.
 # The shell owns process-cold boundaries (the test runner cannot kill itself).
 # Every destructive action is scoped to one GitHub-hosted emulator.
 run_perf_a1_cached_frame() (
   set -euo pipefail
-  local pkg=nl.atlas.gallery
+  local pkg=nl.atlas.gallery fixture_count="${1:-6}"
+  [[ "$fixture_count" == "6" || "$fixture_count" == "150000" ]] || {
+    echo "::error::Unsupported PERF-A1A fixture count: $fixture_count"; exit 1;
+  }
   [[ "${GITHUB_ACTIONS:-}" == "true" ]] || {
     echo "::error::PERF-A1A requires a hosted emulator"; exit 1;
   }
@@ -1374,16 +1554,41 @@ run_perf_a1_cached_frame() (
     echo "::error::Cannot identify hosted emulator model/API"; exit 1;
   }
 
-  local seeded=0
+  record_launch_failure() {
+    if [[ "$fixture_count" == "6" ]]; then
+      local file="ui-evidence/pictures-startup-phase-$(( ${#pids[@]} + 1 ))-launch.txt"
+      echo "head=$head outcome=$1 pidof=$pid" > "$file"
+      timeout 30 adb logcat -d -v threadtime -s ATLAS_PERF_A1:I >> "$file" 2>&1 || echo "logcat exit=$?" >> "$file"
+    fi
+  }
+  record_cold_attempt() {
+    if [[ "$fixture_count" == "6" ]]; then
+      echo "attempt=${#pids[@]} head=$head emulator=$model api=$api fixture_rows=$fixture_count" >> "$phase_record"
+      perf_a1_phases "$phase_record" "$pid" "$1" "${2:-0}" <<<"$capture"
+    fi
+  }
+  local seeded=0 phase_seq=0
+  mkdir -p ui-evidence
   a1_phase() {
-    local phase="$1" method="$2"
-    local capture="/tmp/atlas-perf-a1-${phase}.txt"
+    local phase="$1" method="$2" test_class="${4:-PerfA1CachedFirstFrameBenchmarkTest}"
+    local capture="/tmp/atlas-perf-a1-${fixture_count}-${phase}.txt" instrument_status=0 phase_record
+    phase_seq=$((phase_seq + 1))
+    phase_record="ui-evidence/perf-a1-${fixture_count}-${phase_seq}-${phase}.txt"
+    echo "ATLAS_PERF_A1 phase=$phase fixture_rows=$fixture_count event=begin"
     adb shell am instrument -w -r -e atlasPerfA1Phase "$phase" \
-      -e class "nl.atlas.gallery.PerfA1CachedFirstFrameBenchmarkTest#$method" \
-      "$RUNNER" > "$capture" 2>&1 || true
-    if ! grep -Fq 'OK (1 test)' "$capture"; then
+      -e atlasPicturesStartupCase "${3:-none}" \
+      -e atlasPerfA1FixtureCount "$fixture_count" \
+      -e class "nl.atlas.gallery.$test_class#$method" \
+      "$RUNNER" > "$capture" 2>&1 || instrument_status=$?
+    cp "$capture" "$phase_record"
+    if [[ "$fixture_count" == "150000" ]]; then
+      timeout 30 adb logcat -d -v threadtime -s ATLAS_PERF_A1_FIXTURE:I > "${phase_record%.txt}-fixture-logcat.txt" 2>&1 || echo "logcat exit=$?" >> "${phase_record%.txt}-fixture-logcat.txt"
+      cat "${phase_record%.txt}-fixture-logcat.txt"
+    fi
+    echo "ATLAS_PERF_A1 phase=$phase fixture_rows=$fixture_count event=end exit=$instrument_status record=$phase_record"
+    if [[ "$instrument_status" != "0" ]] || ! perf_a1_test_ran "$capture"; then
       cat "$capture"
-      echo "::error::PERF-A1A $phase instrumentation did not pass"
+      echo "::error::PERF-A1A $phase instrumentation did not pass, or its test was skipped"
       timeout 30 adb logcat -d -b crash -t 200 || true
       return 1
     fi
@@ -1408,16 +1613,22 @@ run_perf_a1_cached_frame() (
   adb shell pm grant "$pkg" android.permission.READ_MEDIA_IMAGES
   adb shell pm grant "$pkg" android.permission.READ_MEDIA_VIDEO
   seeded=1
+  echo "ATLAS_PERF_A1 fixture_rows=$fixture_count zoom_stop=MEDIUM head=$head"
   a1_phase seed seedCachedPicturesOutsideTimedWindow
 
-  local -a times=() warm_times=() pids=()
+  local -a times=() warm_times=() pids=() phase_samples=()
   local i attempt pid capture line ms logged_pid ready refreshed
   # A cold launch whose first Photos draw was already the *fresh* publication
   # (the cache was never drawn) measures nothing: it is an invalid attempt, not
   # a slow sample. Allow at most two such attempts per run, each a new process,
   # each printed; they never reach the latency aggregate. A cached draw whose
   # completed frame cannot be matched stays a hard failure.
-  local invalid_attempts=0 max_invalid_attempts=2
+  # #1439: the 150,000-row scan takes seconds, so there a first draw that came only once the scan
+  # had confirmed the cache means that the page waited for the scan: the same invalid attempt.
+  # The six-row scan is over in half a second, before any page can be drawn (all three starts of
+  # run 48248695158), so that arm cannot tell the two apart: it prints and counts them (after_scan).
+  # There PicturesTopJvmTest holds the scan and proves that the cached page does not wait for it.
+  local invalid_attempts=0 max_invalid_attempts=2 cold_first after_scan=0
   # #1051: the emulator sometimes reports no FrameMetrics at or after the one
   # frame that drew the cached grid (19 of 23 red PERF-A1A steps, 22-29 Nov:
   # eligible_draws=1, metric_cb frozen, nearest metric 12-16 frames earlier).
@@ -1430,6 +1641,7 @@ run_perf_a1_cached_frame() (
   # because then the witness itself is suspect. Five exact-match samples stay
   # required.
   local unreported_frames=0 max_unreported_frames=2 reseed=0
+  local cold_by_commit=0 warm_by_commit=0
   while (( ${#times[@]} < 5 )); do
     i=$(( ${#times[@]} + 1 ))
     if (( i > 1 )) || [[ "$reseed" == "1" ]]; then
@@ -1441,10 +1653,17 @@ run_perf_a1_cached_frame() (
     adb shell am force-stop "$pkg"
     adb logcat -c || true
     adb shell am start -W -n "$pkg/.MainActivity" >/dev/null
-    pid="$(adb shell pidof "$pkg" | tr -d '\r')"
-    [[ "$pid" =~ ^[0-9]+$ ]] || { echo "::error::Missing cold app PID"; exit 1; }
+    pid="$(adb shell pidof "$pkg" | tr -d '\r')" || {
+      record_launch_failure "pidof_exit=$?"
+      echo "::error::Missing cold app PID"; exit 1
+    }
+    [[ "$pid" =~ ^[0-9]+$ ]] || {
+      record_launch_failure missing_pid
+      echo "::error::Missing cold app PID"; exit 1
+    }
     for prior in "${pids[@]}"; do
       [[ "$pid" != "$prior" ]] || {
+        record_launch_failure reused_pid
         echo "::error::Reused PID across independent cold samples"; exit 1;
       }
     done
@@ -1460,7 +1679,13 @@ run_perf_a1_cached_frame() (
       if [[ -n "$line" && "$refreshed" == "1" ]]; then break; fi
       sleep 0.5
     done
+    # Retain timed phase ordering for every attempt, including ones that fail
+    # or are retried. Raw timestamped records are separate from the metric.
+    local phase_record="ui-evidence/pictures-startup-phase-${#pids[@]}-pid${pid}.txt" phase_status=0
+    timeout 30 adb logcat -d -v threadtime -s ATLAS_PICTURES_PLAN:I ATLAS_PERF_A1:I ATLAS_SCAN:I > "$phase_record" 2>&1 || phase_status=$?
+    echo "logcat exit=$phase_status" >> "$phase_record"
     [[ "$refreshed" == "1" ]] || {
+      record_cold_attempt failed_missing_refresh
       echo "::error::PERF-A1A fresh background publication did not follow cold render"; exit 1;
     }
     if [[ "$line" =~ ^mode=cold[[:space:]]pid=([0-9]+)[[:space:]]elapsed_ms=([0-9]+[.][0-9]+)[[:space:]]cached=1[[:space:]]draw=grid[[:space:]]frame=completed$ ]]; then
@@ -1471,19 +1696,13 @@ run_perf_a1_cached_frame() (
       # never a fast latency. These debug-only app events distinguish an
       # absent cached draw from an unmatched completed frame.
       local draw_seen=0 match_seen=0
-      if printf '%s\n' "$capture" | grep -Fxq "event=cached_draw pid=$pid"; then
+      if printf '%s\n' "$capture" | grep -Eq "^event=cached_draw pid=$pid( |$)"; then
         draw_seen=1
       fi
       if printf '%s\n' "$capture" | grep -Fxq "event=vsync_match pid=$pid"; then
         match_seen=1
       fi
       echo "ATLAS_PERF_A1 sample mode=cold index=$i pid=$pid outcome=no_completed_cached_frame cached_draw=$draw_seen vsync_match=$match_seen refreshed=$refreshed emulator=$model api=$api head=$head"
-      if [[ "$draw_seen" == "0" && "$refreshed" == "1" ]] &&
-         (( invalid_attempts < max_invalid_attempts )); then
-        invalid_attempts=$(( invalid_attempts + 1 ))
-        echo "ATLAS_PERF_A1 invalid_attempt index=$i pid=$pid reason=fresh_publication_before_cached_draw count=$invalid_attempts max=$max_invalid_attempts retry=new_process"
-        continue
-      fi
       # Full record of this attempt before the next logcat clear: every
       # witness line, the live PID, and Android's crash/ANR events for it.
       local attempt_file="ui-evidence/diag-1051-perf-a1-attempt-${#pids[@]}-pid${pid}.txt"
@@ -1504,23 +1723,80 @@ run_perf_a1_cached_frame() (
       # EXCERPT: the four diagnostic snapshots; full record in $attempt_file.
       echo "ATLAS_PERF_A1 attempt_record file=$attempt_file (full capture; the lines below are an excerpt)"
       printf '%s\n' "$capture" | grep "^event=frame_diag pid=$pid " | tail -4 || true
+      if [[ "$draw_seen" == "0" && "$refreshed" == "1" ]] &&
+         (( invalid_attempts < max_invalid_attempts )); then
+        record_cold_attempt retry_fresh_before_draw
+        invalid_attempts=$(( invalid_attempts + 1 ))
+        echo "ATLAS_PERF_A1 invalid_attempt index=$i pid=$pid reason=fresh_publication_before_cached_draw count=$invalid_attempts max=$max_invalid_attempts retry=new_process"
+        continue
+      fi
       if stall_reason="$(perf_a1_reporter_stall "$capture" "$pid" "$live_pid" "$fatal_events" "$PERF_A1_EVENTS_READ")" &&
          (( unreported_frames < max_unreported_frames )); then
+        record_cold_attempt retry_reporter_stall
         unreported_frames=$(( unreported_frames + 1 ))
         reseed=1
         echo "ATLAS_PERF_A1 unmeasured_attempt index=$i pid=$pid $stall_reason count=$unreported_frames max=$max_unreported_frames retry=new_process"
         continue
       fi
+      record_cold_attempt failed_no_completion
       echo "ATLAS_PERF_A1 not_retried index=$i pid=$pid $stall_reason unmeasured_so_far=$unreported_frames max=$max_unreported_frames"
       echo "::error::PERF-A1A has no attributable completed cached grid frame"; exit 1;
     fi
     [[ "$logged_pid" == "$pid" && "$(adb shell pidof "$pkg" | tr -d '\r')" == "$pid" ]] || {
+      record_cold_attempt failed_pid
       echo "::error::PERF-A1A cached draw belonged to a different process"; exit 1;
     }
+    cold_first="$(perf_a1_first_draw "$capture" "$pid")"
+    if [[ "$cold_first" != "cache" ]]; then
+      if [[ "$fixture_count" == "150000" ]]; then
+        printf '%s\n' "$capture"
+        (( invalid_attempts < max_invalid_attempts )) || {
+          echo "::error::PERF-A1A the first Pictures page waited for the scan: pid=$pid ms=$ms first_draw=$cold_first"; exit 1;
+        }
+        invalid_attempts=$(( invalid_attempts + 1 ))
+        # The app saved a cache with a checkpoint, which makes the next scan short: seed again.
+        reseed=1
+        echo "ATLAS_PERF_A1 invalid_attempt index=$i pid=$pid ms=$ms reason=first_draw_waited_for_scan first_draw=$cold_first count=$invalid_attempts max=$max_invalid_attempts retry=new_process"
+        continue
+      fi
+      after_scan=$(( after_scan + 1 ))
+    fi
+    if [[ "$fixture_count" == "150000" ]]; then
+      local scale_capture scale_first_draw
+      scale_capture="$(timeout 30 adb logcat -d -v raw -s ATLAS_PICTURES_STARTUP:I)"
+      printf '%s\n' "$scale_capture" > "ui-evidence/pictures-startup-150k-medium-${i}.txt"
+      scale_first_draw="$(printf '%s\n' "$scale_capture" | grep "^pid=$pid " | head -1 || true)"
+      if [[ "$scale_first_draw" != "pid=$pid surface=day stop=MEDIUM" ]]; then
+        cat "ui-evidence/pictures-startup-150k-medium-${i}.txt"
+        echo "::error::150k first decoded photo surface: $scale_first_draw"; exit 1
+      fi
+      adb exec-out screencap -p > "ui-evidence/pictures-startup-150k-medium-${i}-post-witness.png"
+      # Keep actual decoded draws, not plan-ready events. Match the epoch and
+      # anchor to distinguish a real prefix handoff from a fresh publication.
+      local plan_record="ui-evidence/pictures-startup-150k-plan-${i}.txt" plan_status=0
+      timeout 30 adb logcat -d -v raw -s ATLAS_PICTURES_PLAN:I > "$plan_record" 2>&1 || plan_status=$?
+      cat "$plan_record"
+      awk -v pid="$pid" -v status="$plan_status" '
+        $1 == "pid=" pid && $5 == "total=150000" {
+          key=$3 SUBSEP $6 SUBSEP $7
+          if ($2 == "stage=prefix" && $4 != "media=150000" && $6 != "anchor=-1") prefix[key]=1
+          if ($2 == "stage=full" && $4 == "media=150000" && prefix[key]) matched=1
+        }
+        END { printf "ATLAS_PICTURES_PLAN pid=%s prefix_full_same_epoch_anchor=%s logcat_exit=%s\\n", pid, (matched ? "yes" : "not_observed"), status }
+      ' "$plan_record"
+    fi
     times+=("$ms")
-    echo "ATLAS_PERF_A1 sample mode=cold index=$i pid=$pid ms=$ms n=1 frame=completed cached=1 emulator=$model api=$api head=$head"
+    # #1742: which signal proved this frame. "commit" is an upper bound (it holds the trip
+    # to the main thread); the app falls back to it only when FrameMetrics stayed silent.
+    local proved_by=metrics
+    if grep -q "^event=metrics_lost pid=$pid mode=cold " <<<"$capture"; then
+      proved_by=commit; cold_by_commit=$(( cold_by_commit + 1 ))
+    fi
+    record_cold_attempt "$proved_by" "$ms"
+    phase_samples+=("$phase_record")
+    echo "ATLAS_PERF_A1 sample mode=cold index=$i pid=$pid ms=$ms n=1 frame=completed cached=1 first_draw=$cold_first completed_by=$proved_by emulator=$model api=$api head=$head fixture_rows=$fixture_count zoom_stop=MEDIUM"
 
-    # A real stopped Activity must return in the same process.
+    # #1045: a real stopped Activity must return in the same process.
     adb shell input keyevent KEYCODE_HOME
     local stopped=0 warm="" warm_ms
     for attempt in $(seq 1 60); do
@@ -1555,26 +1831,289 @@ run_perf_a1_cached_frame() (
       echo "::error::Warm frame process disappeared"; exit 1;
     }
     warm_times+=("$warm_ms")
+    echo "ATLAS_PERF_A1 sample mode=warm index=$i pid=$pid ms=$warm_ms n=1 frame=completed emulator=$model api=$api head=$head fixture_rows=$fixture_count"
+    if grep -q "^event=metrics_lost pid=$pid mode=warm " <<<"$capture"; then
+      warm_by_commit=$(( warm_by_commit + 1 ))
+    fi
     a1_phase verify verifyFreshPicturesAndCacheAfterColdFrame
   done
   [[ "${#times[@]}" == "5" && "${#warm_times[@]}" == "5" && "${#pids[@]}" == "$(( 5 + invalid_attempts + unreported_frames ))" ]] || {
     echo "::error::PERF-A1A fewer than five independent process-cold samples"; exit 1;
   }
   printf '%s\n' "${times[@]}" | sort -n | awk \
-    -v model="$model" -v api="$api" -v head="$head" -v inv="$invalid_attempts" -v unrep="$unreported_frames" '{
+    -v model="$model" -v api="$api" -v head="$head" -v inv="$invalid_attempts" -v unrep="$unreported_frames" -v commit="$cold_by_commit" -v after="$after_scan" -v rows="$fixture_count" '{
       v[NR]=$1
     } END {
       p50=v[int((NR*50+99)/100)]
       p90=v[int((NR*90+99)/100)]
       p95=v[int((NR*95+99)/100)]
-      printf "ATLAS_PERF_A1 aggregate mode=cold n=%d p50_ms=%.3f p90_ms=%.3f p95_ms=%.3f frame=completed emulator=%s api=%s head=%s invalid_attempts=%d unmeasured_attempts=%d\n", NR, p50, p90, p95, model, api, head, inv, unrep
+      printf "ATLAS_PERF_A1 aggregate mode=cold n=%d p50_ms=%.3f p90_ms=%.3f p95_ms=%.3f frame=completed emulator=%s api=%s head=%s invalid_attempts=%d unmeasured_attempts=%d completed_by_commit=%d after_scan=%d fixture_rows=%d zoom_stop=MEDIUM\n", NR, p50, p90, p95, model, api, head, inv, unrep, commit, after, rows
     }'
   printf '%s\n' "${warm_times[@]}" | sort -n | awk \
-    -v model="$model" -v api="$api" -v head="$head" '{
+    -v model="$model" -v api="$api" -v head="$head" -v commit="$warm_by_commit" -v rows="$fixture_count" '{
       v[NR]=$1
     } END {
-      printf "ATLAS_PERF_A1 aggregate mode=warm n=%d p50_ms=%.3f p90_ms=%.3f p95_ms=%.3f frame=completed emulator=%s api=%s head=%s\n", NR, v[int((NR*50+99)/100)], v[int((NR*90+99)/100)], v[int((NR*95+99)/100)], model, api, head
+      printf "ATLAS_PERF_A1 aggregate mode=warm n=%d p50_ms=%.3f p90_ms=%.3f p95_ms=%.3f frame=completed emulator=%s api=%s head=%s completed_by_commit=%d fixture_rows=%d\n", NR, v[int((NR*50+99)/100)], v[int((NR*90+99)/100)], v[int((NR*95+99)/100)], model, api, head, commit, rows
     }'
+
+  if [[ "$fixture_count" == "6" ]]; then
+    perf_a1_phase_summary "${phase_samples[@]}"
+  fi
+
+  # The six-row arm owns the migration/choice matrix, not 28 extra scale launches.
+  # The scale journey is separate from all timed samples and their aggregate.
+  if [[ "$fixture_count" == "150000" ]]; then
+    a1_phase scale-index exerciseFullIndexAfterColdSamples none PicturesScaleIndexJourneyTest
+    exit 0
+  fi
+
+  # Separate from timed samples: seed each persisted state, then cold-launch
+  # twice. The second launch proves migration is not repeated. The first
+  # decoded-photo witness reports the actual mounted surface and runtime stop.
+  local case expected surface restart matrix_capture first_draw
+  # FrameMetrics timestamps describe app completion, not SurfaceFlinger
+  # presentation or the frame returned by adb screencap. Preserve both records
+  # without implying that sampled pixels are aligned to the app's exact vsync.
+  a1_matrix_frame_record() {
+    local stem="$1" observed_pid="$2" frame_log status=0
+    frame_log="$stem-frame-metrics.txt"
+    timeout 30 adb logcat -d -v monotonic -s ATLAS_PICTURES_FRAME:I > "$frame_log" 2>&1 || status=$?
+    printf 'pid=%s logcat_exit=%s pixel_alignment=unproven capture=screencap_without_presented_frame_id\n' "$observed_pid" "$status" >> "$frame_log"
+    cat "$frame_log"
+  }
+
+  for case in legacy-missing legacy-3 legacy-4 legacy-7 legacy-12 legacy-28 legacy-invalid \
+      ORIGINAL LARGE MEDIUM SMALL MONTH YEAR invalid-versioned; do
+    case "$case" in
+      legacy-3) expected=LARGE ;;
+      ORIGINAL|LARGE|MEDIUM|SMALL|MONTH|YEAR) expected="$case" ;;
+      *) expected=MEDIUM ;;
+    esac
+    case "$expected" in
+      ORIGINAL|LARGE|MEDIUM) surface=day ;;
+      *) surface=square ;;
+    esac
+    a1_phase matrix-seed seedPicturesStartupCase "$case"
+    for restart in 1 2; do
+      adb shell am force-stop "$pkg"
+      adb logcat -c
+      adb shell am start -W -n "$pkg/.MainActivity" >/dev/null
+      pid="$(adb shell pidof "$pkg" | tr -d '\r')"
+      [[ "$pid" =~ ^[0-9]+$ ]]
+      first_draw=""
+      for attempt in $(seq 1 60); do
+        matrix_capture="$(timeout 30 adb logcat -d -v raw -s ATLAS_PICTURES_STARTUP:I)"
+        first_draw="$(printf '%s\n' "$matrix_capture" | grep "^pid=$pid " | head -1 || true)"
+        [[ -z "$first_draw" ]] || break
+        sleep 1
+      done
+      printf '%s\n' "$matrix_capture" > "ui-evidence/pictures-startup-${case}-${restart}.txt"
+      if [[ "$first_draw" != "pid=$pid surface=$surface stop=$expected" ]]; then
+        cat "ui-evidence/pictures-startup-${case}-${restart}.txt"
+        echo "::error::Pictures startup case=$case restart=$restart expected surface=$surface stop=$expected actual=$first_draw"
+        exit 1
+      fi
+      echo "ATLAS_PICTURES_STARTUP case=$case restart=$restart head=$head $first_draw"
+      # Post-witness state capture; not synchronized first-frame pixels.
+      adb exec-out screencap -p > "ui-evidence/pictures-startup-${case}-${restart}.png"
+      a1_matrix_frame_record "ui-evidence/pictures-startup-${case}-${restart}" "$pid"
+      adb shell am force-stop "$pkg"
+      a1_phase matrix-verify verifyPicturesStartupCase "$case"
+    done
+  done
+
+  # Same process-boundary verifier for accessibility and touch.
+  a1_verify_choice() {
+    local choice_phase="$1" initial="$2" expected="$3" surface choice_pid
+    case "$expected" in
+      ORIGINAL|LARGE|MEDIUM) surface=day ;;
+      *) surface=square ;;
+    esac
+    a1_phase matrix-seed seedPicturesStartupCase "$initial"
+    if [[ "$choice_phase" == "ui-choice" ]]; then
+      a1_phase ui-choice chooseStopThroughGallery "$expected" PicturesStartupChoiceJourneyTest
+    else
+      a1_phase "$choice_phase" chooseStopThroughGallery "$expected" PicturesStartupChoiceJourneyTest
+    fi
+    local choice_file="pictures-startup-choice-${expected}"
+    if [[ "$choice_phase" == "touch-choice" ]]; then
+      choice_file="pictures-startup-touch-${expected}"
+    fi
+    adb shell am force-stop "$pkg"
+    adb logcat -c
+    adb shell am start -W -n "$pkg/.MainActivity" >/dev/null
+    choice_pid="$(adb shell pidof "$pkg" | tr -d '\r')"
+    [[ "$choice_pid" =~ ^[0-9]+$ ]]
+    first_draw=""
+    for attempt in $(seq 1 60); do
+      matrix_capture="$(timeout 30 adb logcat -d -v raw -s ATLAS_PICTURES_STARTUP:I)"
+      first_draw="$(printf '%s\n' "$matrix_capture" | grep "^pid=$choice_pid " | head -1 || true)"
+      [[ -z "$first_draw" ]] || break
+      sleep 1
+    done
+    printf '%s\n' "$matrix_capture" > "ui-evidence/${choice_file}.txt"
+    if [[ "$first_draw" != "pid=$choice_pid surface=$surface stop=$expected" ]]; then
+      cat "ui-evidence/${choice_file}.txt"
+      echo "::error::Pictures UI choice=$expected expected surface=$surface actual=$first_draw"
+      exit 1
+    fi
+    # This screenshot follows the first decoded draw; it is not a synchronized
+    # first-frame pixel capture or a latency measurement.
+    if [[ "$choice_phase" == "ui-choice" ]]; then
+      adb exec-out screencap -p > "ui-evidence/pictures-startup-choice-${expected}.png"
+    else
+      adb exec-out screencap -p > "ui-evidence/${choice_file}.png"
+    fi
+    a1_matrix_frame_record "ui-evidence/${choice_file}" "$choice_pid"
+    adb shell am force-stop "$pkg"
+    a1_phase matrix-verify verifyPicturesStartupCase "$expected"
+    echo "ATLAS_PICTURES_STARTUP choice=$expected input=$choice_phase head=$head $first_draw"
+  }
+
+  # Each target is reached from a different saved stop.
+  local initial
+  for expected in ORIGINAL LARGE MEDIUM SMALL MONTH YEAR; do
+    case "$expected" in
+      ORIGINAL) initial=LARGE ;;
+      LARGE|SMALL) initial=MEDIUM ;;
+      MEDIUM|MONTH) initial=SMALL ;;
+      YEAR) initial=MONTH ;;
+    esac
+    a1_verify_choice ui-choice "$initial" "$expected"
+  done
+  a1_verify_choice touch-choice MEDIUM LARGE
+  a1_verify_choice touch-choice MEDIUM SMALL
+
+  # Explicit S24+ display and both system themes/font scales, outside all timed
+  # samples. Retain the actual launch sequence plus a post-witness screenshot;
+  # adb captures are not synchronized to the exact first presented vsync.
+  a1_capture_startup_variants() (
+    set -euo pipefail
+    local old_size old_density old_font old_night
+    old_size="$(adb shell wm size | tr -d '\r' | sed -n 's/^Override size: //p')"
+    old_density="$(adb shell wm density | tr -d '\r' | sed -n 's/^Override density: //p')"
+    old_font="$(adb shell settings get system font_scale | tr -d '\r')"
+    old_night="$(adb shell cmd uimode night | tr -d '\r' | sed -n 's/^Night mode: //p')"
+    case "$old_night" in yes|no|auto|custom) ;; *) echo "::error::Unknown original night mode: $old_night"; return 1 ;; esac
+    restore_startup_display() {
+      local status="$?"
+      trap - EXIT
+      adb shell am force-stop "$pkg" || status=1
+      if [[ -n "$old_size" ]]; then adb shell wm size "$old_size" || status=1
+      else adb shell wm size reset || status=1; fi
+      if [[ -n "$old_density" ]]; then adb shell wm density "$old_density" || status=1
+      else adb shell wm density reset || status=1; fi
+      if [[ "$old_font" == null ]]; then adb shell settings delete system font_scale || status=1
+      else adb shell settings put system font_scale "$old_font" || status=1; fi
+      adb shell cmd uimode night "$old_night" || status=1
+      exit "$status"
+    }
+    trap restore_startup_display EXIT
+    adb shell wm size 1080x2340
+    adb shell wm density 450
+    if [[ "${1:-variants}" == "failure" ]]; then
+      adb shell cmd uimode night no
+      adb shell settings put system font_scale 1.0
+      adb logcat -c
+      local failure_status=0 state
+      a1_phase quiet-failure loadingFailureAndRetry none PicturesStartupQuietStateJourneyTest || failure_status=$?
+      timeout 30 adb logcat -d -v monotonic -s ATLAS_PICTURES_FAILURE:I ATLAS_SCAN:I ATLAS_PICTURES_FRAME:I ATLAS_PICTURES_STARTUP:I > ui-evidence/pictures-startup-failure-logcat.txt 2>&1 || echo "logcat exit=$?" >> ui-evidence/pictures-startup-failure-logcat.txt
+      cat ui-evidence/pictures-startup-failure-logcat.txt
+      for state in loading error retry; do
+        adb exec-out run-as "$pkg" cat "files/pictures-startup-quiet-$state.png" > "ui-evidence/pictures-startup-quiet-$state.png" || failure_status=1
+        test -s "ui-evidence/pictures-startup-quiet-$state.png" || failure_status=1
+      done
+      return "$failure_status"
+    fi
+    if [[ "${1:-variants}" == "quiet" ]]; then
+      # Actual denied/empty Pictures on the same S24+ viewport, after the
+      # owned fixture is gone. Never delete unrelated provider media to fake empty.
+      adb shell cmd uimode night no
+      adb shell settings put system font_scale 1.0
+      adb shell pm clear "$pkg" >/dev/null
+      adb shell pm revoke "$pkg" android.permission.READ_MEDIA_IMAGES
+      adb shell pm revoke "$pkg" android.permission.READ_MEDIA_VIDEO
+      if (( api >= 34 )); then
+        adb shell pm revoke "$pkg" android.permission.READ_MEDIA_VISUAL_USER_SELECTED
+      fi
+      adb logcat -c
+      a1_phase quiet-denied permissionDenied none PicturesStartupQuietStateJourneyTest
+      local state=denied
+      adb exec-out run-as "$pkg" cat files/pictures-startup-quiet-$state.png > "ui-evidence/pictures-startup-quiet-$state.png"
+      test -s "ui-evidence/pictures-startup-quiet-$state.png"
+      adb shell pm clear "$pkg" >/dev/null
+      adb shell pm grant "$pkg" android.permission.READ_MEDIA_IMAGES
+      adb shell pm grant "$pkg" android.permission.READ_MEDIA_VIDEO
+      adb logcat -c
+      a1_phase quiet-empty emptyPictures none PicturesStartupQuietStateJourneyTest
+      state=empty
+      adb exec-out run-as "$pkg" cat files/pictures-startup-quiet-$state.png > "ui-evidence/pictures-startup-quiet-$state.png"
+      test -s "ui-evidence/pictures-startup-quiet-$state.png"
+      return 0
+    fi
+    local theme font night variant_pid variant_draw variant_log variant_start stem frame
+    for theme in light dark; do
+      night=no; [[ "$theme" == dark ]] && night=yes
+      adb shell cmd uimode night "$night"
+      for font in 1.0 2.0; do
+        # UI-evidence names allow no dots: font 1.0 -> font100, 2.0 -> font200.
+        stem="ui-evidence/pictures-startup-s24-$theme-font${font/./}0"
+        adb shell settings put system font_scale "$font"
+        a1_phase matrix-seed seedPicturesStartupCase legacy-missing
+        { adb shell wm size; adb shell wm density; adb shell cmd uimode night;
+          adb shell settings get system font_scale; } > "$stem-display.txt"
+        cat "$stem-display.txt"
+        adb shell am force-stop "$pkg"
+        adb logcat -c
+        # Start a pre-launch sample and retain device monotonic time bounds.
+        # screencap is not a compositor presentation trace; gaps are possible.
+        adb shell cat /proc/uptime > "$stem-frame-00-before.txt"
+        adb exec-out screencap -p > "$stem-frame-00.png"
+        adb shell cat /proc/uptime > "$stem-frame-00-after.txt"
+        adb shell am start -W -n "$pkg/.MainActivity" > "$stem-launch.txt" 2>&1 &
+        variant_start=$!
+        # Sample the launch concurrently, retaining every sampled PNG in order.
+        # These may miss frames; do not use these files for latency acceptance.
+        local frame_status=0 start_status=0
+        for frame in 01 02 03 04 05 06 07 08; do
+          adb shell cat /proc/uptime > "$stem-frame-$frame-before.txt"
+          adb exec-out screencap -p > "$stem-frame-$frame.png" 2>> "$stem-launch-capture.txt" || frame_status=$?
+          adb shell cat /proc/uptime > "$stem-frame-$frame-after.txt"
+        done
+        wait "$variant_start" || start_status=$?
+        echo "launch_exit=$start_status capture_exit=$frame_status" >> "$stem-launch-capture.txt"
+        cat "$stem-launch.txt" "$stem-launch-capture.txt"
+        [[ "$start_status" == 0 && "$frame_status" == 0 ]]
+        variant_pid="$(adb shell pidof "$pkg" | tr -d '\r')"
+        [[ "$variant_pid" =~ ^[0-9]+$ ]]
+        variant_draw=""
+        for attempt in $(seq 1 60); do
+          variant_log="$(timeout 30 adb logcat -d -v raw -s ATLAS_PICTURES_STARTUP:I)"
+          variant_draw="$(printf '%s\n' "$variant_log" | grep "^pid=$variant_pid " | head -1 || true)"
+          [[ -z "$variant_draw" ]] || break
+          sleep 1
+        done
+        printf '%s\n' "$variant_log" > "$stem-witness.txt"
+        if [[ "$variant_draw" != "pid=$variant_pid surface=day stop=MEDIUM" ]]; then
+          cat "$stem-witness.txt"
+          echo "::error::Pictures S24 startup theme=$theme font=$font actual=$variant_draw"
+          exit 1
+        fi
+        adb exec-out screencap -p > "$stem-post-witness.png"
+        a1_matrix_frame_record "$stem" "$variant_pid"
+        adb shell am force-stop "$pkg"
+        a1_phase matrix-verify verifyPicturesStartupCase legacy-missing
+        echo "ATLAS_PICTURES_STARTUP theme=$theme font=$font head=$head $variant_draw"
+      done
+    done
+  )
+  a1_capture_startup_variants
+  a1_capture_startup_variants failure
+  # Clean only our invented MediaStore rows before the actual empty/denied
+  # captures. Set the outer trap's ownership flag only after cleanup succeeds.
+  a1_phase cleanup cleanupOnlyPerfA1Fixture
+  seeded=0
+  a1_capture_startup_variants quiet
 )
 
 if [[ "$run_upgrade" == "1" && "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" ]]; then

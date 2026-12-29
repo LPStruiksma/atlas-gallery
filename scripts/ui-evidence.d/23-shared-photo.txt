@@ -57,3 +57,5 @@ flow3-story-fade-mid-light
 flow3-story-fade-mid-dark
 flow3-story-restored-light
 flow3-story-restored-dark
+flow3-story-exit-light
+flow3-story-exit-dark

@@ -12,8 +12,16 @@ test('COPY-1 records distinct failed operations and preserves unexpected excepti
   assert.ok(copy.includes('return failedCopy(checkNotNull(failure.failureReason))'));
   assert.ok(copy.includes('Log.w("ATLAS_TRANSFER", reason)'));
   assert.ok(copy.includes('if (!published) withContext(NonCancellable)'));
-  // TIDY-1C (#944): the step runner is shared with Declutter filing, outside AtlasApp.
-  assert.ok(activity.includes('runAlbumTransferSteps(context, plan)'));
+  // LIMIT-1 (#1196): a selection copies through the round store, each photo with its own whole reason.
+  assert.ok(activity.includes('batchOps.transfer(plan, grants)'));
+  const store = read('featureorganization/MediaStoreBatchRounds.kt');
+  const apply = store.slice(store.indexOf('override suspend fun apply('), store.indexOf('private companion object'));
+  assert.ok(apply.includes('MediaStoreAlbumTransfer.copy(context, step, target)'));
+  assert.ok(apply.includes('Log.w(TRANSFER_LOG, "step failed COPY", failure)'));
+  assert.ok(apply.includes('BatchItemResult(BatchItemState.FAILED, failure.toString())'));
+  assert.ok(apply.includes('copied.failureReason'));
+  assert.ok(apply.includes('throw cancel'));
+  // TIDY-1C (#944): Declutter filing keeps its own step runner, outside AtlasApp.
   const runner = read('DeclutterFilingFlow.kt');
   const step = runner.slice(runner.indexOf('suspend fun runAlbumTransferSteps('), runner.indexOf('class DeclutterFilingFlow('));
   assert.ok(step.includes('Log.w(TRANSFER_LOG, "step failed ${plan.mode.name}", failure)'));

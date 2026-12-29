@@ -33,7 +33,8 @@ assert.match(micro, /MicroThumbnailStore\(\s*File\(context\.noBackupFilesDir, "a
 assert.match(micro, /budgetPending = true/);
 assert.match(micro, /store = microStore[\s\S]*?CoroutineScope\(SupervisorJob\(\) \+ Dispatchers\.IO\)\.launch[\s\S]*?StatFs\(context\.filesDir\.absolutePath\)/);
 assert.match(micro, /microStore\.updateBudget\(microThumbnailDiskBudgetBytes\(total\)\)/);
-assert.match(micro, /if \(store\.budgetReady && !store\.full\(\)\)/);
+// Nothing is written before the budget is known; what is browsed may go a bounded bit past it (#2323).
+assert.match(micro, /if \(store\.budgetReady && store\.keepsBrowsed\(\)\)/);
 const warmer = read('app/src/main/java/nl/atlas/gallery/featuremedia/MicroThumbnailWarmer.kt');
 assert.equal((warmer.match(/store\.awaitBudget\(\)/g) || []).length, 2);
 assert.match(micro, /if \(!now && \(wasAllowed \|\| first\)\)/);

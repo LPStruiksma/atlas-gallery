@@ -21,7 +21,7 @@ class Recorder:
         self.out.mkdir(parents=True, exist_ok=True)
         self.records = []
 
-    def command(self, name, argv):
+    def command(self, name, argv, *, stdin_path=None):
         start = clocks()
         stdout = self.out / (name + ".stdout")
         stderr = self.out / (name + ".stderr")
@@ -29,7 +29,8 @@ class Recorder:
         code = None
         with stdout.open("wb") as o, stderr.open("wb") as e:
             try:
-                result = subprocess.run(argv, stdout=o, stderr=e, check=False, timeout=90)
+                data = stdin_path.read_bytes() if stdin_path is not None else None
+                result = subprocess.run(argv, input=data, stdout=o, stderr=e, check=False, timeout=90)
                 code = result.returncode
             except (OSError, subprocess.TimeoutExpired):
                 error = traceback.format_exc()
@@ -37,6 +38,8 @@ class Recorder:
         row = {"name": name, "argv": [str(a) for a in argv],
                "start": start, "end": clocks(), "exit_code": code,
                "exception": error, "stdout": stdout.name, "stderr": stderr.name}
+        if stdin_path is not None:
+            row["stdin"] = stdin_path.name
         self.records.append(row)
         write_json(self.out / "commands.json", self.records)
         return row
@@ -141,14 +144,13 @@ def probe(rec, sdk):
         'surfaceflinger_transactions_config { mode: MODE_ACTIVE } } }\n'
         'data_sources { config { name: "android.surfaceflinger.layers" '
         'surfaceflinger_layers_config { mode: MODE_ACTIVE '
-        'trace_flags: TRACE_FLAG_BUFFERS trace_flags: TRACE_FLAG_COMPOSITION } } } }\n',
+        'trace_flags: TRACE_FLAG_BUFFERS trace_flags: TRACE_FLAG_COMPOSITION } } }\n',
         encoding="utf-8")
-    remote = "/data/local/tmp/atlas-host-frame-probe"
-    rec.command("trace-config-push", [adb, "push", str(config), remote + ".pbtxt"])
-    rec.command("trace-probe", [adb, "shell", "perfetto", "--txt", "-c",
-                                 remote + ".pbtxt", "-o", remote + ".pftrace"])
-    rec.command("trace-pull", [adb, "pull", remote + ".pftrace",
-                                str(rec.out / "probe.pftrace")])
+    # Perfetto cannot read a shell-pushed config in /data/local/tmp on API 35.
+    remote = "/data/misc/perfetto-traces/atlas-host-frame-probe.pftrace"
+    rec.command("trace-probe", [adb, "shell", "perfetto", "--txt", "-c", "-", "-o", remote],
+                stdin_path=config)
+    rec.command("trace-pull", [adb, "pull", remote, str(rec.out / "probe.pftrace")])
     return {"processes": len(processes), "installed_records": len(files)}
 
 

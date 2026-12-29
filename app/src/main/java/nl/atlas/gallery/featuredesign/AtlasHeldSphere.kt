@@ -96,7 +96,9 @@ fun AtlasLoadingArc(
     progress: Float?,
     modifier: Modifier = Modifier,
     size: Dp = AtlasTokens.Sphere.LoadingArc,
-    tag: String = "atlas-loading-arc"
+    tag: String = "atlas-loading-arc",
+    /** On a raised surface the default is the surface's own colour: pass one that shows there. */
+    track: Color = MaterialTheme.colorScheme.surfaceVariant
 ) {
     val context = LocalContext.current
     val still = remember(context) { AtlasMotion.animationsDisabled(context) }
@@ -107,7 +109,6 @@ fun AtlasLoadingArc(
             label = "atlas-loading-climb")
     }
     val fraction = (progress ?: climb?.value ?: 0.5f).coerceIn(0f, 1f)
-    val track = MaterialTheme.colorScheme.surfaceVariant
     val sphere = AtlasHeldSphere.fill
     // Same semantics as Material's progress indicators: a range when the
     // progress is known, an indeterminate progress bar otherwise.

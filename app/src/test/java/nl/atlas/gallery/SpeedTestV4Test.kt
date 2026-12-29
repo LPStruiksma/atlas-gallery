@@ -109,6 +109,9 @@ class SpeedTestV4Test {
             SpeedTestReport.heapPeak(peak))
         assertTrue(SpeedTestReport.heapPeak(peak.copy(parts = listOf(
             SpeedTestReport.HeapPart("inventory", 16_000, "estimate")))).endsWith("inventory 16 KB (estimate)"))
+        // #2349: what a full scan leaves behind as garbage is told apart from what Atlas holds.
+        assertTrue(SpeedTestReport.heapPeak(peak.copy(heldBytes = 200 * mib)).startsWith(
+            "59 % of maximum (300.0 MB of 512.0 MB) after people_status · still in use after a collection 200.0 MB (39 %) · "))
         // A store without a number never reads as 0 MB.
         assertFalse(SpeedTestReport.heapPeak(peak).contains("People cache 0"))
     }

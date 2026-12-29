@@ -385,8 +385,10 @@ fun ComposeTestRule.recreateMidTask(how: Recreate = Recreate.ROTATION): Lifecycl
                     }
                     trace.after = resumedInstance() ?: 0
                 } finally {
-                    restoreSystem("user_rotation", user)
+                    // Auto-rotate first. The other way round a saved user_rotation of 1 turns the
+                    // screen to landscape and back: two more activities while the test goes on.
                     restoreSystem("accelerometer_rotation", auto)
+                    restoreSystem("user_rotation", user)
                 }
                 awaitWindowSettled()
             }

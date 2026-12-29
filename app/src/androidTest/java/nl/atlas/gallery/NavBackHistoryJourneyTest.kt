@@ -76,8 +76,11 @@ abstract class NavBackHistoryJourney(private val dark: Boolean) {
 
         compose.tap(hasTestTag("atlas-search-expand"))
         compose.waitForNode(hasTestTag("atlas-search-scope-library"))
+        freshPerformanceSamples()
         compose.tap(hasTestTag("atlas-search-scope-library"))
         compose.awaitThat("Search is the current place") { selected("atlas-nav-search") }
+        // #1020: opening Search this way counts for the Performance page too.
+        compose.assertEntryIsCounted("action_a11_ms", "Whole library in an album")
         if (!dark) saveUiEvidence("nav-1808-whole-library.png")
         if (recreate != Recreate.NONE) {
             // Process death keeps only saved state: drop the ViewModel first.

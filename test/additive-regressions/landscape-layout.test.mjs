@@ -25,37 +25,32 @@ test("LAND-1: landscape viewer has one measured bottom control band, no elevated
   assert.match(viewer, /atlas-viewer-bottom-chrome/);
   assert.match(viewer, /landscapeChrome/);
   assert.match(viewer, /STRIP_ITEM_WIDTH \* 3/);
-  assert.match(viewer, /atlas-viewer-action-slab/);
   assert.match(viewer, /atlas-filmstrip-ring/);
-  assert.match(viewer, /transportWidth = if/);
-  assert.match(viewer, /availableBandWidth = \(maxWidth - 16\.dp\)/);
-  // Preserve the measured safe-width budget and top fallback for very narrow windows.
-  assert.match(viewer, /val availableBandWidth = \(maxWidth - 16\.dp\)/);
-  assert.match(viewer, /val videoMinimum = if \(landscapeChrome && current\.isVideo\) VIEWER_TARGET/);
-  assert.match(viewer, /useTopLandscapeOverflow = landscapeChrome && actionCount > 0 && !showBandSlab/);
-  assert.match(viewer, /atlas-viewer-landscape-top-overflow/);
-
-  assert.match(viewer, /availableBandWidth - actualSlabWidth - actualActionGap/);
-  assert.match(viewer, /val compactActions = landscapeChrome/);
-  assert.match(viewer, /val videoMinimum = if \(landscapeChrome && current\.isVideo\) VIEWER_TARGET/);
-  assert.match(viewer, /atlas-viewer-landscape-overflow/);
-  assert.match(viewer, /showBandSlab/);
-  assert.match(viewer, /val overflowOnly = landscapeChrome/);
-  // In the extreme narrow-safe-width case, the action slab yields to play,
-  // but the same existing overflow remains available from top chrome.
-  assert.match(viewer, /useTopLandscapeOverflow = landscapeChrome && actionCount > 0 && !showBandSlab/);
-  assert.match(viewer, /atlas-viewer-landscape-top-overflow/);
-  assert.match(viewer, /if \(showFallbackFavourite\) add\(ViewerMoreRow/);
-  assert.match(viewer, /if \(showFallbackTrash\) add\(ViewerMoreRow/);
-  assert.match(viewer, /bandSlabWidth = if \(overflowOnly\)/);
-  assert.match(viewer, /coerceIn\(0\.dp, 156\.dp\)/);
-  assert.doesNotMatch(viewer, /val transportWidth = if \(landscapeChrome && current\.isVideo\) 156\.dp/);
+  const actions = source("app/src/main/java/nl/atlas/gallery/ViewerActions.kt");
+  assert.match(actions, /atlas-viewer-action-slab/);
+  // #142: the measured band decides names, then icons, then how many; More always stays,
+  // so nothing needs a second menu or a fallback in the top row.
+  assert.match(viewer, /val bandWidth = \(maxWidth - 16\.dp\)/);
+  assert.match(viewer, /bandWidth >= namedWidth \+ 8\.dp \+ besideMin/);
+  assert.match(viewer, /viewerSlabIconWidth\(it\) <= iconRoom/);
+  assert.match(viewer, /actionBar\(inSheet = false, visibleLimit = slabCount - 1\)/);
+  assert.match(viewer, /if \(current\.isVideo\) VIEWER_TARGET \+ 8\.dp else 0\.dp/);
+  assert.doesNotMatch(viewer, /atlas-viewer-landscape-(top-)?overflow|atlas-viewer-landscape-menu/);
+  // Landscape video: play, seek and times share that band, on the same scrub bridge; the strip
+  // stands above them only where it leaves the middle fifth of the picture free.
+  assert.match(viewer, /if \(landscapeChrome && current\.isVideo\) ViewerTransportColumn\(stripWidth, clearOfCentre,\s+strip = filmstrip\.takeIf \{ stripFits \}/);
+  assert.match(viewer, /ViewerVideoTransport\(videoScrubBridge,/);
+  assert.match(viewer, /VIEWER_CENTRE_BOTTOM = \.6f/);
+  const transport = source("app/src/main/java/nl/atlas/gallery/ViewerVideoTransport.kt");
+  assert.match(transport, /bridge\.togglePlay\(\)/);
+  assert.match(transport, /VIEWER_SEEK_BESIDE_MIN = 180\.dp/);
+  assert.match(transport, /stripHeight \+ STRIP_GAP \+ controls\.height\.toDp\(\)\) <= room/);
+  // The accepted seek treatment (#2148): opaque 8 dp black backing, black-rimmed thumb.
+  assert.match(transport, /8\.dp\.toPx\(\), Color\.Black\)/);
+  assert.match(transport, /drawCircle\(Color\.Black, 8\.dp\.toPx\(\)/);
   const scrubber = source("app/src/main/java/nl/atlas/gallery/ViewerVideoScrubber.kt");
   assert.match(scrubber, /BoxWithConstraints\(modifier\.height\(VIDEO_ROW_TARGET\)/);
-  assert.match(scrubber, /showSaveFrame = onSaveFrame != null && maxWidth >= 96\.dp/);
-  assert.match(scrubber, /showTimecode = maxWidth >= 156\.dp && \(!showSaveFrame \|\| maxWidth >= 240\.dp\)/);
   assert.doesNotMatch(scrubber, /modifier\.fillMaxWidth\(\)\.height\(VIDEO_ROW_TARGET\)/);
-  assert.match(viewer, /onTogglePlay = \{ videoScrubBridge\.togglePlay\(\) \}/);
   assert.match(viewer, /if \(separateVideoControls\) AnimatedVisibility\(chromeVisible && playbackFailure == null && !retrying,/);
   assert.match(viewer, /val separateVideoControls = scrubBridge == null/);
   assert.doesNotMatch(viewer, /82\\.dp else 164\\.dp/);

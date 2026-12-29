@@ -93,7 +93,7 @@ class NavPageStateTest {
         val failure = restoredNavigation(listOf("garbage")).exceptionOrNull()
         assertEquals(true, failure?.message?.isNotBlank())
         val tooShort = runCatching { NavPageState.decode(listOf("0")) }.exceptionOrNull()
-        assertEquals("saved page state has 1 fields, this version writes 20", tooShort?.message)
+        assertEquals("saved page state has 1 fields, this version writes 21", tooShort?.message)
     }
 
     @Test fun rosterChangeClearsPersonFiltersAndCollapsesEqualEntries() {
@@ -127,5 +127,36 @@ class NavPageStateTest {
         val people = navRootOf(collections).commit(collections.copy(tab = 2, collectionsLandingOpen = false), NavCommit.JUMP)
         assertEquals(1, people.depth)
         assertEquals(collections, people.popped()!!.state)
+    }
+
+    @Test fun aRotationKeepsBothSearchStepsWithTheirOriginsOrDropsThemEverywhere() {
+        val photo = nl.atlas.gallery.MediaRecord(1L, "content://media/external/images/media/1",
+            "synthetic.png", "Pictures/Synthetic/", 1_000L, 1_000L, false)
+        val origin = Same(listOf(photo) to photo.uri)
+        val face = pictures.copy(faceOrigin = origin,
+            faceStep = nl.atlas.gallery.featuresearch.face.FaceSearchStep.Results)
+        val similar = pictures.copy(tab = 3, similarOrigin = origin,
+            similarStep = nl.atlas.gallery.featuresearch.visual.FindSimilarStep.Results)
+        // Face results under a person page, and Find similar, on one stack with a person filter.
+        val nav = navRootOf(pictures).commit(face)
+            .commit(pictures.copy(tab = 2, nativePersonAlbum = person), NavCommit.JUMP)
+            .commit(similar, NavCommit.JUMP)
+        val kept = nav.mapEntries {
+            it.copy(personFilter = 7L).withoutComposeOnly(keepDeclutter = true, keepSearch = true)
+        }
+        assertEquals(nav.pages.map { it.pageState }, kept.pages.map { it.pageState })
+        val dropped = nav.mapEntries { it.withoutComposeOnly(keepDeclutter = true, keepSearch = false) }
+        assertEquals("no entry keeps a step or an origin, also not one under another page", emptyList<NavPageState>(),
+            dropped.pages.map { it.pageState }.filter {
+                it.holdsSearch || it.faceOrigin != null || it.similarOrigin != null
+            })
+        assertEquals(pictures.copy(tab = 3), dropped.state)
+        assertEquals(person, dropped.popped()!!.state.nativePersonAlbum)
+        // #2266: on the same People list the page of an imported person stays, with a search inside it.
+        assertEquals("the person's page too", nav.mapEntries { it.copy(personFilter = 7L) }.pages.map { it.pageState },
+            nav.mapEntries { it.copy(personFilter = 7L)
+                .withoutComposeOnly(keepDeclutter = true, keepSearch = true, keepPerson = true) }.pages.map { it.pageState })
+        // The default is still: nothing that lived in the old Activity's memory.
+        assertEquals(pictures, face.withoutComposeOnly())
     }
 }

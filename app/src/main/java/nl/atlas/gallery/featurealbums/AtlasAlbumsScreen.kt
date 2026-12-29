@@ -1,6 +1,10 @@
 package nl.atlas.gallery.featurealbums
 
+import nl.atlas.gallery.ObserveGridScrollFrames
+import nl.atlas.gallery.SearchInside
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
+import nl.atlas.gallery.featuredesign.LocalAtlasResultClearance
+import nl.atlas.gallery.featuredesign.aboveResultCards
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
@@ -10,7 +14,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
@@ -45,12 +48,16 @@ import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,6 +88,7 @@ import nl.atlas.gallery.featuredesign.AtlasOrderDirection
 import nl.atlas.gallery.featuredesign.AtlasOrderKey
 import nl.atlas.gallery.featuredesign.AtlasOrderLine
 import nl.atlas.gallery.featuredesign.AtlasTokens
+import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
@@ -92,21 +100,44 @@ import nl.atlas.gallery.featuredesign.AtlasMotion
  * The populated Collections list has an independent saveable numeric anchor.
  * Loading, failed and permission-off screens contain fewer rows and must not
  * clamp that anchor during a grant refresh or Activity recreation.
+ *
+ * A full list at its top has no anchor to keep. It then takes over the list on screen, place and
+ * all, so nothing jumps when the first count comes in under someone who already scrolled.
  */
 internal class CollectionsScrollStates(
-    val ready: LazyListState,
-    private val placeholder: LazyListState
+    ready: LazyListState, placeholder: LazyListState, placeholderShown: Boolean
 ) {
-    fun forContent(populated: Boolean): LazyListState =
+    var ready by mutableStateOf(ready)
+        private set
+    private var placeholder by mutableStateOf(placeholder)
+    private var placeholderShown by mutableStateOf(placeholderShown)
+
+    /** Called while composing; the lists' own scrolling must not compose their page again. */
+    fun forContent(populated: Boolean): LazyListState = Snapshot.withoutReadObservation {
+        if (populated && placeholderShown) {
+            if (ready.firstVisibleItemIndex == 0 && ready.firstVisibleItemScrollOffset == 0) ready = placeholder
+            placeholder = LazyListState()
+        }
+        placeholderShown = !populated
         if (populated) ready else placeholder
+    }
+
+    companion object {
+        val Saver = listSaver<CollectionsScrollStates, Any>(
+            save = { with(it) {
+                listOf(ready.firstVisibleItemIndex, ready.firstVisibleItemScrollOffset,
+                    placeholder.firstVisibleItemIndex, placeholder.firstVisibleItemScrollOffset, placeholderShown)
+            } },
+            restore = { CollectionsScrollStates(LazyListState(it[0] as Int, it[1] as Int),
+                LazyListState(it[2] as Int, it[3] as Int), it[4] as Boolean) })
+    }
 }
 
 @Composable
-internal fun rememberCollectionsScrollStates(): CollectionsScrollStates {
-    val ready = rememberLazyListState()
-    val placeholder = rememberLazyListState()
-    return remember(ready, placeholder) { CollectionsScrollStates(ready, placeholder) }
-}
+internal fun rememberCollectionsScrollStates(): CollectionsScrollStates =
+    rememberSaveable(saver = CollectionsScrollStates.Saver) {
+        CollectionsScrollStates(LazyListState(), LazyListState(), placeholderShown = false)
+    }
 
 /**
  * Collections strips name and may reuse decoded covers, unlike the permissive
@@ -411,20 +442,27 @@ fun AtlasAlbumsScreen(
      * three, four across on S24+ portrait), by pinch or the View sheet.
      * [columnsMinSize] is Medium; null keeps today's grid and offers neither.
      */
-    tileDensity: TileDensityControl? = null
+    tileDensity: TileDensityControl? = null,
+    /** The list's own search when the host keeps it across Back and rotation (#1920, #181). */
+    search: ScopedSearchState? = null,
+    /** #181: the albums shown now and the words, as a place to search in by face or with a picture. */
+    inside: ((List<AlbumSummary>, String) -> SearchInside?)? = null
 ) {
-    var searchText by remember { mutableStateOf("") }
+    val ownSearch = remember { ScopedSearchState() }
+    var searchText by (search ?: ownSearch).queryState
     var viewOpen by remember { mutableStateOf(false) }
     val displayedAlbums = remember(AlbumPresentationListKey(albums), searchText) {
         scopedNamedMatches(albums, searchText) { it.title }
     }
     // One compact header: secondary destinations share its sole overflow.
+    val menuOpen = remember { mutableStateOf(false) }
     val header: @Composable () -> Unit = {
         AtlasGalleryHeader(
             title = "Albums",
             headline = AtlasHeadline.Page,
             modifier = Modifier.background(MaterialTheme.colorScheme.background),
             onOpenLibraryStatus = onOpenLibraryStatus,
+            menuOpen = menuOpen,
             menuItems = buildList {
                 if (onNewAlbum != null) add(AtlasHeaderMenuItem(
                     "New album", "atlas-albums-menu-new-album", onClick = onNewAlbum))
@@ -446,15 +484,21 @@ fun AtlasAlbumsScreen(
                 AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                     historyScope = SearchHistoryScope.ALBUMS,
                     noMatchText = if (displayedAlbums.isEmpty()) "No albums match “${searchText.trim()}”" else null,
+                    // Not while albums load: an empty library has nothing to match yet.
+                    barNoMatchText = if (displayedAlbums.isEmpty() && albums.isNotEmpty())
+                        "No albums match “${searchText.trim()}”" else null,
                     onScopeChange = { scope ->
                         if (scope == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
-                    })
+                    },
+                    kept = search,
+                    inside = inside?.let { place -> { place(displayedAlbums, searchText) } })
             },
             orderLine = { AtlasAlbumOrderLine(sort, onSort) }
         )
     }
     // One grid state for every size, so the View sheet can anchor on the top album.
     val gridState = rememberLazyGridState()
+    ObserveGridScrollFrames(gridState, usage = null)
     var holding by remember { mutableStateOf(false) }
     // Leading albums (lists) anchor like folders; headings and the New album
     // card are keyed TileDensitySkip so they never do.
@@ -708,6 +752,16 @@ private fun AlbumGrid(
     // A new published list re-keys the grid content so no slot state from an
     // older list is applied to another folder; scroll position is kept.
     val gridScope = remember(AlbumPresentationListKey(albums)) { Any() }
+    // #2200: when a result card goes, the end of the grid glides back onto the bar. Covers animate
+    // their own moves (a drag, a pinch); for that glide they do not, or they trail the rows below.
+    val resultRoom = LocalAtlasResultClearance.current
+    val endGlides by remember(gridState, resultRoom) {
+        derivedStateOf {
+            resultRoom.closing && gridState.layoutInfo.run {
+                visibleItemsInfo.lastOrNull()?.index == totalItemsCount - 1
+            }
+        }
+    }
     // Samsung (#506): the header scrolls away with the covers and returns on
     // any upward scroll. A held album never scrolls the grid, so it stays put.
     AtlasScrollAwayHeader(gridState, Modifier.fillMaxSize(), header = header) { headerHeight ->
@@ -722,7 +776,7 @@ private fun AlbumGrid(
             end = AtlasSpace.Gutter,
             top = headerHeight,
             bottom = AtlasSpace.Section + LocalAtlasBottomChrome.current
-        ),
+        ).aboveResultCards(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         // The pinch sits outside the hold so a claimed pinch never reaches it,
@@ -762,7 +816,7 @@ private fun AlbumGrid(
                 onExternalCoverMenuDismiss = { coverMenuFor = null },
                 accessibilityActions = actions,
                 modifier = Modifier
-                    .then(if (lifted) Modifier.zIndex(1f) else
+                    .then(if (lifted) Modifier.zIndex(1f) else if (endGlides) Modifier else
                         Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null,
                             placementSpec = AtlasMotion.rigid(AtlasMotion.RIGID_LARGE_MS)))
                     .graphicsLayer {

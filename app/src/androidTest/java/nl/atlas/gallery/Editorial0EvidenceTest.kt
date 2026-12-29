@@ -106,7 +106,7 @@ abstract class Editorial0Evidence(private val dark: Boolean) {
         capture("people")
 
         // Search start.
-        compose.tap(hasTestTag("atlas-nav-search"))
+        compose.openGlobalSearch()
         compose.waitForIdle()
         capture("search")
     }

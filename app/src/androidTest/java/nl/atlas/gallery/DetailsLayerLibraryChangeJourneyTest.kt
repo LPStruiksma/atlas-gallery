@@ -171,11 +171,29 @@ class DetailsLayerLibraryChangeJourneyTest {
         leaveAndReturn()
         shown("nested photo after leaving and returning", nested)
 
+        // #1209: the pictures decoded so far go with the permission, every size of them.
+        val scope = decodedImageFence.generation.value
+        val pictures = onMainThread {
+            ViewModelProvider(compose.activity)[GalleryViewModel::class.java].publishedInventory.value.items
+        }.mapNotNull { it.presentationCacheKeyPrefixOrNull(scope) }
+        fun kept() = coil3.SingletonImageLoader.get(target).memoryCache!!.keys
+            .filter { key -> pictures.any { key.key.startsWith(it) } }
+        // A decode still running would store its picture, out of reach, after the caches were emptied.
+        var seen = emptySet<Any>()
+        var since = android.os.SystemClock.uptimeMillis()
+        compose.awaitThat("the pictures of these pages are decoded", 30_000L) {
+            val now = kept().toSet<Any>()
+            if (now != seen) { seen = now; since = android.os.SystemClock.uptimeMillis() }
+            now.isNotEmpty() && android.os.SystemClock.uptimeMillis() - since > 1_500L
+        }
+
         withDeniedPermissions(denied) {
             leaveAndReturn()
             compose.awaitThat("every place is closed", 30_000L) {
                 !compose.exists(nested) && !compose.exists(folder)
             }
+            assertTrue("no later screen can ask for them", decodedImageFence.generation.value > scope)
+            assertEquals("decoded under the old permission", emptyList<Any>(), kept())
         }
     }
 
@@ -214,9 +232,7 @@ class DetailsLayerLibraryChangeJourneyTest {
         compose.onNodeWithTag("atlas-timeline-grid")
             .performScrollToNode(hasTestTag("atlas-timeline-media-$id"))
         compose.tap(hasTestTag("atlas-timeline-media-$id"))
-        shown("viewer", hasTestTag("atlas-viewer-details-open"))
-        compose.tap(hasTestTag("atlas-viewer-details-open"))
-        shown("Details", hasTestTag("atlas-viewer-details"))
+        compose.openViewerDetails()
     }
 
     private fun openFromDetails(tag: String, place: SemanticsMatcher) {
@@ -282,8 +298,7 @@ class DetailsPersonLibraryChangeJourneyTest :
         compose.onNodeWithTag("atlas-timeline-grid")
             .performScrollToNode(hasTestTag("atlas-timeline-media-$first"))
         compose.tap(hasTestTag("atlas-timeline-media-$first"))
-        shown("viewer", hasTestTag("atlas-viewer-details-open"))
-        compose.tap(hasTestTag("atlas-viewer-details-open"))
+        compose.openViewerDetails()
         shown("the named person in Details", hasText(PERSON_NAME))
         tapThePerson()
         shown("person page", person)

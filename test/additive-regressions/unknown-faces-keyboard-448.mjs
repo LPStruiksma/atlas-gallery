@@ -37,12 +37,15 @@ test('Unknown faces list uses atlasImePadding, keeps 16 dp under Create, compact
   assert.match(screen, /nameFormView\.bringIntoView\(Rect\(/);
   // #1890 (Lukas 2026-12-11): with the keyboard form needing the room, the faces header
   // is an ordinary list item, pinned (stickyHeader) only otherwise.
-  assert.match(screen, /if \(compactHeader\) \{[\s\S]*?item \{ UnknownGroupHeader\(group, clusterFacePreview, compact = false\) \}[\s\S]*?\} else \{\s*stickyHeader \{/);
+  assert.match(screen, /val faces = @Composable \{\s*key\(selectionScope\) \{\s*UnknownGroupHeader\(group, clusterFacePreview, compact = false\) \{[^}]*\}\s*\}\s*\}\s*if \(compactHeader\) \{/);
+  assert.match(screen, /if \(compactHeader\) \{[^{}]*?item\("faces \$place"\) \{ faces\(\) \}\s*\} else \{\s*stickyHeader\("faces \$place"\) \{\s*Box\([^\n]*\) \{ faces\(\) \}/);
   assert.match(screen, /stickyHeaderPx = \{ if \(compactHeader\) 0 else stickyHeaderPx\.intValue \}/);
   assert.match(screen, /derivedStateOf \{[\s\S]*?reviewImeInsets\.getBottom\(reviewDensity\) > 0/);
   // The request keeps the field below the sticky header, which it measures.
   assert.match(screen, /onSizeChanged \{ stickyHeaderPx\.intValue = it\.height \}/);
   assert.match(screen, /val top = if \(headerPx > 0\) minOf\(0f, nameFieldTop - headerPx\) else nameFieldTop/);
+  // It never asks for more than the list shows: then the field itself would be cut off.
+  assert.match(screen, /minOf\(nameFormSize\.height \+ margin, top \+ listPx\(\)\)/);
 });
 
 test('AI Edit is a full-screen route whose safeDrawing already consumes the IME', () => {
@@ -169,7 +172,7 @@ test('People review uses scoped resize for oversized suggestion bringIntoView', 
   assert.match(body, /SOFT_INPUT_ADJUST_RESIZE/);
   assert.match(body, /SOFT_INPUT_MASK_ADJUST\.inv\(\)/);
   assert.match(body, /DisposableEffect\(reviewWindow\)/);
-  assert.match(body, /onDispose \{ reviewWindow\.setSoftInputMode\(previous\) \}/);
+  assert.match(body, /onDispose \{ reviewWindow\.restoreSoftInputMode\(previous\) \}/);
   const journey = read('app/src/androidTest/java/nl/atlas/gallery/UnknownFacesKeyboardInsetsTest.kt');
   assert.match(journey, /softInputMode/);
   assert.match(journey, /abs\(list\.bottom - keyboardTop\) <= 2f/);
@@ -195,13 +198,14 @@ test('#1834 openReview reuses an active review before any navigation and retains
   assert.match(route, /if \(reviewActive\(\)\) \{\s*steady\(\)\s*return/);
   assert.ok(route.indexOf('if (reviewActive())') < route.indexOf('openPeople()'),
     'review route must be checked before invoking the Collections navigation helper');
-  assert.match(route, /compose\.awaitThat\("Unknown review or actionable People tile"\)/);
+  assert.match(route, /compose\.awaitThat\("Unknown review or actionable People entry"\)/);
   assert.match(route, /if \(!reviewActive\(\)\) openPeople\(\)/);
   assert.match(route, /if \(!reviewActive\(\)\) \{[\s\S]*?compose\.tap\(tile\)/);
   assert.match(route, /compose\.tap\(tile\) \{ reviewActive\(\) \}/);
   assert.match(route, /val tile = unknownEntry\(\)/);
   assert.match(journey, /hasTestTag\("atlas-people-review"\) and hasClickAction\(\)/);
-  assert.match(journey, /hasTestTag\("atlas-people-unnamed"\) and hasClickAction\(\)/);
+  // #1646: an "Add name" row opens its own group's page, so it is no way into the review.
+  assert.doesNotMatch(journey, /hasTestTag\("atlas-people-unnamed"\) and hasClickAction\(\)/);
   assert.doesNotMatch(route, /hideKeyboard|sendKeyDownUpSync|performClick/);
   assert.match(route, /reviewRouteDiagnostics\(\)/);
   assert.match(route, /failure\.stackTraceToString\(\)/);

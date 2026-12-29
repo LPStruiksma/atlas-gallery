@@ -1,0 +1,7 @@
+# ALBUM-M1e (#1966): Move to folder and Copy to folder from the open photo (ViewerAlbumsJourneyTest.kt).
+# Synthetic MediaStore PNGs in the real Activity at S24+ size; Android's question is answered in the journey.
+viewer-folders-1966-sheet-light-100
+viewer-folders-1966-sheet-dark-100
+viewer-folders-1966-sheet-dark-200
+viewer-folders-1966-picker-light-100
+viewer-folders-1966-after-move-light-100

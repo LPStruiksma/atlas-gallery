@@ -11,6 +11,8 @@ import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Display
 import androidx.test.platform.app.InstrumentationRegistry
+import nl.atlas.gallery.AtlasApplication
+import nl.atlas.gallery.UserEditFeedback
 import nl.atlas.gallery.clearSystemAnrDialogs
 import org.junit.runner.Description
 import org.junit.runner.Result
@@ -29,17 +31,24 @@ const val DIAG_LOG_TAG = "ATLAS_DIAG"
  * whole suite with the runner argument
  * `listener=nl.atlas.gallery.testkit.AtlasRunListener`; no Gradle change.
  *
- * - At the start of the run it records the baseline: keyboard hidden, display
+ * - At the start of the run it brings the navigation bar back on a device that started without one
+ *   ([MissingNavigationBar], #2143).
+ * - At the start of the run it takes the launcher's place with an empty home screen ([QuietHome],
+ *   #1368), and gives it back at the end.
+ * - Then it records the baseline: keyboard hidden, display
  *   size and density, animator scale, night mode and the app on top.
  * - Before each test it compares the device with that baseline. Anything
  *   different is logged as one `ATLAS_BASELINE drift <what> left by <previous test>`
  *   line and put back: the keyboard is hidden (Back), a non-ATLAS app on top
  *   gets Back, settings and display size are restored.
+ * - It also drops a message for the user that the app still keeps from the previous test
+ *   ([LeftoverMessage], #2340), and logs it as drift.
  * - When the app that was on top at the start is gone and the home screen shows
  *   instead, Back cannot bring it back. The home screen becomes the baseline
  *   and that is logged once (#2187: the wait repeated before 250 tests, 14 min).
  * - For each failing test it logs one `ATLAS_DIAG <test> <describeDevice()>` line.
  * - At the end it logs how often each test class left drift behind.
+ * - Around each test it runs a [SuiteHangWatch], so no test can hold the shard (#2223).
  *
  * On API 35 display 0, the normal path uses one window-displays snapshot
  * for focus and explicit IME source visibility. A contextual fallback is bounded.
@@ -56,8 +65,11 @@ class AtlasRunListener : RunListener() {
     private val driftByClass = linkedMapOf<String, Int>()
     private var checkedTests = 0
     private var checkMillis = 0L
+    private val hangWatch = SuiteHangWatch()
 
     override fun testRunStarted(description: Description?) = guarded("testRunStarted") {
+        guarded("navigation bar") { MissingNavigationBar.repair() }
+        guarded("home screen") { QuietHome.start() }
         DeviceBaseline.resetImeCounters()
         baseline = DeviceBaseline.baseline()
         Log.i(BASELINE_LOG_TAG, "baseline ${baseline?.describe()}")
@@ -66,11 +78,20 @@ class AtlasRunListener : RunListener() {
     override fun testStarted(description: Description) = guarded("testStarted") {
         val started = SystemClock.uptimeMillis()
         try {
+            guarded("leftover message") { dropLeftoverMessage() }
             checkBaseline()
         } finally {
             checkedTests++
             checkMillis += SystemClock.uptimeMillis() - started
+            hangWatch.testStarted(description.name())
         }
+    }
+
+    private fun dropLeftoverMessage() {
+        val message = LeftoverMessage.drop() ?: return
+        Log.w(BASELINE_LOG_TAG, "drift the message '$message' that no page had shown yet left by $previousTest")
+        val owner = previousTest.substringBefore('#')
+        driftByClass[owner] = (driftByClass[owner] ?: 0) + 1
     }
 
     private fun checkBaseline() {
@@ -109,6 +130,7 @@ class AtlasRunListener : RunListener() {
     }
 
     override fun testFinished(description: Description) = guarded("testFinished") {
+        hangWatch.testFinished()
         previousTest = description.name()
     }
 
@@ -119,6 +141,8 @@ class AtlasRunListener : RunListener() {
     }
 
     override fun testRunFinished(result: Result?) = guarded("testRunFinished") {
+        hangWatch.close()
+        guarded("home screen") { QuietHome.stop() }
         Log.i(BASELINE_LOG_TAG, "checked $checkedTests test(s) in $checkMillis ms")
         Log.i(BASELINE_LOG_TAG, "IME fallback reads=${DeviceBaseline.fallbackReads}, unknown reads=${DeviceBaseline.unknownReads}")
         if (driftByClass.isEmpty()) {
@@ -263,6 +287,21 @@ class AtlasRunListener : RunListener() {
     }
 }
 
+/**
+ * #2340: what the app has to tell about a save is kept by the process when no page can show it,
+ * and the next page shows it. All tests share one process: a refusal in a test that shows only a
+ * part of the app came up as a card in the next test, on top of the row that test tapped.
+ */
+internal object LeftoverMessage {
+    /** Forgets the message that waits for a page, and returns it. A page that is open keeps its own. */
+    fun drop(feedback: UserEditFeedback = app().editFeedback): String? = synchronized(feedback) {
+        val pending = UserEditFeedback::class.java.getDeclaredField("pending").apply { isAccessible = true }
+        (pending.get(feedback) as String?).also { pending.set(feedback, null) }
+    }
+
+    private fun app() =
+        InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as AtlasApplication
+}
 
 internal enum class ImeState { SHOWN, HIDDEN, UNKNOWN }
 

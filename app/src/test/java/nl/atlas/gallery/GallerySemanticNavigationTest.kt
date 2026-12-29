@@ -16,7 +16,7 @@ class GallerySemanticNavigationTest {
             GalleryPage.Settings, GalleryPage.LibraryStatus, GalleryPage.LibraryInsights,
             GalleryPage.SettingsDetail("privacy"), GalleryPage.Stories, GalleryPage.PhotoDna,
             GalleryPage.Declutter, GalleryPage.HideAlbums, GalleryPage.CollectionsLanding,
-            GalleryPage.PeopleReview, GalleryPage.HiddenPeople,
+            GalleryPage.PeopleReview, GalleryPage.HiddenPeople, GalleryPage.IgnoredPeople,
             GalleryPage.NeedsSplitting, GalleryPage.HiddenNeedsSplitting,
             GalleryPage.SearchResults("query-snapshot"))
         for (page in pages) {

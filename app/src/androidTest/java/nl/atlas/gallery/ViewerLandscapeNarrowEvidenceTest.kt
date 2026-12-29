@@ -32,8 +32,9 @@ import org.junit.runner.RunWith
 
 /**
  * LAND-1 (#1589) review gap: rendered proof of the measured landscape band at
- * narrow safe widths and 200% font, with the library action slab, the compact
- * and overflow-only fallbacks and the top-More fallback, each opened.
+ * narrow safe widths and 200% font: the library action slab with fewer icons,
+ * down to More alone, each opened (#142: the slab gives way icon by icon, and
+ * More always stays in the band, so there is no fallback in the top row).
  * Generated graphic blocks only; the viewer is held to a narrower box on a
  * landscape display, which is what a narrow safe window gives the band.
  */
@@ -43,9 +44,8 @@ class ViewerLandscapeNarrowEvidenceTest {
     @get:Rule val rules: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(rule)
 
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
-    // In the top-More fallback the Details control lives in the same menu.
-    private val detailsMenuTag = "atlas-viewer-landscape-menu-details"
-    private val menuTags = listOf("favourite", "edit", "share", "trash").map { "atlas-viewer-landscape-menu-$it" }
+    /** In More at every narrow width; the Details button in the top row opens the same sheet. */
+    private val menuTags = listOf("atlas-viewer-favourite", "atlas-viewer-menu-details")
 
     private class Harness(val rule: androidx.compose.ui.test.junit4.ComposeContentTestRule) {
         val widthDp = mutableStateOf<Dp?>(null)
@@ -96,18 +96,16 @@ class ViewerLandscapeNarrowEvidenceTest {
             val minPx = 48f * deviceDensity - 2f
             assertTrue("$tag $b must keep a 48 dp target", b.width >= minPx && b.height >= minPx)
         }
-        fun menuReachable(opener: String, name: String, tags: List<String>, bySemantics: Boolean = false) {
-            if (bySemantics) rule.onNodeWithTag(opener).performSemanticsAction(
-                androidx.compose.ui.semantics.SemanticsActions.OnClick)
-            else rule.onNodeWithTag(opener).performClick()
+        fun menuReachable(name: String, tags: List<String>) {
+            rule.onNodeWithTag("atlas-viewer-more").performClick()
             rule.waitUntil(10_000L) {
-                rule.onAllNodesWithTag("atlas-viewer-landscape-menu-favourite").fetchSemanticsNodes().isNotEmpty()
+                rule.onAllNodesWithTag("atlas-viewer-favourite").fetchSemanticsNodes().isNotEmpty()
             }
-            tags.forEach { rule.onNodeWithTag(it).assertIsDisplayed() }
+            tags.forEach { rule.onNodeWithTag(it).performScrollTo().assertIsDisplayed() }
             saveUiEvidence("$name.png")
             InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             rule.waitUntil(10_000L) {
-                rule.onAllNodesWithTag("atlas-viewer-landscape-menu-favourite").fetchSemanticsNodes().isEmpty()
+                rule.onAllNodesWithTag("atlas-viewer-favourite").fetchSemanticsNodes().isEmpty()
             }
         }
     }
@@ -140,42 +138,29 @@ class ViewerLandscapeNarrowEvidenceTest {
             h.start(items)
             h.calibrate()
 
-            // Compact: two targets stay in the slab, the rest sit behind More.
+            // Compact: two actions stay in the slab, the rest sit behind the More that is always there.
             h.showSafe(200f, 1f)
             rule.onNodeWithTag("atlas-viewer-action-slab").assertIsDisplayed(); h.inside("atlas-viewer-action-slab")
-            rule.onNodeWithTag("atlas-viewer-landscape-overflow").assertIsDisplayed(); h.target48("atlas-viewer-landscape-overflow")
+            for (tag in listOf("atlas-share-media", "atlas-edit-photo", "atlas-viewer-more")) h.target48(tag)
             saveUiEvidence("land-1-landscape-compact-actions.png")
-            h.menuReachable("atlas-viewer-landscape-overflow", "land-1-landscape-compact-menu", menuTags)
+            h.menuReachable("land-1-landscape-compact-menu", listOf("atlas-viewer-trash") + menuTags)
 
-            // Overflow only: the slab holds the single More target.
+            // Overflow only: the slab holds the single More target, and More holds every action.
             h.showSafe(120f, 1f)
-            rule.onNodeWithTag("atlas-viewer-landscape-overflow").assertIsDisplayed(); h.inside("atlas-viewer-landscape-overflow")
-            rule.onAllNodesWithTag("atlas-viewer-favourite").assertCountEquals(0)
+            rule.onNodeWithTag("atlas-viewer-more").assertIsDisplayed(); h.inside("atlas-viewer-more")
+            h.target48("atlas-viewer-more")
+            rule.onAllNodesWithTag("atlas-share-media").assertCountEquals(0)
             saveUiEvidence("land-1-landscape-overflow-only.png")
+            h.menuReachable("land-1-landscape-overflow-only-menu",
+                listOf("atlas-share-media", "atlas-edit-photo", "atlas-viewer-trash") + menuTags)
 
-            // Top fallback: no room for a bottom target at all. The top row (Back,
-            // More, Info) cannot show three 48 dp targets at this width either, so
-            // the node is asserted present and its bounds logged; the menu opens
-            // through its semantics action.
-            h.showSafe(70f, 1f)
-            rule.onAllNodesWithTag("atlas-viewer-action-slab").assertCountEquals(0)
-            rule.onNodeWithTag("atlas-viewer-landscape-top-overflow").assertExists()
-            // Details is folded into that menu, never squeezed out of a too-narrow row.
-            rule.onAllNodesWithTag("atlas-viewer-details-open").assertCountEquals(0)
-            android.util.Log.i("ATLAS_LAND1", "top overflow bounds=" +
-                rule.onNodeWithTag("atlas-viewer-landscape-top-overflow").fetchSemanticsNode().boundsInRoot +
-                " viewer=" + rule.onNodeWithTag("atlas-viewer").fetchSemanticsNode().boundsInRoot)
-            saveUiEvidence("land-1-landscape-top-overflow.png")
-            h.menuReachable("atlas-viewer-landscape-top-overflow", "land-1-landscape-top-overflow-menu", menuTags + detailsMenuTag,
-                bySemantics = true)
-
-            // 200% font: the chrome is dp-sized; nothing clips or leaves the viewer.
+            // 200% font: the slab shows icons, which are dp-sized; nothing clips or leaves the viewer.
             h.show(null, 2f)
             rule.onNodeWithTag("atlas-viewer-action-slab").assertIsDisplayed(); h.inside("atlas-viewer-action-slab")
             saveUiEvidence("land-1-landscape-font200-full.png")
             h.showSafe(200f, 2f)
             rule.onNodeWithTag("atlas-viewer-action-slab").assertIsDisplayed(); h.inside("atlas-viewer-action-slab")
-            rule.onNodeWithTag("atlas-viewer-landscape-overflow").assertIsDisplayed()
+            rule.onNodeWithTag("atlas-viewer-more").assertIsDisplayed(); h.target48("atlas-viewer-more")
             saveUiEvidence("land-1-landscape-font200-compact.png")
         } finally {
             inserted.forEach { resolver.delete(it, null, null) }
@@ -212,18 +197,15 @@ class ViewerLandscapeNarrowEvidenceTest {
             rule.onNodeWithTag("atlas-viewer-action-slab").assertIsDisplayed(); h.inside("atlas-viewer-action-slab")
             saveUiEvidence("land-1-landscape-video-compact.png")
 
-            // Too narrow for play plus any bottom action: play stays, actions move to the top More.
-            h.showSafe(100f, 1f)
+            // Only More fits beside play: both stay full targets and More holds every action.
+            h.showSafe(140f, 1f)
             rule.onNodeWithTag("atlas-video-play-pause").assertIsDisplayed(); h.target48("atlas-video-play-pause")
-            rule.onAllNodesWithTag("atlas-viewer-action-slab").assertCountEquals(0)
-            rule.onNodeWithTag("atlas-viewer-landscape-top-overflow").assertExists()
-            android.util.Log.i("ATLAS_LAND1", "video top overflow bounds=" +
-                rule.onNodeWithTag("atlas-viewer-landscape-top-overflow").fetchSemanticsNode().boundsInRoot)
-            saveUiEvidence("land-1-landscape-video-top-overflow.png")
-            h.menuReachable("atlas-viewer-landscape-top-overflow", "land-1-landscape-video-top-menu",
-                // A video has no Edit handoff: Favourite, Share and Trash are its actions.
-                menuTags.filterNot { it.endsWith("-edit") } + detailsMenuTag,
-                bySemantics = true)
+            rule.onNodeWithTag("atlas-viewer-more").assertIsDisplayed(); h.target48("atlas-viewer-more")
+            h.inside("atlas-viewer-more")
+            saveUiEvidence("land-1-landscape-video-overflow-only.png")
+            h.menuReachable("land-1-landscape-video-overflow-only-menu",
+                // A video has Save frame where a photo has Edit.
+                listOf("atlas-share-media", "atlas-video-save-frame", "atlas-viewer-trash") + menuTags)
         } finally {
             uri?.let { resolver.delete(it, null, null) }
             temp.delete()

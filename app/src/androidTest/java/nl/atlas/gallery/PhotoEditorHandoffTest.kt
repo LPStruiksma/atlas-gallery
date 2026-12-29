@@ -84,8 +84,13 @@ class PhotoEditorHandoffTest {
 
         rule.onNodeWithTag("atlas-thumbnail-1").performClick()
         rule.waitForIdle()
-        rule.onNodeWithTag("atlas-viewer-more").assertDoesNotExist()
         rule.onNodeWithTag("atlas-edit-photo").assertDoesNotExist()
+        // #580: a video's More has its speed, and still no editor.
+        rule.onNodeWithTag("atlas-viewer-more").assertExists().performClick()
+        rule.onNodeWithTag("atlas-video-speed").assertExists()
+        rule.onNodeWithTag("atlas-viewer-samsung-editor").assertDoesNotExist()
+        rule.onNodeWithTag("atlas-viewer-sheet-handle").performClick()
+        rule.onNodeWithTag("atlas-viewer-more-menu").assertDoesNotExist()
 
         rule.onNodeWithTag("atlas-thumbnail-2").performClick()
         rule.waitForIdle()

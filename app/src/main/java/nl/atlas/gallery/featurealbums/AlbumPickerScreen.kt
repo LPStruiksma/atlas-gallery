@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AlertDialog
@@ -38,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -127,7 +130,8 @@ fun AlbumPickerScreen(
         CreateAlbumDialog(
             nameProblem = nameProblem,
             onDismiss = { creating = false },
-            onCreate = { name -> creating = false; onCreate(name) }
+            // Done and Create may land together: the first one creates.
+            onCreate = { name -> if (creating) { creating = false; onCreate(name) } }
         )
     }
 }
@@ -154,6 +158,10 @@ fun CreateAlbumDialog(
                 placeholder = { Text("Album name") },
                 isError = touched && problem != null,
                 supportingText = if (touched && problem != null) ({ Text(problem) }) else null,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = {
+                    if (canCreate) onCreate(name.trim()) else defaultKeyboardAction(ImeAction.Done)
+                }),
                 modifier = Modifier.fillMaxWidth().testTag("atlas-create-album-name")
             )
         },

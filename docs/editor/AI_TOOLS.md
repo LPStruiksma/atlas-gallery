@@ -144,4 +144,6 @@ The §4 stage-order check is resolved by option (a): EDIT-1 now has an **output-
 - `cancel(operationId)` is Back/Discard. A late result for a cancelled operation can never commit.
 - `requiresAiLabel(history)` tells EDIT-3 Save to write the #458 "Edited with AI" label and the `compositeWithTrainedAlgorithmicMedia` Digital Source Type. Undone patches don't count.
 
+`AiPatchStore` writes private PNG rasters and masks under `filesDir/editor-ai-patches`. Pass it to `AiToolHost.accept` for candidate checks. Preview and strict export verify the SHA-256 of the bytes they decode. A failed read retains the store's reason and stops export before publication. Closing the editor sweeps unused files while keeping hashes from history (including redo and pending edits) and saved or interrupted recipes.
+
 Still to do for #635: mounting the AI tab tools, routing the old standalone entry points into the editor, and the emulator journeys. They build on this core and keep the nested savers disabled.

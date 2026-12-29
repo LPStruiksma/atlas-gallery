@@ -43,9 +43,11 @@ test("return still uses the settled Viewer URI, and never shrinks to a different
 
 test("square, dated and ratio grids measure only the requested return tile", () => {
   const ratio = readFileSync(new URL("../../app/src/main/java/nl/atlas/gallery/featuregrid/AtlasRatioGallery.kt", import.meta.url), "utf8");
-  for (const source of [grid, timeline, ratio]) {
+  for (const source of [grid, timeline]) {
     assert.match(source, /\.measureViewerReturn\(media, catalogueEpoch\)/);
   }
+  // The rows keep their catalogue over an unchanged rescan; the viewer knows only the publication's epoch.
+  assert.match(ratio, /\.measureViewerReturn\(media, publicationEpoch\)/);
   assert.match(motion, /target\.request\.uri != media\.uri \|\| target\.request\.accessEpoch != epoch \|\| media\.isVideo/);
   assert.match(motion, /target\.offer\(media, epoch, coordinates\.boundsInWindow\(\)/);
   assert.match(motion, /onDispose \{ target\.clear\(\) \}/);
@@ -63,7 +65,7 @@ test("below-fit pinch uses the focused photo transform loop and settled return",
   const viewer = readFileSync(new URL("../../app/src/main/java/nl/atlas/gallery/GalleryViewer.kt", import.meta.url), "utf8");
   assert.match(viewer, /viewerMayOwnPinchExit\(pinchOwned, latestCanPinchDismiss\(\)/);
   assert.match(viewer, /viewerPinchExitCommits\(pinchPose, latestCanPinchDismiss\(\),/);
-  assert.match(viewer, /onPinchDismiss = \{\s*recordGestureFrame\(pinchExitPose\.value\)\s*returnToGallery\(\)/);
+  assert.match(viewer, /onPinchDismiss = \{\s*recordGestureFrame\(settledSheetPose\(\)\.around\(pinchExitPose\.value\)\)\s*returnToGallery\(\)/);
   assert.match(viewer, /scaleX = zoomPose\.scale \* pinchPose\.scale/);
 });
 
@@ -137,7 +139,9 @@ test("gesture return freezes the oriented fitted frame and does not repaint the 
   assert.match(viewer, /latestCommitGestureFrame\?\.invoke\(uri, sharedPhotoGestureFrame\(/);
   assert.match(main, /onCommitGestureFrame = \{ uri, frame ->/);
   assert.match(main, /committedGestureFrame\?\.first == it\.media\.uri/);
-  assert.match(motion, /if \(exiting && gestureFrame != null\) Rect\(/);
+  // #142: above an open sheet the photo rests in, and leaves from, the sheet's own place for it.
+  assert.match(motion, /gestureFrame\?\.takeIf \{ exiting \} \?: restFrame\.value/);
+  assert.match(viewer, /\.around\(settledSheetPose\(\)\)\)/);
   assert.match(motion, /else if \(exiting && !allowUnderlay\) drawRect/);
 });
 
@@ -187,7 +191,7 @@ test("FLOW-3 ratio rows offer measured entry only on open and return to the same
   const journey = readFileSync(new URL("../../app/src/androidTest/java/nl/atlas/gallery/GalleryViewerSharedTransitionJourneyTest.kt", import.meta.url), "utf8");
   // PERF-GRID-3 (#1216): coordinates are kept via onPlaced and bounds are read only at tap time.
   assert.match(ratio, /\.onPlaced \{ tileCoordinates\[0\] = it \}/);
-  assert.match(ratio, /if \(selectionCurrent != null && toggle != null\) toggle\(media\)\s*else \{\s*val bounds = tileCoordinates\[0\]\?\.takeIf \{ it\.isAttached \}\?\.boundsInWindow\(\)\s*SharedPhotoOrigins\.offer\(media, catalogueEpoch, bounds\)\s*currentOpen\(media\)/);
+  assert.match(ratio, /if \(selectionCurrent != null && toggle != null\) toggle\(media\)\s*else \{\s*val bounds = tileCoordinates\[0\]\?\.takeIf \{ it\.isAttached \}\?\.boundsInWindow\(\)\s*SharedPhotoOrigins\.offer\(media, publicationEpoch, bounds\)\s*currentOpen\(media\)/);
   assert.match(journey, /fun originalRatioPhotoTravelsBackToSameTile\(/);
   for (const frame of ["flow3-ratio-before", "flow3-ratio-enter", "flow3-ratio-back-mid", "flow3-ratio-returned"]) assert.ok(journey.includes(frame), frame);
 });
@@ -248,7 +252,9 @@ test("one moving photo owns drawing while the viewer and matching destination ar
   assert.doesNotMatch(motion, /\.alpha\(1f - progress.value\)/);
 });
 test("animation-off Back closes directly before any committed wait and keeps only the authorized anchor", () => {
-  assert.match(main, /if \(sharedPhotoAnimationDisabled\(context\)\) \{\s*closeViewer\(keepReturnAnchor =/);
+  assert.match(main, /if \(sharedPhotoAnimationDisabled\(context\)\) \{\s*cutToGallery\(\)/);
+  // #2301: a seek prepared for an older library is not kept, but its photo is looked up again.
+  assert.match(main, /fun cutToGallery\(\) \{\s*val request = returnPreparation\?\.request\s*if \(request == null\) logNoReturn\(\)\s*if \(request == null \|\| canKeepReturnAnchor\(\)\) closeViewer\(keepReturnAnchor = true\)\s*else closeViewerWithPlainReturn\(request\)/);
   assert.match(main, /if \(returnPreparation != null && !keepReturnAnchor\)/);
   assert.match(main, /fun canKeepReturnAnchor\(\): Boolean/);
   assert.doesNotMatch(main, /withTimeoutOrNull\(1500L\)/);

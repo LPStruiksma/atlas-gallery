@@ -40,3 +40,8 @@ test("details keeps the swipe as the gesture and names any fallback on its row (
   assert.match(journeys, /swipe up left details shut; opened with Info/);
   assert.match(journeys, /swipe down left details open; closed with Back/);
 });
+
+test("the open photo is closed before the speed test looks for Pictures, one Back per layer (#2237)", () => {
+  assert.match(journeys, /suspend fun showPictures\(act: Activity\): Node \{(?:\s*\/\/[^\n]*)*\s*closeViewer\(act\)/);
+  assert.match(journeys, /onBackPressed\(\)\s*(?:\/\/[^\n]*\s*)*awaitGone\(top, CLOSE_TIMEOUT_MS\)/);
+});

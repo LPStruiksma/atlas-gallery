@@ -45,7 +45,7 @@ test('a gesture without a button twin is reference-only, never a contextual tip'
 
 test('a video-only tip is offered only while the focused item is a video, and zoom only on photos', () => {
   const candidates = main.slice(main.indexOf('fun viewerTipCandidates()'), main.indexOf('val renderViewer'));
-  assert.match(candidates, /viewerTipKinds\(viewerItems\?\.firstOrNull \{ it\.uri == \(viewerFocusedUri \?: viewerUri\) \}\?\.isVideo\)/);
+  assert.match(candidates, /viewerTipKinds\(\(viewerFocusedUri \?: viewerUri\)\?\.let \{ viewerItems\?\.firstWithUri\(it\) \}\?\.isVideo\)/);
   const kindsFn = catalog.slice(catalog.indexOf('fun viewerTipKinds'));
   const videoBranch = kindsFn.match(/true -> listOf\(([^)]*)\)/)[1];
   const photoBranch = kindsFn.match(/false -> listOf\(([^)]*)\)/)[1];
@@ -66,7 +66,7 @@ test('viewer tips are mounted above the viewer and only while its slab shows; th
 test('the tip lives in the one shared result slot, never a second overlay', () => {
   assert.equal(host.match(/GestureTipInSelectionSlot\(/g).length, 1);
   assert.equal(main.match(/GestureTipInSelectionSlot\(/g), null);
-  assert.match(main, /snackbarHost = \{\s*Column \{\s*GestureTipHost\(/);
+  assert.match(main, /snackbarHost = \{\s*Column\(Modifier\.reportsResultCards\(resultClearance\)\) \{\s*GestureTipHost\(/);
   assert.match(slot, /if \(messages\.current != null\) \{\s*SelectionResultSnackbarHost\(/);
   // Same Quiet Frame v3 surface as every other result in that slot.
   const tip = slot.slice(slot.indexOf('fun GestureTipInSelectionSlot'));
@@ -113,7 +113,7 @@ test('the cue has a static glyph and a deferred cue consumes nothing', () => {
 });
 
 test('a square-grid pinch records GRID_SIZE from the committed resize, not the layout switch only', () => {
-  assert.match(timeline, /if \(cross != null\) settleCross\(target\.ordinal\) else density = target\s*squareResizeCurrent\?\.invoke\(\)/);
+  assert.match(timeline, /if \(cross != null\) settleCross\(target\.ordinal\) else if \(target != density\) \{\s*density = target\s*explicitDensityCurrent\?\.invoke\(target\)\s*\}\s*squareResizeCurrent\?\.invoke\(\)/);
   assert.match(main, /onSquareResizePerformed = \{ completeGesture\(GestureTips\.Kind\.GRID_SIZE\) \}/);
 });
 
@@ -123,9 +123,14 @@ test('day-select completion comes only from the day-header action', () => {
 });
 
 test('range-select completion needs an extended drag the host accepted', () => {
-  assert.match(timeline, /slot\.mediaIndex != range\.anchor\) rangeDragExtended\[0\] = true/);
-  assert.match(timeline, /onEnd = \{\s*if \(rangeDragExtended\[0\]\)/);
-  assert.match(main, /onRangeDragSelection = \{ dragUris ->[\s\S]*?accepted\.uris == dragUris[\s\S]*?completeGesture\(GestureTips\.Kind\.RANGE_SELECT\)/);
+  // #2431: every grid shares one drag; it reports a range only once it went past the photo it began on.
+  const drag = read(`${dir}featuregrid/GridDragSelect.kt`);
+  assert.match(drag, /if \(media != range\.anchor\) extended = true\s*selection = range\.extendTo\(media\)/);
+  assert.equal(drag.match(/\bextended = true/g).length, 1);
+  assert.match(drag, /if \(extended\) \(hold\.grid \?: started\)\.onRangeEnd\?\.invoke\(selection\)/);
+  assert.equal(drag.match(/onRangeEnd\?*\.invoke/g).length, 1);
+  assert.match(timeline, /onRangeEnd = \{ rangeDragSelectionCurrent\?\.invoke\(it\) \}/);
+  assert.match(main, /onRangeDragSelection = \{ dragUris ->[\s\S]*?shownSelection\(\)\?\.uris == dragUris[\s\S]*?completeGesture\(GestureTips\.Kind\.RANGE_SELECT\)/);
 });
 
 test('viewer completions follow real gestures, not buttons', () => {

@@ -29,6 +29,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.HangWatchdogRule
 import nl.atlas.gallery.testkit.assertFullyVisible
+import nl.atlas.gallery.testkit.awaitInputBuffer
+import nl.atlas.gallery.testkit.closeTestClip
 import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
@@ -115,9 +117,8 @@ abstract class BrandV01ViewerJourney(private val dark: Boolean, private val font
 
         // a: chrome revealed. Plain glyphs on top, one lapis slab at the bottom.
         v.assertOneCurrentMarker()
-        v.assertTargets("atlas-back", "atlas-viewer-find-similar", "atlas-viewer-more",
-            "atlas-viewer-details-open", "atlas-viewer-favourite", "atlas-edit-photo",
-            "atlas-share-media", "atlas-viewer-trash")
+        v.assertTargets("atlas-back", "atlas-viewer-details-open", "atlas-share-media",
+            "atlas-edit-photo", "atlas-viewer-add-to-album", "atlas-viewer-trash", "atlas-viewer-more")
         compose.waitForNode(hasTestTag("atlas-viewer-action-slab"))
         shot("revealed")
 
@@ -134,7 +135,8 @@ abstract class BrandV01ViewerJourney(private val dark: Boolean, private val font
         // c: More holds the existing AI Edit and Swap person, on 56 dp rows.
         compose.tap(hasTestTag("atlas-viewer-more")) { compose.exists(hasTestTag("atlas-viewer-ai-edit")) }
         compose.waitForNode(hasTestTag("atlas-viewer-swap-person"), 20_000L)
-        v.assertMenuRows("atlas-viewer-ai-edit", "atlas-viewer-swap-person")
+        v.assertMenuRows("atlas-viewer-favourite", "atlas-viewer-find-similar",
+            "atlas-viewer-menu-details", "atlas-viewer-ai-edit", "atlas-viewer-swap-person")
         shot("more")
         // A real Back key goes to the focused popup and closes only the menu (run
         // 47913847084: the activity's back dispatcher skipped the popup and left the viewer).
@@ -150,22 +152,23 @@ abstract class BrandV01ViewerJourney(private val dark: Boolean, private val font
         shot("strip-tap")
 
         // d: a video. Seek row on a scrim. Run 47930326572: the media scanner re-dates
-        // the generated clip, so find it by its label, not by place. ORG-2 (#1568): More
-        // now holds Add to album for a video too, and nothing photo-only (no AI Edit).
+        // the generated clip, so find it by its label, not by place. Its named actions
+        // hold Save frame and Add to album; More has nothing photo-only (no AI Edit).
         compose.awaitScreenStill("v01-785-before-video-tap-$suffix")
         val video = v.videoStripTag()
         v.stripTap(video) { v.counter()?.startsWith("${video.removePrefix("atlas-thumbnail-").toInt() + 1} of ") == true }
         compose.waitForNode(hasTestTag("atlas-video-controls"), 30_000L)
         compose.waitForNode(hasTestTag("atlas-viewer-more"))
-        compose.tap(hasTestTag("atlas-viewer-more")) { compose.exists(hasTestTag("atlas-viewer-add-to-album")) }
-        v.assertMenuRows("atlas-viewer-add-to-album")
+        compose.tap(hasTestTag("atlas-viewer-more")) { compose.exists(hasTestTag("atlas-viewer-favourite")) }
+        v.assertMenuRows("atlas-viewer-favourite", "atlas-viewer-menu-details")
         assertTrue("AI Edit is photo-only", !compose.exists(hasTestTag("atlas-viewer-ai-edit")))
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-        compose.awaitThat("the video More menu to close") { !compose.exists(hasTestTag("atlas-viewer-add-to-album")) }
+        compose.awaitThat("the video More menu to close") { !compose.exists(hasTestTag("atlas-viewer-favourite")) }
         compose.waitForNode(hasTestTag("atlas-video-controls"))
         v.assertOneCurrentMarker()
-        v.assertTargets("atlas-back", "atlas-viewer-details-open", "atlas-viewer-more", "atlas-video-play-pause",
-            "atlas-viewer-favourite", "atlas-share-media", "atlas-viewer-trash")
+        v.assertTargets("atlas-back", "atlas-viewer-details-open", "atlas-video-play-pause",
+            "atlas-share-media", "atlas-video-save-frame", "atlas-viewer-add-to-album",
+            "atlas-viewer-trash", "atlas-viewer-more")
         shot("video")
     }
 }
@@ -179,7 +182,10 @@ private class V01Viewer(
         compose.waitForNode(hasTestTag("atlas-nav-photos"))
         val tile = hasTestTag("atlas-timeline-media-${ContentUris.parseId(uri)}")
         compose.waitForNode(tile)
-        compose.tap(tile) { compose.exists(hasTestTag("atlas-filmstrip-ring"), useUnmergedTree = true) }
+        // #142: a photo opens with its sheet; this journey is about the full-screen chrome.
+        compose.tap(tile) { compose.exists(hasTestTag("atlas-viewer-details")) }
+        compose.showViewerFullScreen()
+        compose.waitForNode(hasTestTag("atlas-filmstrip-ring"), useUnmergedTree = true)
         compose.waitForNode(hasTestTag("atlas-viewer-top-chrome"))
         compose.awaitThat("the viewer to list all ${fixtures.count} items") {
             counter()?.endsWith(" of ${fixtures.count}") == true
@@ -414,21 +420,16 @@ internal class V01Fixtures : TestRule {
             encoder.start()
             encoderStarted = true
             for (frame in 0 until frames) {
-                var input = encoder.dequeueInputBuffer(100_000L)
-                while (input < 0) { drain(false); input = encoder.dequeueInputBuffer(100_000L) }
+                val input = encoder.awaitInputBuffer("frame $frame") { drain(false) }
                 requireNotNull(encoder.getInputImage(input)).use { fillYuv(it) }
                 encoder.queueInputBuffer(input, 0, SIDE * SIDE * 3 / 2, frame.toLong() * 1_000_000L / fps, 0)
                 drain(false)
             }
-            var input = encoder.dequeueInputBuffer(100_000L)
-            while (input < 0) { drain(false); input = encoder.dequeueInputBuffer(100_000L) }
+            val input = encoder.awaitInputBuffer("end of stream") { drain(false) }
             encoder.queueInputBuffer(input, 0, 0, frames.toLong() * 1_000_000L / fps, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             drain(true)
         } finally {
-            if (muxerStarted) muxer.stop()
-            muxer.release()
-            if (encoderStarted) encoder.stop()
-            encoder.release()
+            closeTestClip(muxer, muxerStarted, encoder, encoderStarted)
         }
     }
 

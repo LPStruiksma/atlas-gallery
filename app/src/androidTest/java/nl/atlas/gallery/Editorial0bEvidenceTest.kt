@@ -58,7 +58,7 @@ abstract class Editorial0bEvidence(private val dark: Boolean, private val fontSc
         awaitHeadline("Pictures")
         capture("pictures")
 
-        compose.tap(hasTestTag("atlas-nav-search"))
+        compose.openGlobalSearch()
         awaitHeadline("Search")
         capture("search-start")
 

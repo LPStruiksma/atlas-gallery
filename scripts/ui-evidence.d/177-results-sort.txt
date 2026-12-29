@@ -1,0 +1,17 @@
+# SORT-1R (#177): face results, Find similar, Stories and Hidden on the shared order line, with real photos the test makes. S24+ 1080x2340, light and dark at 200% font: each screen as it opens and in another order.
+sort-177-face-relevance-light
+sort-177-face-size-light
+sort-177-similar-relevance-light
+sort-177-similar-date-light
+sort-177-stories-suggested-light
+sort-177-stories-name-light
+sort-177-hidden-date-light
+sort-177-hidden-size-light
+sort-177-face-relevance-dark-font200
+sort-177-face-size-dark-font200
+sort-177-similar-relevance-dark-font200
+sort-177-similar-date-dark-font200
+sort-177-stories-suggested-dark-font200
+sort-177-stories-name-dark-font200
+sort-177-hidden-date-dark-font200
+sort-177-hidden-size-dark-font200

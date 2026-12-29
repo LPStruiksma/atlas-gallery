@@ -49,12 +49,97 @@ class MediaRefResolverTest {
     }
 
     @Test
-    fun editInPlaceOnTheSameRowStaysLiveAndFlagsChangedContent() {
+    fun sizeChangeOnTheSameRowCannotDiscardTheOriginalProof() {
         val ref = MediaRef.of(photo(1), "ref-00001", fingerprint(1, photo(1).sizeBytes))
         val edited = photo(1, size = 777_777L)
         val result = one(ref, listOf(edited))
-        assertEquals(MediaRefState.LIVE, result.state)
-        assertEquals(setOf(MediaRefDrift.CONTENT_CHANGED), result.drift)
+        assertNull(result.record)
+        assertEquals(MediaRefReason.REPLACED_AT_PATH, result.reason)
+    }
+
+    @Test
+    fun anExactLocalBindingKeepsAStoredSampleWithoutReadingAgain() {
+        val original = photo(1)
+        val ref = MediaRef.of(original, "ref-00001", fingerprint(11, original.sizeBytes))
+        fun reads(ref: MediaRef, record: MediaRecord, scope: MediaCatalogueScope = FULL): Pair<MediaRefEvidence?, Int> {
+            var reads = 0
+            val result = MediaRefResolver.resolve(listOf(ref), listOf(record), scope,
+                { row, view -> reads++; fingerprint(11, row.sizeBytes, view) }).single()
+            return result.evidence to reads
+        }
+        assertEquals(MediaRefEvidence.ROW to 0, reads(ref, original))
+        assertEquals(MediaRefEvidence.ROW to 0, reads(ref, original, FULL.copy(fullAccess = false)))
+        // Any difference, and any reference without a local binding, is proven by its bytes.
+        assertEquals(MediaRefEvidence.FINGERPRINT to 1, reads(ref.copy(binding = null), original))
+        for (changed in listOf(original.copy(generationModified = 2), original.copy(modifiedAtSeconds = 1),
+            original.copy(providerVersion = VERSION_B), original.copy(name = "other.jpg"),
+            original.copy(relativePath = "Pictures/")))
+            assertEquals(MediaRefEvidence.FINGERPRINT to 1, reads(ref, changed))
+    }
+
+    @Test
+    fun storedBytesDecideBeforeSameRowOrPathWhenTheRowChangedOrIsNew() {
+        val original = photo(1)
+        val ref = MediaRef.of(original, "ref-00001", fingerprint(11, original.sizeBytes))
+        for (candidate in listOf(original.copy(generationModified = 2), original.copy(id = 9, providerVersion = VERSION_B))) {
+            val rows = listOf(candidate)
+            assertEquals(MediaRefReason.REPLACED_AT_PATH, one(ref, rows, bytes = mapOf(candidate.id to 99L)).reason)
+            assertNull(one(ref, rows).record)
+            assertNull(MediaRefResolver.resolve(listOf(ref), rows, FULL, { _, _ ->
+                fingerprint(11, original.sizeBytes, MediaByteView.ORIGINAL)
+            }).single().record)
+            assertEquals(MediaRefEvidence.FINGERPRINT, one(ref, rows, bytes = mapOf(candidate.id to 11L)).evidence)
+        }
+    }
+
+    @Test
+    fun weakDatesCannotSurviveReusedRowOrGenerationChange() {
+        val record = photo(7, source = MediaDateSource.MODIFIED).copy(generationModified = 10)
+        val ref = MediaRef.of(record, "ref-00007")
+        assertEquals(MediaRefState.LIVE, one(ref, listOf(record)).state)
+        for (other in listOf(record.copy(generationModified = 11), record.copy(providerVersion = VERSION_B),
+            record.copy(modifiedAtSeconds = 1), record.copy(sizeBytes = 775))) {
+            assertEquals(MediaRefState.AMBIGUOUS, one(ref, listOf(other)).state)
+        }
+        assertNull(one(ref.copy(binding = null), listOf(record)).record)
+        val unknown = record.copy(generationModified = 0)
+        assertNull(one(MediaRef.of(unknown, ref.uid), listOf(unknown)).record)
+    }
+
+    @Test
+    fun visibilityPrecedesDifferentRowAndOnlyMountedByteProofOverridesLimitedAccess() {
+        val original = photo(1)
+        val ref = MediaRef.of(original, "ref-00001", fingerprint(11, original.sizeBytes))
+        val other = photo(1, name = "other", size = 123)
+        val copy = original.copy(id = 2)
+        val limited = FULL.copy(fullAccess = false)
+        val offline = limited.copy(mountedVolumes = emptySet())
+        assertEquals(MediaRefReason.VOLUME_NOT_MOUNTED, one(ref, listOf(copy), offline, mapOf(2L to 11L)).reason)
+        assertEquals(MediaRefReason.ACCESS_LIMITED, one(ref, listOf(other), limited).reason)
+        assertEquals(MediaRefReason.ACCESS_LIMITED, one(ref.copy(fingerprint = null), listOf(original), limited).reason)
+        assertEquals(MediaRefReason.ROW_NOW_DIFFERENT, one(ref, listOf(other)).reason)
+        assertEquals(MediaRefReason.NO_CANDIDATE, one(ref, emptyList()).reason)
+        assertSame(copy, one(ref, listOf(other, copy), limited, mapOf(2L to 11L)).record)
+    }
+
+    @Test
+    fun resetWithSevenHundredWeakDatesReadsOnlyFiveHundredStoredSamples() {
+        val before = (1L..1000L).map {
+            photo(it, size = it, source = if (it <= 700) MediaDateSource.MODIFIED else MediaDateSource.TAKEN)
+        }
+        val refs = before.map {
+            MediaRef.of(it, "ref-1000${it.id}", if (it.id % 2 == 0L) fingerprint(it.id, it.sizeBytes) else null)
+        }
+        val reset = before.map { it.copy(id = it.id + 1000, providerVersion = VERSION_B) }
+        var reads = 0
+        val results = MediaRefResolver.resolve(refs, reset, FULL, { row, view ->
+            reads++
+            fingerprint(row.id - 1000, row.sizeBytes, view)
+        })
+        assertEquals(mapOf(MediaRefState.RELINKED to 650, MediaRefState.AMBIGUOUS to 350),
+            results.groupingBy { it.state }.eachCount())
+        assertTrue(results.all { it.record == null || it.record.id == it.ref.row.mediaId + 1000 })
+        assertEquals(500, reads)
     }
 
     @Test
@@ -86,6 +171,16 @@ class MediaRefResolverTest {
         val result = one(ref, listOf(photo(7, version = VERSION_B)))
         assertEquals(MediaRefState.LIVE, result.state)
         assertEquals(MediaRefEvidence.ROW_CONFIRMED, result.evidence)
+    }
+
+    @Test
+    fun recycledRowAndPathCannotBreakATieBetweenCaptureMatches() {
+        val original = photo(7)
+        val reset = original.copy(providerVersion = VERSION_B)
+        val other = reset.copy(id = 8, relativePath = "Pictures/")
+        val result = one(MediaRef.of(original, "ref-00007"), listOf(reset, other))
+        assertEquals(MediaRefReason.SEVERAL_LOOKALIKES, result.reason)
+        assertNull(result.record)
     }
 
     @Test
@@ -269,6 +364,22 @@ class MediaRefResolverTest {
     }
 
     @Test
+    fun crowdedBucketChecksRowAndPathOnceWithinTheSameBudget() {
+        val original = photo(1, size = 4096L)
+        val ref = MediaRef.of(original, "ref-00001", fingerprint(11, 4096L))
+        val row = original.copy(name = "other.jpg")
+        val restored = original.copy(id = 2)
+        val crowd = (3L..30L).map { photo(it, size = 4096L) }
+        val reads = mutableListOf<Long>()
+        val result = MediaRefResolver.resolve(listOf(ref), crowd + restored + row, FULL, { candidate, view ->
+            reads.add(candidate.id)
+            fingerprint(if (candidate === restored) 11L else 22L, candidate.sizeBytes, view)
+        }).single()
+        assertSame(restored, result.record)
+        assertEquals(listOf(1L, 2L), reads)
+    }
+
+    @Test
     fun signatureToleratesSwappedSidesAndUnknownFields() {
         val a = MediaSignature(10, 5, true, 4000, 3000, 0)
         assertTrue(a.agreesWith(MediaSignature(10, 5, true, 3000, 4000, 0)))
@@ -314,5 +425,19 @@ class MediaRefResolverTest {
         assertEquals(VERSION_A, refs.first().row.providerVersion)
         assertTrue("live pass took $liveMillis ms", liveMillis < 5_000)
         assertTrue("reset pass took $resetMillis ms", resetMillis < 10_000)
+    }
+
+    @Test
+    fun bytesAtlasWroteProveOnlyTheRowTheyWereWrittenTo() {
+        val own = fingerprint(5, 777_777L)
+        val ref = MediaRef.of(photo(1), "ref-00001", fingerprint(1, photo(1).sizeBytes)).copy(ownWrite = own)
+        fun resolve(vararg rows: MediaRecord) = MediaRefResolver.resolve(listOf(ref), rows.toList(), FULL,
+            { row, view -> fingerprint(5, row.sizeBytes, view) }).single()
+        val saved = resolve(photo(1, size = 777_777L))
+        assertEquals(MediaRefState.LIVE, saved.state)
+        assertEquals(own, saved.ownWrite)
+        // The same bytes in another file are not the member.
+        assertNull(resolve(photo(2, size = 777_777L)).record)
+        assertNull(resolve(photo(1, size = 777_777L, video = true)).record)
     }
 }

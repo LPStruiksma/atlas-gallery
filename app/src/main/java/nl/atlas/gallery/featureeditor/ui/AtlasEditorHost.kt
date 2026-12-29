@@ -11,6 +11,7 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -38,6 +39,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import android.widget.Toast
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -47,6 +49,7 @@ import nl.atlas.gallery.featuredesign.AtlasBarIconsWhile
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.featureeditor.engine.EditHistory
 import nl.atlas.gallery.featureeditor.engine.EditOperation
+import nl.atlas.gallery.featureeditor.engine.EditRecipe
 import nl.atlas.gallery.featureeditor.engine.RecipeJson
 import nl.atlas.gallery.featureeditor.filter.CustomFilterStore
 import nl.atlas.gallery.featureeditor.render.EditorAssets
@@ -54,11 +57,14 @@ import nl.atlas.gallery.featureeditor.render.FilterEditorAssets
 import nl.atlas.gallery.featureeditor.render.Lut3D
 import nl.atlas.gallery.featureeditor.render.PlacedRaster
 import nl.atlas.gallery.featureeditor.engine.OverlayLayer
+import nl.atlas.gallery.featurecollections.OwnPhotoWrites
 import nl.atlas.gallery.featureeditor.save.EditorSaveResult
 import nl.atlas.gallery.featureeditor.save.EditorSaver
 import nl.atlas.gallery.featureeditor.save.RevertConfirmation
 import nl.atlas.gallery.featureeditor.save.RevertResult
 import nl.atlas.gallery.featureeditor.save.SaveMode
+import nl.atlas.gallery.featureeditor.tools.ai.AiPatchReadException
+import nl.atlas.gallery.featureeditor.tools.ai.AiPatchStore
 import kotlin.math.max
 
 /**
@@ -101,17 +107,19 @@ internal fun AtlasEditorHost(
     onLibraryChanged: () -> Unit = {},
     dark: Boolean = isSystemInDarkTheme(),
     onReady: ((edit: (EditOperation) -> Unit) -> Unit)? = null,
+    ownWrites: OwnPhotoWrites? = null,
 ) {
     val context = LocalContext.current
     val appContext = context.applicationContext
     val scope = rememberCoroutineScope()
-    val saver = remember { EditorSaver(appContext) }
+    val saver = remember { EditorSaver(appContext, ownWrites = ownWrites) }
     // EDIT-15 (#916): the verified Atlas looks and the user's saved looks render on the stage and
     // in the export; one lock because PlanRenderer's assets are single-threaded and a preview
     // render can overlap an export.
     // EDIT-16 (#917): sticker layers resolve their pixels from the content-addressed store, in
     // the preview and in the saved photo (PlanRenderer draws every decoration layer).
     val decorationStore = remember { DecorationAssetStore(File(appContext.filesDir, "editor-stickers")) }
+    val patches = remember { AiPatchStore(File(appContext.filesDir, "editor-ai-patches")) }
     val filterAssets = remember {
         LockedEditorAssets(decorationStore.withLooks(
             FilterEditorAssets({ appContext.assets.open(it) }, CustomFilterStore(FiltersEnvironment.filtersDirectory(appContext)))))
@@ -141,6 +149,7 @@ internal fun AtlasEditorHost(
         }
     }
     val loader = remember { EditorPhotoLoader(appContext, saver, filterAssets) }
+    fun renderLoader(recipe: EditRecipe) = EditorPhotoLoader(appContext, saver, patches.forRender(recipe, filterAssets))
     val copyIntents = remember { EditorCopyIntents(File(appContext.noBackupFilesDir, "editor-copy-intents")) }
     val photoUri = remember(uri) { Uri.parse(uri) }
     val latestExit by rememberUpdatedState(onExit)
@@ -148,6 +157,20 @@ internal fun AtlasEditorHost(
     val latestChanged by rememberUpdatedState(onPhotoChanged)
 
     var state by remember { mutableStateOf(EditorShellState()) }
+    DisposableEffect(patches) {
+        onDispose {
+            // The composition scope is cancelled on close. Finish cleanup off the UI thread.
+            state.history?.let { history ->
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        saver.sweepPatches(patches, history)
+                    } catch (e: Exception) {
+                        Log.w("AtlasEditor", "AI patch cleanup failed", e)
+                    }
+                }
+            }
+        }
+    }
     var photo by remember { mutableStateOf<OpenedPhoto?>(null) }
     var preview by remember { mutableStateOf<ImageBitmap?>(null) }
     var openEpoch by remember { mutableIntStateOf(0) }
@@ -216,7 +239,7 @@ internal fun AtlasEditorHost(
         val p = photo ?: return@LaunchedEffect
         val h = state.history ?: return@LaunchedEffect
         try {
-            preview = loader.renderPreview(p, h).asImageBitmap()
+            preview = renderLoader(h.displayed).renderPreview(p, h).asImageBitmap()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -264,7 +287,7 @@ internal fun AtlasEditorHost(
                 // One request ID per Save as copy intent, the same one on Retry (SAVE.md).
                 val requestId = if (mode == EditorSaveMode.COPY)
                     withContext(Dispatchers.IO) { copyIntents.begin(uri, recipe, retry) } else null
-                val image = loader.export(p, recipe)
+                val image = renderLoader(recipe).export(p, recipe)
                 // The snapshot opened before rendering, also after a consent round trip (SAVE.md).
                 val result = saver.save(
                     p.source, image, recipe,
@@ -304,6 +327,9 @@ internal fun AtlasEditorHost(
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: AiPatchReadException) {
+                Log.w("AtlasEditor", "Save refused: ${e.message}", e)
+                state = state.saveFailed(mode)
             } catch (e: Throwable) {
                 Log.w("AtlasEditor", "save failed", e)
                 state = state.saveFailed(mode)

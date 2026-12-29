@@ -90,7 +90,10 @@ object LivingAlbumEvaluator {
         nowMillis: Long = System.currentTimeMillis()
     ): LivingEvaluation {
         val started = clock()
-        val missing = rule.people.filter { it.key !in personUris }.map { nameOf(it.key) ?: it.nameWhenPicked }
+        val missing = (rule.people + rule.excludedPeople)
+            .distinctBy { it.key }
+            .filter { it.key !in personUris }
+            .map { nameOf(it.key) ?: it.nameWhenPicked }
         val unavailable = when {
             rule.unsupported.isNotEmpty() -> "This rule was made by a newer Atlas: ${rule.unsupported.size} part(s) can't be checked here"
             missing.isNotEmpty() -> missing.joinToString(", ") + if (missing.size == 1) " is no longer in People" else " are no longer in People"

@@ -147,7 +147,7 @@ abstract class SameSpotJourney(private val dark: Boolean, private val fontScale:
         compose.waitForIdle()
         saveUiEvidence("same-spot-1774-$suffix-viewer-3-visits.png")
 
-        // 02: the words open Details, where the section sits under the date.
+        // 02: the words open Details, where the section sits below the date and the actions.
         compose.onNodeWithTag("atlas-same-spot-chrome-words").performClick()
         compose.waitForNode(hasTestTag("atlas-details-same-spot"))
         compose.onNodeWithTag("atlas-details-same-spot-title")
@@ -186,8 +186,7 @@ abstract class SameSpotJourney(private val dark: Boolean, private val fontScale:
         saveUiEvidence("same-spot-1774-$suffix-back-restored.png")
 
         // 05: close Details, then one tap hides the chrome and the line with it.
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-        compose.awaitThat("Details closed") { !compose.exists(hasTestTag("atlas-viewer-details")) }
+        compose.showViewerFullScreen()
         compose.waitForNode(hasTestTag("atlas-same-spot-chrome"))
         compose.onNodeWithTag("atlas-main-pager").performTouchInput { click(center) }
         compose.awaitThat("chrome hidden") { !compose.exists(hasTestTag("atlas-same-spot-chrome")) }
@@ -210,7 +209,7 @@ abstract class SameSpotJourney(private val dark: Boolean, private val fontScale:
         // 03: two earlier visits.
         compose.runOnIdle { start = f.fjordNow.uri }
         compose.waitForNode(hasTestTag("atlas-same-spot-chrome-visit-1"))
-        compose.onNodeWithTag("atlas-viewer-details-open").performClick()
+        compose.openViewerDetails()
         compose.waitForNode(hasTestTag("atlas-details-same-spot"))
         compose.onNodeWithTag("atlas-details-same-spot-title")
             .assertContentDescriptionEquals("$SAME_SPOT_TITLE, 2 visits")
@@ -218,15 +217,14 @@ abstract class SameSpotJourney(private val dark: Boolean, private val fontScale:
         compose.mainClock.advanceTimeBy(400L)
         compose.waitForIdle()
         saveUiEvidence("same-spot-1774-$suffix-details-2-visits.png")
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-        compose.awaitThat("Details closed") { !compose.exists(hasTestTag("atlas-viewer-details")) }
+        compose.showViewerFullScreen()
 
         // 04: no match: no line, no section, ordinary Details.
         compose.runOnIdle { start = f.castleNow.uri }
         compose.waitForNode(hasTestTag("atlas-viewer-details-open"))
         compose.waitForIdle()
         compose.onAllNodesWithTag("atlas-same-spot-chrome").assertCountEquals(0)
-        compose.onNodeWithTag("atlas-viewer-details-open").performClick()
+        compose.openViewerDetails()
         compose.waitForNode(hasTestTag("atlas-details-capture-date"))
         compose.onAllNodesWithTag("atlas-details-same-spot").assertCountEquals(0)
         compose.mainClock.advanceTimeBy(400L)

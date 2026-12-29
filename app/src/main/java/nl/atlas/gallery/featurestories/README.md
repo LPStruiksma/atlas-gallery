@@ -11,6 +11,8 @@
 - Original Compose Stories card grid, empty and partial-availability states, and full-screen photo slideshow with Back, pause, previous/next, and open-in-gallery. Video entries open the existing gallery player explicitly; there is no fake video playback or music.
 - Synthetic JUnit-style test cases include 150,000 fictional media, date and leap-year edges, grant revocation, hidden/trashed exclusions, deterministic output, manual ordering, cancellation and suggestion opt-outs.
 
+- **A person through the years** (YEARS-1, #586): `YearsStoryPlanner` picks a named person's best photos of each year, `YearsFaceAlignment` lays every photo so that the face stays in one place, and `YearsPlayer` draws them for the player above. `YearsStoryHost.kt` in the host package reads the faces and joins the card to the deck; nothing is stored. An age shows only from a birth date the owner typed, which stays on the phone.
+
 ## Lane I/D/X integration contract
 
 Lane I maps the existing immutable, authorized MediaRecord inventory to StoryMedia (content URI, effective capture instant, video, verified favorite and explicit privacy exclusions) off main thread. Pass a nonempty grant epoch and a catalogue revision that **both change whenever their relevant state changes**; treat planStories as cancellable work, never recompute it on every Compose recomposition. Pass the current grant and revision separately to AtlasStoriesScreen; do not simply reuse the deck's tokens as live state. Revalidate authorization before onOpenMedia (viewer route). No new permissions, network, file writes, MediaStore mutations or V4 face reads are needed.

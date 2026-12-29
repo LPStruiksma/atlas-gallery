@@ -70,8 +70,8 @@ class PreviewSigningBoundaryTest(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertIn(line, self.workflow)
         self.assertEqual(
-            self.workflow.count("runs-on: ubuntu-24.04"), 6,
-            "Keep scope, build, carry plan (#991), upgrade, suite shards and "
+            self.workflow.count("runs-on: ubuntu-24.04"), 7,
+            "Keep scope, build, carry plan (#991), test apps (#2278), upgrade, suite shards and "
             "the emulator-ui aggregate (#989) on the pinned acceptance host",
         )
 

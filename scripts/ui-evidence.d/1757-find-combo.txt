@@ -22,3 +22,9 @@ find-combo-1931-replayed-either
 find-combo-1931-date-chip-long-names
 find-combo-1931-date-chip-long-names-light
 find-combo-1931-date-chip-long-names-200
+# FIND-COMBO-3 (#1920): album chip and "nobody" on the People tab, person chip on an album page, album chip on
+# Pictures (SearchPagesChipsJourneyTest).
+find-combo-1920-people-album
+find-combo-1920-people-none
+find-combo-1920-album-person
+find-combo-1920-pictures-album

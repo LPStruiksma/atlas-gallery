@@ -68,6 +68,8 @@ fun HideAlbumsScreen(
         .testTag("atlas-hide-albums")) {
         AtlasGalleryHeader(title = "Hide albums", onBack = onClose, headline = AtlasHeadline.Sub, actions = {
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
+                barNoMatchText = if (visibleAlbums?.isEmpty() == true && !albums.isNullOrEmpty())
+                    "No albums match “${searchText.trim()}”" else null,
                 onScopeChange = { scope ->
                     if (scope == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                 })

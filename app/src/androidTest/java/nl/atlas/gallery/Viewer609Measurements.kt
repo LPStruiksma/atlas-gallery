@@ -78,6 +78,7 @@ internal class Viewer609Recorder(
     private val tags = listOf(
         "atlas-viewer", "atlas-viewer-top-chrome", "atlas-back",
         "atlas-viewer-details-open", "atlas-viewer-find-person",
+        "atlas-viewer-action-slab", "atlas-viewer-add-to-album",
         "atlas-viewer-find-similar", "atlas-viewer-more",
         "atlas-viewer-bottom-chrome", "atlas-filmstrip",
         "atlas-thumbnail-0", "atlas-thumbnail-1",

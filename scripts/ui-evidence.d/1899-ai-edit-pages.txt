@@ -1,0 +1,4 @@
+# ONE-14B (#1899): the AI Edit settings page and the Prompts page over the editor, each after a
+# rotation. AiEditServiceJourneyTest, synthetic photo and fake service.
+one14b-settings-over-editor
+one14b-prompts-over-editor

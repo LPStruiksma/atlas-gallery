@@ -20,6 +20,7 @@ import nl.atlas.gallery.featurecreate.CreateTestHooks
 import nl.atlas.gallery.testkit.KeyboardRule
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
+import nl.atlas.gallery.testkit.tap
 import nl.atlas.gallery.testkit.TestKeyboard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -192,16 +193,17 @@ class CreateCollageGifJourneyTest {
         compose.waitForIdle()
         ids.forEachIndexed { k, id ->
             compose.onNodeWithTag("atlas-timeline-grid").performScrollToNode(hasTestTag("atlas-timeline-media-$id"))
-            val node = compose.onNodeWithTag("atlas-timeline-media-$id")
-            if (k == 0) node.performTouchInput { longClick() } else node.performClick()
+            // #2022: the first selected photo brings in the selection bars and a tip; a raw
+            // click that lands while the rows still move is not counted. tap() waits for them.
+            val tile = hasTestTag("atlas-timeline-media-$id")
+            if (k == 0) compose.onNode(tile).performTouchInput { longClick() } else compose.tap(tile)
             compose.awaitThat("atlas-selection-count and text ${k + 1} selected", LONG) { compose.exists(hasTestTag("atlas-selection-count") and hasText("${k + 1} selected")) }
         }
     }
 
     private fun openCreate() {
-        compose.onNodeWithTag("atlas-selection-more").performClick()
-        compose.awaitThat("atlas-selection-create", LONG) { compose.exists(hasTestTag("atlas-selection-create")) }
-        compose.onNodeWithTag("atlas-selection-create").performClick()
+        compose.tap(hasTestTag("atlas-selection-more"), timeoutMs = LONG) { compose.exists(hasTestTag("atlas-selection-create")) }
+        compose.tap(hasTestTag("atlas-selection-create"))
         compose.awaitThat("atlas-create-sheet", LONG) { compose.exists(hasTestTag("atlas-create-sheet")) }
     }
 

@@ -71,11 +71,11 @@ pull_discovered() {
   # geometry; the aggregated parity job continues to validate PNGs only.
   # Fixed allowlist prevents exporting arbitrary files from a device.
   local report
-  for report in viewer-609-photo.json viewer-609-video.json; do
+  for report in viewer-609-photo.json viewer-609-video.json org-p1-probe.json; do
     if adb shell test -f "$remote_dir/$report"; then
       adb exec-out cat "$remote_dir/$report" > "ui-evidence/$report"
       python3 -m json.tool "ui-evidence/$report" >/dev/null
-      echo "Pulled DESIGN-8M measurement report: $report"
+      echo "Pulled measurement report: $report"
     fi
   done
   # FEEL-1 (#1803): the frame-budget report and the five journey recordings
@@ -95,7 +95,7 @@ pull_discovered() {
     grep '^journey: atlas-daily passed ' "ui-evidence/acceptance-daily-journey.jsonl" || true
   fi
   local clip
-  for clip in grid-fling grid-pinch viewer-swipe details-open-close filmstrip-scrub; do
+  for clip in grid-fling grid-pinch viewer-swipe details-open-close viewer-sheet-swipe filmstrip-scrub; do
     if adb shell test -f "$remote_dir/feel1-$clip.mp4"; then
       adb exec-out cat "$remote_dir/feel1-$clip.mp4" > "ui-evidence/feel1-$clip.mp4"
       echo "Pulled FEEL-1 recording feel1-$clip.mp4 ($(wc -c < "ui-evidence/feel1-$clip.mp4") bytes)"

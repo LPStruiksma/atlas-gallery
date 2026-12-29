@@ -31,9 +31,9 @@ internal class SharedClusterFaces(private val policy: ClusterPolicy = ClusterPol
             last = WeakReference(state)
     }
 
-    /** The faces of the remembered state when it is still alive and of [version]. */
-    fun prior(version: String): Map<NativeFaceObservationId, FaceEmbedding>? =
-        last?.get()?.takeIf {
+    /** The faces of [given], or else of the remembered state when it is still alive, if they are of [version]. */
+    fun prior(version: String, given: FaceClusterState? = null): Map<NativeFaceObservationId, FaceEmbedding>? =
+        (given ?: last?.get())?.takeIf {
             it.modelVersion == version && it.policy.fingerprint == policy.fingerprint
         }?.faces
 

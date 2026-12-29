@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.compose.animation.core.AnimationSpec
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Rect
+import kotlin.math.max
 import kotlin.math.min
 
 /*
@@ -17,11 +19,25 @@ import kotlin.math.min
  * behaviour with its own look (Quiet Frame: black viewer ground).
  */
 
-/** Share of the viewer height the open details surface covers. */
-internal const val VIEWER_DETAILS_PANEL_FRACTION = 0.42f
+/**
+ * DESIGN-8 (#142): the sheet's top edge follows the photo above it, but stays
+ * between these shares of the viewer height, so neither a panorama nor a tall
+ * portrait leaves the photo or the details without room.
+ */
+internal const val VIEWER_SHEET_TOP_MIN = 0.38f
+internal const val VIEWER_SHEET_TOP_MAX = 0.54f
+
+/** Landscape: the 384 dp height holds no sheet under the photo, so it stands beside it. */
+internal const val VIEWER_SHEET_SIDE_FRACTION = 0.42f
 
 /** A release at least this fast (dp/s) settles in its direction regardless of position. */
 internal const val VIEWER_DETAILS_FLING_DP = 1_100
+
+/**
+ * DESIGN-8 (#142): the share of the way the surface must be brought to change
+ * state. Under half, because the photo above the sheet leaves a finger little room.
+ */
+internal const val VIEWER_DETAILS_TURN = 0.4f
 
 /** How far ahead (s) a release's velocity is projected when picking the settle side. */
 internal const val VIEWER_DETAILS_PROJECTION_S = 0.15f
@@ -32,9 +48,43 @@ internal const val VIEWER_DETAILS_PROJECTION_S = 0.15f
  */
 internal val VIEWER_DETAILS_SPRING: AnimationSpec<Float> = AtlasMotion.elastic()
 
-internal fun viewerDetailsPanelPx(viewerHeightPx: Float): Float =
-    if (viewerHeightPx.isFinite() && viewerHeightPx > 0f)
-        viewerHeightPx * VIEWER_DETAILS_PANEL_FRACTION else 0f
+/** The viewer window in px: safe edges (bars counted while hidden too) and the fixed distances. */
+internal data class ViewerSheetMetrics(
+    val width: Float, val height: Float,
+    val left: Float = 0f, val top: Float = 0f, val right: Float = 0f, val bottom: Float = 0f,
+    /** Height of the Back and Details row under the status bar. */
+    val topRow: Float = 0f,
+    val gap: Float = 0f,
+    val sideMin: Float = 0f, val sideMax: Float = 0f
+) {
+    val valid: Boolean get() = width.isFinite() && height.isFinite() && width > 0f && height > 0f
+    /** Wider than tall: the sheet stands to the right of the photo instead of under it. */
+    val beside: Boolean get() = width > height
+}
+
+/** Where the photo rests and where the open sheet lies, in viewer px. */
+internal data class ViewerSheetFrame(val photo: Rect, val sheet: Rect)
+
+/** [aspect] is height / width of the media (0 when unknown: treated as full height). */
+internal fun viewerSheetFrame(m: ViewerSheetMetrics, aspect: Float): ViewerSheetFrame {
+    if (!m.valid) return ViewerSheetFrame(Rect.Zero, Rect.Zero)
+    val photoTop = m.top + m.topRow
+    if (m.beside) {
+        val sheetWidth = min(max(m.width * VIEWER_SHEET_SIDE_FRACTION, m.sideMin), m.sideMax)
+            .coerceAtMost(m.width * .6f)
+        val sheetLeft = m.width - sheetWidth
+        return ViewerSheetFrame(
+            Rect(m.left, photoTop, max(sheetLeft - m.gap, m.left + 1f),
+                max(m.height - m.bottom - m.gap, photoTop + 1f)),
+            // Below the status bar: its white icons stay on the viewer's black.
+            Rect(sheetLeft, m.top, m.width, m.height))
+    }
+    val fitted = if (aspect.isFinite() && aspect > 0f) m.width * aspect else m.height
+    val sheetTop = (photoTop + fitted + m.gap)
+        .coerceIn(m.height * VIEWER_SHEET_TOP_MIN, m.height * VIEWER_SHEET_TOP_MAX)
+    return ViewerSheetFrame(Rect(0f, photoTop, m.width, max(sheetTop - m.gap, photoTop + 1f)),
+        Rect(0f, sheetTop, m.width, m.height))
+}
 
 /**
  * Progress after the finger moved [travelY] px (down positive) from where a
@@ -49,40 +99,43 @@ internal fun viewerDetailsDragProgress(base: Float, travelY: Float, panelPx: Flo
 
 /**
  * Whether a release at [progress] with [velocityUpPx] (px/s, up positive)
- * settles open. A fast flick wins outright; otherwise the position projected
- * [VIEWER_DETAILS_PROJECTION_S] ahead decides, so a short quick swipe opens
- * and a slow half-hearted one falls back.
+ * settles open, for a surface that was [wasOpen] before the finger took it. A
+ * fast flick wins outright; otherwise the position projected
+ * [VIEWER_DETAILS_PROJECTION_S] ahead decides: past [VIEWER_DETAILS_TURN] of
+ * the way it changes state, so a short quick swipe does and a slow
+ * half-hearted one falls back.
  */
 internal fun viewerDetailsSettleOpen(
-    progress: Float, velocityUpPx: Float, panelPx: Float, flingPx: Float
+    wasOpen: Boolean, progress: Float, velocityUpPx: Float, panelPx: Float, flingPx: Float
 ): Boolean {
     if (!progress.isFinite()) return false
-    if (!velocityUpPx.isFinite() || !panelPx.isFinite() || panelPx <= 0f) return progress >= .5f
+    val turn = if (wasOpen) 1f - VIEWER_DETAILS_TURN else VIEWER_DETAILS_TURN
+    if (!velocityUpPx.isFinite() || !panelPx.isFinite() || panelPx <= 0f) return progress >= turn
     if (velocityUpPx >= flingPx) return true
     if (velocityUpPx <= -flingPx) return false
-    return progress + velocityUpPx / panelPx * VIEWER_DETAILS_PROJECTION_S >= .5f
+    return progress + velocityUpPx / panelPx * VIEWER_DETAILS_PROJECTION_S >= turn
 }
-
-internal data class ViewerDetailsPhotoTransform(val scale: Float, val translationY: Float)
 
 /**
- * Where the photo sits at [progress]: centred in the space above the surface,
- * shrunk only when its fitted height does not fit there. [aspect] is
- * height / width of the media (0 when unknown: treated as full height). With
- * the default centre pivot, a full-height photo's bottom edge lands exactly
- * on the surface's top edge at every progress.
+ * Where the photo sits at [progress], as a pose around the viewer centre: from
+ * fitted in the whole viewer (0) to fitted in [slot] above or beside the open
+ * sheet (1), never larger than it was.
  */
 internal fun viewerDetailsPhotoTransform(
-    progress: Float, width: Float, height: Float, panelPx: Float, aspect: Float
-): ViewerDetailsPhotoTransform {
+    progress: Float, width: Float, height: Float, slot: Rect, aspect: Float
+): ViewerPinchExitPose {
     val p = if (progress.isFinite()) progress.coerceIn(0f, 1f) else 0f
-    if (!(width > 0f) || !(height > 0f) || !(panelPx > 0f) || !width.isFinite() ||
-        !height.isFinite() || !panelPx.isFinite()) return ViewerDetailsPhotoTransform(1f, 0f)
-    val available = (height - panelPx).coerceAtLeast(1f)
-    val fitted = if (aspect.isFinite() && aspect > 0f) min(height, width * aspect) else height
-    val targetScale = min(1f, available / fitted)
-    return ViewerDetailsPhotoTransform(1f + (targetScale - 1f) * p, -panelPx / 2f * p)
+    if (p == 0f || !(width > 0f) || !(height > 0f) || !(slot.width > 0f) || !(slot.height > 0f))
+        return ViewerPinchExitPose()
+    val shape = if (aspect.isFinite() && aspect > 0f) aspect else height / width
+    val target = min(1f, min(slot.width, slot.height / shape) / min(width, height / shape))
+    return ViewerPinchExitPose(1f + (target - 1f) * p,
+        (slot.center.x - width / 2f) * p, (slot.center.y - height / 2f) * p)
 }
+
+/** This pose applied around an already posed photo (a drag around the sheet's slot, a pinch in it). */
+internal fun ViewerPinchExitPose.around(inner: ViewerPinchExitPose): ViewerPinchExitPose =
+    ViewerPinchExitPose(scale * inner.scale, x + scale * inner.x, y + scale * inner.y)
 
 /** Rows fade in while the surface rises (Samsung: over the second half). */
 internal fun viewerDetailsContentAlpha(progress: Float): Float =

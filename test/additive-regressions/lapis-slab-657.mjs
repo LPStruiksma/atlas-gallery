@@ -59,7 +59,8 @@ test('the held sphere marks fast scroll, selection, filmstrip and loading', () =
 
 test('viewer actions sit on an opaque #3448E0 slab', () => {
   assert.match(tokens, /val ActionPill = Dark\.BrandFill\n/);
-  assert.match(viewer, /RoundedCornerShape\(AtlasTokens\.Radii\.Slab\)\)\.background\(AtlasTokens\.Colors\.Viewer\.ActionPill\)/);
+  const actions = read('app/src/main/java/nl/atlas/gallery/ViewerActions.kt');
+  assert.match(actions, /RoundedCornerShape\(AtlasTokens\.Radii\.Slab\)\)\s*\.background\(AtlasTokens\.Colors\.Viewer\.ActionPill\)/);
 });
 
 test('every brief state is declared as S24+ evidence in both themes', () => {

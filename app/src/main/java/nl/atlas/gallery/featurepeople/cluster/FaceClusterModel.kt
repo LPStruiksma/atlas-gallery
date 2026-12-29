@@ -44,8 +44,8 @@ class FaceEmbedding(
      */
     val frame: Long = 0L
 ) {
-    private val quantized: ByteArray
-    private val scale: Float
+    internal val quantized: ByteArray
+    internal val scale: Float
 
     init {
         require(modelVersion.isNotBlank() && modelVersion.length <= 256 &&
@@ -194,18 +194,34 @@ data class MixedGroup(val anchor: NativeFaceObservationId, val fingerprint: Stri
  *   the same person" is never overridden, also not by another human answer.
  * - [mixedGroups] (HUB-1A, #210): "not one person" answers for exact unnamed
  *   group memberships. Stored and backed up only; clustering ignores them.
+ * - [placed] (SPLIT-2A, #233): where an accepted split left a face nobody
+ *   confirmed. A person: the face stays shown with that person, also when the
+ *   examples changed. Null: it is in an unnamed group of its own and is not
+ *   shown under any named person until a human names or adds it. It only
+ *   replaces the automatic [PersonMatch]; it is never a confirmation and never
+ *   an example, and a later answer about the face ends it.
+ * - [unsure] (SPLIT-2A, #233): the [placed] faces a split of an unnamed group
+ *   left behind because the owner could not say whose they are. Likeness alone
+ *   never puts one in a group with a face of a split's own groups; a later
+ *   human answer that does so ends it.
+ * - [splitApart] (SPLIT-2A, #233): the [cannotLink] pairs an accepted split
+ *   wrote itself. A later human answer that gives such faces to one person
+ *   takes exactly those pairs back; every other [cannotLink] pair stays final.
  */
 data class ClusterReviewFacts(
     val confirmed: Map<NativeFaceObservationId, PersonKey> = emptyMap(),
     val cannotLink: Set<FacePair> = emptySet(),
     val rejectedPeople: Set<RejectedPerson> = emptySet(),
     val sameUnknown: Set<FacePair> = emptySet(),
-    val mixedGroups: Set<MixedGroup> = emptySet()
+    val mixedGroups: Set<MixedGroup> = emptySet(),
+    val placed: Map<NativeFaceObservationId, PersonKey?> = emptyMap(),
+    val unsure: Set<NativeFaceObservationId> = emptySet(),
+    val splitApart: Set<FacePair> = emptySet()
 ) {
     init {
         require(confirmed.size <= MAX_FACTS && cannotLink.size <= MAX_FACTS &&
             rejectedPeople.size <= MAX_FACTS && sameUnknown.size <= MAX_FACTS &&
-            mixedGroups.size <= MAX_FACTS) {
+            mixedGroups.size <= MAX_FACTS && placed.size <= MAX_FACTS) {
             "Review fact limit exceeded"
         }
     }
@@ -320,6 +336,9 @@ data class ClusterPolicy(
                 (metric?.let { ";x=${it.version}" } ?: "") +
                 (if (personMatchFloor > 0f) ";p=$personMatchFloor" else "")
 
+    /** What [embedding] keeps of a picture's key. */
+    internal fun frameOf(frame: Long): Long = if (sameFrameVeto) frame else 0L
+
     /**
      * The embedding this policy groups, from a stored raw vector: through
      * [metric] when the policy has one, with [frame] kept only when
@@ -328,7 +347,7 @@ data class ClusterPolicy(
     fun embedding(
         observation: NativeFaceObservationId, modelVersion: String, raw: FloatArray, frame: Long = 0L
     ): FaceEmbedding {
-        val keptFrame = if (sameFrameVeto) frame else 0L
+        val keptFrame = frameOf(frame)
         val m = metric ?: return FaceEmbedding(observation, modelVersion, raw, frame = keptFrame)
         val face = m.apply(raw)
         return FaceEmbedding(observation, modelVersion, face.vector, face.crowd, keptFrame)
@@ -458,4 +477,7 @@ data class UnknownFaceCluster(
     val id: FaceClusterId,
     val members: List<NativeFaceObservationId>,
     val suggestion: PersonSuggestion?
-)
+) {
+    /** #2392: what its faces add up to, once somebody has worked it out; a face alone never needs it. */
+    @Volatile internal var sum: SmallSum? = null
+}

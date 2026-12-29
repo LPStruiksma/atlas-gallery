@@ -216,6 +216,20 @@ internal class LiveDetailsPhotos(layer: DetailsLayer.Photo, checkFirst: Boolean)
         }
         return gone
     }
+
+    /** #1966: a photo was moved out of the folder page this viewer was opened from; true when none is left. */
+    fun leave(left: Pair<List<MediaRecord>, String>?): Boolean {
+        if (left == null) {
+            gone = true
+            shown = null
+        } else if (left.first !== items) {
+            items = left.first
+            focusedUri = left.second
+            // A restored layer still waits for its first check.
+            if (shown != null) shown = Shown(left.first, left.second)
+        }
+        return gone
+    }
 }
 
 /**

@@ -78,6 +78,25 @@ interface VisualVectorSource {
 }
 
 /**
+ * #2322: a source that also hands out its rows as stored int8 codes, so a scan
+ * over every row decodes only the rows it keeps. [codePage] returns the same
+ * rows, order and fences as [page].
+ */
+interface VisualVectorCodeSource : VisualVectorSource {
+    fun codePage(after: VisualVectorCursor?, limit: Int): List<nl.atlas.gallery.featurevisual.store.VisualVectorCode>
+}
+
+/**
+ * #2322 slice 2: a source that can also hand a scene scan a resident copy of
+ * its rows ([nl.atlas.gallery.featurevisual.store.VisualCodeSnapshots]).
+ * Null means none can serve now; the scan then reads [codePage] pages.
+ * [keepGoing] false stops building a copy (grant lost, thread interrupted).
+ */
+interface VisualResidentCodeSource : VisualVectorCodeSource {
+    fun residentCodes(keepGoing: () -> Boolean): nl.atlas.gallery.featurevisual.store.ResidentCodes?
+}
+
+/**
  * The reference to search from. [media] is set when the reference is a library
  * item: its stored vector is reused when indexed at the same revision, and the
  * item itself is excluded from the results. [embed] computes a fresh vector

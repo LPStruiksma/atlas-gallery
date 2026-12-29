@@ -25,6 +25,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.captureToImage
 import nl.atlas.gallery.testkit.captureTimeoutViewport
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performTouchInput
@@ -65,7 +66,9 @@ import java.io.ByteArrayOutputStream
  */
 @RunWith(AndroidJUnit4::class)
 class OriginalProportionsAlbumJourneyTest {
-    private val fixtures = SyntheticHeaderFixtures(sizes = ALBUM_SIZES)
+    // #1839: the album inherits the Pictures order. RandomViewerScrubJourneyTest
+    // left it on Random, so the rows came in another order than on a fresh start.
+    private val fixtures = SyntheticHeaderFixtures(sizes = ALBUM_SIZES, beforeLaunch = ::resetDensity)
     private val compose = createAndroidComposeRule<MainActivity>()
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
@@ -254,9 +257,14 @@ class OriginalProportionsUnknownMetadataTest {
     }
 }
 
-/** Galaxy S24+ default: 1080x2340 px, 450 dpi (2.8125 px per dp). */
+/**
+ * A fixture tile that the list has placed. #1839: LazyColumn prepares the next
+ * row in idle time; that row is in the semantics tree, measured but not placed,
+ * and reports the list's top-left corner as its position. It looked like a whole
+ * tile there while the screen correctly showed other rows.
+ */
 private val fixtureTile = SemanticsMatcher("synthetic real-ratio tile") { node ->
-    node.config.getOrNull(SemanticsProperties.TestTag)
+    node.layoutInfo.isPlaced && node.config.getOrNull(SemanticsProperties.TestTag)
         ?.startsWith("atlas-ratio-media-") == true &&
         node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
             .any { it.startsWith("IMG_HEADER_FIXTURE_") }
@@ -281,7 +289,7 @@ private fun checkVisibleTiles(
         .firstOrNull()?.boundsInRoot?.top
     val galleryBounds = gallery.boundsInRoot.let { b ->
         if (pillTop != null && pillTop < b.bottom) b.copy(bottom = pillTop) else b
-    }
+    }.let { b -> b.copy(top = visibleTop(compose, b.top)) }
     val maxRowPx = gallery.layoutInfo.density.run { 240f * density }
     val gapPx = gallery.layoutInfo.density.run { RATIO_GAP_DP * density }
     // boundsInRoot is the clipped rectangle: a tile half scrolled off the top
@@ -293,15 +301,27 @@ private fun checkVisibleTiles(
     val visible = nodes.filter { it.boundsInRoot.isFullyInside(galleryBounds) && it.isWholeOnScreen() }
     // BRAND-L8 (#661): a capped tall photo can leave no whole tile on the first look;
     // the caller aligns each unchecked shape and asserts every shape was seen.
-    if (requireAny) assertTrue("no fully visible fixture tiles", visible.isNotEmpty())
+    if (requireAny) assertTrue("no fully visible fixture tiles in $galleryBounds: " +
+        nodes.joinToString { "${stepOf(it)} at ${it.boundsInRoot} of ${it.size}" }, visible.isNotEmpty())
+    // Group by row (same top); all rows but the bottom-most must fill the width.
+    // #1839: before the pixel checks, because a scroll there can detach these
+    // nodes, and a detached node reports zero bounds.
+    val rows = visible.groupBy { it.boundsInRoot.top.toInt() }.toSortedMap()
+    val isLastRowOfAlbum = { top: Int -> top == rows.lastKey() }
+    for ((top, cells) in rows) {
+        if (isLastRowOfAlbum(top)) continue
+        val all = visible.filter { it.boundsInRoot.top.toInt() == top }
+        // BRAND-L8 (#661): a capped ORIGINAL portrait is centred narrower on purpose.
+        if (all.size == 1 && all.single().boundsInRoot.left > galleryBounds.left + 0.5f) continue
+        val used = all.sumOf { it.size.width } + gapPx * (all.size - 1)
+        assertEquals("row at $top must span the width", galleryBounds.width, used, 1.5f)
+    }
     // BRAND-L8 (#661): one tall ORIGINAL photo can fill the viewport and sit
     // clipped at an edge; the per-shape loop aligns each one, and the caller
     // asserts every shape was checked.
-    for (node in visible) {
-        val step = stepOf(node)
+    for ((step, size) in visible.map { stepOf(it) to it.size }) {
         val (w, h) = ALBUM_SIZES[step - 1]
         val real = w.toDouble() / h
-        val size = node.size
         if (size.height < maxRowPx - 1) {
             assertEquals("IMG_HEADER_FIXTURE_$step tile ${size.width}x${size.height} " +
                 "must keep its ${w}x$h ratio", real,
@@ -309,6 +329,7 @@ private fun checkVisibleTiles(
         }
         val stableTile = fixtureTile and
             hasContentDescription("IMG_HEADER_FIXTURE_$step.", substring = true)
+        letTheScrollHandleGo(compose)
         var lastRedraw = android.os.SystemClock.uptimeMillis()
         var nudges = 0
         var captureError: AssertionError? = null
@@ -325,9 +346,8 @@ private fun checkVisibleTiles(
             while (!settled) {
                 try {
                     compose.waitUntil(5_000L) {
-                        // #1839: the rows can remount between frames, so the tile
-                        // may be out of the tree for a moment. Keep waiting for it;
-                        // the 30 s limit still fails a tile that does not return.
+                        // #1839: a tile that is out of the tree may come back. Keep
+                        // waiting for it; the 30 s limit still fails one that does not.
                         val pixels = try {
                             compose.onNode(stableTile).captureToImage().toPixelMap()
                         } catch (error: AssertionError) {
@@ -367,10 +387,8 @@ private fun checkVisibleTiles(
                         "IMG_HEADER_FIXTURE_$step frame still mixed before 1 px scroll nudge " +
                             "$nudges: $record", slice)
                     nudgeGalleryFrame(compose)
-                    // #1839: the nudge can show that the list is really on other
-                    // rows than the tree said (probe run 51127723655: tile 9
-                    // "at the top", screen and scroll value on tile 7). Go back
-                    // to the tile; the one-colour check below stays unchanged.
+                    // #1839: if the nudge moved the tile out of the list, go back
+                    // to it; the one-colour check stays unchanged.
                     if (compose.onAllNodes(stableTile).fetchSemanticsNodes().isEmpty()) {
                         android.util.Log.w("ATLAS_RATIO_556",
                             "IMG_HEADER_FIXTURE_$step not in the list after nudge $nudges; " +
@@ -381,6 +399,7 @@ private fun checkVisibleTiles(
                         compose.waitForIdle()
                         alignTileTop(compose, step)
                     }
+                    letTheScrollHandleGo(compose)
                 }
             }
         } catch (timeout: ComposeTimeoutException) {
@@ -397,17 +416,6 @@ private fun checkVisibleTiles(
             throw AssertionError("IMG_HEADER_FIXTURE_$step is not one colour after 30 s: $detail", timeout)
         }
         seen += step
-    }
-    // Group by row (same top); all rows but the bottom-most must fill the width.
-    val rows = visible.groupBy { it.boundsInRoot.top.toInt() }.toSortedMap()
-    val isLastRowOfAlbum = { top: Int -> top == rows.lastKey() }
-    for ((top, cells) in rows) {
-        if (isLastRowOfAlbum(top)) continue
-        val all = visible.filter { it.boundsInRoot.top.toInt() == top }
-        // BRAND-L8 (#661): a capped ORIGINAL portrait is centred narrower on purpose.
-        if (all.size == 1 && all.single().boundsInRoot.left > galleryBounds.left + 0.5f) continue
-        val used = all.sumOf { it.size.width } + gapPx * (all.size - 1)
-        assertEquals("row at $top must span the width", galleryBounds.width, used, 1.5f)
     }
 }
 
@@ -444,10 +452,46 @@ private fun nudgeGalleryFrame(compose: ComposeTestRule) {
 }
 
 /**
- * BRAND-L8 (#661): performScrollToNode only brings a tile partly into view; a
- * tall ORIGINAL photo may stay clipped at an edge. Scroll its top to the list top.
+ * After a scroll the handle for fast scrolling ("Dec") stands over the tile for 1.5 s of the TEST's clock, and
+ * a wait moves that clock one frame (16 ms) per look. A look here takes a picture of the tile: on a slow
+ * emulator 5 s held too few of them, the next nudge brought the handle back, and after 30 s it was still
+ * there (run 51783142527, shard 1: tile 11).
  */
-private fun alignTileTop(compose: ComposeTestRule, step: Int) {
+private fun letTheScrollHandleGo(compose: ComposeTestRule) {
+    compose.mainClock.advanceTimeBy(2_000L)
+    compose.waitForIdle()
+    // The hide delay starts only once the grid has stopped scrolling, which can take a frame
+    // after the first advance. "atlas-fast-scroll-hit-active" exists exactly while the handle
+    // shows (the sphere itself stays laid out at alpha 0), so wait for it to go and assert it.
+    val shown = hasTestTag("atlas-fast-scroll-hit-active")
+    var extra = 0
+    while (extra < 10 && compose.onAllNodes(shown, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
+        compose.mainClock.advanceTimeBy(250L)
+        compose.waitForIdle()
+        extra++
+    }
+    compose.onAllNodes(shown, useUnmergedTree = true).assertCountEquals(0)
+    // Let the 120 ms fade-out finish so the handle is no longer drawn over the tile.
+    compose.mainClock.advanceTimeBy(500L)
+    compose.waitForIdle()
+}
+
+/**
+ * BRAND-L8 (#661): performScrollToNode only brings a tile partly into view; a
+ * tall ORIGINAL photo may stay clipped at an edge. Scroll its top to the list top,
+ * or to the title bar that lies over it. Twice: the list may not get there in one go.
+ */
+private fun alignTileTop(compose: ComposeTestRule, step: Int) = repeat(2) { alignTileTopOnce(compose, step) }
+
+/**
+ * #1439: the page's title bar lies over the top of the rows, as it does on the squares. The headline and
+ * the order line under it never cover a photo: they stand above the first row and leave with it (#2353).
+ */
+private fun visibleTop(compose: ComposeTestRule, listTop: Float): Float =
+    maxOf(listTop, compose.onAllNodes(hasTestTag("atlas-header"), useUnmergedTree = true)
+        .fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.bottom ?: listTop)
+
+private fun alignTileTopOnce(compose: ComposeTestRule, step: Int) {
     val node = compose.onAllNodes(fixtureTile and
         hasContentDescription("IMG_HEADER_FIXTURE_$step.", substring = true))
         .fetchSemanticsNodes().firstOrNull() ?: return
@@ -457,7 +501,7 @@ private fun alignTileTop(compose: ComposeTestRule, step: Int) {
     val h = node.size.height
     // boundsInRoot is clipped: a tile cut at the top has its real top above the list.
     val top = if (b.height < h - 1f && b.top <= listTop + 0.5f) b.bottom - h else b.top
-    val delta = top - listTop
+    val delta = top - visibleTop(compose, listTop)
     if (abs(delta) <= 0.5f) return
     val scrollBy = gallery.config.getOrNull(SemanticsActions.ScrollBy) ?: return
     compose.runOnIdle { scrollBy.action?.invoke(0f, delta) }

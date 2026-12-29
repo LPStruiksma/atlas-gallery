@@ -20,6 +20,8 @@ import nl.atlas.gallery.featuremedia.video.VideoKeyframeResult
 import nl.atlas.gallery.featuremedia.video.VideoKeyframeSampler
 import nl.atlas.gallery.featuremedia.video.VideoMediaRevision
 import nl.atlas.gallery.featuremedia.video.VideoSkipReason
+import nl.atlas.gallery.testkit.awaitInputBuffer
+import nl.atlas.gallery.testkit.closeTestClip
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -167,11 +169,7 @@ class VideoKeyframeSamplerTest {
             encoder.start()
             startedEncoder = true
             for (frame in 0 until frames) {
-                var slot = encoder.dequeueInputBuffer(100_000L)
-                while (slot < 0) {
-                    drain(expectEnd = false)
-                    slot = encoder.dequeueInputBuffer(100_000L)
-                }
+                val slot = encoder.awaitInputBuffer("frame $frame") { drain(expectEnd = false) }
                 val image = requireNotNull(encoder.getInputImage(slot))
                 image.use {
                     fillColour(it, frame < frames / 2)
@@ -180,19 +178,12 @@ class VideoKeyframeSamplerTest {
                     frame.toLong() * 1_000_000L / fps, 0)
                 drain(expectEnd = false)
             }
-            var eos = encoder.dequeueInputBuffer(100_000L)
-            while (eos < 0) {
-                drain(expectEnd = false)
-                eos = encoder.dequeueInputBuffer(100_000L)
-            }
+            val eos = encoder.awaitInputBuffer("end of stream") { drain(expectEnd = false) }
             encoder.queueInputBuffer(eos, 0, 0, frames.toLong() * 1_000_000L / fps,
                 MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             drain(expectEnd = true)
         } finally {
-            if (startedMuxer) muxer.stop()
-            muxer.release()
-            if (startedEncoder) encoder.stop()
-            encoder.release()
+            closeTestClip(muxer, startedMuxer, encoder, startedEncoder)
         }
     }
 

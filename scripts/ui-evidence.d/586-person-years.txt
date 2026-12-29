@@ -1,0 +1,13 @@
+# PEOPLE-YEARS (#586): a birth date with a refused one, the ages on the person page, a story of one year, and somebody ignored with Undo and on the list of ignored people; light and dark, invented people.
+586-person-years-birth-date-wrong-light
+586-person-years-birth-date-wrong-dark
+586-person-years-birth-date-light
+586-person-years-birth-date-dark
+586-person-years-person-page-light
+586-person-years-person-page-dark
+586-person-years-story-light
+586-person-years-story-dark
+586-person-years-ignored-undo-light
+586-person-years-ignored-undo-dark
+586-person-years-ignored-people-light
+586-person-years-ignored-people-dark

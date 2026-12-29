@@ -26,6 +26,7 @@ import nl.atlas.gallery.MainActivity
 import nl.atlas.gallery.S24DisplayRule
 import nl.atlas.gallery.clearGalleryInventoryCacheForTest
 import nl.atlas.gallery.openAlbumsSection
+import nl.atlas.gallery.openGlobalSearch
 import nl.atlas.gallery.saveUiEvidence
 import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.KeyboardAfter
@@ -439,7 +440,7 @@ abstract class LivingAlbumsSearchJourneyBase(private val theme: String) {
         // Slice 3: the same chips in Search, saved as a living album.
         back()
         compose.waitForNode(hasTestTag("atlas-nav-search"))
-        compose.onNodeWithTag("atlas-nav-search").performClick()
+        compose.openGlobalSearch()
         compose.waitForNode(hasTestTag("atlas-search-start-SCREENSHOTS"), 60_000L, useUnmergedTree = true)
         compose.onNodeWithTag("atlas-search-start-SCREENSHOTS", useUnmergedTree = true).performClick()
         compose.waitForNode(hasTestTag("atlas-search-kind-PHOTOS"), 60_000L)

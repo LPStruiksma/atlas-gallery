@@ -1,12 +1,22 @@
 package nl.atlas.gallery.featuregrid
 
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
+import nl.atlas.gallery.featuredesign.LocalAtlasResultClearance
+import nl.atlas.gallery.featuredesign.aboveResultCards
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import android.content.Context
+import android.content.res.Configuration
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
+import nl.atlas.gallery.featuremedia.ThumbnailPipeline
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.Dispatchers
 import androidx.compose.animation.core.animate
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -18,6 +28,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.zIndex
 import nl.atlas.gallery.featuredesign.AtlasMotion
+import nl.atlas.gallery.featuredesign.scrolledFromTop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -56,6 +67,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -80,7 +92,6 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.selected
-import nl.atlas.gallery.featureorganization.DragSelectRange
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
 
 private const val DENSITY_PREFS = "atlas_featuregrid_density"
@@ -155,10 +166,14 @@ fun AtlasFeatureGrid(
     emptyDetail: String? = null,
     /** Live batch selection (null outside selection mode), as on the timeline grid. */
     selectedMediaUris: Set<String>? = null,
-    /** Long-press (and drag) selection; null turns selection off (Search, People). */
+    /** Long-press (and drag) selection; null turns selection off. */
     onSelectionChange: ((Set<String>) -> Unit)? = null,
     /** A tap while selecting toggles the tile instead of opening it. */
-    onMediaToggle: ((MediaRecord) -> Unit)? = null
+    onMediaToggle: ((MediaRecord) -> Unit)? = null,
+    /** VIEW-R2 (#2241): as on the timeline; the grid opens on the photos that were on screen. */
+    keepPlaceFor: Any? = null,
+    /** #1187: what of this grid is out of sight on a page that lets it slide under its bar or its end. */
+    cover: GridCover? = null
 ) {
     val context = LocalContext.current
     val prefs = remember(context) {
@@ -183,8 +198,15 @@ fun AtlasFeatureGrid(
     // distinguishes equal-looking catalogs published under different grants.
     val sourceEpoch = GridCatalogIdentity(items, catalogueEpoch)
     // The logical density survives rotation; only the measured physical grid changes.
-    fun columnsFor(level: GridDensity, widthPx: Int, heightPx: Int): Int = landscapeGridColumns(
-        widthPx.coerceAtLeast(1), heightPx.coerceAtLeast(1), level.columns, gapPx)
+    // #2266: it is the window that is wide, never the box a tall header leaves: under the Search tab's
+    // fields and cards the photos got five or even 35 columns, and jumped whenever one came or left.
+    val wideWindow = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // #177: a landscape tile takes its size from the height. What a page's controls leave over is
+    // sometimes one row high; the photos in it stay photos then, and never shrink to dots.
+    val leastHeightPx = with(LocalDensity.current) { 240.dp.roundToPx() }
+    fun columnsFor(level: GridDensity, widthPx: Int, heightPx: Int): Int =
+        if (!wideWindow) level.columns else landscapeGridColumns(
+            widthPx.coerceAtLeast(1), heightPx.coerceAtLeast(leastHeightPx), level.columns, gapPx)
 
     var pendingAnchor by remember { mutableStateOf<GridAnchorCommit?>(null) }
     val currentOpen by rememberUpdatedState(onOpen)
@@ -208,7 +230,34 @@ fun AtlasFeatureGrid(
     val selectionCurrent by rememberUpdatedState(selectedMediaUris)
     val selectionChangeCurrent by rememberUpdatedState(onSelectionChange)
     val toggleCurrent by rememberUpdatedState(onMediaToggle)
-    val dragHolder = remember { arrayOfNulls<DragSelectRange>(1) }
+
+    // VIEW-R2 (#2241): the grid leaves the screen while a photo is open (and on a
+    // republish, which mounts it anew); keep the photos, not an item number.
+    val leftPlace = remember { arrayOfNulls<GridPlace>(1) }
+    // Newer photos that take over, and where the ones on screen stand among them; null when none is left.
+    val arriving = remember { arrayOfNulls<Pair<List<MediaRecord>, TimelineScrollTarget?>>(1) }
+    val densityCurrent by rememberUpdatedState(density)
+    val keepPlaceCurrent by rememberUpdatedState(keepPlaceFor)
+    val itemsCurrent by rememberUpdatedState(items)
+    DisposableEffect(state) {
+        leftPlace[0] = GridPlaces.take(state, keepPlaceFor, density,
+            state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset)
+        onDispose {
+            val info = state.layoutInfo
+            val shown = itemsCurrent
+            val scope = keepPlaceCurrent
+            GridPlaces.leave(state, when {
+                scope == null || !state.scrolledFromTop() -> null
+                // Left again before the changed list was laid out: still the same place.
+                leftPlace[0] != null -> leftPlace[0]
+                info.totalItemsCount != shown.size -> null
+                else -> GridPlace(scope, densityCurrent, state.firstVisibleItemIndex,
+                    state.firstVisibleItemScrollOffset, info.visibleItemsInfo.mapNotNull { cell ->
+                        shown.getOrNull(cell.index)?.let { PlaceMark(it.uri, cell.offset.y) }
+                    }, shown)
+            })
+        }
+    }
 
     fun requestOriginal(focus: Offset) {
         val info = state.layoutInfo
@@ -296,6 +345,15 @@ fun AtlasFeatureGrid(
     }
 
     val pinch = rememberGalleryPinchLadder()
+    val dragSelect = rememberDragSelectHold(items, enabled = onSelectionChange != null)
+    // As in the other two layouts: files are not read in the background while the photos scroll.
+    LaunchedEffect(state) {
+        try {
+            snapshotFlow { state.isScrollInProgress }.collect { ThumbnailPipeline.gridScrolling = it }
+        } finally {
+            ThumbnailPipeline.gridScrolling = false
+        }
+    }
     Column(modifier) {
         if (showViewAs) GridViewAsControl(density, onChoose = ::chooseAtCentre)
         if (items.isEmpty()) {
@@ -320,16 +378,56 @@ fun AtlasFeatureGrid(
             val startPadPx = with(localDensity) { 3.dp.roundToPx() }
             val tileGapPx = with(localDensity) { AtlasTokens.Spacing.GridGap.roundToPx() }
             val bottomPadPx = with(localDensity) { LocalAtlasBottomChrome.current.roundToPx() }
+            val resultRoom = LocalAtlasResultClearance.current
             val contentWidthPx = (viewportWidthPx - 2 * startPadPx).coerceAtLeast(0)
             fun levelPixels(level: Int): Int {
                 val side = GridViewportGeometry(viewportWidthPx.coerceAtLeast(1), 1, gapPx, gapPx, 0)
                     .cellSidePx(columnsFor(GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)], viewportWidthPx, heightPx))
                 return gridPreviewRequestPixels(side, side)
             }
-            fun levelGeometry(level: Int) = UniformGridLevel(items.size,
+            fun levelGeometry(level: Int, count: Int = items.size) = UniformGridLevel(count,
                 composeGridColumnSlots(contentWidthPx, tileGapPx,
                     columnsFor(GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)], viewportWidthPx, heightPx)),
-                tileGapPx, startPadPx, heightPx, bottomPadPx)
+                tileGapPx, startPadPx, heightPx, bottomPadPx + resultRoom.heightPxNow())
+            // #576: as in the other two layouts, newer photos (#1681) wait for the fingers and leave these at their height.
+            KeepPictures(busy = {
+                cross != null || commitScroll != null || pendingAnchor != null || state.isScrollInProgress || dragSelect.touched
+            }, place = {
+                Triple(density, state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset)
+            }) { next ->
+                val info = state.layoutInfo
+                val marks = if (!state.scrolledFromTop() || info.totalItemsCount != items.size) emptyList()
+                    else info.visibleItemsInfo.map { PictureMark(items[it.index], it.index, it.offset.y + it.size.height / 2f) }
+                val target = next.place(marks)?.let { (index, mark) ->
+                    levelGeometry(density.ordinal, next.items.size).target(index, .5f, mark.centreY)
+                }
+                return@KeepPictures { arriving[0] = next.items to target }
+            }
+            arriving[0]?.takeIf { it.first === items }?.let { (_, target) ->
+                SideEffect {
+                    arriving[0] = null
+                    if (target != null) state.requestScrollToItem(target.firstSlotIndex, target.firstSlotScrollOffsetPx)
+                    else if (!state.scrolledFromTop()) state.requestScrollToItem(0)
+                }
+            }
+            // VIEW-R2: before the grid's first measure, so no frame shows other photos.
+            if (leftPlace[0] != null) SideEffect {
+                val place = leftPlace[0]
+                leftPlace[0] = null
+                val anchor = place?.marksFor(items)?.let { marks ->
+                    // On the main thread, so only near where it was: a library that
+                    // moved further than this keeps its raw position, as before.
+                    val from = (place.firstIndex - PLACE_SEARCH_ITEMS).coerceIn(0, items.size)
+                    val until = (place.firstIndex + PLACE_SEARCH_ITEMS).coerceIn(from, items.size)
+                    placeAnchorOrNull(marks, until - from,
+                        { items[from + it].uriHashCodeWithoutAllocation() }, { items[from + it].uri }
+                    )?.let { PlaceAnchor(from + it.mediaIndex, it.topPx) }
+                }
+                if (anchor != null) {
+                    val target = levelGeometry(density.ordinal).target(anchor.mediaIndex, 0f, anchor.topPx.toFloat())
+                    state.requestScrollToItem(target.firstSlotIndex, target.firstSlotScrollOffsetPx)
+                }
+            }
             // A tile whose own size is still decoding shows the copy a
             // neighbouring level already decoded: no grey blink at a commit.
             val tileFallback = remember(viewportWidthPx, density) {
@@ -481,7 +579,8 @@ fun AtlasFeatureGrid(
             CompositionLocalProvider(LocalGridTileFallbackPixels provides tileFallback) {
             // #1681: the pinch detector lives on this box, outside the keyed grid,
             // so a republish (new sourceEpoch) never drops a pinch in flight.
-            Box(Modifier.fillMaxSize().clipToBounds().galleryPinchLadder(pinch)) {
+            Box(Modifier.fillMaxSize().clipToBounds().galleryPinchLadder(pinch)
+                .dragSelectHold(dragSelect, frameScope)) {
             // Position-only lazy keys may be saved by Compose. Remount the grid
             // on any new source/grant or density, never by a private URI.
             // #1681: the detector sits above the keyed grid; it calls these.
@@ -523,38 +622,28 @@ fun AtlasFeatureGrid(
                     if (cross != null) settleCross(it.ordinal) else chooseDensity(it, focus)
                 }
             })
+            // Samsung long-press drag selection, as on the timeline and original rows.
+            // Every slot of the plain grid is a media item at the same index.
+            // #2250: timed above the keyed grid too, so a new list never drops it.
+            dragSelect.Bind(if (onSelectionChange == null) null else gridDragSelect(
+                items = items,
+                gridState = state,
+                mediaAt = { it },
+                selected = { selectionCurrent.orEmpty() },
+                onStart = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                onSelectionChange = { selectionChangeCurrent?.invoke(it) },
+                cover = cover
+            ))
             key(sourceEpoch, density, actualColumns, viewKey) {
             LazyVerticalGrid(
             columns = GridCells.Fixed(actualColumns),
             state = state,
             contentPadding = PaddingValues(start = 3.dp, end = 3.dp,
-                bottom = LocalAtlasBottomChrome.current),
+                bottom = LocalAtlasBottomChrome.current).aboveResultCards(),
             horizontalArrangement = Arrangement.spacedBy(AtlasTokens.Spacing.GridGap),
             verticalArrangement = Arrangement.spacedBy(AtlasTokens.Spacing.GridGap),
             modifier = Modifier.zIndex(if (liveOnTop) 1f else 0f).fillMaxSize()
-            // Samsung long-press drag selection, as on the timeline and original rows.
-            // Every slot of the plain grid is a media item at the same index.
-            .gridDragSelect(
-                enabled = onSelectionChange != null,
-                gridState = state,
-                frameScope = frameScope,
-                isMediaSlot = { it in items.indices },
-                onStart = start@{ mediaIndex ->
-                    val sink = selectionChangeCurrent ?: return@start false
-                    val range = DragSelectRange.start(mediaIndex,
-                        selectionCurrent.orEmpty()) { items.getOrNull(it)?.uri }
-                        ?: return@start false
-                    dragHolder[0] = range
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    sink(range.selection)
-                    true
-                },
-                onExtend = { mediaIndex ->
-                    val range = dragHolder[0]
-                    if (range != null) selectionChangeCurrent?.invoke(range.extendTo(mediaIndex))
-                },
-                onEnd = { dragHolder[0] = null }
-            )
+            .dragSelectPress(dragSelect)
             .semantics {
                 val actions = buildList {
                     if (originalCurrent != null) add(
@@ -635,8 +724,7 @@ fun AtlasFeatureGrid(
                     // while the user is changing density.
                     MediaPreview(media, Modifier.fillMaxSize(), ContentScale.Crop, previewPixels,
                         gridTile = true, mediaUri = mediaUri)
-                    if (media.isVideo) Text("▶", Modifier.align(Alignment.BottomEnd)
-                        .padding(6.dp), style = MaterialTheme.typography.titleMedium)
+                    if (media.isVideo) VideoTileMark(Modifier.align(Alignment.BottomEnd))
                     val animated by androidx.compose.runtime.produceState(false, mediaUri) {
                         value = isAnimatedMedia(context, media)
                     }

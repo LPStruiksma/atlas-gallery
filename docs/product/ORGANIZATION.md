@@ -12,7 +12,7 @@
 |---|---|---|
 | Catalogue | One in-memory list of `MediaRecord` from MediaStore, cached, updated by deltas. Identity is volume plus row id. | `GalleryRepository.kt`, `ArchiveLogic.kt` |
 | Albums | An album is a folder: `AlbumBucketKey(volumeName, RELATIVE_PATH)`. No album exists that is only a list. | `featurealbums/AlbumCatalog.kt` |
-| Copy, Move | Copy streams the bytes into a new MediaStore row. Move rewrites `RELATIVE_PATH` after Android's consent. | `featureorganization/MediaStoreAlbumTransfer.kt` |
+| Copy, Move | Copy streams the bytes into a new MediaStore row. Move rewrites `RELATIVE_PATH` after Android's consent, which Android gives without a window when the user allowed that once (#1648). | `featureorganization/MediaStoreAlbumTransfer.kt` |
 | Favourites | Android's shared `IS_FAVORITE` flag, written through `createFavoriteRequest`. | `MainActivity.kt`, `GalleryRepository.kt` |
 | Hidden albums | A set of folder keys in preferences. | `featurealbums/HiddenAlbums.kt` |
 | Hidden items | Open PR #1177: its own database keyed `volume/id`. | `featurepersistence/HiddenMedia.kt` (PR) |
@@ -27,7 +27,7 @@ Three structural findings:
 2. **"Album" means "folder", so grouping costs bytes.** One file has one folder. Android's shared storage offers no links: in MediaProvider's `FuseDaemon.cpp` the `link` and `symlink` operations are commented out. No app can show one file in two Samsung albums without a real copy.
 3. **Membership mechanisms are multiplying.** Hidden albums, Hidden items (#1177), Favourites (#1333), Saved searches (#578), Photo DNA keeps, Shared albums (#1305 contract) and Stories each define their own "set of photos" and their own route type in the host.
 
-Verified versus assumed: the table and findings 1 to 3 are read from source and Android's published code. Not yet verified on a device: that MediaStore keeps the row id when another app renames or moves a file; that Samsung Gallery honours `IS_FAVORITE` both ways; what bytes Atlas reads for a photo with location tags before and after `ACCESS_MEDIA_LOCATION`. Units ORG-P1 and ORG-P2 settle these.
+Verified versus assumed: the table and findings 1 to 3 are read from source and Android's published code. **ORG-P1 is observed** on a hosted Android 15/API 35 emulator using synthetic external/shell-owned JPEG and MP4 files (table in §4). Row IDs persisted through rename, folder move, byte overwrite, and trash/restore; strikingly, **delete followed by recreation at the same path reused the row ID** without changing `MediaStore.getVersion`. A GPS-tagged JPEG read through the ordinary content URI had the same byte count but a different SHA-256. These observations are emulator-specific, not a guarantee for other Android versions/OEMs or a proof of which GPS bytes were transformed. Still unverified: Samsung Gallery's two-way `IS_FAVORITE` behavior (ORG-P2) and the original-byte view with `ACCESS_MEDIA_LOCATION` granted.
 
 ## 2. Alternatives
 
@@ -54,7 +54,7 @@ What would falsify D, and the test for each:
 | **Add to album** | Nothing. No copy, no move. | One membership is added. A photo can be in any number of albums. |
 | **Remove from album** | Nothing. | That one membership goes. Undo brings it back. |
 | **Delete album** | Nothing. | The album and its memberships go. Undo restores it exactly. |
-| **Move to folder** | The file moves, after Android's own consent. | Unchanged: memberships follow the photo. |
+| **Move to folder** | The file moves, after Android's own consent (asked each time, or once in Settings, #1648). | Unchanged: memberships follow the photo. |
 | **Copy to folder** | A second file is made and uses storage. | The copy is in no album unless added. |
 | **Delete** (to Trash) | The file goes to Android's Trash. | Memberships wait. Restore brings them back; emptying Trash leaves a counted "not on this phone" entry. |
 | **Make a folder copy for other apps** | Copies the album's photos into a new folder and says how much storage that needs first. | Unchanged. |
@@ -82,31 +82,66 @@ Readers ignore unknown object fields. An unknown collection `kind` is skipped as
 Canonical, synthetic, independently parseable golden files live in [`test-fixtures/collections-v1/`](../../test-fixtures/collections-v1/). Consumers can use `minimal-v1.json` as a reference without running Atlas or opening its SQLite database. Imports should never be used to delete media or infer that a missing photo is gone.
 ## 4. Identity and reconciliation
 
-A reference attaches to a photo only with one of these proofs, strongest and cheapest first:
+### ORG-P1 observed MediaStore behavior — Android 15/API 35 emulator
+
+Evidence: [Actions run 47921964793](https://github.com/LPStruiksma/atlas-gallery/actions/runs/47921964793), artifact [ATLAS-android-UI-evidence-shard-0 (16110646100)](https://github.com/LPStruiksma/atlas-gallery/actions/runs/47921964793/artifacts/16110646100), `ui-evidence/org-p1-probe.json`, produced at head `ad1b4d713344dc6aa67ffea74ab7c6f837b2f0ae`. One instrumented test passed. The table transcribes the **post-scan** row from that exact artifact; names are prefixed by synthetic run tag `orgp1_d6efb5df_`. All observed rows use `VOLUME_NAME=external_primary`. `—` means a default query found no row, not a missing artifact.
+
+| Media and operation | `_ID` | `RELATIVE_PATH` | `DISPLAY_NAME` (without tag) | `SIZE` | `GENERATION_MODIFIED` | `IS_TRASHED` |
+|---|---:|---|---|---:|---:|---:|
+| JPEG baseline | 1000003049 | `Pictures/OrgP1ProbeA/` | `plain.jpg` | 779 | 29957 | 0 |
+| JPEG rename | 1000003049 | `Pictures/OrgP1ProbeA/` | `plain_renamed.jpg` | 779 | 29963 | 0 |
+| JPEG folder move | 1000003049 | `Pictures/OrgP1ProbeB/` | `plain_renamed.jpg` | 779 | 29964 | 0 |
+| JPEG overwrite | 1000003049 | `Pictures/OrgP1ProbeB/` | `plain_renamed.jpg` | 792 | 29965 | 0 |
+| JPEG trashed (include-trashed query) | 1000003049 | `Pictures/OrgP1ProbeB/` | `plain_renamed.jpg` | 792 | 29967 | 1 |
+| JPEG restored | 1000003049 | `Pictures/OrgP1ProbeB/` | `plain_renamed.jpg` | 792 | 29970 | 0 |
+| JPEG deleted and scanned | — | — | — | — | — | — |
+| JPEG recreated, different bytes | **1000003049** | `Pictures/OrgP1ProbeB/` | `plain_renamed.jpg` | 775 | 29978 | 0 |
+| MP4 baseline | 1000003052 | `Movies/OrgP1ProbeA/` | `clip.mp4` | 3317 | 29983 | 0 |
+| MP4 rename | 1000003052 | `Movies/OrgP1ProbeA/` | `clip_renamed.mp4` | 3317 | 29989 | 0 |
+| MP4 folder move | 1000003052 | `Movies/OrgP1ProbeB/` | `clip_renamed.mp4` | 3317 | 29990 | 0 |
+| MP4 overwrite | 1000003052 | `Movies/OrgP1ProbeB/` | `clip_renamed.mp4` | 3358 | 29991 | 0 |
+| MP4 trashed (include-trashed query) | 1000003052 | `Movies/OrgP1ProbeB/` | `clip_renamed.mp4` | 3358 | 29993 | 1 |
+| MP4 restored | 1000003052 | `Movies/OrgP1ProbeB/` | `clip_renamed.mp4` | 3358 | 29996 | 0 |
+| MP4 deleted and scanned | — | — | — | — | — | — |
+| MP4 recreated, different bytes | **1000003052** | `Movies/OrgP1ProbeB/` | `clip_renamed.mp4` | 3295 | 30004 | 0 |
+
+For both types, default queries by name/ID returned no row while trashed, while an include-trashed query found the original ID. Restoring made the ID visible again. After delete-and-scan, neither name nor ID was found; subsequent recreation **reused** the ID even though the bytes and sizes changed. The primary/external `MediaStore.getVersion` remained `1409:0640c53c-7ea0-42d0-b6fb-660798ee0f84` at baseline, all steps, and recreation. This disproves treating `volume + row ID + unchanged provider version` alone as sufficient identity proof after deletion. A row accepted without a new fingerprint or signature check can accidentally attach an old album membership to replacement bytes.
+
+**GPS JPEG byte-view probe (no `ACCESS_MEDIA_LOCATION` grant).** Original file and plain content-URI read were both **1034 bytes** but differed: original SHA-256 `f0b464f6dcc1a24d2a7cb19f7518dc3223c817d37b82616c1342ad6010e80719`, URI SHA-256 `c2bc6e2ee3ea5dd048d0c9f8c1d16e95e0920aeea784875c9b1fcc7872a8ee6c`. Exactly **16 differing bytes in 14 contiguous ranges** (offsets from 149 through 228) were observed. The old probe called this `same_length_with_blanked_ranges` without testing whether the new values were blank; that label is not justified by this artifact. The corrected probe uses `same_length_different_bytes` and retains offsets/counts. Requesting the original via `MediaStore.setRequireOriginal` raised `java.lang.UnsupportedOperationException: Caller must hold ACCESS_MEDIA_LOCATION permission to access original`. No granted-permission comparison is claimed.
+
+**Design implication:** Keep the sampled fingerprint and byte-view distinction, but guard against replacement even while the provider version stays constant; the seemingly stable row ID is a locator, not unconditional evidence of same media. Results here apply only to this tested emulator image.
+
+
+
+The [#1566 probe](https://github.com/LPStruiksma/atlas-gallery/pull/1573) above found that rename, move, overwrite and trash kept the ID. Delete and recreation at the same path reused it under the same provider version. Atlas uses the ID to locate a candidate. It checks identity before publishing any album member.
 
 | Proof | Meaning | Reads a file? |
 |---|---|---|
-| Row | Same volume and row id, same known provider version | No |
-| Row, confirmed | Same row id under a changed or unknown version, and folder, name and signature all agree | No |
-| Path and signature | Same folder and name, agreeing size, capture time, pixel size, duration | No |
-| Fingerprint | Same sampled bytes: first, middle and last 64 KiB plus the size (`atlas-fp-v1`) | At most 192 KiB per candidate, at most 16 candidates |
-| Name and signature | Exactly one file with that name, the same size, and the same camera-written capture time on both sides (a date read from the file name or the file's modified time does not count) | No |
+| Exact local row | Same installation, volume, ID, known provider version, positive row generation, modification time, media kind and unchanged signature. With a stored fingerprint the path must also be unchanged. Any difference moves on to the proofs below. | No |
+| Fingerprint | When a sample is stored and the row is not exactly bound, the same algorithm, byte view, size and digest must match. A mismatch vetoes that candidate. An unreadable or incompatible sample leaves it unproven. | First, middle and last 64 KiB, at most 16 candidates per reference |
+| Capture without a fingerprint | Matching name, size and camera-written capture time on both sides, with compatible dimensions and duration. Filename and fallback dates do not count. | No |
 
-Anything less is reported, never attached: several look-alikes, a weak match on size alone, a different file now at the old path, too many same-size candidates. Storage that is not mounted and limited photo access are "inaccessible", not "missing".
+Schema 3 upgrades populated v1 and v2 ledgers in place. Albums, reference UIDs, memberships, timestamps and living album data survive. Legacy rows start unbound. Atlas stores the installation ID outside Android backup and checks it against the ledger. Local bindings stay out of v1 exports. Every newly imported reference starts unbound even if the row and provider version coincide. Independent proof can establish a new local binding.
 
 | Event | Result |
 |---|---|
-| Renamed or moved, same row | Live; stored folder and name updated |
-| Edited in place, same row | Live; fingerprint dropped and recomputed later |
-| Provider reset or new phone, same folders | Relinked by path and signature |
+| Renamed or moved, same row | Update the hints after proof |
+| Saved over or reverted in Atlas's editor | Stays in its albums; the written bytes become the new fingerprint |
+| Edited or replaced in place by another app | Keep the membership and original evidence when the check fails |
+| Provider reset or new phone | Require matching bytes or discriminating capture evidence. Path, name and size alone leave a choice |
 | Moved to a new row, renamed | Relinked by fingerprint |
 | Original deleted, byte-identical copy remains | Relinked to the copy: the same photo |
-| Same name, size and date, different bytes | Refused by fingerprint; missing |
-| Two candidates, no fingerprint | Needs a choice |
-| Trashed | Missing; live again on restore |
-| SD card out, or "selected photos" access | Inaccessible |
+| Same name, size and date, different bytes | Refused by fingerprint |
+| Two lookalikes without proof | Needs a choice |
+| Trashed | Missing until proven again |
+| Original volume unmounted | Inaccessible even if a copy is visible |
+| Selected photos only | Inaccessible unless the original volume is mounted and a visible member with a stored fingerprint is still exactly bound, or a visible copy passes the byte check |
 
-Limits stated plainly. The fingerprint samples the file, so it tells photos apart but is not proof against a crafted file, and it never authorizes Trash: Photo DNA's full SHA-256 keeps that job. Android blanks location tags in the bytes of photos Atlas does not own until the media-location permission is held, so each fingerprint records which view it saw and views are never compared. A cloud app that removes a local file and later restores a recompressed one yields a different file; Atlas reports it for a choice.
+Without proof, `VOLUME_NOT_MOUNTED` takes precedence over `ACCESS_LIMITED`. With full access, lookalikes and replacements remain ambiguous. Otherwise a conflicting row gives `ROW_NOW_DIFFERENT` and an absent row gives `NO_CANDIDATE`. Neither outcome drops membership or fingerprints a suspected replacement as the original.
+
+The synthetic reset test renumbers 1,000 members. Of 700 without camera dates and 300 with dates, half of each group have fingerprints. The expected result is 650 relinked, 350 ambiguous, zero live, missing or inaccessible, and 500 sample reads.
+
+Limits stated plainly. The fingerprint samples the file, so it tells photos apart but is not proof against a crafted file, and it never authorizes Trash: Photo DNA's full SHA-256 keeps that job. The ORG-P1 no-permission GPS probe observed same-length but unequal bytes (not proven blanking). Each fingerprint therefore records the byte view observed, and different fingerprints from different byte views prove nothing. Equal ones are the same sampled bytes and count for the member's own row. An unchanged provider version also cannot by itself rule out a delete/recreate replacement that reuses the row ID. A cloud app that removes a local file and later restores a recompressed one yields a different file; Atlas reports it for a choice.
 
 ### List import (`ReferenceListMatcher`)
 
@@ -151,7 +186,12 @@ ORG-1 as built (`CollectionsRuntime`):
 
 - Idle until the album file exists: no file is opened or read for a person who never made an album. The cold-start disk cache is never resolved against; only a catalogue from a real scan, bound to the grant it was read under.
 - One resolve per published catalogue, off the main thread; a newer catalogue cancels the older pass. Every album's view comes from that one pass. A snapshot carries the exact catalogue object it was computed from and is never shown for another.
-- Background, in batches of 16 with a pause, only while Atlas is in the foreground or charging: the bounded fingerprint of album members that have none, then one byte check for members accepted only by folder, name and signature after a provider change. Other bytes at that spot make the member a choice ("replaced at its old place"), its provider version is dropped so the row alone never proves it again, and later passes check its bytes until it is found by proof. Only album members are ever read.
+- Before publishing: a member that has a stored fingerprint and whose row no longer matches its local binding exactly has its bytes checked. Other bytes at that spot make the member a choice ("replaced at its old place") and clear its binding, so later passes check its bytes until it is found by proof. A member whose installation, provider version, row generation, modified time, path and signature are all unchanged is not read again, so an unchanged library or an album edit costs no reads for existing members. Android 10 has no row generation, so there every member with a fingerprint is checked each time.
+- Adding: on Android 10 a new member's bytes are sampled in the same transaction as the add, because the bytes are its only proof; a very large add therefore takes a little longer there. On later versions the first 16 photos of an add that have no camera date are sampled the same way, so a heart or rename right after the add cannot lose them. If Android 10 cannot read the photo, the member is a choice with reason `NEVER_SAMPLED` and the raw read error is logged.
+- A sample is tied to the byte view it was read in. After the media-location permission changes, a member's own row stays in the album while its provider version, path, signature and modified time are unchanged (a heart moves none of these), or when its bytes read the same in both views, as they do without location tags. The background pass then replaces each such sample with one in the current view. A member from an older ledger has no stored modified time and needs a camera date instead, or a date that is itself the modified time. The update to schema 3 unbinds every member, so it marks the ones that were in their albums (`live_before_update`); the first resolve that can see the photo counts them as such and drops the mark, and limited access or an unmounted card leaves the mark. What stays a choice: a photo with location tags from an older ledger whose only date is in its file name, and one whose file was changed, moved or renamed, or that was in the trash or on an unmounted card, between the permission change and its new sample.
+- Atlas's editor announces a Save or Revert (`OwnPhotoWrites`) before it writes: a member proven to be the old bytes stores the sample of the new ones beside its old proof. The next resolve reads the same row and accepts exactly those bytes, never the same bytes elsewhere. A write that failed or was cut off leaves both samples, and the file decides. If the album cannot be updated, the Save still succeeds and the raw reason is logged; the member then becomes a choice.
+- An empty or damaged installation file is replaced by a new ID with the old text logged. Members lose their row binding and are proven again; albums stay.
+- Background, in batches of 16 with a pause, only while Atlas is in the foreground or charging: the bounded fingerprint of album members that have none or one from the other byte view. Only album members and same-size candidates for them are ever read.
 - Diagnostics are aggregate counts only (albums, references, memberships, unresolved by state and reason, without fingerprint, fingerprints taken, read failures, replaced found, last resolve time and catalogue size). Wiring them into the diagnostics export waits for that shared file to be free.
 
 Earliest safe vertical slice: ORG-0, then ORG-1 and ORG-2. After ORG-2 the first journey works on the phone: one photo in three albums, no copies, folders untouched.

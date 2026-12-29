@@ -27,7 +27,8 @@ internal val atlasGestureHelp = listOf(
     GestureHelpEntry("Select a whole day",
         "While selecting, tap the circle on a day heading."),
     GestureHelpEntry("Swipe up for details",
-        "In the viewer, tap the info button at the top right."),
+        "Swipe the photo up again to have it full screen. You can also tap the bar above the details, " +
+            "and the info button at the top right."),
     GestureHelpEntry("Swipe down to close",
         "In the viewer, use Back."),
     GestureHelpEntry("Double-tap to zoom",

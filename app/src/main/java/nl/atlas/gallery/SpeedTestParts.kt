@@ -61,6 +61,8 @@ internal fun findSimilarOutcome(state: FindSimilarState): Pair<String, String?>?
 internal object HeapEstimate {
     /** ART object header plus MediaRecord's primitive and reference fields, rounded up to 8 bytes. */
     const val RECORD_BYTES = 120L
+    /** One face of the People review kept in memory, measured by PeopleHeapPeakProbe at 338,624 faces. */
+    const val REVIEW_FACE_BYTES = 310L
     /** A String object with its array header, before its characters. */
     const val STRING_BYTES = 40L
 
