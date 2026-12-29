@@ -44,18 +44,35 @@ internal class StartupPhaseTrace(
     private val seen = mutableSetOf<StartupPhase>()
     private val milestones = mutableSetOf<Pair<StartupPhase, Long>>()
 
+    private val nextNode = java.util.concurrent.atomic.AtomicLong()
+
+    fun path(stage: PathStage, ticket: Long, catalogue: Long, total: Int,
+             parent: Long = 0, count: Int = 0, attempt: Long = 0): StartupPath? {
+        if (decoded) return null
+        val elapsed = clock() - originMs * 1_000_000L
+        val id = nextNode.incrementAndGet()
+        val plan = when (stage) {
+            PathStage.PREFIX, PathStage.COMPLETE, PathStage.REUSED, PathStage.RETAINED -> id
+            else -> attempt
+        }
+        emit("event=path stage=${stage.name.lowercase()} pid=$pid origin_ms=$originMs elapsed_ns=$elapsed " +
+            "ticket=$ticket catalogue=$catalogue node=$id parent=$parent count=$count total=$total plan=$plan")
+        return StartupPath(this, id, ticket, catalogue, total, plan)
+    }
+
     private var nextTile = 0L
     @Volatile private var decoded = false
 
     @Synchronized
-    fun tile(ticket: Long, catalogue: Long): StartupTile? =
-        if (decoded) null else StartupTile(this, ++nextTile, ticket, catalogue)
+    fun tile(ticket: Long, catalogue: Long, media: Long = 0): StartupTile? =
+        if (decoded) null else StartupTile(this, ++nextTile, ticket, catalogue, media)
 
     fun observe(tile: StartupTile, stage: TileStage, layer: Int, generation: Int) {
         if (decoded) return
         val elapsed = clock() - originMs * 1_000_000L
         emit("event=tile stage=${stage.name.lowercase()} pid=$pid origin_ms=$originMs elapsed_ns=$elapsed " +
-            "ticket=${tile.ticket} catalogue=${tile.catalogue} tile=${tile.id} layer=$layer generation=$generation")
+            "ticket=${tile.ticket} catalogue=${tile.catalogue} tile=${tile.id} layer=$layer generation=$generation" +
+            if (stage == TileStage.COMPOSE) " media=${tile.media}" else "")
     }
 
     fun inventory(phase: StartupPhase, publication: GalleryPublishedInventory, vsyncNs: Long = 0, photo: PhotoDraw? = null) {
@@ -109,7 +126,8 @@ internal class StartupTile(
     private val trace: StartupPhaseTrace,
     val id: Long,
     val ticket: Long,
-    val catalogue: Long
+    val catalogue: Long,
+    val media: Long
 ) {
     companion object {
         const val FALLBACK = 1
@@ -154,5 +172,50 @@ internal class StartupTile(
     fun sharpSucceeded() {
         sharpSuccess = generations[SHARP]
         event(TileStage.SUCCESS, SHARP, sharpSuccess)
+    }
+}
+
+internal enum class PathStage {
+    DAY, SQUARE, PLAIN, CONSTRAINTS, INPUTS, EFFECT, PREFIX, COMPLETE, REUSED,
+    DISPATCH, WORKER, FINISHED, RETURNED, PUBLISHED, CANCELLED, RETAINED, USABLE, ROW, CELL, MEDIA
+}
+
+// Each branch keeps its own predecessor, even if a newer effect or ticket is now live.
+internal class StartupPath(
+    private val trace: StartupPhaseTrace,
+    val id: Long,
+    val ticket: Long,
+    val catalogue: Long,
+    private val total: Int,
+    val plan: Long
+) {
+    fun step(stage: PathStage, count: Int = 0, parent: Long = id, attempt: Long = plan) =
+        trace.path(stage, ticket, catalogue, total, parent, count, attempt)
+}
+
+// Do not retain the layout or use structural equality to identify its publisher.
+internal class StartupPlanSlot {
+    private var layout: java.lang.ref.WeakReference<Any>? = null
+    private var publication: StartupPath? = null
+
+    fun publish(value: Any, count: Int, attempt: StartupPath?) {
+        layout = java.lang.ref.WeakReference(value)
+        publication = attempt?.step(PathStage.PUBLISHED, count)
+    }
+
+    fun observe(value: Any, count: Int, surface: StartupPath): StartupPath? {
+        val owner = publication?.takeIf { layout?.get() === value }
+            ?: surface.step(PathStage.RETAINED, count)
+        return owner?.let { surface.step(PathStage.USABLE, count, it.id, it.plan) }
+    }
+}
+
+// One instance per dispatch. Only the worker touches it until withContext returns.
+internal class StartupWork(attempt: StartupPath) {
+    private var last = attempt.step(PathStage.DISPATCH)
+
+    fun mark(stage: PathStage): StartupPath? {
+        last = last?.step(stage)
+        return last
     }
 }

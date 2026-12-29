@@ -56,6 +56,49 @@ try {
     assert.ok(record.includes(capture));
     return record;
   }
+  function path(stages = 'day constraints inputs effect prefix dispatch worker finished returned published usable row cell media', start = 18700000) {
+    const nodes = stages.split(' ');
+    const plan = nodes.findIndex(key => ['prefix','complete','retained','reused'].includes(key)) + 1;
+    return nodes.map((stage, i) =>
+      `event=path stage=${stage} pid=42 origin_ms=900 elapsed_ns=${start+i*4000} ticket=0 catalogue=0 node=${i+1} parent=${i} count=${['published','usable','retained'].includes(stage) ? 6 : 0} total=6 plan=${i+1 >= plan && stage !== 'media' ? plan : 0}`).join('\n') +
+      '\n' + raw.replace('generation=0', 'generation=0 media=' + nodes.length);
+  }
+  const prefix = replay(path());
+  assert.match(prefix, /path_trace .*matched .*surface=day .*plan=prefix .*coverage=all/);
+  assert.match(prefix, /competitor=1 .*worker_elapsed_ns=4000/);
+  const computed = path().replace('stage=prefix', 'stage=complete');
+  const extra = (stage, node, parent, ns, plan = 0) =>
+    `event=path stage=${stage} pid=42 origin_ms=900 elapsed_ns=${ns} ticket=0 catalogue=0 node=${node} parent=${parent} count=0 total=6 plan=${plan}`;
+  const replacement = [path().replaceAll('count=6', 'count=3'),
+    extra('complete', 15, 4, 18737000, 15), extra('dispatch', 16, 15, 18738000, 15),
+    extra('worker', 17, 16, 18739000, 15), extra('finished', 18, 17, 18740000, 15),
+    extra('returned', 19, 18, 18741000, 15), extra('published', 20, 19, 18742000, 15).replace('count=0','count=6'),
+    extra('row', 21, 11, 18743000, 5), extra('cell', 22, 21, 18744000, 5),
+    extra('media', 23, 22, 18745000)].join('\n');
+  assert.match(replay(replacement), /plan=prefix coverage=partial attempt=5 row=12 cell=13/);
+  assert.match(replay(computed), /plan=complete coverage=all/);
+  assert.match(replay(path('day constraints inputs effect reused published usable row cell media')),
+    /plan=reused .*dispatch_wait_ns=unknown worker_elapsed_ns=unknown worker_overlap_ns=unknown resume_wait_ns=unknown/);
+  assert.match(replay(path('day retained usable row cell media')), /plan=retained .*at_effect_ns=unknown/);
+  assert.match(replay(path('square media')), /surface=square plan=unknown/);
+  assert.match(replay(path() + '\n' + extra('cancelled', 15, 4, 18735000)), /unknown .*after cancellation/);
+  assert.match(replay(path() + '\n' + extra('cancelled', 15, 4, 18738000)), /path_trace .*matched/);
+  assert.match(replay(path().replace('plan=5', 'plan=7')), /unknown .*inconsistent plan/);
+  assert.match(replay(path().replace('origin_ms=900', 'origin_ms=901')), /unknown .*path pid or origin/);
+  assert.match(replay(path().replace('node=7', 'node=70')), /unknown .*missing node=7/);
+  assert.match(replay(path().replace('catalogue=0', 'catalogue=9')), /unknown .*catalogue/);
+  assert.match(replay(path().replace('18728000','18752000')), /unknown .*unordered path/);
+  assert.match(prefix, /applied_to_compose_ns=0 before_applied_ns=40000/);
+  assert.match(replay(path().replace('18800000', '18726000')), /worker_overlap_ns=2000/);
+  const post = path().replace('18800000', '18710000');
+  const after = replay(post);
+  assert.match(after, /gap_applied_to_effect_ns=2000 .*gap_media_to_compose_ns=8000/);
+  const confirmation = path()
+    .split('\n').filter(line => line.startsWith('event=path')).join('\n') + '\n' +
+    withTile(timeline(1,true), 3, 2, [event('pictures',18300000,0), event('witness',18400000,0), ...sharp])
+      .replace('generation=0','generation=0 media=14');
+  assert.match(replay(confirmation), /path_trace .*matched .*ticket=0 catalogue=0/);
+  assert.match(replay(path(), 'retry_reporter_stall'), /unknown reason=retry_reporter_stall/);
   const valid = replay('unrelated log line\n' + raw);
   assert.match(valid, /matched .*compose_ns=5000000 .*io_ns=1000000/);
   assert.match(valid, /source=original .*scan_overlap_ns=100000/);
@@ -104,7 +147,7 @@ try {
   const summary = host.match(/perf_a1_phase_summary\(\) \{[\s\S]*?\n\}/)[0];
   const files = [1, 2, 3, 4, 5].map(pid => {
     const file = join(dir, 'pid' + pid);
-    writeFileSync(file, valid.replaceAll('pid=42', 'pid=' + pid));
+    writeFileSync(file, after.replaceAll('pid=42', 'pid=' + pid));
     return file;
   });
   function rank(paths) {
@@ -114,6 +157,9 @@ try {
     assert.equal(result.status, 0, result.stderr);
     return result.stdout;
   }
+  assert.match(rank(files), /path_gap=media_to_compose median_ns=8000 min_ns=8000 max_ns=8000/);
+  assert.match(rank(files), /path_context=worker_elapsed median_ns=4000/);
+  files.forEach((file,i) => writeFileSync(file, valid.replaceAll('pid=42','pid=' + (i+1))));
   assert.match(rank(files), /startup interval=compose median_ns=5000000/);
   assert.match(rank(files), /subdivision=applied_to_decoded median_ns=100000/);
   assert.match(rank(files), /tile_gap=success_to_decoded median_ns=50000/);
