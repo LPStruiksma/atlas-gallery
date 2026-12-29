@@ -1,2 +1,4 @@
 # PERF-4F #125 throwaway measurement head; never a PR
-1 nl.atlas.gallery.benchmark.FaceScanThroughputBenchmarkTest#measureAdaptiveSFaceThreads
+1 nl.atlas.gallery.benchmark.FaceScanThroughputBenchmarkTest#measureAdaptiveSFaceThreadsIdle
+1 nl.atlas.gallery.benchmark.FaceScanThroughputBenchmarkTest#measureAdaptiveSFaceThreadsForeground
+1 nl.atlas.gallery.benchmark.FaceScanThroughputBenchmarkTest#measureAdaptiveSFaceThreadsMixed
