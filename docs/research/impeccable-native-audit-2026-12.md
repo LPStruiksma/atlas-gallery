@@ -1,6 +1,6 @@
 # Impeccable native audit: one sandboxed run (Goal #2840 U9)
 
-Date: 2026-12-22. Actor: claude/strategy. Upstream: [pbakaus/impeccable](https://github.com/pbakaus/impeccable) (Apache 2.0).
+Date: 2026-12-22. Actor: claude/dev. Upstream: [pbakaus/impeccable](https://github.com/pbakaus/impeccable) (Apache 2.0).
 
 ## Result in one line
 
@@ -31,7 +31,7 @@ Pinned upstream files used (at the SHA above):
 
 ## Sandbox
 
-Isolation: `bwrap --unshare-all` (new user, pid, net, ipc, uts, cgroup namespaces), run as the unprivileged `autodev` user on the host. There was no Docker or Podman. `bwrap` was verified to have no network: `curl https://api.github.com` from inside returned nothing, while it returns HTTP 200 outside. Mounts: `/usr` read-only, the skill folder read-only, the engine binary read-only, the Atlas copy read-only at `/work`, empty tmpfs for `/tmp` and `/home/sbx`. No other host path was visible. Environment cleared with `env -i`, then only `HOME`, `DO_NOT_TRACK=1`, `IMPECCABLE_NO_UPDATE_CHECK=1`, `IMPECCABLE_BIN`, `IMPECCABLE_SKILL_DIR`. The download of the skill source and engine happened outside, before the sandbox runs, with network on. `strace -f -e trace=network,execve` wrapped each run.
+Isolation: `bwrap --unshare-all` (new user, pid, net, ipc, uts, cgroup namespaces), run as the unprivileged `autodev` user on the host. There was no Docker or Podman. `bwrap` was verified to have no network: `curl https://api.github.com` from inside returned nothing, while it returns HTTP 200 outside. Mounts: `/usr` read-only, the skill folder read-only, the engine binary read-only, the Atlas copy read-only at `/work`, empty tmpfs for `/tmp` and `/home/sbx`. No other host path was visible. Environment cleared with `env -i`, then only `PATH`, `HOME`, `DO_NOT_TRACK=1`, `IMPECCABLE_NO_UPDATE_CHECK=1`, `IMPECCABLE_BIN`, `IMPECCABLE_SKILL_DIR`. The download of the skill source and engine happened outside, before the sandbox runs, with network on. All three traces cover network calls and `execve`. The `context` trace also covers `openat`.
 
 Commands (outside, with network):
 
@@ -42,23 +42,26 @@ sha256sum bin/0.1.51/impeccable                                      # matches e
 git archive 5b2e4569503954ae0988707ed5bf3fee20540b7c | tar -x -C atlas-ro
 ```
 
-Sandbox wrapper (`$SB` below; `N` is the run name):
+Sandbox replay from the run directory. The original logs show four environment entries at `bwrap` startup for `context` and one each for `--help` and `audit`. They record counts only. This replay starts all three with just `PATH` and sets the same sandbox variables explicitly. All three original launcher calls show seven entries.
 
-```
-env -i PATH=/usr/bin:/bin strace -f -qq -e trace=network,execve -o out/strace-N.log \
+```bash
+trace_run() {
+ env -i PATH=/usr/bin:/bin strace -f -qq -e "trace=$1" -o "out/strace-$2.log" \
  bwrap --unshare-all --die-with-parent --ro-bind /usr /usr --symlink usr/bin /bin \
  --symlink usr/lib /lib --symlink usr/lib64 /lib64 --proc /proc --dev /dev --tmpfs /tmp --tmpfs /home/sbx \
- --ro-bind src/skill /skill --ro-bind bin/0.1.51/impeccable /engine/impeccable --ro-bind atlas-ro /work --chdir /work \
+ --ro-bind "$PWD/src/skill" /skill --ro-bind "$PWD/bin/0.1.51/impeccable" /engine/impeccable --ro-bind "$PWD/atlas-ro" /work --chdir /work \
  --setenv HOME /home/sbx --setenv DO_NOT_TRACK 1 --setenv IMPECCABLE_NO_UPDATE_CHECK 1 \
- --setenv IMPECCABLE_BIN /engine/impeccable --setenv IMPECCABLE_SKILL_DIR /skill  <command>
+ --setenv IMPECCABLE_BIN /engine/impeccable --setenv IMPECCABLE_SKILL_DIR /skill /skill/scripts/impeccable "$3"
+}
+trace_run network,execve,openat ctx context >out/context.stdout 2>out/context.stderr
+trace_run network,execve help --help >out/help.stdout 2>out/help.stderr
+trace_run network,execve aud audit >out/audit-verb.stdout 2>out/audit-verb.stderr
 ```
-
-Runs inside: `/skill/scripts/impeccable context`, `/skill/scripts/impeccable --help`, `/skill/scripts/impeccable audit`.
 
 ## What the tool downloaded and tried to contact
 
 - Downloaded (outside the sandbox, by this seat, not by the tool): one 30,162,336-byte engine binary, from the GitHub release URL above (redirect to `release-assets.githubusercontent.com`). With `IMPECCABLE_BIN` set the launcher never downloads. Nothing else was fetched; nothing was written under `~/.impeccable`.
-- Contacted from inside the sandbox: nothing. The three strace logs contain zero `connect()` calls. The only sockets are an `AF_UNIX` datagram socket and an `AF_NETLINK` route socket, which `bwrap` opens for its own loopback setup. The engine's only child process was `git -C /work config --get remote.origin.url` (the archive has no `.git`, so it printed nothing).
+- Contacted from inside the sandbox: nothing. The three strace logs contain zero `connect()` calls. The only sockets are an `AF_UNIX` datagram socket and an `AF_NETLINK` route socket, which `bwrap` opens for its own loopback setup. The engine's only child process was `git -c core.fsmonitor=false -C /work config --get remote.origin.url` (the archive has no `.git`, so it printed nothing).
 - Caveat: the checks ran with the update check and telemetry switched off by environment variable and with no network. They show the engine's `context`, `--help` and unknown-verb paths make no connection attempts here. They do not show what an agent run would contact (README: catalog fetch for new designs, anonymous telemetry unless off, daily update check).
 
 ## Full findings
@@ -73,7 +76,7 @@ The ease-of-use units covered concrete interactions such as [pinch resizing acro
 
 ## Appendix: raw output
 
-The three command outputs follow in full. The context trace is an excerpt.
+The three command outputs and traces follow in full. The other stream for each command was empty. `<run-dir>` replaces the host path prefix in each `bwrap` line. The ellipses are from `strace`.
 
 ### `impeccable context` (stdout, exit 0)
 
@@ -89,7 +92,7 @@ RESOLVED_CONTEXT: {"projectRoot":"/work","hasVisualImplementation":false}
 MANUAL_DETECTOR_REQUIRED: No automatic Impeccable design hook is active this session. Once changed web UI edits finish (never during concept selection), run `/skill/scripts/impeccable detect --json --changed` once (without git, pass changed files instead of `--changed`).
 ```
 
-### `impeccable --help` (exit 0)
+### `impeccable --help` (stdout, exit 0)
 
 ```
 Impeccable: the bar for what you ship when you build with AI agents.
@@ -118,7 +121,7 @@ Compatibility:
   impeccable skills <command>       Legacy namespace; still supported.
 ```
 
-### `impeccable audit` (exit 1)
+### `impeccable audit` (stderr, exit 1)
 
 ```
 Unknown command: "audit"
@@ -127,10 +130,10 @@ To see a list of supported commands, run:
   impeccable --help
 ```
 
-### strace of `context` (network, execve; paths shortened)
+### `strace-ctx.log` (`context`)
 
 ```
-2464183 execve("/usr/bin/bwrap", ["bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64", "--proc", ...
+2464183 execve("/usr/bin/bwrap", ["bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/home/sbx", "--ro-bind", "<run-dir>"..., "/skill", "--ro-bind", "<run-dir>"..., "/engine/impeccable", "--ro-bind", "<run-dir>"..., "/work", ...], 0x7ffc80d97630 /* 4 vars */) = 0
 2464183 openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
 2464183 openat(AT_FDCWD, "/usr/lib/x86_64-linux-gnu/libselinux.so.1", O_RDONLY|O_CLOEXEC) = 3
 2464183 openat(AT_FDCWD, "/usr/lib/x86_64-linux-gnu/libcap.so.2", O_RDONLY|O_CLOEXEC) = 3
@@ -146,10 +149,10 @@ To see a list of supported commands, run:
 2464184 socket(AF_UNIX, SOCK_DGRAM|SOCK_CLOEXEC, 0) = 5
 2464184 socket(AF_NETLINK, SOCK_RAW|SOCK_CLOEXEC, NETLINK_ROUTE) = 5
 2464184 bind(5, {sa_family=AF_NETLINK, nl_pid=1, nl_groups=00000000}, 12) = 0
-2464184 sendto(5, [{nlmsg_len=40, nlmsg_type=0x14 /* NLMSG_??? */, nlmsg_flags=NLM_F_REQUEST|NLM_F_ACK|0x600, nlmsg_seq=0, nlmsg_pid=1}, "\x02\x08\x80\xfe\x01\x00\x00\x00\x08\x00\x02\x00\x7f\x00\x00\x01\x08\x00\x01\x00\x
-2464184 recvfrom(5, [{nlmsg_len=36, nlmsg_type=NLMSG_ERROR, nlmsg_flags=NLM_F_CAPPED, nlmsg_seq=0, nlmsg_pid=1}, {error=0, msg={nlmsg_len=40, nlmsg_type=0x14 /* NLMSG_??? */, nlmsg_flags=NLM_F_REQUEST|NLM_F_ACK|0x600, nl
-2464184 sendto(5, [{nlmsg_len=32, nlmsg_type=0x10 /* NLMSG_??? */, nlmsg_flags=NLM_F_REQUEST|NLM_F_ACK, nlmsg_seq=1, nlmsg_pid=1}, "\x00\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00"], 32, 0, {sa_family=AF
-2464184 recvfrom(5, [{nlmsg_len=36, nlmsg_type=NLMSG_ERROR, nlmsg_flags=NLM_F_CAPPED, nlmsg_seq=1, nlmsg_pid=1}, {error=0, msg={nlmsg_len=32, nlmsg_type=0x10 /* NLMSG_??? */, nlmsg_flags=NLM_F_REQUEST|NLM_F_ACK, nlmsg_se
+2464184 sendto(5, [{nlmsg_len=40, nlmsg_type=0x14 /* NLMSG_??? */, nlmsg_flags=NLM_F_REQUEST|NLM_F_ACK|0x600, nlmsg_seq=0, nlmsg_pid=1}, "\x02\x08\x80\xfe\x01\x00\x00\x00\x08\x00\x02\x00\x7f\x00\x00\x01\x08\x00\x01\x00\x7f\x00\x00\x01"], 40, 0, {sa_family=AF_NETLINK, nl_pid=0, nl_groups=00000000}, 12) = 40
+2464184 recvfrom(5, [{nlmsg_len=36, nlmsg_type=NLMSG_ERROR, nlmsg_flags=NLM_F_CAPPED, nlmsg_seq=0, nlmsg_pid=1}, {error=0, msg={nlmsg_len=40, nlmsg_type=0x14 /* NLMSG_??? */, nlmsg_flags=NLM_F_REQUEST|NLM_F_ACK|0x600, nlmsg_seq=0, nlmsg_pid=1}}], 1024, 0, NULL, NULL) = 36
+2464184 sendto(5, [{nlmsg_len=32, nlmsg_type=0x10 /* NLMSG_??? */, nlmsg_flags=NLM_F_REQUEST|NLM_F_ACK, nlmsg_seq=1, nlmsg_pid=1}, "\x00\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00"], 32, 0, {sa_family=AF_NETLINK, nl_pid=0, nl_groups=00000000}, 12) = 32
+2464184 recvfrom(5, [{nlmsg_len=36, nlmsg_type=NLMSG_ERROR, nlmsg_flags=NLM_F_CAPPED, nlmsg_seq=1, nlmsg_pid=1}, {error=0, msg={nlmsg_len=32, nlmsg_type=0x10 /* NLMSG_??? */, nlmsg_flags=NLM_F_REQUEST|NLM_F_ACK, nlmsg_seq=1, nlmsg_pid=1}}], 1024, 0, NULL, NULL) = 36
 2464184 openat(3, "self", O_RDONLY|O_PATH) = 5
 2464184 openat(5, "uid_map", O_RDWR|O_CLOEXEC) = 6
 2464184 openat(5, "setgroups", O_RDWR|O_CLOEXEC) = 6
@@ -198,6 +201,38 @@ To see a list of supported commands, run:
 2464203 openat(AT_FDCWD, "/lib/x86_64-linux-gnu/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
 2464203 openat(AT_FDCWD, "/dev/null", O_RDWR) = 3
 2464189 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=4, si_uid=1000, si_status=1, si_utime=0, si_stime=0} ---
+```
+
+### `strace-help.log` (`--help`)
+
+```
+2464561 execve("/usr/bin/bwrap", ["bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/home/sbx", "--ro-bind", "<run-dir>"..., "/skill", "--ro-bind", "<run-dir>"..., "/engine/impeccable", "--ro-bind", "<run-dir>"..., "/work", ...], 0x7ffd0b649c70 /* 1 var */) = 0
+2464563 socket(AF_UNIX, SOCK_DGRAM|SOCK_CLOEXEC, 0) = 5
+2464563 socket(AF_NETLINK, SOCK_RAW|SOCK_CLOEXEC, NETLINK_ROUTE) = 5
+2464563 bind(5, {sa_family=AF_NETLINK, nl_pid=1, nl_groups=00000000}, 12) = 0
+2464563 sendto(5, [{nlmsg_len=40, nlmsg_type=0x14 /* NLMSG_??? */, nlmsg_flags=NLM_F_REQUEST|NLM_F_ACK|0x600, nlmsg_seq=0, nlmsg_pid=1}, "\x02\x08\x80\xfe\x01\x00\x00\x00\x08\x00\x02\x00\x7f\x00\x00\x01\x08\x00\x01\x00\x7f\x00\x00\x01"], 40, 0, {sa_family=AF_NETLINK, nl_pid=0, nl_groups=00000000}, 12) = 40
+2464563 recvfrom(5, [{nlmsg_len=36, nlmsg_type=NLMSG_ERROR, nlmsg_flags=NLM_F_CAPPED, nlmsg_seq=0, nlmsg_pid=1}, {error=0, msg={nlmsg_len=40, nlmsg_type=0x14 /* NLMSG_??? */, nlmsg_flags=NLM_F_REQUEST|NLM_F_ACK|0x600, nlmsg_seq=0, nlmsg_pid=1}}], 1024, 0, NULL, NULL) = 36
+2464563 sendto(5, [{nlmsg_len=32, nlmsg_type=0x10 /* NLMSG_??? */, nlmsg_flags=NLM_F_REQUEST|NLM_F_ACK, nlmsg_seq=1, nlmsg_pid=1}, "\x00\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00"], 32, 0, {sa_family=AF_NETLINK, nl_pid=0, nl_groups=00000000}, 12) = 32
+2464563 recvfrom(5, [{nlmsg_len=36, nlmsg_type=NLMSG_ERROR, nlmsg_flags=NLM_F_CAPPED, nlmsg_seq=1, nlmsg_pid=1}, {error=0, msg={nlmsg_len=32, nlmsg_type=0x10 /* NLMSG_??? */, nlmsg_flags=NLM_F_REQUEST|NLM_F_ACK, nlmsg_seq=1, nlmsg_pid=1}}], 1024, 0, NULL, NULL) = 36
+2464564 execve("/skill/scripts/impeccable", ["/skill/scripts/impeccable", "--help"], 0x5a977a804c40 /* 7 vars */) = 0
+2464564 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=3, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+2464564 execve("/engine/impeccable", ["/engine/impeccable", "--help"], 0x65043ab9d248 /* 10 vars */) = 0
+```
+
+### `strace-aud.log` (`audit`)
+
+```
+2464575 execve("/usr/bin/bwrap", ["bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/home/sbx", "--ro-bind", "<run-dir>"..., "/skill", "--ro-bind", "<run-dir>"..., "/engine/impeccable", "--ro-bind", "<run-dir>"..., "/work", ...], 0x7ffc31cdde40 /* 1 var */) = 0
+2464577 socket(AF_UNIX, SOCK_DGRAM|SOCK_CLOEXEC, 0) = 5
+2464577 socket(AF_NETLINK, SOCK_RAW|SOCK_CLOEXEC, NETLINK_ROUTE) = 5
+2464577 bind(5, {sa_family=AF_NETLINK, nl_pid=1, nl_groups=00000000}, 12) = 0
+2464577 sendto(5, [{nlmsg_len=40, nlmsg_type=0x14 /* NLMSG_??? */, nlmsg_flags=NLM_F_REQUEST|NLM_F_ACK|0x600, nlmsg_seq=0, nlmsg_pid=1}, "\x02\x08\x80\xfe\x01\x00\x00\x00\x08\x00\x02\x00\x7f\x00\x00\x01\x08\x00\x01\x00\x7f\x00\x00\x01"], 40, 0, {sa_family=AF_NETLINK, nl_pid=0, nl_groups=00000000}, 12) = 40
+2464577 recvfrom(5, [{nlmsg_len=36, nlmsg_type=NLMSG_ERROR, nlmsg_flags=NLM_F_CAPPED, nlmsg_seq=0, nlmsg_pid=1}, {error=0, msg={nlmsg_len=40, nlmsg_type=0x14 /* NLMSG_??? */, nlmsg_flags=NLM_F_REQUEST|NLM_F_ACK|0x600, nlmsg_seq=0, nlmsg_pid=1}}], 1024, 0, NULL, NULL) = 36
+2464577 sendto(5, [{nlmsg_len=32, nlmsg_type=0x10 /* NLMSG_??? */, nlmsg_flags=NLM_F_REQUEST|NLM_F_ACK, nlmsg_seq=1, nlmsg_pid=1}, "\x00\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00"], 32, 0, {sa_family=AF_NETLINK, nl_pid=0, nl_groups=00000000}, 12) = 32
+2464577 recvfrom(5, [{nlmsg_len=36, nlmsg_type=NLMSG_ERROR, nlmsg_flags=NLM_F_CAPPED, nlmsg_seq=1, nlmsg_pid=1}, {error=0, msg={nlmsg_len=32, nlmsg_type=0x10 /* NLMSG_??? */, nlmsg_flags=NLM_F_REQUEST|NLM_F_ACK, nlmsg_seq=1, nlmsg_pid=1}}], 1024, 0, NULL, NULL) = 36
+2464580 execve("/skill/scripts/impeccable", ["/skill/scripts/impeccable", "audit"], 0x58c96f648c40 /* 7 vars */) = 0
+2464580 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=3, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+2464580 execve("/engine/impeccable", ["/engine/impeccable", "audit"], 0x58d1223bb240 /* 10 vars */) = 0
 ```
 
 ## Verdict
