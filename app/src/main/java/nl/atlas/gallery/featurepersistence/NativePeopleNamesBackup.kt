@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featurepersistence
 
+import nl.atlas.gallery.featurenotes.PhotoNoteBackup
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -10,9 +11,10 @@ import java.time.LocalDate
 /**
  * #62: standalone native People BACKUP, not the older V4/path-bearing backup.
  * Only human names, hidden and ignored flags, birth dates the owner typed, and
- * explicit human review facts leave the app.
+ * explicit human review facts belong to this People snapshot. The document
+ * can also carry photo memories, separated by [PhotoNoteBackup] on read.
  * Keys are local opaque IDs; there are no media keys, URIs, filenames, vectors,
- * crops, photos, model outputs or permissions in this format.
+ * crops, photos, model outputs or permissions in the People snapshot.
  */
 data class NativePeopleNamesSnapshot(
     val names: Map<String, String>,
@@ -125,7 +127,11 @@ object NativePeopleNamesBackupCodec {
         return body + MessageDigest.getInstance("SHA-256").digest(body)
     }
 
-    fun decode(document: ByteArray): NativePeopleNamesSnapshot {
+    fun decode(document: ByteArray): NativePeopleNamesSnapshot = decodeWithNotes(document).first
+
+    internal fun decodeWithNotes(document: ByteArray) = PhotoNoteBackup.extract(decodePeopleSections(document))
+
+    internal fun decodePeopleSections(document: ByteArray): NativePeopleNamesSnapshot {
         require(document.size in (magic.size + 7 * 4 + 4 + DIGEST)..MAX_BYTES) {
             "Invalid or oversized names backup"
         }
