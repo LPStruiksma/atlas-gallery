@@ -50,7 +50,7 @@ internal fun CoroutineScope.watchMicroWarmCancellation(
  *
  * - One background-priority thread; it waits while a grid scrolls, so it
  *   never takes CPU from a fling.
- * - Already stored photos cost one file-exists check.
+ * - Catalogue publications share verified copies and sizes across passes.
  * - At the disk budget, a missing newer photo takes the place of the
  *   stored copy of the oldest-taken one ([fillMicroStore]); a full store
  *   with nothing new costs no deletes.
@@ -177,7 +177,7 @@ internal suspend fun fillMicroStore(
     val ordered = items.sortedByDescending { it.takenAtMillis }
     store.awaitBudget()
     if (!active() || !gate()) return MicroThumbnailWarmer.Report(0, 0, 0, 0)
-    if (store.bytesUsed < 0L) store.scan()
+
     var checked = 0
     var generated = 0
     var failed = 0
@@ -195,6 +195,8 @@ internal suspend fun fillMicroStore(
         return active() && gate()
     }
 
+    if (!store.prepareCatalog(items.size, ::goOn)) return MicroThumbnailWarmer.Report(0, 0, 0, 0)
+
     suspend fun sweep() {
         swept = true
         store.retainOnly(library.asSequence().mapNotNull(::microThumbnailDiskKey).asIterable(), ::goOn)
@@ -206,8 +208,8 @@ internal suspend fun fillMicroStore(
     suspend fun oldestKept(index: Int): String? {
         while (tail > index + 1) {
             if (tail % MICRO_WARM_PAGE_SIZE == 0 && !goOn()) return null
-            val key = microThumbnailDiskKey(ordered[tail - 1])
-            if (key != null && store.contains(key)) return key
+            val media = ordered[tail - 1]
+            if ((store.verifiedSize(media) ?: 0L) > 0L) return microThumbnailDiskKey(media)
             tail--
         }
         return null
@@ -232,10 +234,11 @@ internal suspend fun fillMicroStore(
         if (index >= tail || checked >= limit || generated + failed >= makeLimit) break
         if (!goOn()) break
         checked++
-        val key = microThumbnailDiskKey(media) ?: continue
-        val size = store.sizeOf(key)
+        val size = store.verifiedSize(media) ?: continue
         newest += size
-        if (size > 0L || key in unreadable) continue
+        if (size > 0L) continue
+        val key = microThumbnailDiskKey(media) ?: continue
+        if (key in unreadable) continue
         if (newest >= store.budgetBytes) break
         if (complete && store.full() && !swept && store.sweepDue()) sweep()
         if (!store.keepsBrowsed()) backToBudget(index)
@@ -248,7 +251,7 @@ internal suspend fun fillMicroStore(
         if (!active() || !gate()) break
         if (make(media, key)) {
             generated++
-            newest += store.sizeOf(key)
+            newest += store.verifiedSize(media) ?: 0L
             replaced?.let(::drop)
         } else {
             failed++
@@ -294,10 +297,12 @@ internal suspend fun <T> microWarmForCatalog(
     authorized: () -> Boolean,
     warm: suspend (MicroWarmPlan) -> Unit,
     deferRemainder: () -> Unit,
-    cancelDeferred: () -> Unit
+    cancelDeferred: () -> Unit,
+    prepare: suspend () -> Boolean = { true }
 ) {
     val plan = if (charging) microWarmPlan(0, charging = true) else
         withContext(kotlinx.coroutines.Dispatchers.IO) {
+            if (!prepare()) return@withContext null
             var missing = 0
             for (item in items) {
                 coroutineContext.ensureActive()
@@ -306,7 +311,7 @@ internal suspend fun <T> microWarmForCatalog(
             microWarmPlan(missing, charging = false)
         }
     coroutineContext.ensureActive()
-    if (!authorized()) return
+    if (plan == null || !authorized()) return
     warm(plan)
     coroutineContext.ensureActive()
     if (!authorized()) return
