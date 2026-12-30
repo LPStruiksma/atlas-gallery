@@ -2194,6 +2194,25 @@ internal object AtlasRecompositionProbe {
 @Composable
 private fun DiscoveryReadScope(content: @Composable () -> Unit) = content()
 
+private class PendingEditor(
+    val photo: MediaRecord, val swap: Boolean, val grant: GalleryMediaGrant, val viewer: Any?
+)
+
+// Keep one keyed effect per live list, even when a selection retains the previous library.
+// Leaving the group cancels the build and releases its table. A new group starts unresolved.
+@Composable
+private fun rememberMemberships(library: List<MediaRecord>, selection: List<MediaRecord>?)
+    : Map<CatalogSourceKey, State<MediaMembershipIndex?>> {
+    val indexes = mutableMapOf<CatalogSourceKey, State<MediaMembershipIndex?>>()
+    for (source in membershipSources(library, selection)) {
+        val identity = CatalogSourceKey(source)
+        indexes[identity] = key(identity) {
+            produceState<MediaMembershipIndex?>(null) { value = buildMediaMembership(source) }
+        }
+    }
+    return indexes
+}
+
 @Composable
 private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     SideEffect { AtlasRecompositionProbe.onAppBody?.invoke() }
@@ -2591,6 +2610,11 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     var batchSelection by remember {
         mutableStateOf<GalleryBatchSelection?>(null, referentialEqualityPolicy())
     }
+    val selectionSource by remember {
+        derivedStateOf(referentialEqualityPolicy()) { batchSelection?.source }
+    }
+    val memberships = rememberMemberships(media, selectionSource)
+    val libraryMembership by memberships.getValue(CatalogSourceKey(media))
     // #1196: the one running Trash, Favourite, Copy or Move of a selection (MediaStoreBatchRounds.kt).
     val batchOps: BatchOperations = viewModel()
     var batchOperating by rememberBatchBusy(batchOps)
@@ -2881,7 +2905,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     val searchFacets = searchTab.facets
     val latestSearchGrant = rememberUpdatedState(searchGrant)
     // The speed test outlives the frame that started it: it reads these live.
-    val latestMedia = rememberUpdatedState(media)
+    val latestMedia = remember { mutableStateOf(media, referentialEqualityPolicy()) }
+    latestMedia.value = media
     val latestGrants = rememberUpdatedState(grants)
     val latestDiscoveryStatus = discovery.statusState
     // Search by face (VS-F2b, #468): in memory only, scoped to the live face
@@ -4195,9 +4220,13 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     vm.rotation.TopOfEachPlace("person", personGridState, personFilter to personBwFolderOnly)
 
     fun openViewer(items: List<MediaRecord>, uri: String, hiddenMode: Boolean = false,
-        startPositions: Map<String, Long>? = null) {
+        startPositions: Map<String, Long>? = null, membership: MediaMembershipIndex? = null) {
         // #2303: a photo that has just left the page can still be on screen. Another one is not opened for it.
-        if (items === visible && selectionIndex(items, uri) < 0) return
+        if (items === visible) {
+            val present = if (membership == null) selectionIndex(items, uri) >= 0
+                else membership.currentOrNull(items)?.holdsUri(uri) == true
+            if (!present) return
+        }
         // A click can be delivered while a scoped-grant refresh is pending.
         // Do not animate its decoded thumbnail across an access boundary.
         val actual = readGalleryMediaGrant(context)
@@ -4301,32 +4330,47 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         if (viewerUri != null && focused != null) viewerUri = focused
         viewerSheetFirst = viewerDetailsOpen
     }
-    fun openAiEdit(photo: MediaRecord) {
-        // The exact media item must still belong to this authorized publication.
-        val actual = readGalleryMediaGrant(context)
+    val publication = publishedGallery
+    val visibility = hiddenKeys ?: prefetchedHidden
+    fun membershipCurrent() = publishedGallery === publication && (hiddenKeys ?: prefetchedHidden) === visibility
+    var pendingEditor by remember { mutableStateOf<PendingEditor?>(null) }
+    fun openEditor(request: PendingEditor) {
+        pendingEditor = null
+        val photo = request.photo
         if (photo.isVideo || Uri.parse(photo.uri).authority != MediaStore.AUTHORITY ||
-            actual != grants || !galleryAccessCurrent() ||
-            !media.holdsUri(photo.uri)) return
+            request.viewer !== viewerRoute || request.grant != grants || readGalleryMediaGrant(context) != grants ||
+            !galleryAccessCurrent() || aiEditSourceUri != null || swapPersonSourceUri != null) return
+        val index = libraryMembership?.currentOrNull(media)
+        if (index == null || !membershipCurrent()) {
+            pendingEditor = request
+            return
+        }
+        if (!index.holdsUri(photo.uri)) return
         keepViewerPlace()
-        aiEditSession = UUID.randomUUID().toString()
-        aiEditSourceUri = photo.uri
+        if (request.swap) {
+            swapPersonSession = UUID.randomUUID().toString()
+            swapPersonSourceUri = photo.uri
+        } else {
+            aiEditSession = UUID.randomUUID().toString()
+            aiEditSourceUri = photo.uri
+        }
     }
-    fun openSwapPerson(photo: MediaRecord) {
-        // Same guard as AI Edit: the exact item must still belong to this authorized publication.
-        val actual = readGalleryMediaGrant(context)
-        if (photo.isVideo || Uri.parse(photo.uri).authority != MediaStore.AUTHORITY ||
-            actual != grants || !galleryAccessCurrent() ||
-            !media.holdsUri(photo.uri)) return
-        keepViewerPlace()
-        swapPersonSession = UUID.randomUUID().toString()
-        swapPersonSourceUri = photo.uri
+    // A selection rebase can finish after the tap's composition has been replaced.
+    val latestEditor = rememberUpdatedState<(PendingEditor) -> Unit> { openEditor(it) }
+    fun openAiEdit(photo: MediaRecord) = latestEditor.value(PendingEditor(photo, false, grants, viewerRoute))
+    fun openSwapPerson(photo: MediaRecord) = latestEditor.value(PendingEditor(photo, true, grants, viewerRoute))
+    @Composable fun PendingEditorEffect() {
+        val request = pendingEditor ?: return
+        LaunchedEffect(request, libraryMembership, grants, viewerRoute, CatalogSourceKey(publication)) {
+            if (pendingEditor === request) latestEditor.value(request)
+        }
     }
-    val latestSwapMedia = rememberUpdatedState(media)
+    PendingEditorEffect()
     val swapPersonPorts = remember(discoveryHost) {
         SwapPersonEntryPorts(
             discovery = discoveryHost,
             galleryGrant = { latestSearchGrant.value },
-            media = { latestSwapMedia.value },
+            media = { latestMedia.value },
             onRefresh = { vm.refresh() }
         )
     }
@@ -4339,14 +4383,19 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         )
     }
     // Focus only once the new MediaStore copy has appeared in the refreshed catalogue.
-    LaunchedEffect(pendingAiSavedUri, aiEditSourceUri, CatalogSourceKey(media), publishedGallery.epoch) {
-        val focus = pendingAiSavedUri
-        if (focus != null && aiEditSourceUri == null && swapPersonSourceUri == null && galleryAccessCurrent() &&
-            media.holdsUri(focus)) {
-            openViewer(media, focus)
-            pendingAiSavedUri = null
+    @Composable fun SavedCopyFocusEffect() {
+        val focus = pendingAiSavedUri ?: return
+        LaunchedEffect(focus, aiEditSourceUri, swapPersonSourceUri, libraryMembership, CatalogSourceKey(publication), grants) {
+            val index = libraryMembership?.currentOrNull(media) ?: return@LaunchedEffect
+            if (pendingAiSavedUri == focus && aiEditSourceUri == null && swapPersonSourceUri == null &&
+                membershipCurrent() && galleryAccessCurrent() && readGalleryMediaGrant(context) == grants &&
+                index.holdsUri(focus)) {
+                openViewer(media, focus, membership = index)
+                pendingAiSavedUri = null
+            }
         }
     }
+    SavedCopyFocusEffect()
     // #365: selection batch results appear as one snackbar above the visible
     // pill (Scaffold snackbarHost). A new result replaces the old; no Undo.
     // Batch Trash is always a request to Android (createTrashRequest), which asks first
@@ -5357,14 +5406,23 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         return
     }
 
-    val selectedForAiEdit = aiEditSourceUri
-    if (selectedForAiEdit != null) {
+    // Keep only an already displayed still across a rebuild. A restored session must qualify
+    // afresh, and a completed lookup (including a miss) always replaces the previous answer.
+    @Composable fun displayedEditorSource(uri: String, session: String?): MediaRecord? {
+        if (session == null || !galleryAccessCurrent() || readGalleryMediaGrant(context) != grants) return null
+        val displayed = remember(uri, session, grants) {
+            mutableStateOf<MediaRecord?>(null, referentialEqualityPolicy())
+        }
+        val index = libraryMembership?.currentOrNull(media) ?: return displayed.value
+        val source = index.firstWithUri(uri, stillOnly = true)
+        SideEffect { displayed.value = source }
+        return source
+    }
+
+    @Composable fun AiEditPage(selectedForAiEdit: String) {
+        val draft = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
         @Composable fun AiEditRoute() {
-            // Looked up once per library, not on every draw (#1225).
-            val inLibrary = remember(CatalogSourceKey(media), selectedForAiEdit) {
-                media.holdsUri(selectedForAiEdit) { !it.isVideo }
-            }
-            val approved = galleryAccessCurrent() && readGalleryMediaGrant(context) == grants && inLibrary
+            val approved = displayedEditorSource(selectedForAiEdit, aiEditSession) != null
             if (approved && aiEditSession != null) {
                 AiEditScreen(
                     sourceUri = Uri.parse(selectedForAiEdit),
@@ -5397,20 +5455,19 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 }
             }
         }
-        AiEditRoute()
+        draft.SaveableStateProvider(aiEditSession ?: "unavailable") { AiEditRoute() }
+    }
+    val selectedForAiEdit = aiEditSourceUri
+    if (selectedForAiEdit != null) {
+        AiEditPage(selectedForAiEdit)
         return
     }
 
-    val selectedForSwap = swapPersonSourceUri
-    if (selectedForSwap != null) {
+    @Composable fun SwapPersonPage(selectedForSwap: String) {
+        val draft = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
         @Composable fun SwapPersonRoute() {
-            val inLibrary = remember(CatalogSourceKey(media), selectedForSwap) {
-                media.firstWithUri(selectedForSwap) { !it.isVideo }
-            }
-            val swapSource = inLibrary.takeIf {
-                galleryAccessCurrent() && readGalleryMediaGrant(context) == grants
-            }
             val session = swapPersonSession
+            val swapSource = displayedEditorSource(selectedForSwap, session)
             if (swapSource != null && session != null) {
                 SwapPersonEntry(
                     source = swapSource,
@@ -5439,7 +5496,11 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 }
             }
         }
-        SwapPersonRoute()
+        draft.SaveableStateProvider(swapPersonSession ?: "unavailable") { SwapPersonRoute() }
+    }
+    val selectedForSwap = swapPersonSourceUri
+    if (selectedForSwap != null) {
+        SwapPersonPage(selectedForSwap)
         return
     }
 
@@ -6270,8 +6331,10 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         // #2317: More's list goes by the selection's own photos, not by the newest library: a row that
         // left for a moment would put another one under the finger.
         val singleSelectedPhoto = photosSelection.uris.singleOrNull()
-            ?.let { uri -> remember(CatalogSourceKey(photosSelection.source), uri) {
-                photosSelection.source.firstWithUri(uri) { !it.isVideo } } }
+            ?.let { uri ->
+                memberships[CatalogSourceKey(photosSelection.source)]?.value
+                    ?.currentOrNull(photosSelection.source)?.firstWithUri(uri, stillOnly = true)
+            }
         // Hidden (never greyed out) until the type check says it is a supported still.
         val swapPersonSelectable by produceState(false, singleSelectedPhoto?.uri) {
             value = false
