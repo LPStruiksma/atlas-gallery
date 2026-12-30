@@ -1,11 +1,13 @@
 package nl.atlas.gallery
 
 import android.app.Application
+import java.util.concurrent.CancellationException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import nl.atlas.gallery.featureface.FaceAuthorizedMediaDirectory
+import nl.atlas.gallery.featureface.FaceMediaKey
 import nl.atlas.gallery.featureface.FaceVisibleMedia
 import nl.atlas.gallery.featureface.toDurableFaceKey
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
@@ -17,6 +19,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -178,6 +181,103 @@ class PeopleReadLatencyTest {
         assertThrows(SecurityException::class.java) { losing.authorizedUris(keys) }
         granted = false
         assertThrows(SecurityException::class.java) { directory.authorizedUris(keys.take(1)) }
+    }
+
+    @Test fun batchMatchesSingleAuthorizationAndKeepsInvalidRowsInPlace() {
+        val first = row(1)
+        val second = row(2)
+        val directory = FaceAuthorizedMediaDirectory.build("a", listOf(first, second),
+            { it }, { "a" }, { true })
+        val key = first.toDurableFaceKey()
+        // Change only the last hex digit, retaining the entire 44-bit search prefix.
+        val full = key.canonicalMediaKey
+        val last = if (full.last() == '0') "1" else "0"
+        val collision = key.copy(canonicalMediaKey = full.dropLast(1) + last)
+        val keys = listOf(key, key.copy(canonicalMediaKey = "malformed"), collision,
+            first.copy(sizeBytes = 1L).toDurableFaceKey(), row(3).toDurableFaceKey(),
+            second.toDurableFaceKey(), key)
+        val singles = keys.map {
+            try { directory.authorizedUri(it) } catch (_: SecurityException) { null }
+        }
+        assertEquals(listOf(first.uri, null, null, null, null, second.uri, first.uri), singles)
+        assertEquals(singles, directory.authorizedUris(keys))
+    }
+
+    @Test fun scopeChecksBracketEachWindowIncludingTheShortTail() {
+        val window = FaceAuthorizedMediaDirectory.CHECK_EVERY
+        assertEquals(512, window)
+        val photo = row(1)
+        val key = photo.toDurableFaceKey()
+        var resolved = 0
+        val checks = mutableListOf<Int>()
+        val directory = FaceAuthorizedMediaDirectory.build("a", listOf(photo),
+            { resolved++; it }, { "a" }, { checks.add(resolved); true })
+        for (size in listOf(0, 1, window - 1, window, window + 1, 2 * window, 2 * window + 3)) {
+            resolved = 0
+            checks.clear()
+            assertEquals(List(size) { photo.uri }, directory.authorizedUris(List(size) { key }))
+            assertEquals("size=$size", listOf(0) + (window until size step window) + size, checks)
+        }
+    }
+
+    @Test fun revocationBetweenRecordsStopsBeforeTheNextWindow() {
+        val window = FaceAuthorizedMediaDirectory.CHECK_EVERY
+        val photos = List(window + 1) { row(it + 1L) }
+        var granted = true
+        var resolved = 0
+        val directory = FaceAuthorizedMediaDirectory.build("a", photos,
+            { resolved++; it }, { "a" }, { granted })
+        resolved = 0
+        val keys = photos.map { it.toDurableFaceKey() }
+        val revoking = object : AbstractList<FaceMediaKey>() {
+            override val size = keys.size
+            override fun get(index: Int): FaceMediaKey {
+                if (index == 1) granted = false
+                return keys[index]
+            }
+        }
+        assertThrows(SecurityException::class.java) { directory.authorizedUris(revoking) }
+        assertEquals(window, resolved)
+        assertThrows(SecurityException::class.java) { directory.authorizedUri(keys.first()) }
+    }
+
+    @Test fun finalCheckRejectsEpochAndProviderChangesAndPropagatesCancellation() {
+        val photo = row(1)
+        val key = photo.toDurableFaceKey()
+        val keys = List(FaceAuthorizedMediaDirectory.CHECK_EVERY + 1) { key }
+        var epoch = "a"
+        var current = true
+        var cancel = false
+        val stopped = CancellationException("synthetic stop")
+        var resolved = 0
+        var onLast: () -> Unit = {}
+        val directory = FaceAuthorizedMediaDirectory.build("a", listOf(photo),
+            { if (++resolved == keys.size) onLast(); it }, { epoch },
+            { if (cancel) throw stopped else current })
+
+        assertEquals(listOf(photo.uri), directory.authorizedUris(listOf(key)))
+        resolved = 0
+        onLast = { current = false }
+        assertThrows(SecurityException::class.java) { directory.authorizedUris(keys) }
+        assertThrows(SecurityException::class.java) { directory.authorizedUri(key) }
+
+        current = true
+        resolved = 0
+        onLast = { cancel = true }
+        assertSame(stopped, assertThrows(CancellationException::class.java) { directory.authorizedUris(keys) })
+        assertSame(stopped, assertThrows(CancellationException::class.java) { directory.authorizedUri(key) })
+
+        cancel = false
+        resolved = 0
+        onLast = { epoch = "b" }
+        assertThrows(SecurityException::class.java) { directory.authorizedUris(keys) }
+        assertThrows(SecurityException::class.java) { directory.authorizedUri(key) }
+        val changed = photo.copy(sizeBytes = 1L)
+        val replacement = FaceAuthorizedMediaDirectory.build("b", listOf(changed),
+            { it }, { epoch }, { true })
+        val newKey = changed.toDurableFaceKey()
+        assertThrows(SecurityException::class.java) { replacement.authorizedUri(key) }
+        assertEquals(listOf(null, changed.uri), replacement.authorizedUris(listOf(key, newKey)))
     }
 
     @Test fun readStatsLineCarriesNumbersOnly() {
