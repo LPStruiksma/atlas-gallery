@@ -100,20 +100,24 @@ class PerfA1CachedFirstFrameBenchmarkTest {
                 }
                 // Wait for a provider change when possible; rescan after a
                 // bounded timeout if publication raced observer registration.
-                val changed = java.util.concurrent.CountDownLatch(1)
-                val observer = object : android.database.ContentObserver(
-                    android.os.Handler(android.os.Looper.getMainLooper())
-                ) {
-                    override fun onChange(selfChange: Boolean) { changed.countDown() }
-                }
-                target.contentResolver.registerContentObserver(
-                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer)
-                try {
-                    changed.await(500L, java.util.concurrent.TimeUnit.MILLISECONDS)
-                } finally {
-                    target.contentResolver.unregisterContentObserver(observer)
-                }
+                awaitProviderChange(500L)
             }
+        }
+    }
+
+    private fun awaitProviderChange(timeoutMs: Long) {
+        val changed = java.util.concurrent.CountDownLatch(1)
+        val observer = object : android.database.ContentObserver(
+            android.os.Handler(android.os.Looper.getMainLooper())
+        ) {
+            override fun onChange(selfChange: Boolean) { changed.countDown() }
+        }
+        target.contentResolver.registerContentObserver(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer)
+        try {
+            changed.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } finally {
+            target.contentResolver.unregisterContentObserver(observer)
         }
     }
 
@@ -371,16 +375,16 @@ class PerfA1CachedFirstFrameBenchmarkTest {
                     android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "cleanup rows=$deleted/${ownedIds.size}")
                 }
             }
-            // The host's volume scan can still be retiring rows for unpacked files.
-            // Those rows belong to the scanner, so app deletes can return zero.
-            val deadline = android.os.SystemClock.elapsedRealtime() + 3_600_000L
+            // If the host's volume scan is still retiring rows for unpacked files, wait on
+            // MediaStore change notifications up to the same 120 s settling window instead of sleeping.
+            val deadline = android.os.SystemClock.elapsedRealtime() + 120_000L
             var remaining = ownedFixtureCursor().use { it.count }
             while (remaining > 0 && android.os.SystemClock.elapsedRealtime() < deadline) {
                 android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "cleanup remaining=$remaining deleted_by_app=$deleted")
-                android.os.SystemClock.sleep(10_000L)
+                awaitProviderChange(2_000L)
                 remaining = ownedFixtureCursor().use { it.count }
             }
-            assertEquals("Owned fixture rows remained after direct cleanup", 0, remaining)
+            assertEquals("Owned fixture rows remained after direct cleanup (deleted_by_app=$deleted)", 0, remaining)
             assertEquals(0, rows(settleTimeoutMs = 120_000L).size)
             android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "cleanup remaining=0 deleted_by_app=$deleted")
         } else {

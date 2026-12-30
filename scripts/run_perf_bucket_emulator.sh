@@ -548,10 +548,12 @@ finish() {
     rm -f "$FIXTURE_TAR" || true
   fi
   if [[ "$OWNED_DIR" == "1" ]]; then
-    # Remove ONLY files matching our synthetic prefix inside our owned folder (POSIX -exec rm
-    # for Android toybox find compatibility and to avoid ARG_MAX on 250k files), then rmdir
+    # Remove ONLY files matching our synthetic prefix inside our owned folder, then rmdir
     # (which refuses if any foreign file exists), and rescan MediaProvider cleanly.
-    adb shell "if [ -d '$FIXTURE_DIR' ]; then find '$FIXTURE_DIR' -maxdepth 1 -type f -name 'IMG_PERFA1A_*' -exec rm -f {} + && rmdir '$FIXTURE_DIR'; fi" \
+    # Android toybox `find -exec ... +` hits E2BIG ("Argument list too long") on 250k files
+    # (run 52630859800 left 247,801 files on disk); use `find -delete` (in-process unlink,
+    # zero execve/ARG_MAX) with a bounded `xargs -n 200` fallback if `-delete` is unavailable.
+    adb shell "if [ -d '$FIXTURE_DIR' ]; then (find '$FIXTURE_DIR' -maxdepth 1 -type f -name 'IMG_PERFA1A_*' -delete || find '$FIXTURE_DIR' -maxdepth 1 -type f -name 'IMG_PERFA1A_*' -print0 | xargs -0 -r -n 200 rm -f) && rmdir '$FIXTURE_DIR'; fi" \
       > "$OUT/raw/cleanup.host-fs.txt" 2>&1 || status=1
     adb shell content call --uri content://media/ --method scan_volume --arg external_primary \
       >> "$OUT/raw/cleanup.host-fs.txt" 2>&1 || status=1
