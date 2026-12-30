@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # U6 / U6b (#991, #2166): the emulator-carry job of build-apk.yml.
 #
-# Picks an earlier full run of this workflow on the same branch and plans a
+# Picks an earlier full run of this workflow in this repository and plans a
 # carry-forward against it with ci_emulator_carry_forward.py. Never fails the
 # workflow: every refusal writes carry=false with its reason and the four full
 # shards run. Writes carry, prior_run and prior_head to $GITHUB_OUTPUT and the
@@ -15,7 +15,7 @@
 #   HEAD_SHA    the commit under test (PR head on pull_request)
 #   API_LEVEL   emulator API level of this run
 #   GITHUB_REPOSITORY, GITHUB_OUTPUT  as Actions sets them
-#   CARRY_CANDIDATES  how many earlier runs to try when picking (default 5)
+#   CARRY_CANDIDATES  how many earlier runs to try per search (default 5)
 set -uo pipefail
 
 out="${GITHUB_OUTPUT:?}"
@@ -30,27 +30,55 @@ refuse() {
   exit 0
 }
 
-# Prints nothing and returns 0 when run $1 can be carried from (outputs written),
+# Keep both streams and the exit code even if a later candidate succeeds.
+record_git() {
+  local log="$1" rc
+  shift
+  git "$@" >> "$log" 2>&1
+  rc=$?
+  echo "git $* exited $rc" >> "$log"
+  return "$rc"
+}
+
+# Returns 0 when run $1 can be carried from (outputs written),
 # else returns 1 with the reason appended to reasons[].
 try_run() {
-  local id="$1" dir="carry-plan/run-$1" field path repo head_repo branch status event prior_head
+  local id="$1" dir="carry-plan/run-$1" path repo head_repo branch status event prior_head
   mkdir -p "$dir"
   if ! gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" > "$dir/run.json" 2> "$dir/run.err"; then
     reasons+=("run $id unreadable: $(cat "$dir/run.err")"); return 1
   fi
-  field() { jq -r "$1 // \"(none)\"" "$dir/run.json"; }
-  path="$(field .path)"; repo="$(field .repository.full_name)"; head_repo="$(field .head_repository.full_name)"
-  branch="$(field .head_branch)"; status="$(field .status)"; event="$(field .event)"; prior_head="$(field .head_sha)"
+  if ! python3 -c '
+import json, sys
+run = json.load(sys.stdin)
+for value in (run.get("path"), (run.get("repository") or {}).get("full_name"),
+              (run.get("head_repository") or {}).get("full_name"), run.get("head_branch"),
+              run.get("status"), run.get("event"), run.get("head_sha")):
+    print(value or "(none)")
+' < "$dir/run.json" > "$dir/fields" 2>> "$dir/run.err"; then
+    reasons+=("run $id invalid: $(cat "$dir/run.err")"); return 1
+  fi
+  {
+    read -r path; read -r repo; read -r head_repo; read -r branch
+    read -r status; read -r event; read -r prior_head
+  } < "$dir/fields"
   echo "Earlier run $id: path=$path repo=$repo head_repo=$head_repo branch=$branch status=$status event=$event head=$prior_head"
   [[ "$path" == ".github/workflows/build-apk.yml" ]] || { reasons+=("run $id is workflow $path"); return 1; }
   [[ "$repo" == "$GITHUB_REPOSITORY" && "$head_repo" == "$GITHUB_REPOSITORY" ]] || { reasons+=("run $id is from $head_repo into $repo"); return 1; }
-  [[ "$branch" == "$BRANCH" ]] || { reasons+=("run $id ran on branch $branch, this run on $BRANCH"); return 1; }
   [[ "$status" == "completed" ]] || { reasons+=("run $id is $status"); return 1; }
-  [[ "$prior_head" != "$HEAD_SHA" ]] || { reasons+=("run $id tested this same head"); return 1; }
+  [[ "$prior_head" =~ ^[0-9a-f]{40}$ ]] || { reasons+=("run $id invalid head $prior_head"); return 1; }
+  if ! record_git "$dir/git.log" cat-file -e "$prior_head^{commit}"; then
+    # checkout leaves no credentials. Use the job's GH_TOKEN only for this fetch.
+    if ! record_git "$dir/git.log" -c credential.helper= -c 'credential.https://github.com.helper=!gh auth git-credential' \
+        fetch --no-tags --no-recurse-submodules origin "$prior_head" ||
+       ! record_git "$dir/git.log" cat-file -e "$prior_head^{commit}"; then
+      reasons+=("run $id head unavailable: $(cat "$dir/git.log")"); return 1
+    fi
+  fi
   # Cheap path check first: a head that changed app code is refused before any download.
-  python3 "$planner" classify "$prior_head" "$HEAD_SHA" > "$dir/classify.out" 2> "$dir/classify.err"
-  if [[ "$(sed -n 's/^carry=//p' "$dir/classify.out")" != "true" ]]; then
-    reasons+=("run $id: $(head -1 "$dir/classify.err")"); return 1
+  if ! python3 "$planner" classify "$prior_head" "$HEAD_SHA" > "$dir/classify.out" 2> "$dir/classify.err" ||
+     [[ "$(sed -n 's/^carry=//p' "$dir/classify.out")" != "true" ]]; then
+    reasons+=("run $id: $(cat "$dir/classify.err")"); return 1
   fi
   if ! gh run download "$id" -R "$GITHUB_REPOSITORY" -p 'ATLAS-android-UI-evidence-shard-[0-9]' -D "$dir/prior" > "$dir/download.log" 2>&1; then
     reasons+=("shard artifacts of run $id not downloadable: $(tr '\n' ' ' < "$dir/download.log")"); return 1
@@ -68,31 +96,50 @@ try_run() {
   fi
   cat "$dir/plan.out"
   if [[ "$(sed -n 's/^carry=//p' "$dir/plan.out")" != "true" ]]; then
-    reasons+=("run $id: $(sed -n 's/^reason=//p' "$dir/plan.out")"); return 1
+    reasons+=("run $id: $(cat "$dir/plan.out")"); return 1
   fi
   { echo "carry=true"; echo "prior_run=$id"; echo "prior_head=$prior_head"; } >> "$out"
   echo "ATLAS_CARRY from run $id head $prior_head: $(sed -n 's/^reason=//p' "$dir/plan.out")" | tee carry-plan/decision.txt
   return 0
 }
 
+declare -A seen=()
+search_runs() {
+  local scope="$1" query="$2" file="carry-plan/$1" id count=0
+  local -a candidates
+  if ! gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build-apk.yml/runs?${query}status=completed&per_page=30" > "$file.json" 2> "$file.err" ||
+     ! python3 -c '
+import json, sys
+for run in json.load(sys.stdin)["workflow_runs"]:
+    if sys.argv[2] == "runs" or run.get("head_branch") != sys.argv[1]:
+        print(int(run["id"]))
+' "$BRANCH" "$scope" < "$file.json" > "$file.ids" 2>> "$file.err"; then
+    reasons+=("$scope unreadable: $(cat "$file.err")")
+    echo "ATLAS_CARRY ${reasons[-1]}"
+    return
+  fi
+  mapfile -t candidates < "$file.ids"
+  for id in "${candidates[@]}"; do
+    [[ -z "${seen[$id]:-}" ]] || continue
+    seen[$id]=1
+    try_run "$id" && exit 0
+    echo "ATLAS_CARRY not from run $id: ${reasons[-1]}" | tee "carry-plan/run-$id/refusal.txt"
+    (( ++count >= ${CARRY_CANDIDATES:-5} )) && break
+  done
+}
+
 [[ "${FULL_SUITE:-false}" != "true" ]] || refuse "label emulator:full-suite is set"
 case "${REQUESTED:-}" in
   off) refuse "carry_from_run=off" ;;
   '')
-    if ! gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build-apk.yml/runs?branch=$BRANCH&status=completed&per_page=30" > carry-plan/runs.json 2> carry-plan/runs.err; then
-      refuse "earlier runs of branch $BRANCH unreadable: $(cat carry-plan/runs.err)"
-    fi
-    mapfile -t candidates < <(jq -r --arg head "$HEAD_SHA" '.workflow_runs[] | select(.head_sha != $head) | .id' carry-plan/runs.json | head -n "${CARRY_CANDIDATES:-5}")
-    [[ "${#candidates[@]}" -gt 0 ]] || refuse "no earlier completed run on branch $BRANCH"
-    echo "Candidate earlier runs, newest first: ${candidates[*]}"
+    branch_query="$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$BRANCH")"
+    search_runs runs "branch=$branch_query&"
+    search_runs other-runs ""
+    (( ${#reasons[@]} )) || refuse "no earlier completed run on branch $BRANCH or other branches"
     ;;
   *)
     [[ "$REQUESTED" =~ ^[0-9]+$ ]] || refuse "carry_from_run is not a run id or off: '$REQUESTED'"
-    candidates=("$REQUESTED")
+    try_run "$REQUESTED" && exit 0
     ;;
 esac
-for id in "${candidates[@]}"; do
-  try_run "$id" && exit 0
-  echo "ATLAS_CARRY not from run $id: ${reasons[-1]}"
-done
-refuse "$(IFS='|'; echo "${reasons[*]}" | sed 's/|/; /g')"
+refuse "$(printf '%s\n' "${reasons[@]}")"
