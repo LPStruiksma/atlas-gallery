@@ -54,6 +54,7 @@ import nl.atlas.gallery.featuremedia.MicroThumbnailWarmer
 import nl.atlas.gallery.featuremedia.MicroThumbnails
 import nl.atlas.gallery.featuremedia.ThumbnailPipeline
 import nl.atlas.gallery.featuremedia.TileImageProbe
+import nl.atlas.gallery.featuremedia.TileLayer
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.json.JSONObject
@@ -332,7 +333,7 @@ class GridThumbnailFlingBenchmarkTest {
                 // #610: a slow emulator can show "Quickstep isn't responding" over
                 // the app, which swallows the injected drag; press Wait first.
                 anrCleared += clearSystemAnrDialogs()
-                val stats = recordFrames(gridState, { displayed }, items, probe, body)
+                val stats = recordFrames(gridState, { displayed }, items, probe, body = body)
                 result.put(name, stats)
             }
             // Ordinary scroll (3k px/s), a quick flick (8k) and a hard fling back up (30k).
@@ -348,6 +349,27 @@ class GridThumbnailFlingBenchmarkTest {
             }
             phase("fling_30k") { scrollAtSpeed(scope, gridState, -30_000f, 2_000) }
             phase("scrub") { dragScrubHandle(gridState, screen) }
+            // Repeated gesture-end-to-sharp samples: a 1.5 s flick at 8k px/s,
+            // alternating direction, each timed until every visible tile shows
+            // a successful sharp request (or SETTLE_TIMEOUT_MS: incomplete).
+            val settleReps = args.getString("atlas_thumbnail_fling_settle_reps")?.toIntOrNull()?.coerceIn(1, 40) ?: 10
+            val settleNs = ArrayList<Long>()
+            var incomplete = 0
+            for (i in 0 until settleReps) {
+                anrCleared += clearSystemAnrDialogs()
+                val run = recordFrames(gridState, { displayed }, items, probe, settleNs) {
+                    scrollAtSpeed(scope, gridState, if (i % 2 == 0) 8_000f else -8_000f, 1_500)
+                }
+                if (!run.getBoolean("sharp_settled")) incomplete++
+            }
+            val sortedNs = settleNs.sorted()
+            fun settlePct(p: Int): Any = if (sortedNs.isEmpty()) JSONObject.NULL
+                else Math.round(sortedNs[((sortedNs.size * p + 99) / 100 - 1).coerceIn(0, sortedNs.lastIndex)] / 1e5) / 10.0
+            result.put("time_to_sharp", JSONObject().put("requested", settleReps)
+                .put("settled", sortedNs.size).put("incomplete", incomplete)
+                .put("timeout_ms", SETTLE_TIMEOUT_MS)
+                .put("p50_ms", settlePct(50)).put("p95_ms", settlePct(95))
+                .put("max_ms", if (sortedNs.isEmpty()) JSONObject.NULL else Math.round(sortedNs.last() / 1e5) / 10.0))
             result.put("micro", ThumbnailPipeline.stats.json())
             result.put("system_anr_dialogs_cleared", anrCleared)
             return result
@@ -479,13 +501,16 @@ class GridThumbnailFlingBenchmarkTest {
     /**
      * Runs [body] (blocking, off the main thread) plus 1 s of settling while a
      * Choreographer callback samples every frame: interval and whether any
-     * visible photo tile had no pixels.
+     * visible photo tile had no pixels. After the original 1 s settlement window,
+     * those metrics freeze and only sharp-layer sampling continues up to
+     * [SETTLE_TIMEOUT_MS].
      */
     private fun recordFrames(
         state: LazyGridState,
         displayed: () -> TimelineDisplayedSlots?,
         items: List<MediaRecord>,
         probe: TileImageProbe,
+        settleSamples: MutableList<Long>? = null,
         body: () -> Unit
     ): JSONObject {
         val intervals = ArrayList<Long>(2048)
@@ -493,46 +518,94 @@ class GridThumbnailFlingBenchmarkTest {
         val placeholderFrames = AtomicInteger()
         var greyTileFrames = 0L
         // Frames after the gesture ended (1 s settle): does the screen fill in?
-        val gestureDone = java.util.concurrent.atomic.AtomicBoolean(false)
         var settleFrames = 0
+        // Time to sharp: gesture end until every visible photo tile shows a
+        // Success of its own current sharp request (micro/fallback do not count).
+        val gestureEndNanos = java.util.concurrent.atomic.AtomicLong(0L)
+        val sharpSettledNanos = java.util.concurrent.atomic.AtomicLong(-1L)
+        val sharpDone = CountDownLatch(1)
+        val baseWindowOpen = java.util.concurrent.atomic.AtomicBoolean(true)
+        val sharpSamplingOpen = java.util.concurrent.atomic.AtomicBoolean(true)
+        val lastLayers = IntArray(TileLayer.values().size)
+        var hadPostGestureLayerSample = false
         var settlePlaceholderFrames = 0
         val running = java.util.concurrent.atomic.AtomicBoolean(true)
         val stopped = CountDownLatch(1)
         var lastNanos = 0L
         val callback = object : Choreographer.FrameCallback {
             override fun doFrame(frameTimeNanos: Long) {
-                if (lastNanos != 0L) intervals.add(frameTimeNanos - lastNanos)
-                lastNanos = frameTimeNanos
+                val doneAt = gestureEndNanos.get()
+                val inBaseWindow = baseWindowOpen.get() &&
+                    (doneAt == 0L || frameTimeNanos - doneAt <= BASE_SETTLE_WINDOW_NS)
+                if (inBaseWindow) {
+                    if (lastNanos != 0L) intervals.add(frameTimeNanos - lastNanos)
+                    lastNanos = frameTimeNanos
+                }
                 val slots = displayed()?.timeline?.slots
                 var grey = 0
+                val layers = IntArray(TileLayer.values().size)
                 if (slots != null) {
                     for (cell in state.layoutInfo.visibleItemsInfo) {
                         val media = (slots.getOrNull(cell.index) as? TimelineSlot.Media)
                             ?.let { items.getOrNull(it.mediaIndex) } ?: continue
-                        if (!probe.showsImage(media.uri)) grey++
+                        if (inBaseWindow && !probe.showsImage(media.uri)) grey++
+                        layers[probe.layer(media.uri).ordinal]++
                     }
                 }
-                frames.incrementAndGet()
-                if (grey > 0) placeholderFrames.incrementAndGet()
-                if (gestureDone.get()) {
-                    settleFrames++
-                    if (grey > 0) settlePlaceholderFrames++
+                if (inBaseWindow) {
+                    frames.incrementAndGet()
+                    if (grey > 0) placeholderFrames.incrementAndGet()
+                    if (doneAt > 0L) {
+                        settleFrames++
+                        if (grey > 0) settlePlaceholderFrames++
+                    }
+                    greyTileFrames += grey
                 }
-                greyTileFrames += grey
+                if (doneAt > 0L && sharpSamplingOpen.get() && sharpSettledNanos.get() < 0L) {
+                    val elapsedNs = (frameTimeNanos - doneAt).coerceAtLeast(0L)
+                    if (elapsedNs <= SETTLE_TIMEOUT_NS) {
+                        val visible = layers.sum()
+                        System.arraycopy(layers, 0, lastLayers, 0, layers.size)
+                        hadPostGestureLayerSample = true
+                        if (visible > 0 && layers[TileLayer.SHARP.ordinal] == visible) {
+                            sharpSettledNanos.set(elapsedNs)
+                            sharpDone.countDown()
+                        }
+                    } else {
+                        if (!hadPostGestureLayerSample) {
+                            System.arraycopy(layers, 0, lastLayers, 0, layers.size)
+                            hadPostGestureLayerSample = true
+                        }
+                        sharpSamplingOpen.set(false)
+                        sharpDone.countDown()
+                    }
+                }
                 if (running.get()) Choreographer.getInstance().postFrameCallback(this)
                 else stopped.countDown()
             }
         }
         instrumentation.runOnMainSync { Choreographer.getInstance().postFrameCallback(callback) }
         body()
-        gestureDone.set(true)
+        val endAt = System.nanoTime()
+        gestureEndNanos.set(endAt)
         SystemClock.sleep(1_000)
+        // Freeze the existing frame/placeholder/grey-tile metrics at the end of
+        // the original 1 s settlement window; keep sampling only sharp layers up
+        // to the strict SETTLE_TIMEOUT_MS deadline.
+        baseWindowOpen.set(false)
+        val remainingMs = ((endAt + SETTLE_TIMEOUT_NS - System.nanoTime()) / 1_000_000L).coerceAtLeast(0L)
+        if (remainingMs > 0L) {
+            sharpDone.await(remainingMs, TimeUnit.MILLISECONDS)
+        }
+        sharpSamplingOpen.set(false)
         running.set(false)
         stopped.await(5, TimeUnit.SECONDS)
         val sorted = intervals.sorted()
         fun pct(p: Int): Double = if (sorted.isEmpty()) 0.0
             else sorted[((sorted.size * p + 99) / 100 - 1).coerceIn(0, sorted.lastIndex)] / 1e6
         val n = frames.get().coerceAtLeast(1)
+        val rawSettled = sharpSettledNanos.get()
+        val settledNanos = if (rawSettled in 0L..SETTLE_TIMEOUT_NS) rawSettled else -1L
         return JSONObject()
             .put("frames", frames.get())
             .put("placeholder_frames", placeholderFrames.get())
@@ -543,6 +616,11 @@ class GridThumbnailFlingBenchmarkTest {
             .put("frames_over_33ms", intervals.count { it > 33_000_000L })
             .put("settle_frames", settleFrames)
             .put("settle_placeholder_frames", settlePlaceholderFrames)
+            .put("sharp_settled", settledNanos >= 0L)
+            .put("time_to_sharp_ms", if (settledNanos >= 0L) Math.round(settledNanos / 1e5) / 10.0 else JSONObject.NULL)
+            .put("end_layers", JSONObject().also { o ->
+                TileLayer.values().forEach { o.put(it.name.lowercase(), lastLayers[it.ordinal]) }
+            }).also { if (settleSamples != null && settledNanos >= 0L) settleSamples.add(settledNanos) }
     }
 
     private fun insertFixtures(folder: String, count: Int, inserted: MutableList<android.net.Uri>) {
@@ -610,5 +688,8 @@ class GridThumbnailFlingBenchmarkTest {
     private companion object {
         const val TAG = "ATLAS_SCALE"
         const val SHOT = "ATLAS_SHOT"
+        const val BASE_SETTLE_WINDOW_NS = 1_000_000_000L
+        const val SETTLE_TIMEOUT_MS = 6_000L
+        const val SETTLE_TIMEOUT_NS = SETTLE_TIMEOUT_MS * 1_000_000L
     }
 }

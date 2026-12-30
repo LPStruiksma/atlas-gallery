@@ -9180,7 +9180,10 @@ private fun GridTilePreview(
     }
     val currentOnImageSize by rememberUpdatedState(onImageSize)
     if (probe != null) {
-        SideEffect { probe.record(mediaUri, isMicroLayer = true, hasImage = micro != null) }
+        SideEffect {
+            probe.record(mediaUri, isMicroLayer = true, hasImage = micro != null)
+            probe.recordFallback(mediaUri, hasImage = fallback != null)
+        }
     }
     val drawSignal = nl.atlas.gallery.featuregrid.LocalPhotoDrawSignal.current
     Box(modifier) {
@@ -9203,6 +9206,11 @@ private fun GridTilePreview(
                     if (tile != null && state is AsyncImagePainter.State.Loading) tile.loading(StartupTile.SHARP)
                     sharpLoaded?.value = state is AsyncImagePainter.State.Success
                     probe?.record(mediaUri, isMicroLayer = false, hasImage = state.painter != null)
+                    probe?.recordSharpOutcome(mediaUri, when (state) {
+                        is AsyncImagePainter.State.Success -> nl.atlas.gallery.featuremedia.SharpOutcome.SUCCESS
+                        is AsyncImagePainter.State.Error -> nl.atlas.gallery.featuremedia.SharpOutcome.FAILED
+                        else -> nl.atlas.gallery.featuremedia.SharpOutcome.PENDING
+                    })
                     if (state is AsyncImagePainter.State.Success) {
                         tile?.sharpSucceeded()
                         gridReadProbe?.invoke("visible", media.id, state.result.dataSource)
@@ -9212,7 +9220,10 @@ private fun GridTilePreview(
                     }
                 })
         } else if (probe != null) {
-            SideEffect { probe.record(mediaUri, isMicroLayer = false, hasImage = false) }
+            SideEffect {
+                probe.record(mediaUri, isMicroLayer = false, hasImage = false)
+                probe.recordSharpOutcome(mediaUri, nl.atlas.gallery.featuremedia.SharpOutcome.PENDING)
+            }
         }
     }
 }

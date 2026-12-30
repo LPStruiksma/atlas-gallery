@@ -234,3 +234,16 @@ The whole catalogue is still written when the process has not seen the library t
 `PeopleChangedRowsTest` makes 360 random library changes both ways, with scans, names, covers, moments and open leases in between, and compares every table of both databases.
 
 On the phone: 48,495 ms for 0.40.1 (`DEVICE_BASELINE.md`, last step `restage`). To compare, read `publication_update … rows=… ms=…` in the log, or "last step `update`" in the next speed test.
+
+## PERF-TILE-2 (#1229): sharp tile cost after a decoded-memory miss, measurement definitions
+
+Refs #119 A2 (grid scroll), A4 (thumbnail/decode), A12 and A15. Two opt-in emulator experiments answer whether a stored mid-size tier could beat decoding the original; nothing here ships a cache.
+
+| Question | Experiment | Definition | Status |
+|---|---|---|---|
+| Original 384 px decode vs stored 384 px JPEG read+decode (and `loadThumbnail` for video) | `MediaThumbnailBenchmarkTest`, `-e atlas_media_benchmark_opt_in true` | 1 first + 30 successful operations per arm and type; p50/p95 ms; caches disabled; memory hits rejected; derivative creation timed apart and isolated per arm; cross-arm output dimensions and full-color quality validated before admitting comparisons; every applicable arm required (`provider_384` included for video); failures and unsupported fixtures logged with full stack traces | Measured value: pending the exact-head emulator run (this branch was built without an emulator) |
+| Time from gesture end to every visible tile showing its sharp layer | `GridThumbnailFlingBenchmarkTest`, `-e atlas_thumbnail_fling_opt_in true` | `time_to_sharp`: `Success` of the current sharp request on all visible photo tiles, strict 6 s deadline reported as `incomplete`; existing frame, placeholder, grey-tile and 1 s `settle_*` metrics freeze at the end of the original 1 s settlement window; alternate-size fallback (`fallback`), micro (`micro_only`), loading/stale painters (`other_painter`) and failed requests (`failed`) are tracked distinctly and excluded from `sharp` | Measured value: pending the exact-head emulator run |
+
+Proxies and gaps: emulator CPU and a synthetic 1280x960 corpus stand in for a phone (A2/A4 device numbers stay in DEVICE_BASELINE.md); the audit's decode estimates stay hypotheses until the rows above exist. Decision rule: original within 2x of the equivalent stored/provider read at both p50 and p95 for every type (with all applicable arms measured and comparable) is `measured_no_gain`; any comparable type above 2x reports `exceeds_2x` and returns #1229 to Strategy with the evidence. Missing arms, unsupported fixtures or dimension/quality mismatches report `incomplete` (naming the missing arms and mismatches) and do not establish no gain.
+
+Reproduce: `adb shell am instrument -w -e atlas_media_benchmark_opt_in true -e class nl.atlas.gallery.MediaThumbnailBenchmarkTest nl.atlas.gallery.test/androidx.test.runner.AndroidJUnitRunner` and the same with `-e atlas_thumbnail_fling_opt_in true -e class nl.atlas.gallery.featuregrid.GridThumbnailFlingBenchmarkTest`; read logcat tags `ATLAS_M_BENCH` and `ATLAS_SCALE`.
