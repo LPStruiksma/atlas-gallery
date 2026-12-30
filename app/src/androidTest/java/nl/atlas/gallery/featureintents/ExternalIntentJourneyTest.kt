@@ -28,10 +28,12 @@ import androidx.test.runner.lifecycle.Stage
 import nl.atlas.gallery.MainActivity
 import nl.atlas.gallery.S24DisplayRule
 import nl.atlas.gallery.saveUiEvidence
+import nl.atlas.gallery.screenDump
 import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.awaitWindowSettled
+import nl.atlas.gallery.testkit.describeDevice
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 import org.junit.After
@@ -80,8 +82,14 @@ class ExternalIntentJourneyTest {
         // Ordinary review must not inherit the lock-screen privilege.
         scenario.onActivity { assertFalse(it.showWhenLockedApplied) }
         // Back returns to the camera: the Activity finishes, nothing else opens.
-        InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(
+        // A Quickstep ANR dialog can own focus while the viewer is visible (#925).
+        compose.awaitWindowSettled()
+        val accepted = InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(
             android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        if (!accepted) {
+            throw AssertionError("performGlobalAction(GLOBAL_ACTION_BACK) returned false; " +
+                "on screen: ${compose.screenDump("camera review system Back")}; device: ${describeDevice()}")
+        }
         compose.awaitDestroyed(scenario)
     }
 
