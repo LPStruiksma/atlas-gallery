@@ -1170,7 +1170,7 @@ fun AtlasRatioGallery(
             }
         }
         // Last line of this subcomposition body: same keys as the effect, observed on apply.
-        if (inputs != null) remember(catalogEpoch, planInputs, learnedGeneration, planZone) {
+        val entryAfter = if (inputs == null) null else remember(catalogEpoch, planInputs, learnedGeneration, planZone) {
             StartupEffectProbe(inputs, StartupEffectProbe.Edge.AFTER)
         }
     }

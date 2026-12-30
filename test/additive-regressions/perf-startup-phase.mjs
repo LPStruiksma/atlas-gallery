@@ -11,6 +11,8 @@ const phases = 'app thumbnails grant granted installed exit activity content reg
 const source = name => readFileSync('app/src/main/java/nl/atlas/gallery/' + name + '.kt', 'utf8');
 for (const stage of 'declared subcomposed launching settled abandoned forgotten relearn frame'.split(' '))
   assert.ok(source('StartupPhaseTrace').includes(stage.toUpperCase()), stage);
+// A remember whose result nobody takes is not kept, so its probe is never told that it applied.
+assert.match(source('featuregrid/AtlasRatioGallery'), /val entryAfter = if \(inputs == null\) null else remember\(/);
 const probes = ['StartupPhaseTrace', 'AtlasApplication', 'GalleryRepository', 'MainActivity', 'featureperf/PicturesPhotoWitness'].map(source).join('\n');
 for (const phase of [...phases, ...'scan scanned fresh observed visible pictures witness applied decoded'.split(' ')]) assert.ok(probes.includes('StartupPhase.' + phase.toUpperCase()), phase);
 assert.match(host, /record_cold_attempt "\$proved_by" "\$ms"/);
