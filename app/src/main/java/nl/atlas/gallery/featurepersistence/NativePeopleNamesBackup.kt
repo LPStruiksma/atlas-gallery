@@ -1,6 +1,9 @@
 package nl.atlas.gallery.featurepersistence
 
 import nl.atlas.gallery.featurenotes.PhotoNoteBackup
+import nl.atlas.gallery.featurenotes.StoredPhotoNote
+import nl.atlas.gallery.featurepeople.groups.PersonGroupBackup
+import nl.atlas.gallery.featurepeople.groups.PersonGroupState
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -12,7 +15,7 @@ import java.time.LocalDate
  * #62: standalone native People BACKUP, not the older V4/path-bearing backup.
  * Only human names, hidden and ignored flags, birth dates the owner typed, and
  * explicit human review facts belong to this People snapshot. The document
- * can also carry photo memories, separated by [PhotoNoteBackup] on read.
+ * can also carry photo memories and person groups, separated on read.
  * Keys are local opaque IDs; there are no media keys, URIs, filenames, vectors,
  * crops, photos, model outputs or permissions in the People snapshot.
  */
@@ -42,6 +45,12 @@ data class NativePeopleNamesPreview(
 )
 
 data class NativePeopleNamesImportResult(val applied: Int, val skipped: Int)
+
+internal class NativeNamesBackup(
+    val people: NativePeopleNamesSnapshot,
+    val notes: List<StoredPhotoNote>,
+    val groups: PersonGroupState
+)
 
 object NativePeopleNamesBackupCodec {
     const val MAX_BYTES = 32 * 1024 * 1024
@@ -127,9 +136,13 @@ object NativePeopleNamesBackupCodec {
         return body + MessageDigest.getInstance("SHA-256").digest(body)
     }
 
-    fun decode(document: ByteArray): NativePeopleNamesSnapshot = decodeWithNotes(document).first
+    fun decode(document: ByteArray): NativePeopleNamesSnapshot = decodeWithExtras(document).people
 
-    internal fun decodeWithNotes(document: ByteArray) = PhotoNoteBackup.extract(decodePeopleSections(document))
+    internal fun decodeWithExtras(document: ByteArray): NativeNamesBackup {
+        val (snapshot, notes) = PhotoNoteBackup.extract(decodePeopleSections(document))
+        val (people, groups) = PersonGroupBackup.extract(snapshot)
+        return NativeNamesBackup(people, notes, groups)
+    }
 
     internal fun decodePeopleSections(document: ByteArray): NativePeopleNamesSnapshot {
         require(document.size in (magic.size + 7 * 4 + 4 + DIGEST)..MAX_BYTES) {
@@ -201,9 +214,6 @@ object NativePeopleNamesBackupCodec {
             decisionCount(s) <= MAX_ENTRIES) {
             "Too many names or review decisions"
         }
-        fun personKey(key: String) = require(person.matches(key)) {
-            "Invalid or identifying native person key"
-        }
         fun faceId(key: String) = require(face.matches(key)) {
             "Invalid native face key"
         }
@@ -238,5 +248,9 @@ object NativePeopleNamesBackupCodec {
                 "Invalid native review decision"
             }
         }
+    }
+
+    internal fun personKey(key: String) = require(person.matches(key)) {
+        "Invalid or identifying native person key"
     }
 }

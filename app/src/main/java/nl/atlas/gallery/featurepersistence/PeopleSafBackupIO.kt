@@ -19,6 +19,8 @@ import nl.atlas.gallery.featurecollections.collectionsCatalogueOf
 import nl.atlas.gallery.featurecollections.mountedMediaVolumes
 import nl.atlas.gallery.featurenotes.PhotoNoteBackup
 import nl.atlas.gallery.featurenotes.PhotoNoteStore
+import nl.atlas.gallery.featurepeople.groups.PersonGroupBackup
+import nl.atlas.gallery.featurepeople.groups.PersonGroupFileStore
 import nl.atlas.gallery.featureperf.ForegroundActivity
 import nl.atlas.gallery.readGalleryMediaGrant
 import nl.atlas.gallery.PeopleBackupPreview
@@ -75,12 +77,13 @@ class PeopleSafBackupIO(private val resolver: ContentResolver) {
         const val SUGGESTED_NAME = "atlas-people.atlaspeople"
         const val NAMES_SUGGESTED_NAME = "atlas-people-names.atlasnames"
         const val NAMES_EXPORT_WARNING =
-            "This file contains private People names, birth dates, review keys and photo memories, " +
+            "This file contains private People names, birth dates, relationships, groups, review keys and photo memories, " +
             "including text, file names and folder hints. It contains no photos or face vectors. " +
             "Your chosen document provider may sync the unencrypted file to a cloud. " +
             "Choose local storage for an offline copy."
         const val NAMES_IMPORT_WARNING =
-            "Import keeps existing memories and adds saved memories. It applies names, birth dates, hidden and ignored flags and review " +
+            "Import adds groups and saved memories. It keeps existing relationships and memories. " +
+            "It applies names, birth dates, hidden and ignored flags and review " +
             "decisions for existing local People keys. Matching names may be updated. Unknown " +
             "keys and conflicting decisions are skipped; photos stay untouched."
         const val EXPORT_WARNING =
@@ -105,9 +108,10 @@ class PeopleSafBackupIO(private val resolver: ContentResolver) {
         validateDocumentUri(uri)
         val names = host.exportNamesBackup(galleryGrant)
         val context = noteContext()
-        val bytes = if (context.getDatabasePath(PhotoNoteStore.DATABASE_NAME).exists()) {
+        val withNotes = if (context.getDatabasePath(PhotoNoteStore.DATABASE_NAME).exists()) {
             PhotoNoteStore(context).use { PhotoNoteBackup.include(names, it.notes()) }
         } else names
+        val bytes = PersonGroupBackup.include(withNotes, PersonGroupFileStore.inFilesDir(context.filesDir).read())
         val preview = NativePeopleNamesBackupCodec.preview(bytes)
         PeopleDocumentTransport.writeAndReadBack(
             bytes, openOutput = { resolver.openOutputStream(uri, "w") },
@@ -140,13 +144,20 @@ class PeopleSafBackupIO(private val resolver: ContentResolver) {
         require(NativePeopleNamesBackupCodec.checksum(bytes) == approvedChecksum) {
             "Names backup changed after preview"
         }
-        val notes = NativePeopleNamesBackupCodec.decodeWithNotes(bytes).second
-        if (notes.isEmpty()) return host.importNamesBackup(galleryGrant, bytes, approvedChecksum)
+        val backup = NativePeopleNamesBackupCodec.decodeWithExtras(bytes)
+        if (backup.notes.isEmpty() && backup.groups.members.isEmpty()) {
+            return host.importNamesBackup(galleryGrant, bytes, approvedChecksum)
+        }
         val context = noteContext()
         val result = host.importNamesBackup(galleryGrant, bytes, approvedChecksum)
-        PhotoNoteStore(context).use { PhotoNoteBackup.restore(it, notes) }
-        imports.value++
-        return result
+        if (backup.notes.isNotEmpty()) {
+            PhotoNoteStore(context).use { PhotoNoteBackup.restore(it, backup.notes) }
+            imports.value++
+        }
+        if (backup.groups.members.isEmpty()) return result
+        val groups = PersonGroupBackup.restore(PersonGroupFileStore.inFilesDir(context.filesDir),
+            backup.groups, backup.people.names.keys)
+        return NativePeopleNamesImportResult(result.applied + groups.applied, result.skipped + groups.skipped)
     }
 
     data class ExportReceipt(val rowCount: Int, val byteCount: Int, val sha256: String)
