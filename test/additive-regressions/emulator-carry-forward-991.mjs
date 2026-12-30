@@ -51,9 +51,10 @@ test('U6 #991: the carry shard never runs Gradle with an empty class filter', ()
 });
 
 for (const file of ['test_ci_emulator_carry_forward.py', 'test_ci_emulator_carry_plan.py', 'test_ci_emulator_main_merge.py']) {
-  test(`U6 #991: host tests ${file} pass`, () => {
+  test(`U6 / U9 #2279: host tests ${file} pass`, () => {
     const run = spawnSync('python3', ['-m', 'unittest', 'discover', '-s', 'scripts', '-p', file],
-      { cwd: new URL('../../', import.meta.url), encoding: 'utf8' });
+      { cwd: new URL('../../', import.meta.url), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    assert.ifError(run.error);
     assert.equal(run.status, 0, run.stderr);
   });
 }

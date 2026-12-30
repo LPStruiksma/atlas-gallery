@@ -27,7 +27,7 @@ FAKE_GH = textwrap.dedent("""\
     if args[0] == "api":
         endpoint = args[1]
         if "/actions/workflows/build-apk.yml/runs?" in endpoint:
-            source = fake / "list.json"
+            source = fake / ("list.json" if "branch=" in endpoint else "other.json")
         else:
             source = fake / "runs" / (endpoint.rsplit("/", 1)[1] + ".json")
         if not source.exists():
@@ -61,6 +61,7 @@ class CarryPlanTest(unittest.TestCase):
                     "GITHUB_REPOSITORY": REPO, "BRANCH": BRANCH, "API_LEVEL": "35",
                     "REQUESTED": "", "FULL_SUITE": "false"}
         self.runs = []
+        (self.fake / "other.json").write_text(json.dumps({"workflow_runs": []}))
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -71,7 +72,9 @@ class CarryPlanTest(unittest.TestCase):
                 "repository": {"full_name": REPO}, "head_repository": {"full_name": REPO}, **overrides}
         (self.fake / "runs" / f"{run_id}.json").write_text(json.dumps(data))
         self.runs.insert(0, data)  # the API lists newest first
-        (self.fake / "list.json").write_text(json.dumps({"workflow_runs": self.runs}))
+        (self.fake / "list.json").write_text(json.dumps({
+            "workflow_runs": [r for r in self.runs if r["head_branch"] == BRANCH]}))
+        (self.fake / "other.json").write_text(json.dumps({"workflow_runs": self.runs}))
         if artifacts:
             prior_artifacts(self.fake / "artifacts" / str(run_id))
 
@@ -101,7 +104,7 @@ class CarryPlanTest(unittest.TestCase):
         self.assertIn("ATLAS_CARRY from run 101", decision)
         self.assertTrue((self.repo.root / "carry-plan/carry-plan.json").exists())
 
-    def test_skips_runs_without_suite_artifacts_and_this_head(self):
+    def test_skips_runs_without_suite_artifacts_even_on_same_head(self):
         self.add_run(101, self.repo.prior)
         self.repo.write("docs/note.md", "x\n")
         docs = self.repo.commit("docs")
@@ -110,7 +113,76 @@ class CarryPlanTest(unittest.TestCase):
         self.add_run(103, head, artifacts=False)  # an earlier run of this same head
         outputs, decision = self.plan(head)
         self.assertEqual(outputs["prior_run"], "101")
-        self.assertNotIn("run download 103", self.calls())
+        self.assertIn("run download 103", self.calls())
+
+    def test_same_head_retry_keeps_failed_class_in_plan(self):
+        self.add_run(101, self.repo.prior, artifacts=False)
+        prior_artifacts(self.fake / "artifacts/101", failing={(f"{PKG}.X1Test", "passes")})
+        outputs, decision = self.plan(self.repo.prior)
+        self.assertEqual(outputs.get("prior_run"), "101", decision)
+        data = json.loads((self.repo.root / "carry-plan/carry-plan.json").read_text())
+        self.assertEqual(data["prior_not_passed"], [f"{PKG}.X1Test#passes"])
+
+    def test_prefers_same_branch_before_querying_other_branches(self):
+        self.add_run(101, self.repo.prior)
+        self.add_run(102, self.repo.prior, head_branch="other")
+        outputs, _ = self.plan(self.repo.prior)
+        self.assertEqual(outputs["prior_run"], "101")
+        self.assertNotIn("runs?status", self.calls())
+
+    def test_divergent_branch_fallback_after_incomplete_shard_and_fork(self):
+        self.add_run(100, self.repo.prior, head_branch="older")
+        run("git", "checkout", "-qb", "other", cwd=self.repo.root)
+        for path in ("app/src/test/java/T.java", "test/check.mjs", "tests/check.py"):
+            self.repo.write(path, "static")
+        prior = self.repo.commit("host tests")
+        run("git", "checkout", "-q", BRANCH, cwd=self.repo.root)
+        self.add_run(101, prior, head_branch="other")
+        self.add_run(102, prior, head_branch="fork", head_repository={"full_name": "fork/gallery"})
+        self.runs.insert(0, self.runs[0])  # duplicate fork in the repository listing
+        self.add_run(103, self.repo.prior)
+        shutil.rmtree(self.fake / "artifacts/103/ATLAS-android-UI-evidence-shard-2")
+        outputs, decision = self.plan(self.change_a_test())
+        self.assertEqual(outputs["prior_run"], "101", decision)
+        self.assertEqual(self.calls().count("actions/runs/103"), 1)
+        self.assertEqual(self.calls().count("actions/runs/102"), 1)
+        self.assertNotIn("run download 102", self.calls())
+        refusal = (self.repo.root / "carry-plan/run-103/refusal.txt").read_text()
+        self.assertIn("previous shard 2 has no discovery", refusal)
+        data = json.loads((self.repo.root / "carry-plan/carry-plan.json").read_text())
+        self.assertEqual(data["changed_classes"], [f"{PKG}.X3Test"])
+
+    def test_fetch_missing_commit_from_origin(self):
+        origin = Path(self.tmp.name) / "origin"
+        run("git", "clone", "-q", str(self.repo.root), str(origin), cwd=self.repo.root)
+        run("git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+            "commit", "--allow-empty", "-qm", "same tree", cwd=origin)
+        prior = run("git", "rev-parse", "HEAD", cwd=origin)
+        run("git", "remote", "add", "origin", str(origin), cwd=self.repo.root)
+        self.add_run(101, prior, head_branch="other")
+        outputs, decision = self.plan(self.repo.prior)
+        self.assertEqual(outputs.get("prior_head"), prior, decision)
+        log = (self.repo.root / "carry-plan/run-101/git.log").read_text()
+        self.assertIn(f"origin {prior} exited 0", log)
+
+    def test_failed_fetch_keeps_diagnostics_and_continues(self):
+        self.add_run(101, self.repo.prior, head_branch="other")
+        self.add_run(102, "a" * 40)
+        outputs, decision = self.plan(self.repo.prior)
+        self.assertEqual(outputs.get("prior_run"), "101", decision)
+        log = (self.repo.root / "carry-plan/run-102/git.log").read_text()
+        self.assertIn("cat-file", log)
+        self.assertIn("fetch", log)
+        self.assertIn("fatal:", log)
+        self.assertNotIn("run download 102", self.calls())
+
+    def test_comparison_failure_runs_full_suite(self):
+        self.add_run(101, self.repo.prior)
+        outputs, decision = self.plan("b" * 40)
+        self.assertEqual(outputs, {"carry": "false"})
+        self.assertIn("changed paths unavailable", decision)
+        self.assertIn("fatal:", decision)
+        self.assertNotIn("run download", self.calls())
 
     def test_older_full_run_used_when_newest_was_a_carry_run(self):
         self.add_run(101, self.repo.prior)
@@ -148,8 +220,12 @@ class CarryPlanTest(unittest.TestCase):
         self.add_run(102, self.repo.prior, head_branch="other")
         head = self.change_a_test()
         outputs, decision = self.plan(head, REQUESTED="102")
+        self.assertEqual(outputs["prior_run"], "102", decision)
+        self.add_run(103, self.repo.prior, head_repository={"full_name": "fork/gallery"})
+        outputs, decision = self.plan(head, REQUESTED="103")
         self.assertEqual(outputs, {"carry": "false"})
-        self.assertIn("run 102 ran on branch other, this run on work", decision)
+        self.assertIn("fork/gallery", decision)
+        self.assertNotIn("actions/workflows", self.calls())
         outputs, _ = self.plan(head, REQUESTED="101")
         self.assertEqual(outputs["prior_run"], "101")
 

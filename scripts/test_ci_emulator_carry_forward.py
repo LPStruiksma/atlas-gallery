@@ -113,18 +113,44 @@ class CarryTest(unittest.TestCase):
         self.assertFalse(eligible)
         self.assertIn("ineligible paths: app/src/main/java/nl/atlas/gallery/App.kt", reason)
 
-    def test_non_ancestor_runs_full_suite(self):
+    def test_unrelated_history_only_compares_trees(self):
         run("git", "checkout", "-q", "--orphan", "other", cwd=self.repo.root)
         self.repo.write("docs/x.md", "x\n")
         self.repo.commit("unrelated")
         eligible, reason = self.plan()
-        self.assertFalse(eligible)
-        self.assertIn("not a proven ancestor", reason)
+        self.assertTrue(eligible, reason)
 
-    def test_no_change_runs_full_suite(self):
+    def test_same_head_reruns_failures_errors_and_missing(self):
+        failed, errored, missing = sorted(TESTS)[1:4]
+        prior = prior_artifacts(Path(self.tmp.name) / "red", [failed, errored], [missing])
+        for xml in prior.rglob("*.xml"):
+            case = f'classname="{errored[0]}" name="{errored[1]}">'
+            xml.write_text(xml.read_text().replace(case + "<failure>boom</failure>", case + "<error/>"))
+        eligible, reason = self.plan(prior)
+        self.assertTrue(eligible, reason)
+        data = carry.load_plan(self.out)
+        self.assertEqual(data["changed_paths"], [])
+        main, isolated = carry.rerun(TESTS, data)
+        ran = {failed, errored, missing}
+        self.assertEqual(main, sorted(c for c, _ in ran))
+        summary = carry.verify(prior, self.shard(TESTS, main, isolated, ran), self.out)
+        self.assertIn("6 tests carried, 3 rerun in 3 classes (9 discovered)", summary)
+
+    def test_empty_paths_still_require_valid_matching_status(self):
+        for status in ("M\0docs/a\0", "M\0docs/a"):
+            with self.subTest(status=status), unittest.mock.patch.object(carry, "git", side_effect=[
+                    subprocess.CompletedProcess([], 0, "", ""),
+                    subprocess.CompletedProcess([], 0, status, "")]):
+                self.assertFalse(carry.classify("a", "b")[0])
+
+    def test_build_and_ci_changes_refused(self):
+        for path in ("app/build.gradle.kts", "scripts/ci.sh", ".github/workflows/build-apk.yml"):
+            self.repo.write(path, "change")
+        self.repo.commit("CI")
         eligible, reason = self.plan()
         self.assertFalse(eligible)
-        self.assertIn("no changed paths", reason)
+        for path in ("app/build.gradle.kts", "scripts/ci.sh", ".github/workflows/build-apk.yml"):
+            self.assertIn(path, reason)
 
     def test_deleted_test_runs_full_suite(self):
         (self.repo.root / "app/src/androidTest/java/nl/atlas/gallery/X7Test.kt").unlink()

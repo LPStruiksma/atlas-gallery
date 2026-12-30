@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Carry emulator suite results from a previous run to a test-only descendant (U6, #991).
+"""Carry emulator suite results from a previous run to a compatible head (U6, #991).
 
 Three steps, one per workflow job (docs/testing/EMULATOR_TESTS.md, "Carry-forward"):
 
@@ -19,7 +19,7 @@ Three steps, one per workflow job (docs/testing/EMULATOR_TESTS.md, "Carry-forwar
       ran in this run and passed, or passed in the previous run and its class
       was not rerun, with no identity missing, duplicated or invented.
 
-Carrying is allowed only when Git proves the previous head is an ancestor and
+Carrying is allowed only when Git proves by direct tree comparison that
 every changed path is under one of ELIGIBLE_PREFIXES. Android test sources may
 change only as .kt/.java files; a modified file may declare at top level only
 test classes the previous run discovered (or file-private helpers), so a
@@ -40,7 +40,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ci_suite_partition import (  # noqa: E402
     ISOLATED_1040, PREFIX, SHARD_COUNT, identity, inventory, partition)
 
-ELIGIBLE_PREFIXES = ("app/src/androidTest/", "scripts/ui-evidence.d/", "docs/", "changelog.d/")
+ELIGIBLE_PREFIXES = ("app/src/androidTest/", "scripts/ui-evidence.d/", "docs/", "changelog.d/",
+                     "app/src/test/", "test/", "tests/")
 ANDROID_TEST = "app/src/androidTest/"
 RESULTS = Path("app/build/outputs/androidTest-results")
 PLAN = "carry-plan.json"
@@ -54,20 +55,13 @@ def git(*args: str) -> subprocess.CompletedProcess[str]:
 
 
 def classify(parent: str, head: str) -> tuple[bool, list[str], str]:
-    ancestor = git("merge-base", "--is-ancestor", parent, head)
-    if ancestor.returncode:
-        detail = ancestor.stderr.strip() or ancestor.stdout.strip() or f"exit {ancestor.returncode}"
-        return False, [], f"full suite: prior head is not a proven ancestor: {detail}"
     diff = git("diff", "--name-only", "--no-renames", "-z", parent, head, "--")
     if diff.returncode:
-        detail = diff.stderr.strip() or diff.stdout.strip() or f"exit {diff.returncode}"
-        return False, [], f"full suite: changed paths unavailable: {detail}"
+        return False, [], f"full suite: changed paths unavailable: {diff!r}"
     # A Git -z name-only stream must contain nonempty NUL-terminated paths.
     if diff.stdout and (not diff.stdout.endswith("\0") or any(not item for item in diff.stdout[:-1].split("\0"))):
         return False, [], f"full suite: malformed changed paths: {diff.stdout!r}"
     paths = diff.stdout[:-1].split("\0") if diff.stdout else []
-    if not paths:
-        return False, paths, "full suite: no changed paths to rerun"
     if len(paths) != len(set(paths)):
         return False, paths, f"full suite: duplicate changed paths: {paths!r}"
     ineligible = [path for path in paths if not path.startswith(ELIGIBLE_PREFIXES)]
@@ -75,11 +69,10 @@ def classify(parent: str, head: str) -> tuple[bool, list[str], str]:
         return False, paths, f"full suite: ineligible paths: {', '.join(ineligible)}"
     status = git("diff", "--name-status", "--no-renames", "-z", parent, head, "--")
     if status.returncode:
-        detail = status.stderr.strip() or status.stdout.strip() or f"exit {status.returncode}"
-        return False, paths, f"full suite: changed statuses unavailable: {detail}"
-    if not status.stdout.endswith("\0"):
+        return False, paths, f"full suite: changed statuses unavailable: {status!r}"
+    if status.stdout and not status.stdout.endswith("\0"):
         return False, paths, f"full suite: malformed changed statuses: {status.stdout!r}"
-    entries = status.stdout[:-1].split("\0")
+    entries = status.stdout[:-1].split("\0") if status.stdout else []
     if len(entries) % 2 or any(not item for item in entries):
         return False, paths, f"full suite: malformed changed statuses: {status.stdout!r}"
     status_paths = entries[1::2]
@@ -216,7 +209,7 @@ def changed_test_classes(parent: str, head: str, known_classes: set[str]) -> set
     """
     status = git("diff", "--name-status", "--no-renames", "-z", parent, head, "--", ANDROID_TEST)
     if status.returncode:
-        raise ValueError(f"cannot list changed Android tests: {status.stderr.strip() or status.stdout.strip()}")
+        raise ValueError(f"cannot list changed Android tests: {status!r}")
     entries = status.stdout[:-1].split("\0") if status.stdout else []
     classes: set[str] = set()
     for code, path in zip(entries[::2], entries[1::2]):
@@ -224,7 +217,7 @@ def changed_test_classes(parent: str, head: str, known_classes: set[str]) -> set
             raise ValueError(f"non-source Android test change needs the full suite: {path}")
         shown = git("show", f"{head}:{path}")
         if shown.returncode:
-            raise ValueError(f"cannot read changed Android test {path}: {shown.stderr.strip()}")
+            raise ValueError(f"cannot read changed Android test {path}: {shown!r}")
         package, declarations = top_level(shown.stdout, path)
         for kind, name, private in declarations:
             fqn = f"{package}.{name}"
@@ -284,12 +277,12 @@ def prior_run(root: Path) -> tuple[set[tuple[str, str]], dict[tuple[str, str], b
         shard_results = xml_results(shard / RESULTS)
         overlap = results.keys() & shard_results.keys()
         if overlap:
-            raise ValueError(f"previous shards overlap: {sorted(overlap)[:5]}")
+            raise ValueError(f"previous shards overlap: {sorted(overlap)}")
         results.update(shard_results)
     assert discovered is not None
     unexpected = results.keys() - discovered
     if unexpected:
-        raise ValueError(f"previous XML has undiscovered identities: {sorted(unexpected)[:5]}")
+        raise ValueError(f"previous XML has undiscovered identities: {sorted(unexpected)}")
     return discovered, results
 
 
