@@ -330,16 +330,18 @@ class PerfA1CachedFirstFrameBenchmarkTest {
         assertFixtureAndCache()
     }
 
-    private fun ownedFixtureIdsDirect(): List<Long> {
-        val ids = ArrayList<Long>()
-        val cursor = requireNotNull(target.contentResolver.query(
+    private fun ownedFixtureCursor() =
+        requireNotNull(target.contentResolver.query(
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
             arrayOf(MediaStore.MediaColumns._ID),
             "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?",
             arrayOf("Pictures/$folder/", "$prefix%"),
             null
         )) { "MediaStore returned null cursor during owned fixture cleanup" }
-        cursor.use {
+
+    private fun ownedFixtureIdsDirect(): List<Long> {
+        val ids = ArrayList<Long>()
+        ownedFixtureCursor().use {
             while (it.moveToNext()) ids += it.getLong(0)
         }
         return ids
@@ -364,13 +366,23 @@ class PerfA1CachedFirstFrameBenchmarkTest {
                     null
                 )
                 assertTrue("Deleted $count rows for owned batch of ${chunk.size}", count in 0..chunk.size)
-                deleted += chunk.size
-                if (deleted % 5_000 < chunk.size || deleted == ownedIds.size) {
+                deleted += count
+                if (deleted % 5_000 < count || deleted == ownedIds.size) {
                     android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "cleanup rows=$deleted/${ownedIds.size}")
                 }
             }
-            assertEquals("Owned fixture rows remained after direct cleanup", 0, ownedFixtureIdsDirect().size)
+            // The host's volume scan can still be retiring rows for unpacked files.
+            // Those rows belong to the scanner, so app deletes can return zero.
+            val deadline = android.os.SystemClock.elapsedRealtime() + 3_600_000L
+            var remaining = ownedFixtureCursor().use { it.count }
+            while (remaining > 0 && android.os.SystemClock.elapsedRealtime() < deadline) {
+                android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "cleanup remaining=$remaining deleted_by_app=$deleted")
+                android.os.SystemClock.sleep(10_000L)
+                remaining = ownedFixtureCursor().use { it.count }
+            }
+            assertEquals("Owned fixture rows remained after direct cleanup", 0, remaining)
             assertEquals(0, rows(settleTimeoutMs = 120_000L).size)
+            android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "cleanup remaining=0 deleted_by_app=$deleted")
         } else {
             val fixtures = rows(settleTimeoutMs = 120_000L)
             assertTrue("Cleanup refuses an oversized fixture", fixtures.size <= fixtureCount)

@@ -159,15 +159,13 @@ internal object PerfBucketQueries {
                     val rawCount = if (it.isNull(1)) -1 else it.getInt(1)
                     if (sampleRows.size < 20) sampleRows += "${rawKey ?: "<null>"}:$rawCount"
                     if (rawKey == null || rawCount <= 0) {
-                        if (invalidRows.size < 10) invalidRows += "row#$rawRowCount(${rawKey ?: "<null>"}:$rawCount)"
+                        invalidRows += "row#$rawRowCount(${rawKey ?: "<null>"}:$rawCount)"
                         continue
                     }
                     val parsed = try {
                         BucketMonth.of(rawKey, rawCount)
                     } catch (parseError: Throwable) {
-                        if (invalidRows.size < 10) {
-                            invalidRows += "row#$rawRowCount($rawKey:$rawCount -> ${parseError.javaClass.name}: ${parseError.message})"
-                        }
+                        invalidRows += "row#$rawRowCount($rawKey:$rawCount -> ${parseError.javaClass.name}: ${parseError.message})"
                         continue
                     }
                     if (!seenKeys.add(rawKey)) duplicateKeys += rawKey
@@ -179,8 +177,8 @@ internal object PerfBucketQueries {
         }
         val rawDetail = "raw_rows=$rawRowCount parsed_months=${months.size} distinct_keys=${seenKeys.size} " +
             "sample_rows=[${sampleRows.joinToString(", ")}]" +
-            if (duplicateKeys.isEmpty()) "" else " duplicate_keys=[${duplicateKeys.take(10).joinToString(", ")}]" +
-            if (invalidRows.isEmpty()) "" else " invalid_rows=[${invalidRows.joinToString(", ")}]"
+            (if (duplicateKeys.isEmpty()) "" else " duplicate_keys=[${duplicateKeys.joinToString(", ")}]") +
+            (if (invalidRows.isEmpty()) "" else " invalid_rows=[${invalidRows.joinToString(",\n")}]")
         if (rawRowCount >= 1_000) {
             return BucketCounts.Unsupported(
                 "provider ignored GROUP BY: hit QUERY_ARG_LIMIT with $rawRowCount rows",

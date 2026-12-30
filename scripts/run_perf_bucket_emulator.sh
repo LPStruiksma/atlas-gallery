@@ -63,7 +63,7 @@ run_analyzer() {
   python3 -I - "$@" <<'PY'
 import glob, os, re, sys
 
-LINE = re.compile(r"^(\d+\.\d+)\s+\d+\s+\d+\s+[VDIWEF]\s+(ATLAS_PERF_A1|ATLAS_PERF_BUCKET)\s*:\s?(.*)$")
+LINE = re.compile(r"^\s*(\d+\.\d+)\s+(?:\S+\s+)?\d+\s+\d+\s+[VDIWEF]\s+(ATLAS_PERF_A1|ATLAS_PERF_BUCKET)\s*:\s?(.*)$")
 KV = re.compile(r'(\w+)=("[^"]*"|\S+)')
 
 def parse_logcat(path):
@@ -100,6 +100,19 @@ def collect_diagnostic_lines(events, event_name, pid):
     return "\n".join(text for _, text in found)
 
 def evaluate_sample(path, arm, mode):
+    result = evaluate_events(path, arm, mode)
+    if result["status"] in ("valid", "unsupported_counts"):
+        try:
+            with open(path.removesuffix(".logcat.txt") + ".instrument-status.txt") as fh:
+                status = fh.read().strip()
+        except FileNotFoundError as error:
+            result.update(status="unmeasured", reason=str(error))
+            return result
+        if status != "0":
+            result.update(status="invalid", reason=f"instrumentation_failed_{status}")
+    return result
+
+def evaluate_events(path, arm, mode):
     ev = parse_logcat(path)
     # Identify the sample PID from the instrumentation-emitted events first, falling back to
     # ATLAS_PERF_A1 mode=cold / event=cached_draw if the process died before heap.finish().
@@ -634,13 +647,15 @@ run_arm() {
   esac
   while (( valid < SAMPLES )); do
     attempts=$(( attempts + 1 ))
-    (( attempts <= SAMPLES + MAX_RETRIES )) || { echo "PERF_BUCKET arm=$label gave_up_after=$attempts valid=$valid/$SAMPLES"; break; }
+    (( attempts <= SAMPLES + MAX_RETRIES )) || { echo "PERF_BUCKET arm=$label gave_up_after=$((attempts - 1)) valid=$valid/$SAMPLES"; break; }
     seed_cache "seed-$label-$attempts"
     adb shell am force-stop "$PKG"
     adb logcat -c || true
     sleep 2
+    rc=0
     instr "sample-$label-$attempts" PerfBucketBenchmarkTest "$method" \
-      atlasPerfBucketPhase "${arm}" atlasPerfA1Phase none atlasPerfBucketCounts "$mode"
+      atlasPerfBucketPhase "${arm}" atlasPerfA1Phase none atlasPerfBucketCounts "$mode" || rc=$?
+    printf '%s\n' "$rc" > "$OUT/raw/sample-$label-$attempts.instrument-status.txt"
     adb logcat -d -v threadtime -v epoch -s ATLAS_PERF_A1:I ATLAS_PERF_BUCKET:I \
       > "$OUT/raw/sample-$label-$attempts.logcat.txt" 2>&1 || true
     rc=0
