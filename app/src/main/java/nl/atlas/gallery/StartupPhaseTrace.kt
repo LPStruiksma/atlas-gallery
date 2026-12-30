@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
+import androidx.compose.runtime.RememberObserver
 import java.io.File
 
 internal inline fun perfA1Enabled(debuggable: Boolean, emulator: () -> Boolean, marker: () -> Boolean) =
@@ -47,7 +48,7 @@ internal class StartupPhaseTrace(
     private val nextNode = java.util.concurrent.atomic.AtomicLong()
 
     fun path(stage: PathStage, ticket: Long, catalogue: Long, total: Int,
-             parent: Long = 0, count: Int = 0, attempt: Long = 0): StartupPath? {
+             parent: Long = 0, count: Int = 0, attempt: Long = 0, vsyncNs: Long = 0): StartupPath? {
         if (decoded) return null
         val elapsed = clock() - originMs * 1_000_000L
         val id = nextNode.incrementAndGet()
@@ -56,7 +57,8 @@ internal class StartupPhaseTrace(
             else -> attempt
         }
         emit("event=path stage=${stage.name.lowercase()} pid=$pid origin_ms=$originMs elapsed_ns=$elapsed " +
-            "ticket=$ticket catalogue=$catalogue node=$id parent=$parent count=$count total=$total plan=$plan")
+            "ticket=$ticket catalogue=$catalogue node=$id parent=$parent count=$count total=$total plan=$plan" +
+            if (vsyncNs != 0L) " vsync_ns=$vsyncNs" else "")
         return StartupPath(this, id, ticket, catalogue, total, plan)
     }
 
@@ -177,7 +179,9 @@ internal class StartupTile(
 
 internal enum class PathStage {
     DAY, SQUARE, PLAIN, CONSTRAINTS, INPUTS, EFFECT, PREFIX, COMPLETE, REUSED,
-    DISPATCH, WORKER, FINISHED, RETURNED, PUBLISHED, CANCELLED, RETAINED, USABLE, ROW, CELL, MEDIA
+    DISPATCH, WORKER, FINISHED, RETURNED, PUBLISHED, CANCELLED, RETAINED, USABLE, ROW, CELL, MEDIA,
+    // Children of the INPUTS node that the planning effect captured. See StartupEffectProbe.
+    DECLARED, SUBCOMPOSED, LAUNCHING, SETTLED, ABANDONED, FORGOTTEN, RELEARN, FRAME
 }
 
 // Each branch keeps its own predecessor, even if a newer effect or ticket is now live.
@@ -189,8 +193,8 @@ internal class StartupPath(
     private val total: Int,
     val plan: Long
 ) {
-    fun step(stage: PathStage, count: Int = 0, parent: Long = id, attempt: Long = plan) =
-        trace.path(stage, ticket, catalogue, total, parent, count, attempt)
+    fun step(stage: PathStage, count: Int = 0, parent: Long = id, attempt: Long = plan, vsyncNs: Long = 0) =
+        trace.path(stage, ticket, catalogue, total, parent, count, attempt, vsyncNs)
 }
 
 // Do not retain the layout or use structural equality to identify its publisher.
@@ -218,4 +222,66 @@ internal class StartupWork(attempt: StartupPath) {
         last = last?.step(stage)
         return last
     }
+}
+
+// Remembered with the planning effect's own keys, so it keeps the INPUTS node the effect captured
+// across recompositions that leave the keys unchanged. Two instances bracket the effect:
+//  - [Edge.BEFORE] sits just above the effect: DECLARED when composition executes that line, LAUNCHING
+//    when the apply pass reaches it, i.e. immediately before the effect's own onRemembered launches.
+//  - [Edge.AFTER] sits at the end of the same subcomposition body: SUBCOMPOSED when composition
+//    executes that line, SETTLED when the apply pass reaches it, after every earlier remember
+//    observer of that pass (including the effect's launch call) was dispatched.
+// A composition that is abandoned never applies: ABANDONED (count 1 before, 2 after) replaces the
+// apply record. A probe forgotten after it applied records FORGOTTEN (before only), which marks
+// replacement or disposal. Nothing here observes coroutine dispatch or entry: those are the existing
+// EFFECT record and the RELEARN record. Frames only show that a Choreographer frame began, never what
+// ran in it. Elapsed time between records never proves CPU time, blocking or causality.
+internal class StartupEffectProbe(
+    private val inputs: StartupPath,
+    private val edge: Edge,
+    private val postFrame: ((Long) -> Unit) -> Unit = {}
+) : RememberObserver {
+    enum class Edge { BEFORE, AFTER }
+
+    private var state = 0 // 0 composing, 1 applied, 2 abandoned or forgotten
+    @Volatile private var entered = false
+    private var frames = 0
+
+    init {
+        inputs.step(if (edge == Edge.BEFORE) PathStage.DECLARED else PathStage.SUBCOMPOSED)
+        if (edge == Edge.BEFORE) watchFrame()
+    }
+
+    // Looking at the next frames is bounded and stops when the effect entered.
+    private fun watchFrame() {
+        if (entered || frames >= MAX_FRAMES) return
+        postFrame { frameTimeNs ->
+            if (!entered) {
+                inputs.step(PathStage.FRAME, ++frames, vsyncNs = frameTimeNs)
+                watchFrame()
+            }
+        }
+    }
+
+    fun entered() { entered = true }
+
+    override fun onRemembered() {
+        if (state != 0) return
+        state = 1
+        inputs.step(if (edge == Edge.BEFORE) PathStage.LAUNCHING else PathStage.SETTLED)
+    }
+
+    override fun onAbandoned() {
+        if (state != 0) return
+        state = 2
+        inputs.step(PathStage.ABANDONED, if (edge == Edge.BEFORE) 1 else 2)
+    }
+
+    override fun onForgotten() {
+        if (state != 1) return
+        state = 2
+        if (edge == Edge.BEFORE) inputs.step(PathStage.FORGOTTEN)
+    }
+
+    companion object { const val MAX_FRAMES = 4 }
 }

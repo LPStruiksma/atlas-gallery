@@ -9,6 +9,10 @@ const helper = host.match(/perf_a1_phases\(\) \{[\s\S]*?\n\}/)?.[0];
 assert.ok(helper, 'retain phases for every attempt');
 const phases = 'app thumbnails grant granted installed exit activity content registered compose vm enqueue io read commit check checked published draw complete refresh'.split(' ');
 const source = name => readFileSync('app/src/main/java/nl/atlas/gallery/' + name + '.kt', 'utf8');
+for (const stage of 'declared subcomposed launching settled abandoned forgotten relearn frame'.split(' '))
+  assert.ok(source('StartupPhaseTrace').includes(stage.toUpperCase()), stage);
+// A remember whose result nobody takes is not kept, so its probe is never told that it applied.
+assert.match(source('featuregrid/AtlasRatioGallery'), /val entryAfter = if \(inputs == null\) null else remember\(/);
 const probes = ['StartupPhaseTrace', 'AtlasApplication', 'GalleryRepository', 'MainActivity', 'featureperf/PicturesPhotoWitness'].map(source).join('\n');
 for (const phase of [...phases, ...'scan scanned fresh observed visible pictures witness applied decoded'.split(' ')]) assert.ok(probes.includes('StartupPhase.' + phase.toUpperCase()), phase);
 assert.match(host, /record_cold_attempt "\$proved_by" "\$ms"/);
@@ -81,6 +85,45 @@ try {
     /plan=reused .*dispatch_wait_ns=unknown worker_elapsed_ns=unknown worker_overlap_ns=unknown resume_wait_ns=unknown/);
   assert.match(replay(path('day retained usable row cell media')), /plan=retained .*at_effect_ns=unknown/);
   assert.match(replay(path('square media')), /surface=square plan=unknown/);
+  // Planning effect entry: INPUTS is node 3 at 18708000, EFFECT node 4 at 18712000 (all siblings parent=3).
+  const sib = (stage, node, ns, count = 0) => extra(stage, node, 3, ns).replace('count=0', 'count=' + count);
+  const entryAll = [sib('declared', 30, 18708500), sib('subcomposed', 31, 18709000), sib('launching', 32, 18709500),
+    sib('settled', 33, 18710000), sib('relearn', 34, 18711000), sib('frame', 35, 18710500, 1),
+    sib('frame', 36, 18713000, 2)];
+  const entryRun = (lines, base = path()) => replay(base + '\n' + lines.join('\n'));
+  const full = entryRun(entryAll);
+  assert.match(full, /entry_status=matched entry_reason=none entry_inputs_to_effect_ns=4000 .*entry_gap_inputs_to_declared_ns=500 entry_gap_declared_to_subcomposed_ns=500 entry_gap_subcomposed_to_launching_ns=500 entry_gap_launching_to_settled_ns=500 entry_gap_settled_to_effect_ns=2000 entry_gaps_sum_ns=4000 entry_unobserved=none entry_applied=observed entry_settled=observed/);
+  assert.match(full, /entry_context_inputs_to_relearn_ns=3000 entry_context_relearn_to_effect_ns=1000 entry_frames_before_effect=1 entry_frames_after_effect=1 entry_context_inputs_to_first_frame_ns=2500 entry_context_last_frame_to_effect_ns=1500/);
+  assert.match(full, /entry_before_applied=inputs,declared,subcomposed,launching,settled,effect entry_window_before_applied_ns=4000/);
+  // Missing optional observations stay unknown and are named.
+  assert.match(entryRun([entryAll[0]]), /entry_status=matched .*entry_gap_declared_to_effect_ns=3500 .*entry_unobserved=subcomposed,launching,settled entry_applied=unknown entry_settled=unknown/);
+  assert.match(replay(path()), /entry_status=matched .*entry_gap_inputs_to_effect_ns=4000 .*entry_unobserved=declared,subcomposed,launching,settled entry_applied=unknown/);
+  assert.match(entryRun([entryAll[0], sib('relearn', 34, 18713000)]), /entry_relearn=after_effect/);
+  // Out of order, duplicate, abandoned, inconsistent and retained cases keep the path trace and name the reason.
+  assert.match(entryRun([sib('declared', 30, 18709000), sib('subcomposed', 31, 18708500)]), /path_trace .*matched .*entry_status=unknown entry_reason=unordered_inputs_declared_subcomposed_effect entry_points=inputs:18708000,declared:18709000,subcomposed:18708500,effect:18712000/);
+  assert.match(entryRun([entryAll[0], sib('declared', 37, 18708600)]), /matched .*entry_reason=duplicate_declared/);
+  assert.match(entryRun([entryAll[0], sib('abandoned', 38, 18709000, 1)]), /matched .*entry_reason=abandoned_before_effect_entry/);
+  assert.match(entryRun([entryAll[2], sib('abandoned', 38, 18709000, 2)]), /matched .*entry_reason=abandoned_and_applied/);
+  assert.match(entryRun([entryAll[0].replace('ticket=0', 'ticket=3')]), /matched .*entry_reason=inconsistent_correlation/);
+  assert.match(entryRun([entryAll[0], extra('declared', 39, 2, 18708700)]), /entry_unobserved=subcomposed,launching,settled/);
+  assert.match(entryRun([entryAll[0], sib('forgotten', 40, 18711000)]), /entry_forgotten_ns=18711000/);
+  assert.match(replay(path('day retained usable row cell media')), /plan=retained .*entry_status=unknown entry_reason=no_winning_effect/);
+  assert.match(replay(path('day constraints inputs effect reused published usable row cell media')),
+    /plan=reused .*entry_status=matched/);
+  // Five processes: per-process reconciliation and median/range for each supported subdivision.
+  const withEntry = replay(path() + '\n' + entryAll.join('\n'));
+  const entryFiles = [1, 2, 3, 4, 5].map(pid => {
+    const file = join(dir, 'entry' + pid);
+    writeFileSync(file, withEntry.replaceAll('pid=42', 'pid=' + pid));
+    return file;
+  });
+  const entryRank = spawnSync('bash', ['-ec', host.match(/perf_a1_phase_summary\(\) \{[\s\S]*?\n\}/)[0] +
+    '\nperf_a1_phase_summary "$@"', 'bash', ...entryFiles], runOptions);
+  assert.ifError(entryRank.error);
+  assert.match(entryRank.stdout, /entry pid=1 status=matched reason=none entry_inputs_to_effect_ns=4000 entry_gaps_sum_ns=4000 entry_unobserved=none/);
+  assert.match(entryRank.stdout, /entry_gap=settled_to_effect median_ns=2000 min_ns=2000 max_ns=2000/);
+  assert.match(entryRank.stdout, /entry_gap=inputs_to_effect median_ns=4000/);
+  assert.match(entryRank.stdout, /entry_context=relearn_to_effect median_ns=1000/);
   assert.match(replay(path() + '\n' + extra('cancelled', 15, 4, 18735000)), /unknown .*after cancellation/);
   assert.match(replay(path() + '\n' + extra('cancelled', 15, 4, 18738000)), /path_trace .*matched/);
   assert.match(replay(path().replace('plan=5', 'plan=7')), /unknown .*inconsistent plan/);

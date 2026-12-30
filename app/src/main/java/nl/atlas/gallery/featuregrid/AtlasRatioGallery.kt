@@ -70,6 +70,7 @@ import androidx.compose.runtime.derivedStateOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.job
 import nl.atlas.gallery.PathStage
+import nl.atlas.gallery.StartupEffectProbe
 import nl.atlas.gallery.StartupPlanSlot
 import nl.atlas.gallery.StartupWork
 import nl.atlas.gallery.featureperf.LocalStartupPath
@@ -383,6 +384,7 @@ fun AtlasRatioGallery(
             }
         }
         LaunchedEffect(catalogEpoch) {
+            inputs?.step(PathStage.RELEARN)
             // Batch a screenful of decodes into one re-plan, not one per tile.
             // #1912 (review on #1914): never re-plan under a day-stop pinch.
             relearnWhenIdle(snapshotFlow { learned.size },
@@ -391,11 +393,18 @@ fun AtlasRatioGallery(
             }
         }
         val traceStartupPlan = allowFirstViewportPrefix && dayMode && LocalPerfA1DebugWitness.current
+        // Keyed like the planning effect, so it holds the INPUTS node that effect captures.
+        val entryBefore = if (inputs == null) null else remember(catalogEpoch, planInputs, learnedGeneration, planZone) {
+            StartupEffectProbe(inputs, StartupEffectProbe.Edge.BEFORE) { callback ->
+                android.view.Choreographer.getInstance().postFrameCallback { callback(it) }
+            }
+        }
         // The first screens' rows and the whole plan that goes on from them: one list, so
         // the whole plan arriving never stops a scroll that has begun (#1641).
         val begun = remember(catalogEpoch, widthPx, density.density) { arrayOfNulls<RatioLayout>(2) }
         LaunchedEffect(catalogEpoch, planInputs, learnedGeneration, planZone) {
             val effect = inputs?.step(PathStage.EFFECT)
+            entryBefore?.entered()
             if (effect != null) coroutineContext.job.invokeOnCompletion { cause ->
                 if (cause is kotlinx.coroutines.CancellationException) effect.step(PathStage.CANCELLED)
             }
@@ -1159,6 +1168,10 @@ fun AtlasRatioGallery(
             Box(Modifier.zIndex(2f)) { // #2353: its bar stays, the rest leaves with the rows.
                 AtlasHeaderOverGrid(rememberAtlasHeaderMotion(state, openHeader), pinHeader, header)
             }
+        }
+        // Last line of this subcomposition body: same keys as the effect, observed on apply.
+        val entryAfter = if (inputs == null) null else remember(catalogEpoch, planInputs, learnedGeneration, planZone) {
+            StartupEffectProbe(inputs, StartupEffectProbe.Edge.AFTER)
         }
     }
 }

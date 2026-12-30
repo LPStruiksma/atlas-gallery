@@ -153,4 +153,86 @@ class StartupPhaseTraceTest {
         assertEquals(2, records.size)
         assertTrue(records.last().contains("phase=read pid=9 origin_ms=1 elapsed_ns=-1 "))
     }
+
+    private fun inputsPath(records: MutableList<String>): Pair<StartupPhaseTrace, StartupPath> {
+        var time = 900_000_000L
+        val trace = StartupPhaseTrace(42, 900, { time += 1000; time }) { records.add(it) }
+        val inputs = checkNotNull(trace.path(PathStage.DAY, 0, 0, 6)?.step(PathStage.CONSTRAINTS)?.step(PathStage.INPUTS))
+        return trace to inputs
+    }
+
+    @Test fun effectProbeSeparatesDeclarationFromObservedApplication() {
+        val records = mutableListOf<String>()
+        val (_, inputs) = inputsPath(records)
+        val frames = mutableListOf<(Long) -> Unit>()
+        val before = StartupEffectProbe(inputs, StartupEffectProbe.Edge.BEFORE) { frames.add(it) }
+        val after = StartupEffectProbe(inputs, StartupEffectProbe.Edge.AFTER)
+        assertTrue(records.any { "stage=declared " in it && "parent=${inputs.id} " in it })
+        assertTrue(records.any { "stage=subcomposed " in it })
+        assertFalse(records.any { "stage=launching " in it || "stage=settled " in it })
+        before.onRemembered()
+        after.onRemembered()
+        before.onRemembered()
+        assertEquals(1, records.count { "stage=launching " in it })
+        assertEquals(1, records.count { "stage=settled " in it })
+        assertTrue(records.indexOf(records.first { "stage=launching " in it }) <
+            records.indexOf(records.first { "stage=settled " in it }))
+    }
+
+    @Test fun abandonedProbeNeverRecordsApplicationAndIsDistinguishedByEdge() {
+        val records = mutableListOf<String>()
+        val (_, inputs) = inputsPath(records)
+        val before = StartupEffectProbe(inputs, StartupEffectProbe.Edge.BEFORE)
+        val after = StartupEffectProbe(inputs, StartupEffectProbe.Edge.AFTER)
+        before.onAbandoned()
+        after.onAbandoned()
+        before.onRemembered()
+        after.onForgotten()
+        assertFalse(records.any { "stage=launching " in it || "stage=settled " in it || "stage=forgotten " in it })
+        assertTrue(records.any { "stage=abandoned " in it && "count=1 " in it })
+        assertTrue(records.any { "stage=abandoned " in it && "count=2 " in it })
+    }
+
+    @Test fun forgottenAfterApplicationMarksReplacementAndStopsFrames() {
+        val records = mutableListOf<String>()
+        val (_, inputs) = inputsPath(records)
+        val posted = mutableListOf<(Long) -> Unit>()
+        val before = StartupEffectProbe(inputs, StartupEffectProbe.Edge.BEFORE) { posted.add(it) }
+        assertEquals(1, posted.size)
+        posted.removeAt(0)(7_000L)
+        assertEquals(1, posted.size)
+        assertTrue(records.last().endsWith("count=1 total=6 plan=0 vsync_ns=7000"))
+        before.onRemembered()
+        before.entered()
+        posted.removeAt(0)(8_000L)
+        assertEquals(0, posted.size)
+        assertEquals(1, records.count { "stage=frame " in it })
+        before.onForgotten()
+        before.onForgotten()
+        assertEquals(1, records.count { "stage=forgotten " in it })
+    }
+
+    @Test fun framesAreBoundedAndEveryObservationKeepsTheOriginalInputsNode() {
+        val records = mutableListOf<String>()
+        val (trace, inputs) = inputsPath(records)
+        val posted = mutableListOf<(Long) -> Unit>()
+        StartupEffectProbe(inputs, StartupEffectProbe.Edge.BEFORE) { posted.add(it) }
+        // A recomposition with unchanged keys makes a newer INPUTS node but not a newer probe.
+        val newer = checkNotNull(trace.path(PathStage.DAY, 0, 0, 6)?.step(PathStage.INPUTS))
+        var guard = 0
+        while (posted.isNotEmpty() && guard++ < 10) posted.removeAt(0)(guard * 1000L)
+        assertEquals(StartupEffectProbe.MAX_FRAMES, records.count { "stage=frame " in it })
+        assertTrue(records.filter { "stage=frame " in it }.all { "parent=${inputs.id} " in it })
+        assertFalse(records.any { "parent=${newer.id} " in it })
+    }
+
+    @Test fun probeIsSilentOnceTheFirstDecodedDrawStopsTracing() {
+        val records = mutableListOf<String>()
+        val (trace, inputs) = inputsPath(records)
+        trace.milestone(StartupPhase.DECODED, 0, 0)
+        val before = records.size
+        val probe = StartupEffectProbe(inputs, StartupEffectProbe.Edge.BEFORE)
+        probe.onRemembered()
+        assertEquals(before, records.size)
+    }
 }
