@@ -209,10 +209,6 @@ object NativePeopleNamesBackupCodec {
         return result
     }
 
-    internal fun personKey(key: String) = require(person.matches(key)) {
-        "Invalid or identifying native person key"
-    }
-
     private fun validate(s: NativePeopleNamesSnapshot) {
         require(s.names.size + s.hidden.size + s.ignored.size + s.birthDates.size +
             decisionCount(s) <= MAX_ENTRIES) {
@@ -252,5 +248,9 @@ object NativePeopleNamesBackupCodec {
                 "Invalid native review decision"
             }
         }
+    }
+
+    internal fun personKey(key: String) = require(person.matches(key)) {
+        "Invalid or identifying native person key"
     }
 }
