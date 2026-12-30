@@ -13,6 +13,11 @@ import java.util.Base64
  * No names, face embeddings or media URIs are stored here.
  */
 class PersonGroupFileStore(private val file: File) {
+    companion object {
+        fun inFilesDir(filesDir: File) =
+            PersonGroupFileStore(filesDir.resolve("people/person-groups-v1.txt"))
+    }
+
     fun read(): PersonGroupState {
         if (!file.exists()) return PersonGroupState()
         return PersonGroupCodec.decode(file.readText(StandardCharsets.UTF_8))
@@ -31,7 +36,10 @@ class PersonGroupFileStore(private val file: File) {
         }
         val tmp = File.createTempFile(".person-groups-", ".tmp", parent)
         try {
-            tmp.writeText(encoded, StandardCharsets.UTF_8)
+            tmp.outputStream().use {
+                it.write(encoded.toByteArray(StandardCharsets.UTF_8))
+                it.fd.sync()
+            }
             try {
                 Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE,
                     StandardCopyOption.REPLACE_EXISTING)
@@ -47,6 +55,7 @@ class PersonGroupFileStore(private val file: File) {
 /** Strict decoding: never turn a corrupt snapshot into an empty state and silently lose data. */
 object PersonGroupCodec {
     private const val HEADER = "atlas-person-groups-v1"
+    private const val END = "end\t"
     private const val NONE = "-"
     private val encoder = Base64.getUrlEncoder().withoutPadding()
     private val decoder = Base64.getUrlDecoder()
@@ -71,14 +80,21 @@ object PersonGroupCodec {
             for (group in membership.groups.sorted()) append('\t').append(token(group))
             append('\n')
         }
+        append(END).append(state.members.size).append('\n')
     }
 
     fun decode(encoded: String): PersonGroupState {
-        val lines = encoded.split('\n')
+        val lines = encoded.removeSuffix("\n").split('\n')
         require(lines.firstOrNull() == HEADER) { "Unsupported person-group file header" }
         val result = linkedMapOf<String, PersonGroups>()
         for ((index, line) in lines.drop(1).withIndex()) {
-            if (line.isEmpty() && index == lines.size - 2 && encoded.endsWith('\n')) continue
+            if (index == lines.size - 2 && line.startsWith(END)) {
+                val count = line.removePrefix(END)
+                require(count == result.size.toString()) {
+                    "Person-group count $count does not match ${result.size} entries"
+                }
+                return PersonGroupState(result)
+            }
             require(line.isNotEmpty()) { "Empty person-group entry at line ${index + 2}" }
             try {
                 val fields = line.split('\t')
@@ -104,6 +120,6 @@ object PersonGroupCodec {
                 throw IllegalArgumentException("Invalid person-group entry at line ${index + 2}: ${e.message}", e)
             }
         }
-        return PersonGroupState(result)
+        throw IllegalArgumentException("Missing person-group end count")
     }
 }

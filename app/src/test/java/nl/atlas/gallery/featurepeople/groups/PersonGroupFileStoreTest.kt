@@ -25,6 +25,34 @@ class PersonGroupFileStoreTest {
         }
     }
 
+    @Test fun missingOrWrongEndCountAndEmptyFileAreRefusedInPlace() {
+        val directory = Files.createTempDirectory("atlas-groups").toFile()
+        try {
+            val file = directory.resolve("groups.txt")
+            val store = PersonGroupFileStore(file)
+            assertEquals(PersonGroupState(), store.read())
+            store.write(PersonGroupState(mapOf("a" to PersonGroups("Friend"), "b" to PersonGroups("Partner"))))
+            val saved = file.readText()
+            assertTrue(saved.endsWith("end\t2\n"))
+            for ((damaged, reason) in listOf(
+                saved.lines().take(2).joinToString("\n", postfix = "\n") to "missing",
+                saved.removeSuffix("end\t2\n") to "missing",
+                saved.replace("end\t2", "end\t1") to "count",
+                "" to "header"
+            )) {
+                file.writeText(damaged)
+                val failure = assertThrows(IllegalArgumentException::class.java) { store.read() }
+                assertTrue(failure.message!!.contains(reason, ignoreCase = true))
+                assertEquals(damaged, file.readText())
+            }
+            store.write(PersonGroupState())
+            assertTrue(file.readText().endsWith("end\t0\n"))
+            assertEquals(PersonGroupState(), store.read())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     @Test fun corruptionIsReportedAndNeverReplacedByEmptyState() {
         val directory = Files.createTempDirectory("atlas-groups").toFile()
         try {
