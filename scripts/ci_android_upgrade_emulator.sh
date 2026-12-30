@@ -1772,6 +1772,71 @@ try:
     elif order != [surface, 'media']:
         raise ValueError(f"inconsistent surface: {order}")
 
+    # Observations around the planning effect, correlated only through the INPUTS node that
+    # effect captured. Elapsed gaps between successive observed boundaries only. They never
+    # prove CPU time, blocking, dispatch latency or causality, and coroutine dispatch itself
+    # is not observed: launching_to_effect and settled_to_effect contain it with anything else.
+    entry = {}
+    def entry_unknown(reason):
+        return {'entry_status': 'unknown', 'entry_reason': reason}
+    if surface == 'day' and 'effect' in chain and 'inputs' in chain:
+        inputs_f, effect_f = chain['inputs'], chain['effect']
+        owner_node = int(inputs_f['node'])
+        stages = 'declared subcomposed launching settled abandoned forgotten relearn frame'.split()
+        kids = {stage: [] for stage in stages}
+        for f in nodes.values():
+            if f['stage'] in kids and int(f['parent']) == owner_node:
+                kids[f['stage']].append(f)
+        inputs_ns, effect_ns = int(inputs_f['elapsed_ns']), int(effect_f['elapsed_ns'])
+        everything = [f for stage in stages for f in kids[stage]]
+        bad = next((f for f in everything if f['ticket'] != inputs_f['ticket'] or
+                    f['catalogue'] != inputs_f['catalogue']), None)
+        dup = next((s_ for s_ in 'declared subcomposed launching settled relearn forgotten'.split()
+                    if len(kids[s_]) > 1), None)
+        edges = {s_: int(kids[s_][0]['elapsed_ns']) for s_ in stages[:4] if kids[s_]}
+        if bad:
+            entry = entry_unknown('inconsistent_correlation')
+        elif dup:
+            entry = entry_unknown('duplicate_' + dup)
+        elif kids['abandoned'] and ('launching' in edges or 'settled' in edges):
+            entry = entry_unknown('abandoned_and_applied')
+        elif kids['abandoned']:
+            entry = entry_unknown('abandoned_before_effect_entry')
+        else:
+            points = [('inputs', inputs_ns)] + [(k, edges[k]) for k in stages[:4] if k in edges] + [('effect', effect_ns)]
+            if any(b < a for (_, a), (_, b) in zip(points, points[1:])):
+                entry = entry_unknown('unordered_' + '_'.join(k for k, _ in points))
+                entry['entry_points'] = ','.join(f"{k}:{v}" for k, v in points)
+            else:
+                entry = {'entry_status': 'matched', 'entry_reason': 'none',
+                         'entry_inputs_to_effect_ns': effect_ns - inputs_ns}
+                for (a, x), (b, y) in zip(points, points[1:]):
+                    entry[f"entry_gap_{a}_to_{b}_ns"] = y - x
+                entry['entry_gaps_sum_ns'] = sum(y - x for (_, x), (_, y) in zip(points, points[1:]))
+                entry['entry_unobserved'] = ','.join(k for k in stages[:4] if k not in edges) or 'none'
+                entry['entry_applied'] = 'observed' if 'settled' in edges or 'launching' in edges else 'unknown'
+                entry['entry_settled'] = 'observed' if 'settled' in edges else 'unknown'
+                relearn = [int(f['elapsed_ns']) for f in kids['relearn']]
+                if relearn and relearn[0] <= effect_ns:
+                    entry['entry_context_inputs_to_relearn_ns'] = relearn[0] - inputs_ns
+                    entry['entry_context_relearn_to_effect_ns'] = effect_ns - relearn[0]
+                elif relearn:
+                    entry['entry_relearn'] = 'after_effect'
+                frames = [f for f in kids['frame'] if inputs_ns <= int(f['elapsed_ns']) <= effect_ns]
+                entry['entry_frames_before_effect'] = len(frames)
+                entry['entry_frames_after_effect'] = len(kids['frame']) - len(frames)
+                if frames:
+                    entry['entry_context_inputs_to_first_frame_ns'] = int(frames[0]['elapsed_ns']) - inputs_ns
+                    entry['entry_context_last_frame_to_effect_ns'] = effect_ns - int(frames[-1]['elapsed_ns'])
+                if kids['forgotten']:
+                    entry['entry_forgotten_ns'] = int(kids['forgotten'][0]['elapsed_ns'])
+                # Points before the APPLIED milestone, or the part of the window outside the measured one.
+                entry['entry_before_applied'] = ','.join(k for k, v in points if v < begin) or 'none'
+                entry['entry_window_before_applied_ns'] = max(0, min(begin, effect_ns) - inputs_ns)
+    elif surface == 'day':
+        entry = entry_unknown('no_winning_effect')
+    entry_fields = [f"{k}={v}" for k, v in entry.items()]
+
     times = {key: int(chain[key]['elapsed_ns']) for key in order}
     times['compose'] = compose
     def duration(a, b):
@@ -1797,7 +1862,7 @@ try:
           f"scan_overlap_ns={max(0,min(scan['scanned'],compose)-max(scan['scan'],begin))}",
           *(f"at_{key}_ns={times.get(key,'unknown')}" for key in
             'constraints inputs effect dispatch worker finished returned published usable row cell media compose'.split()),
-          *gaps)
+          *entry_fields, *gaps)
 except (KeyError, ValueError) as error:
     print(prefix, "unknown reason=", repr(error))
 PY
@@ -1881,6 +1946,32 @@ for group, names in [('path_gap', keys), ('path_context', [
     for key in sorted(names):
         values = sorted(int(r[key]) for r in paths.values() if r.get(key,'unknown') != 'unknown')
         name = key.removeprefix('gap_')[:-3]
+        if len(values) == 5:
+            supported[name] = values
+        else:
+            print(f"{group}={name} unknown observations={len(values)}/5")
+    for name, values in sorted(supported.items(), key=lambda item: item[1][2], reverse=True):
+        print(f"{group}={name} median_ns={values[2]} min_ns={values[0]} max_ns={values[-1]}")
+
+# Planning effect entry. Each process reconciles against its own INPUTS to EFFECT interval. Successive
+# gaps partition only observed boundaries, context spans overlap them and are never added. Coroutine
+# dispatch is not observed: gaps ending at EFFECT include it with any other main-thread work or wait.
+print("entry gaps are elapsed time between successive observed boundaries. CPU time, blocking,",
+      "dispatch latency and causality unknown. Context spans overlap gaps.")
+for pid, route in paths.items():
+    print(f"entry pid={pid} status={route.get('entry_status','unknown')} reason={route.get('entry_reason','unknown')}",
+          *(f"{k}={route[k]}" for k in ('entry_inputs_to_effect_ns','entry_gaps_sum_ns','entry_unobserved',
+              'entry_applied','entry_settled','entry_frames_before_effect','entry_frames_after_effect',
+              'entry_before_applied','entry_window_before_applied_ns','entry_forgotten_ns','entry_relearn',
+              'entry_points') if k in route))
+entry_keys = {key for route in paths.values() for key in route
+              if key.startswith('entry_gap_') or key.startswith('entry_context_')}
+for group, prefix in (('entry_gap', 'entry_gap_'), ('entry_context', 'entry_context_')):
+    supported = {}
+    for key in sorted(k for k in entry_keys if k.startswith(prefix)) + (
+            ['entry_inputs_to_effect_ns'] if group == 'entry_gap' else []):
+        values = sorted(int(r[key]) for r in paths.values() if r.get(key, 'unknown') != 'unknown')
+        name = key.removeprefix('entry_gap_').removeprefix('entry_context_').removeprefix('entry_')[:-3]
         if len(values) == 5:
             supported[name] = values
         else:
