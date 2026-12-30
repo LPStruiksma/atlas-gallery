@@ -258,6 +258,7 @@ internal class MediaTypesReadingJvmTest : ReadingDriver() {
     @Test fun collectionsStaysWhereItIsWhenTheTypesAreCounted() {
         val counted = holdTheFirstCount()
         look(font = 2f)
+        waitFor("the slab") { exists(hasTestTag("atlas-nav-albums")) }
         compose.onNodeWithTag("atlas-nav-albums").performClick()
         waitFor("the other rows") { exists(hasText(HARBOUR, substring = true)) && scrollsTo("atlas-collections-trash-row") }
         frames(20)

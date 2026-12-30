@@ -114,13 +114,51 @@ internal class MicroThumbnailStats {
 /** Last known "tile shows pixels" state per media URI and layer (benchmark only). */
 internal class TileImageProbe {
     private val micro = ConcurrentHashMap<String, Boolean>()
+    private val fallback = ConcurrentHashMap<String, Boolean>()
     private val sharp = ConcurrentHashMap<String, Boolean>()
+    private val sharpOutcome = ConcurrentHashMap<String, SharpOutcome>()
     fun record(uri: String, isMicroLayer: Boolean, hasImage: Boolean) {
         (if (isMicroLayer) micro else sharp)[uri] = hasImage
     }
-    fun showsImage(uri: String): Boolean = sharp[uri] == true || micro[uri] == true
-    fun clear() { micro.clear(); sharp.clear() }
+    /** Records whether an alternate-size cached sharp fallback bitmap is shown for [uri]. */
+    fun recordFallback(uri: String, hasImage: Boolean) { fallback[uri] = hasImage }
+    fun showsImage(uri: String): Boolean = sharp[uri] == true || fallback[uri] == true || micro[uri] == true
+
+    /**
+     * The sharp request's own result: [SharpOutcome.SUCCESS] only after Coil
+     * reports Success for the tile's current request. A loading or idle
+     * request resets it, so a tile that scrolled away and came back cannot
+     * keep an earlier success (stale probe state).
+     */
+    fun recordSharpOutcome(uri: String, outcome: SharpOutcome) { sharpOutcome[uri] = outcome }
+
+    /** What a tile shows now, most specific first; see [TileLayer]. */
+    fun layer(uri: String): TileLayer = when {
+        sharpOutcome[uri] == SharpOutcome.SUCCESS -> TileLayer.SHARP
+        sharpOutcome[uri] == SharpOutcome.FAILED -> TileLayer.FAILED
+        fallback[uri] == true -> TileLayer.FALLBACK
+        micro[uri] == true -> TileLayer.MICRO_ONLY
+        sharp[uri] == true -> TileLayer.OTHER_PAINTER
+        else -> TileLayer.NONE
+    }
+
+    fun clear() { micro.clear(); fallback.clear(); sharp.clear(); sharpOutcome.clear() }
 }
+
+internal enum class SharpOutcome { PENDING, SUCCESS, FAILED }
+
+/**
+ * Benchmark classification of one visible tile.
+ * - [SHARP]: Coil reported [SharpOutcome.SUCCESS] for the current sharp request.
+ * - [FALLBACK]: an alternate-size cached sharp fallback bitmap is displayed
+ *   while the requested sharp size is pending.
+ * - [MICRO_ONLY]: only the 128 px micro thumbnail is displayed.
+ * - [OTHER_PAINTER]: a painter without a Success for the current request
+ *   (Coil's loading painter or a previous result).
+ * - [FAILED]: the current sharp request reported [SharpOutcome.FAILED].
+ * - [NONE]: no visible image layer is recorded.
+ */
+internal enum class TileLayer { SHARP, FALLBACK, MICRO_ONLY, OTHER_PAINTER, FAILED, NONE }
 
 /**
  * Whether ATLAS may keep and show its own small copies of photos. Only with

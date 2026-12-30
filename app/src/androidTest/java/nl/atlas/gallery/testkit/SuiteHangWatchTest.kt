@@ -47,18 +47,34 @@ class SuiteHangWatchTest {
 
     /** The same hang when nobody tells the watch of the window: the limit ends it. */
     @Test fun aWaitTheWatchCannotFreeEndsAtItsLimitAndTheNextTestRuns() {
-        val watch = SuiteHangWatch(limitMs = 3_000L, lookMs = 100L)
-        val root = openWindow()
-        compose.onNodeWithText(LABEL).assertExists()
-        val began = SystemClock.uptimeMillis()
-        watch.testStarted("SuiteHangWatchTest cannot be freed")
-        try {
-            val stopped = runCatching { waitWhileTheWindowCloses(root) {} }.exceptionOrNull()
-            assertTrue("the wait was interrupted, not ended: $stopped",
-                generateSequence(stopped) { it.cause }.any { it is InterruptedException })
-            assertTrue(SystemClock.uptimeMillis() - began >= 3_000L)
-        } finally {
-            watch.close()
+        val limitMs = 3_000L
+        val watch = SuiteHangWatch(limitMs = limitMs, lookMs = 100L)
+        val maxWindows = 3
+        for (window in 1..maxWindows) {
+            val root = openWindow()
+            compose.onNodeWithText(LABEL).assertExists()
+            val closed = AtomicBoolean(false)
+            val began = SystemClock.uptimeMillis()
+            watch.testStarted("SuiteHangWatchTest cannot be freed")
+            try {
+                val stopped = runCatching {
+                    waitWhileTheWindowCloses(root) { closed.set(true) }
+                }.exceptionOrNull()
+                val elapsed = SystemClock.uptimeMillis() - began
+                // Compose may have seen the frame before the window closed. Only a normal
+                // return before the limit warrants setting up the hang with a fresh window.
+                if (stopped == null) {
+                    assertTrue("wait returned after ${elapsed}ms without an interrupt", elapsed < limitMs)
+                    assertTrue("no wait hung across $window closed windows", window < maxWindows)
+                    continue
+                }
+                if (generateSequence(stopped) { it.cause }.none { it is InterruptedException }) throw stopped
+                assertTrue("the window closed before the interrupt", closed.get())
+                assertTrue(elapsed >= limitMs)
+                break
+            } finally {
+                watch.close()
+            }
         }
         composeStillWorks()
     }
@@ -112,7 +128,7 @@ class SuiteHangWatchTest {
 
     /**
      * Closes [root], the only Compose window, in the frame `waitForIdle()` waits for, before
-     * Compose's own callback in that frame runs. Without [SuiteHangWatch] this never returns.
+     * Compose's own callback if it is still pending. In that case only [SuiteHangWatch] ends the wait.
      */
     private fun waitWhileTheWindowCloses(root: FrameLayout, onClosed: () -> Unit) {
         val testThread = Thread.currentThread()

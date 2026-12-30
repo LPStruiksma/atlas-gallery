@@ -1601,12 +1601,15 @@ try:
     source(end_ticket)
     events = {}
     start_ticket = None
+    compositions = []
     for line in raw.splitlines():
         if not line.startswith('event=tile '):
             continue
         f = dict(pair.split('=') for pair in line.split())
         if f['pid'] != pid or int(f['origin_ms']) != origin:
             raise ValueError(f"tile pid or origin mismatch: {line}")
+        if f['stage'] == 'compose':
+            compositions.append(f)
         if int(f['tile']) != token:
             continue
         ticket = int(f['ticket'])
@@ -1680,6 +1683,186 @@ try:
           f"pre_applied_ns={max(0,begin-events['compose'])} load_overlap_ns={load_overlap} load_elapsed_ns={load_elapsed}",
           *(f"{key}_ns={events.get(key,'unknown')}" for key in 'compose apply miss available request loading success'.split()),
           *gaps)
+
+    # Follow the very first composition of this remembered request backwards.
+    # Neither a newer plan nor a later MediaPreview can re-parent that tile.
+    prefix = f"path_trace pid={pid}"
+    compose = events['compose']
+    competitors = []
+    for f in compositions:
+        ticket, ns = int(f['ticket']), int(f['elapsed_ns'])
+        if int(f['catalogue']) != cache:
+            continue
+        source(ticket)
+        if not milestones[ticket]['witness'] <= ns <= end or int(f['tile']) <= 0:
+            raise ValueError(f"inconsistent composition: {f}")
+        if int(f['tile']) == token:
+            media = int(f['media'])
+        else:
+            competitors.append((ns, int(f['tile'])))
+    nodes = {}
+    cancelled = {}
+    for line in raw.splitlines():
+        if not line.startswith('event=path '):
+            continue
+        f = dict(pair.split('=') for pair in line.split())
+        if f['pid'] != pid or int(f['origin_ms']) != origin:
+            raise ValueError(f"path pid or origin mismatch: {line}")
+        node = int(f['node'])
+        if node <= 0 or node in nodes:
+            raise ValueError(f"invalid or duplicate node: {line}")
+        nodes[node] = f
+        if f['stage'] == 'cancelled':
+            cancelled[int(f['parent'])] = int(f['elapsed_ns'])
+
+    chain = {}
+    child_ns, child_ticket = compose, start_ticket
+    node = media
+    while node:
+        if node not in nodes:
+            raise ValueError(f"missing node={node} for tile={token} chain={chain}")
+        f = nodes[node]
+        stage = f['stage']
+        ticket, ns = int(f['ticket']), int(f['elapsed_ns'])
+        source(ticket)
+        if int(f['catalogue']) != cache or ticket > child_ticket or (
+                ticket != child_ticket and stage not in ('published','cell','usable')):
+            raise ValueError(f"path ticket or catalogue mismatch: {f} child_ticket={child_ticket}")
+        # Constraints can precede cached-order confirmation on this ticket.
+        published = milestones[ticket]['published' if ticket == cache else 'fresh']
+        if stage in chain or not published <= ns <= child_ns:
+            raise ValueError(f"duplicate or unordered path: {f} child_ns={child_ns}")
+        chain[stage] = f
+        child_ns, child_ticket = ns, ticket
+        node = int(f['parent'])
+    order = list(reversed(chain))
+    if not order or order[0] not in ('day','square','plain'):
+        raise ValueError(f"missing surface media={media} chain={chain}")
+    surface = order[0]
+    plan = coverage = 'unknown'
+    attempt = 'unknown'
+    if surface == 'day':
+        if order[-4:] != ['usable','row','cell','media']:
+            raise ValueError(f"missing usable row cell or media: {order}")
+        plan = order[1] if order[1] == 'retained' else next(
+            (key for key in ('prefix','complete','reused') if key in chain), 'unknown')
+        expected = ['day','retained']
+        if plan != 'retained':
+            expected = ['day','constraints','inputs','effect',plan]
+            if plan != 'reused':
+                expected += ['dispatch','worker','finished','returned']
+            expected.append('published')
+        if order[:-4] != expected or plan == 'unknown':
+            raise ValueError(f"inconsistent plan chain={order} expected={expected}")
+        attempt = chain[plan]['node']
+        for key in order[order.index(plan):-1]:
+            if chain[key]['plan'] != attempt:
+                raise ValueError(f"inconsistent plan={attempt} at {chain[key]}")
+        owner = chain.get('published', chain.get('retained'))
+        count, total = int(owner['count']), int(owner['total'])
+        if not 0 < count <= total or int(chain['usable']['count']) != count or any(
+                int(value['total']) != total for value in chain.values()) or (
+                plan == 'complete' and count != total):
+            raise ValueError(f"inconsistent plan coverage: {chain}")
+        coverage = 'all' if count == total else 'partial'
+        if 'effect' in chain:
+            effect = int(chain['effect']['node'])
+            if effect in cancelled and cancelled[effect] < int(owner['elapsed_ns']):
+                raise ValueError(f"publication after cancellation effect={effect} ns={cancelled[effect]}: {owner}")
+    elif order != [surface, 'media']:
+        raise ValueError(f"inconsistent surface: {order}")
+
+    # Observations around the planning effect, correlated only through the INPUTS node that
+    # effect captured. Elapsed gaps between successive observed boundaries only. They never
+    # prove CPU time, blocking, dispatch latency or causality, and coroutine dispatch itself
+    # is not observed: launching_to_effect and settled_to_effect contain it with anything else.
+    entry = {}
+    def entry_unknown(reason):
+        return {'entry_status': 'unknown', 'entry_reason': reason}
+    if surface == 'day' and 'effect' in chain and 'inputs' in chain:
+        inputs_f, effect_f = chain['inputs'], chain['effect']
+        owner_node = int(inputs_f['node'])
+        stages = 'declared subcomposed launching settled abandoned forgotten relearn frame'.split()
+        kids = {stage: [] for stage in stages}
+        for f in nodes.values():
+            if f['stage'] in kids and int(f['parent']) == owner_node:
+                kids[f['stage']].append(f)
+        inputs_ns, effect_ns = int(inputs_f['elapsed_ns']), int(effect_f['elapsed_ns'])
+        everything = [f for stage in stages for f in kids[stage]]
+        bad = next((f for f in everything if f['ticket'] != inputs_f['ticket'] or
+                    f['catalogue'] != inputs_f['catalogue']), None)
+        dup = next((s_ for s_ in 'declared subcomposed launching settled relearn forgotten'.split()
+                    if len(kids[s_]) > 1), None)
+        edges = {s_: int(kids[s_][0]['elapsed_ns']) for s_ in stages[:4] if kids[s_]}
+        if bad:
+            entry = entry_unknown('inconsistent_correlation')
+        elif dup:
+            entry = entry_unknown('duplicate_' + dup)
+        elif kids['abandoned'] and ('launching' in edges or 'settled' in edges):
+            entry = entry_unknown('abandoned_and_applied')
+        elif kids['abandoned']:
+            entry = entry_unknown('abandoned_before_effect_entry')
+        else:
+            points = [('inputs', inputs_ns)] + [(k, edges[k]) for k in stages[:4] if k in edges] + [('effect', effect_ns)]
+            if any(b < a for (_, a), (_, b) in zip(points, points[1:])):
+                entry = entry_unknown('unordered_' + '_'.join(k for k, _ in points))
+                entry['entry_points'] = ','.join(f"{k}:{v}" for k, v in points)
+            else:
+                entry = {'entry_status': 'matched', 'entry_reason': 'none',
+                         'entry_inputs_to_effect_ns': effect_ns - inputs_ns}
+                for (a, x), (b, y) in zip(points, points[1:]):
+                    entry[f"entry_gap_{a}_to_{b}_ns"] = y - x
+                entry['entry_gaps_sum_ns'] = sum(y - x for (_, x), (_, y) in zip(points, points[1:]))
+                entry['entry_unobserved'] = ','.join(k for k in stages[:4] if k not in edges) or 'none'
+                entry['entry_applied'] = 'observed' if 'settled' in edges or 'launching' in edges else 'unknown'
+                entry['entry_settled'] = 'observed' if 'settled' in edges else 'unknown'
+                relearn = [int(f['elapsed_ns']) for f in kids['relearn']]
+                if relearn and relearn[0] <= effect_ns:
+                    entry['entry_context_inputs_to_relearn_ns'] = relearn[0] - inputs_ns
+                    entry['entry_context_relearn_to_effect_ns'] = effect_ns - relearn[0]
+                elif relearn:
+                    entry['entry_relearn'] = 'after_effect'
+                frames = [f for f in kids['frame'] if inputs_ns <= int(f['elapsed_ns']) <= effect_ns]
+                entry['entry_frames_before_effect'] = len(frames)
+                entry['entry_frames_after_effect'] = len(kids['frame']) - len(frames)
+                if frames:
+                    entry['entry_context_inputs_to_first_frame_ns'] = int(frames[0]['elapsed_ns']) - inputs_ns
+                    entry['entry_context_last_frame_to_effect_ns'] = effect_ns - int(frames[-1]['elapsed_ns'])
+                if kids['forgotten']:
+                    entry['entry_forgotten_ns'] = int(kids['forgotten'][0]['elapsed_ns'])
+                # Points before the APPLIED milestone, or the part of the window outside the measured one.
+                entry['entry_before_applied'] = ','.join(k for k, v in points if v < begin) or 'none'
+                entry['entry_window_before_applied_ns'] = max(0, min(begin, effect_ns) - inputs_ns)
+    elif surface == 'day':
+        entry = entry_unknown('no_winning_effect')
+    entry_fields = [f"{k}={v}" for k, v in entry.items()]
+
+    times = {key: int(chain[key]['elapsed_ns']) for key in order}
+    times['compose'] = compose
+    def duration(a, b):
+        return times[b] - times[a] if a in times and b in times else 'unknown'
+
+    # Only successive observed boundaries inside APPLIED..COMPOSE partition it.
+    # The first clipped gap may already be part-way through a worker or wait.
+    points = [('applied', begin)] + [(k,v) for k,v in times.items() if v >= begin]
+    gaps = [f"gap_{a}_to_{b}_ns={y-x}" for (a,x),(b,y) in zip(points, points[1:])]
+    worker_overlap = 'unknown'
+    if 'worker' in times and 'finished' in times:
+        worker_overlap = max(0, min(times['finished'], compose) - max(times['worker'], begin))
+    competitor_ns, competitor = min(competitors, default=('unknown','unknown'))
+    print(prefix, "matched", f"origin_ms={origin} surface={surface} plan={plan} coverage={coverage}",
+          f"attempt={attempt} row={chain.get('row',{}).get('node','unknown')} cell={chain.get('cell',{}).get('node','unknown')} tile={token}",
+          f"ticket={start_ticket} catalogue={cache} competitor={competitor} competitor_ns={competitor_ns}",
+          f"first_tile={competitor if competitors and competitor_ns < compose else token}",
+          f"first_to_winner_ns={max(0,compose-competitor_ns) if competitors else 'unknown'}",
+          f"dispatch_wait_ns={duration('dispatch','worker')} worker_elapsed_ns={duration('worker','finished')}",
+          f"worker_overlap_ns={worker_overlap}",
+          f"resume_wait_ns={duration('finished','returned')} compose_to_decoded_ns={end-compose}",
+          f"applied_to_compose_ns={max(0,compose-begin)} before_applied_ns={max(0,begin-compose)}",
+          f"scan_overlap_ns={max(0,min(scan['scanned'],compose)-max(scan['scan'],begin))}",
+          *(f"at_{key}_ns={times.get(key,'unknown')}" for key in
+            'constraints inputs effect dispatch worker finished returned published usable row cell media compose'.split()),
+          *entry_fields, *gaps)
 except (KeyError, ValueError) as error:
     print(prefix, "unknown reason=", repr(error))
 PY
@@ -1693,6 +1876,7 @@ from pathlib import Path
 import sys
 samples = {}
 tiles = {}
+paths = {}
 for path in sys.argv[1:]:
     matched_pid = None
     for line in Path(path).read_text().splitlines():
@@ -1706,6 +1890,12 @@ for path in sys.argv[1:]:
                 tiles[matched_pid] = tile
             else:
                 print(f"tile pid mismatch in {path}: {line} expected={matched_pid}")
+        if line.startswith("path_trace pid=") and " matched " in line:
+            route = dict(pair.split('=') for pair in line.split() if '=' in pair)
+            if route['pid'] == matched_pid and route['tile'] == tiles.get(matched_pid, {}).get('tile'):
+                paths[matched_pid] = route
+            else:
+                print(f"path mismatch in {path}: {line} expected={matched_pid}")
 if len(samples) != 5:
     print(f"startup ranking unknown: {len(samples)}/5 distinct matched processes", *sys.argv[1:])
     sys.exit()
@@ -1740,6 +1930,54 @@ for group, keys in [('tile_gap', gaps), ('tile_context', ['pre_applied_ns','load
             print(f"{group}={key[:-3]} unknown observations={len(values)}/5")
     for key, values in sorted(supported.items(), key=lambda item: item[1][2], reverse=True):
         print(f"{group}={key[:-3]} median_ns={values[2]} min_ns={values[0]} max_ns={values[-1]}")
+
+if samples.keys() != paths.keys():
+    print("path ranking unknown: unmatched processes", samples.keys() ^ paths.keys(), *sys.argv[1:])
+    sys.exit()
+print("Path gaps include unexplained elapsed time. Context spans may overlap gaps or precede APPLIED.",
+      "Scan and worker overlap are with APPLIED to winning COMPOSE. CPU time and main-thread blocking unknown.")
+for pid, route in paths.items():
+    print(f"path pid={pid} surface={route['surface']} plan={route['plan']} coverage={route['coverage']}")
+keys = {key for route in paths.values() for key in route if key.startswith('gap_')}
+for group, names in [('path_gap', keys), ('path_context', [
+        'dispatch_wait_ns','worker_elapsed_ns','worker_overlap_ns','resume_wait_ns','scan_overlap_ns',
+        'applied_to_compose_ns','before_applied_ns','compose_to_decoded_ns','first_to_winner_ns'])]:
+    supported = {}
+    for key in sorted(names):
+        values = sorted(int(r[key]) for r in paths.values() if r.get(key,'unknown') != 'unknown')
+        name = key.removeprefix('gap_')[:-3]
+        if len(values) == 5:
+            supported[name] = values
+        else:
+            print(f"{group}={name} unknown observations={len(values)}/5")
+    for name, values in sorted(supported.items(), key=lambda item: item[1][2], reverse=True):
+        print(f"{group}={name} median_ns={values[2]} min_ns={values[0]} max_ns={values[-1]}")
+
+# Planning effect entry. Each process reconciles against its own INPUTS to EFFECT interval. Successive
+# gaps partition only observed boundaries, context spans overlap them and are never added. Coroutine
+# dispatch is not observed: gaps ending at EFFECT include it with any other main-thread work or wait.
+print("entry gaps are elapsed time between successive observed boundaries. CPU time, blocking,",
+      "dispatch latency and causality unknown. Context spans overlap gaps.")
+for pid, route in paths.items():
+    print(f"entry pid={pid} status={route.get('entry_status','unknown')} reason={route.get('entry_reason','unknown')}",
+          *(f"{k}={route[k]}" for k in ('entry_inputs_to_effect_ns','entry_gaps_sum_ns','entry_unobserved',
+              'entry_applied','entry_settled','entry_frames_before_effect','entry_frames_after_effect',
+              'entry_before_applied','entry_window_before_applied_ns','entry_forgotten_ns','entry_relearn',
+              'entry_points') if k in route))
+entry_keys = {key for route in paths.values() for key in route
+              if key.startswith('entry_gap_') or key.startswith('entry_context_')}
+for group, prefix in (('entry_gap', 'entry_gap_'), ('entry_context', 'entry_context_')):
+    supported = {}
+    for key in sorted(k for k in entry_keys if k.startswith(prefix)) + (
+            ['entry_inputs_to_effect_ns'] if group == 'entry_gap' else []):
+        values = sorted(int(r[key]) for r in paths.values() if r.get(key, 'unknown') != 'unknown')
+        name = key.removeprefix('entry_gap_').removeprefix('entry_context_').removeprefix('entry_')[:-3]
+        if len(values) == 5:
+            supported[name] = values
+        else:
+            print(f"{group}={name} unknown observations={len(values)}/5")
+    for name, values in sorted(supported.items(), key=lambda item: item[1][2], reverse=True):
+        print(f"{group}={name} median_ns={values[2]} min_ns={values[0]} max_ns={values[-1]}")
 
 PY
 }
