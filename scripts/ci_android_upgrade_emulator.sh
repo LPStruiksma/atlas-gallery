@@ -1862,7 +1862,10 @@ try:
           f"scan_overlap_ns={max(0,min(scan['scanned'],compose)-max(scan['scan'],begin))}",
           *(f"at_{key}_ns={times.get(key,'unknown')}" for key in
             'constraints inputs effect dispatch worker finished returned published usable row cell media compose'.split()),
-          *entry_fields, *gaps)
+          *entry_fields, *gaps,
+          f"inputs_node={chain.get('inputs',{}).get('node','unknown')}",
+          f"effect_node={chain.get('effect',{}).get('node','unknown')}",
+          f"inputs_ticket={chain.get('inputs',{}).get('ticket','unknown')}")
 except (KeyError, ValueError) as error:
     print(prefix, "unknown reason=", repr(error))
 PY
@@ -2012,6 +2015,108 @@ run_perf_a1_cached_frame() (
     echo "::error::Cannot identify hosted emulator model/API"; exit 1;
   }
 
+  # Only the disposable six-image upgrade emulator. Keep diagnostics flat for
+  # the existing ui-evidence/* shard upload, including failed launches.
+  local trace_prefix="" trace_remote trace_python=python3 trace_tool=scripts/summarize_perf_a1_startup_trace.py
+  local -a trace_samples=()
+  trace_setup() {
+    local env_dir
+    timeout 15 adb shell perfetto --version || echo "perfetto version exit=$?"
+    timeout 15 adb shell perfetto --query || echo "perfetto query exit=$?"
+    timeout 15 adb shell atrace --list_categories || echo "atrace exit=$?"
+    [[ -f "$trace_tool" ]] || { echo "Missing analyzer $trace_tool"; return 1; }
+    env_dir="$(mktemp -d)" || return
+    python3 -m venv "$env_dir" &&
+      timeout 90 "$env_dir/bin/python" -m pip install --disable-pip-version-check perfetto==0.60.0 &&
+      trace_python="$env_dir/bin/python" &&
+      timeout 60 "$trace_python" -c 'from perfetto.trace_processor import TraceProcessor
+with TraceProcessor() as tp:
+    print(list(tp.query("SELECT sqlite_version() AS sqlite_version")))'
+  }
+  trace_start() {
+    trace_prefix="ui-evidence/pictures-startup-trace-$(( ${#pids[@]} + 1 ))"
+    trace_remote="/data/misc/perfetto-traces/atlas-$BASHPID-${#pids[@]}.pftrace"
+    echo "incomplete" > "$trace_prefix.status"
+    echo "head=$head model=$model api=$api remote=$trace_remote start_host_ns=$(date +%s%N)" > "$trace_prefix.log"
+    # Duration bounds an orphan even if adb disconnects. Stream periodically
+    # so a missing frame and the long reporter-stall poll cannot wrap startup.
+    cat > "$trace_prefix.config" <<CONFIG
+duration_ms: 30000
+write_into_file: true
+file_write_period_ms: 500
+buffers { size_kb: 32768 }
+data_sources { config { name: "linux.process_stats" process_stats_config { scan_all_processes_on_start: true } } }
+data_sources { config { name: "linux.ftrace" ftrace_config {
+  ftrace_events: "sched/sched_switch"
+  ftrace_events: "sched/sched_waking"
+  ftrace_events: "sched/sched_wakeup_new"
+  ftrace_events: "sched/sched_process_exit"
+  ftrace_events: "task/task_newtask"
+  ftrace_events: "task/task_rename"
+  ftrace_events: "ftrace/print"
+  atrace_categories: "am"
+  atrace_categories: "wm"
+  atrace_categories: "view"
+  atrace_categories: "gfx"
+  atrace_categories: "dalvik"
+  atrace_categories: "binder_driver"
+  atrace_categories: "res"
+  atrace_apps: "$pkg"
+} } }
+CONFIG
+    local rc=0
+    timeout 40 adb shell perfetto --background-wait --txt -c - -o "$trace_remote" \
+      < "$trace_prefix.config" > "$trace_prefix.pid" 2>> "$trace_prefix.log" || rc=$?
+    echo "ready_host_ns=$(date +%s%N) start exit=$rc" >> "$trace_prefix.log"
+    if (( rc == 0 )) && [[ "$(tr -d '\r' < "$trace_prefix.pid")" =~ ^[1-9][0-9]*$ ]]; then
+      echo ok > "$trace_prefix.status"
+      timeout 10 adb shell cat /proc/uptime > "$trace_prefix.uptime" 2>> "$trace_prefix.log" ||
+        echo "prelaunch uptime exit=$?" >> "$trace_prefix.status"
+    else
+      echo "start exit=$rc pid=$(cat "$trace_prefix.pid")" > "$trace_prefix.status"
+    fi
+  }
+  trace_stop() {
+    local tracer rc=0
+    echo "stop_begin_host_ns=$(date +%s%N)"
+    tracer="$(tr -d '\r' < "$trace_prefix.pid")"
+    if [[ "$tracer" =~ ^[1-9][0-9]*$ ]]; then
+      # Signal only our instance. Wait for the final buffer flush before pull.
+      timeout 15 adb shell "
+        if [ -e /proc/$tracer ]; then
+          tr '\\0' ' ' < /proc/$tracer/cmdline | grep -F '$trace_remote' || exit 2
+          kill -INT $tracer || exit 3
+          while [ -e /proc/$tracer ]; do sleep 0.1; done
+        fi" || rc=$?
+      if (( rc )); then echo "stop exit=$rc" >> "$trace_prefix.status"; fi
+    fi
+    if [[ ! "$tracer" =~ ^[1-9][0-9]*$ || "$rc" != 0 ]]; then
+      # No verified PID to signal. Let the bounded session finalize before pull.
+      timeout 35 adb shell "
+        for candidate in \$(pidof perfetto); do
+          while tr '\\0' ' ' < /proc/\$candidate/cmdline | grep -Fq '$trace_remote'; do
+            sleep 0.2
+            [ -e /proc/\$candidate ] || break
+          done
+        done" || echo "wait exit=$?" >> "$trace_prefix.status"
+    fi
+    timeout 30 adb pull "$trace_remote" "$trace_prefix.pftrace" || echo "pull exit=$?" >> "$trace_prefix.status"
+    timeout 10 adb shell rm -f "$trace_remote" || echo "rm exit=$?" >> "$trace_prefix.status"
+    echo "stop_host_ns=$(date +%s%N)"
+    cat "$trace_prefix.status"
+  }
+  trace_report() {
+    local rc=0
+    echo "phase=$1 outcome=$2" >> "$trace_prefix.log"
+    trace_stop >> "$trace_prefix.log" 2>&1
+    timeout 60 "$trace_python" "$trace_tool" "$trace_prefix" "$1" 2>> "$trace_prefix.log" | tee "$trace_prefix.analysis" || rc=$?
+    if (( rc )); then
+      echo "main thread unknown analysis exit=$rc see $trace_prefix.log" | tee -a "$trace_prefix.log"
+    fi
+    echo "analysis_end_host_ns=$(date +%s%N)" >> "$trace_prefix.log"
+    trace_prefix=""
+  }
+
   record_launch_failure() {
     if [[ "$fixture_count" == "6" ]]; then
       local file="ui-evidence/pictures-startup-phase-$(( ${#pids[@]} + 1 ))-launch.txt"
@@ -2026,6 +2131,8 @@ run_perf_a1_cached_frame() (
         echo "$stall_reason unmeasured_so_far=$unreported_frames max=$max_unreported_frames" >> "$phase_record"
       fi
       perf_a1_phases "$phase_record" "$pid" "$1" "${2:-0}" <<<"$capture"
+      if [[ "$1" == metrics || "$1" == commit ]]; then trace_samples+=("$trace_prefix"); fi
+      trace_report "$phase_record" "$1"
     fi
   }
   local seeded=0 phase_seq=0
@@ -2057,6 +2164,11 @@ run_perf_a1_cached_frame() (
   a1_finish() {
     local status="$?"
     trap - EXIT
+    if [[ -n "$trace_prefix" ]]; then
+      timeout 15 adb logcat -d -v threadtime -s ATLAS_PERF_A1:I > "$trace_prefix.incomplete" 2>&1 || echo "logcat exit=$?" >> "$trace_prefix.incomplete"
+      echo "incomplete attempt exit=$status" >> "$trace_prefix.status"
+      trace_report "$trace_prefix.incomplete" incomplete
+    fi
     if [[ "$seeded" == "1" ]]; then
       a1_phase cleanup cleanupOnlyPerfA1Fixture || status=1
     fi
@@ -2069,6 +2181,12 @@ run_perf_a1_cached_frame() (
     exit "$status"
   }
   trap a1_finish EXIT
+  if [[ "$fixture_count" == "6" ]]; then
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trace_setup > ui-evidence/pictures-startup-trace-tools.log 2>&1 ||
+      echo "trace setup exit=$?" | tee -a ui-evidence/pictures-startup-trace-tools.log
+  fi
 
   adb shell pm clear "$pkg" >/dev/null
   adb shell pm grant "$pkg" android.permission.READ_MEDIA_IMAGES
@@ -2113,6 +2231,7 @@ run_perf_a1_cached_frame() (
     fi
     adb shell am force-stop "$pkg"
     adb logcat -c || true
+    if [[ "$fixture_count" == "6" ]]; then trace_start; fi
     adb shell am start -W -n "$pkg/.MainActivity" >/dev/null
     pid="$(adb shell pidof "$pkg" | tr -d '\r')" || {
       record_launch_failure "pidof_exit=$?"
@@ -2322,6 +2441,8 @@ run_perf_a1_cached_frame() (
 
   if [[ "$fixture_count" == "6" ]]; then
     perf_a1_phase_summary "${phase_samples[@]}"
+    python3 "$trace_tool" --summary "${trace_samples[@]}" 2>&1 | tee ui-evidence/pictures-startup-trace-summary.txt ||
+      echo "main thread summary unknown exit=$?"
   fi
 
   # The six-row arm owns the migration/choice matrix, not 28 extra scale launches.
