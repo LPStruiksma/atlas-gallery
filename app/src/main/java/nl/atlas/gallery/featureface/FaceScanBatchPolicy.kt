@@ -15,7 +15,9 @@ data class FaceBatchBudget(
 
 enum class FaceBatchStop {
     PHOTO_LIMIT, TIME_LIMIT, NO_PENDING, HELD, PERMISSION_STALE,
-    DETECTOR_PENDING, PHOTO_FAILED, DETECTOR_STALLED
+    DETECTOR_PENDING, PHOTO_FAILED, DETECTOR_STALLED,
+    /** The user is using Atlas: the rest of this slice, and what follows a scan, waits. */
+    IN_USE
 }
 
 data class FaceBatchResult(
@@ -68,6 +70,7 @@ class FaceScanBatchPolicy(
                 FaceScanStep.RELEASED_STALE -> return FaceBatchResult(photos, faces, calls, FaceBatchStop.PERMISSION_STALE)
                 FaceScanStep.DEFERRED -> return FaceBatchResult(photos, faces, calls, FaceBatchStop.DETECTOR_PENDING, 5_000)
                 FaceScanStep.MODEL_UNAVAILABLE -> return FaceBatchResult(photos, faces, calls, FaceBatchStop.DETECTOR_STALLED)
+                FaceScanStep.IN_USE -> return FaceBatchResult(photos, faces, calls, FaceBatchStop.IN_USE)
                 FaceScanStep.RETRYABLE_FAILURE -> return FaceBatchResult(photos, faces, calls, FaceBatchStop.PHOTO_FAILED, 15_000)
             }
         }

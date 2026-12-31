@@ -63,6 +63,19 @@ class PeopleScanRunPlan(
         }
     }
 
+    /**
+     * Before each batch, also while the scan waits for the user to stop using
+     * Atlas: [Decision.CONTINUE], or how this execution ends. A wait counts as
+     * this execution's time, so it hands over well before WorkManager's limit.
+     */
+    fun beforeBatch(stopped: Boolean): Decision = synchronized(lock) {
+        when {
+            stopped || cancelled -> Decision.STOP
+            elapsedMs() >= maxRunMs -> Decision.ENQUEUE_NOW
+            else -> Decision.CONTINUE
+        }
+    }
+
     private fun elapsedMs(): Long {
         val now = clockMs()
         // A clock that went backwards must not grant an unbounded execution.

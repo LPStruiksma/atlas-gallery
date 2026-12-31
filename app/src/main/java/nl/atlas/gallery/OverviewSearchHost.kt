@@ -211,6 +211,8 @@ internal fun rememberPageSearch(
     /** Another order is drawn: the page's grids go to their top. */
     toTop: () -> Unit
 ): PageSearch {
+    // The keyboard's letters do not pass through the Activity ([AtlasInUse]).
+    LaunchedEffect(search, search.query) { if (active && search.query.isNotEmpty()) AtlasInUse.touched() }
     val nativeUris = rememberNamedPersonPhotos(named,
         if (active) search.facets.nativePersonKeys else emptySet(), roster)
     val words = rememberOverviewMatches(search, active, base, library, people, epoch, galleryGrant,

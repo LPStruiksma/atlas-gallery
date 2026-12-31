@@ -7,15 +7,18 @@ import androidx.work.WorkerParameters
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featureface.FaceBatchBudget
 import nl.atlas.gallery.featureface.FaceBatchResult
+import nl.atlas.gallery.featureface.FaceBatchStop
 import nl.atlas.gallery.featureface.FaceScanBatchPolicy
 import nl.atlas.gallery.featureface.FaceScanStepResult
 import nl.atlas.gallery.featureface.FaceScanStep
 import nl.atlas.gallery.featurevisual.VisualScanResult
+import nl.atlas.gallery.AtlasInUse
 import nl.atlas.gallery.PerformanceSession
 
 /**
@@ -51,11 +54,15 @@ class PeopleScanWorker(
  * #552: consecutive bounded batches in one execution while the host keeps
  * asking for the next one now. Returns how the run ended; the caller hands
  * over to WorkManager (after the plan is no longer active) when asked to.
+ *
+ * While [inUse] the run waits before its next batch, and a batch ends after the
+ * photo it is on: the scan has hours on the charger, the user is here now.
  */
 suspend fun runPeopleScanRun(
     context: Context,
     plan: PeopleScanRunPlan = PeopleScanRunPlan(clockMs = { SystemClock.elapsedRealtime() }),
     thermalAllowed: () -> Boolean = { thermalAllowsScan(context.applicationContext) },
+    inUse: () -> Boolean = { AtlasInUse.now() },
     isStopped: () -> Boolean
 ): PeopleScanRunPlan.Decision {
     PeopleScanWorkScheduler.beginRun(plan)
@@ -65,9 +72,15 @@ suspend fun runPeopleScanRun(
     var decision = PeopleScanRunPlan.Decision.STOP
     try {
         while (true) {
+            decision = giveWay(plan, inUse, isStopped)
+            if (decision != PeopleScanRunPlan.Decision.CONTINUE) break
             // Null: no granted host session; nothing asked for a next batch.
-            val batch = runPeopleScanBatch(context, thermalAllowed = thermalAllowed,
-                isStopped = isStopped) ?: break
+            val batch = runPeopleScanBatch(context, thermalAllowed = thermalAllowed, inUse = inUse,
+                isStopped = isStopped)
+            if (batch == null) {
+                decision = PeopleScanRunPlan.Decision.STOP
+                break
+            }
             photos += batch.photosIndexed
             batches++
             // #43: one count per batch, so a run cut off by process death still
@@ -83,6 +96,24 @@ suspend fun runPeopleScanRun(
         logScanRate(photos, batches, SystemClock.elapsedRealtime() - startMs, decision)
     }
 }
+
+/** Suspends for as long as the user is using Atlas and [plan] has time. */
+private suspend fun giveWay(
+    plan: PeopleScanRunPlan, inUse: () -> Boolean, isStopped: () -> Boolean
+): PeopleScanRunPlan.Decision {
+    try {
+        while (true) {
+            val decision = plan.beforeBatch(isStopped())
+            if (decision != PeopleScanRunPlan.Decision.CONTINUE || !inUse()) return decision
+            PeopleWorkStage.now = PeopleWorkStage.GIVES_WAY
+            delay(GIVE_WAY_POLL_MS)
+        }
+    } finally {
+        PeopleWorkStage.now = PeopleWorkStage.IDLE
+    }
+}
+
+private const val GIVE_WAY_POLL_MS = 500L
 
 /**
  * #552: the real device's throughput, one line per worker run. Counts and
@@ -105,12 +136,17 @@ private fun logScanRate(
  * API35 host test, which cannot run WorkManager's test harness (adding
  * work-testing is a protected Gradle change). Returns null when no host session
  * was granted, and a HELD result when the session refused to step.
+ *
+ * [inUse] is asked before every photo and video, like the other guards. Once it
+ * is true nothing more is read, and the batch ends IN_USE without the grouping
+ * that follows a scan.
  */
 suspend fun runPeopleScanBatch(
     context: Context,
     /** Injectable for the API35 thermal test; production reads PowerManager. */
     thermalAllowed: () -> Boolean = { thermalAllowsScan(context.applicationContext) },
     manualForeground: Boolean = false,
+    inUse: () -> Boolean = { false },
     isStopped: () -> Boolean
 ): FaceBatchResult? {
     val appContext = context.applicationContext
@@ -141,6 +177,8 @@ suspend fun runPeopleScanBatch(
                 jobContext.ensureActive()
                 if (!safeToStep(session, thermalAllowed(), isStopped(), manualForeground)) {
                     FaceScanStepResult(FaceScanStep.HELD)
+                } else if (inUse()) {
+                    FaceScanStepResult(FaceScanStep.IN_USE)
                 } else {
                     session.engine.scanOne(session.epoch)
                 }
@@ -154,13 +192,14 @@ suspend fun runPeopleScanBatch(
         // Second stage: its own bounded step, rechecking every guard per item,
         // so a thermal or grant change mid-batch stops it before the next image.
         val guard = {
-            jobContext.isActive && safeToStep(session, thermalAllowed(), isStopped(), manualForeground)
+            jobContext.isActive && safeToStep(session, thermalAllowed(), isStopped(), manualForeground) &&
+                !inUse()
         }
         // The step checks the guard before any work and reports a hold, so a
         // run whose faces are done still comes back for its visual queue.
         val visualStageStartMs = SystemClock.elapsedRealtime()
         PeopleWorkStage.now = PeopleWorkStage.VISUAL
-        val visual: VisualScanResult? = session.visualStage?.run(guard)
+        val visual: VisualScanResult? = if (inUse()) null else session.visualStage?.run(guard)
         jobContext.ensureActive()
         if (visual != null) PerformanceSession.recordThroughput(
             "visual_photos_min", visual.indexed,
@@ -175,8 +214,9 @@ suspend fun runPeopleScanBatch(
         jobContext.ensureActive()
         // Cluster publication and any next batch are the host's decision,
         // made against the same live session checks.
-        session.afterBatch(scan, visual)
-        return scan
+        val ended = if (inUse()) scan.copy(stop = FaceBatchStop.IN_USE) else scan
+        session.afterBatch(ended, visual)
+        return ended
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (interrupted: InterruptedException) {
@@ -202,6 +242,8 @@ internal object PeopleWorkStage {
     const val FACES = "faces"
     const val VISUAL = "visual"
     const val BACKFILL = "quality backfill"
+    /** The run waits because the user is using Atlas ([AtlasInUse]). */
+    const val GIVES_WAY = "waiting while Atlas is used"
     @Volatile var now: String = IDLE
 }
 

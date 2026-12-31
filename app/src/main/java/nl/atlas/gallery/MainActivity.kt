@@ -936,12 +936,31 @@ class MainActivity : ComponentActivity() {
 
     internal var perfA1Probe: PerfA1FrameProbe? = null
 
+    // Background work gives way while someone is using Atlas ([AtlasInUse]).
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        AtlasInUse.touched()
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        AtlasInUse.touched()
+        return super.dispatchKeyEvent(event)
+    }
+
+    /** A dialog or sheet is a window of its own: its touches do not come here, its coming and going does. */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        AtlasInUse.touched()
+        super.onWindowFocusChanged(hasFocus)
+    }
+
     override fun onStart() {
+        AtlasInUse.touched()
         super.onStart()
         perfA1Probe?.onStarted()
     }
 
     override fun onStop() {
+        AtlasInUse.left()
         perfA1Probe?.onStopped()
         super.onStop()
     }
