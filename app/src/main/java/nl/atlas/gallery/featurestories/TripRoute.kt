@@ -199,14 +199,14 @@ fun tripMonthLine(first: LocalDate, last: LocalDate, locale: Locale = Locale.get
     return if (first.year == last.year && first.month == last.month) my(first) else "${my(first)} – ${my(last)}"
 }
 
-/** "6 days · 5 stops · 191 photos" (and videos when there are any). */
+/** "6 days, 5 stops, 191 photos" (and videos when there are any). */
 fun tripMetaLine(route: TripRoute): String {
     val days = route.days.size
     val stops = route.distinctStopCount
     val parts = mutableListOf(plural(days, "day"), plural(stops, "stop"))
     if (route.photoCount > 0) parts += plural(route.photoCount, "photo")
     if (route.videoCount > 0) parts += plural(route.videoCount, "video")
-    return parts.joinToString(" · ")
+    return parts.joinToString(", ")
 }
 
 internal fun plural(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"

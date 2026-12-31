@@ -49,7 +49,7 @@ class StoryKindsEvidenceTest {
         }
         await("atlas-story-year")
         evidence("many", mode)
-        compose.onNodeWithTag("atlas-stories-grid").performScrollToIndex(6)
+        compose.onNodeWithTag("atlas-stories-grid").performScrollToIndex(2)
         evidence("more", mode)
         compose.onNodeWithTag("atlas-stories-grid").performScrollToIndex(0)
         fontScale = 2f

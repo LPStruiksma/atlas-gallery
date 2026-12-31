@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -71,15 +72,21 @@ internal class PeopleStoriesInTheAppJvmTest : PersonYearsDriver(pictures(), { id
             it.config.getOrNull(SemanticsProperties.Text).orEmpty().any { word -> title in word.text }
     })
 
-    /** Further down on the page counts too: the grid only has the rows on screen. */
+    /** Further down on the page, and further on in a row, counts too: only what is near the screen is built. */
     private fun found(title: String): Boolean {
-        if (exists(titled(title))) return true
-        repeat(12) { at ->
-            runCatching { compose.onNodeWithTag("atlas-stories-grid").performScrollToIndex(at) }
+        for (at in 0..6) {
+            if (runCatching { compose.onNodeWithTag("atlas-stories-grid").performScrollToIndex(at) }.isFailure) break
             settle()
             if (exists(titled(title))) return true
+            for (row in nodes(SemanticsMatcher("a row") { it.config.getOrNull(SemanticsProperties.TestTag).orEmpty().startsWith("atlas-stories-row-") })) {
+                val list = row.children.firstOrNull { it.config.getOrNull(SemanticsActions.ScrollToIndex) != null } ?: continue
+                for (tile in 1..8) {
+                    if (runCatching { compose.runOnUiThread { check(list.config[SemanticsActions.ScrollToIndex].action!!(tile)) } }.isFailure) break
+                    settle()
+                    if (exists(titled(title))) return true
+                }
+            }
         }
-        runCatching { compose.onNodeWithTag("atlas-stories-grid").performScrollToIndex(0) }
         return false
     }
 

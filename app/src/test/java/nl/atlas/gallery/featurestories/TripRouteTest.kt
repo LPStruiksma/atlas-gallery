@@ -121,7 +121,7 @@ class TripRouteTest {
         assertEquals("December 2025 – January 2026", tripMonthLine(nye.first, nye.second, en).replace("\u00A0", " "))
         val route = buildTripRoute(listOf(at(d1, 10, 64.14, -21.94), at(d1, 11, 64.14, -21.94, video = true),
             at(d1.plusDays(1), 10, 63.42, -19.01)), zone)!!
-        assertEquals("2 days · 2 stops · 2 photos · 1 video", tripMetaLine(route))
+        assertEquals("2 days, 2 stops, 2 photos, 1 video", tripMetaLine(route))
         assertTrue(tripDayLine(route.days[0], en).startsWith("Day 1 · "))
         assertEquals("1 day", plural(1, "day"))
     }

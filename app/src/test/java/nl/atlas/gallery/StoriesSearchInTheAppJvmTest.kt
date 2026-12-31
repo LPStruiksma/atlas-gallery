@@ -59,10 +59,10 @@ internal class StoriesSearchInTheAppJvmTest : SortedPagesDriver(PICTURES) {
         assertTrue("still in Stories", exists(hasTestTag(BACK)))
         assertTrue("and no photo came in", ids().isEmpty())
         typeHere("")
-        // With an earlier search in it the bar leaves room for one row of stories only.
+        // With an earlier search in it the bar leaves room for a part of the page only.
         // Which story stands last changes by the week (STORY-1 #2531): look at both ends of the grid.
         val seen = HashSet<String>()
-        waitFor("some of them again") { stories().size in 1..2 }
+        waitFor("some of them again") { stories().isNotEmpty() }
         for (by in listOf(10_000f, -10_000f)) {
             compose.onNodeWithTag("atlas-stories-grid").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, by) }
             frames(5)

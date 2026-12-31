@@ -43,6 +43,12 @@ The stories about people use the faces the owner confirmed and those Atlas accep
 
 `arrangeStories` scores each card: half how well it fits today, a third how much it is about people and days that matter, and a small part that turns on Monday. Then it takes the best one again and again, while a kind waits longer for each card it already has and most of all right after itself. A story from dates or places, or about two people, that repeats at least 60% of another story is left out, except beside one person's years: everything with people is part of somebody's years. No two stories show the same cover while one has another photo. The same library on the same day gives the same page.
 
+## The page
+
+In "Suggested" the first story is large, and the others stand in rows by what they are about: People, Trips and places, Days and years, Themes, Your stories (`StoriesRowKind`). A row stands where its best story stands; the owner's own stories are always last. With fewer than six stories there are no headings: the others stand in two columns under the large one. Another order, or a search, is one list in two columns. The drawings are in [the Stories page](../design/STORIES_PAGE_PREFLIGHT.md).
+
+From the first touch on, stories keep their places until the page is opened again: what is found later joins at the end of its row. After a turn of the phone, or when the library is read again, a page that was moved waits up to two seconds for the stories it had, because those about people come last.
+
 ## Adding a source
 
 Write a `StorySource`, or for people and themes a host that reads its store and returns `StoryCard`s with a `StoryRank`, and give the cards to `arrangeStories` with the rest. Nothing else has to know. Waiting for this: groups and roles ([#1756](https://github.com/LPStruiksma/atlas-gallery/issues/1756)) and events ([#670](https://github.com/LPStruiksma/atlas-gallery/issues/670)).
