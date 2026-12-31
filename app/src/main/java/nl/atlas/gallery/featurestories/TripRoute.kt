@@ -155,7 +155,8 @@ fun tripPlayItems(route: TripRoute, perDay: Int = TRIP_PLAY_PER_DAY): List<Story
     route.days.flatMap { day -> pickForDay(day, perDay) }
 
 internal fun pickForDay(day: TripDay, perDay: Int): List<StoryMedia> {
-    val items = day.media
+    // One photo of each moment; the cover stands for its own.
+    val items = momentsOf(day.media).map { moment -> day.cover.takeIf { it in moment } ?: bestOf(moment) }
     if (items.size <= perDay) return items
     val picked = LinkedHashSet<StoryMedia>()
     picked += day.cover
