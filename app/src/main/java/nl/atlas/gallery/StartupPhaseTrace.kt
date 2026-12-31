@@ -1,19 +1,21 @@
 package nl.atlas.gallery
 
 import android.content.Context
-import android.content.pm.ApplicationInfo
 import android.os.Build
+import android.os.Debug
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.RememberObserver
 import java.io.File
 
-internal inline fun perfA1Enabled(debuggable: Boolean, emulator: () -> Boolean, marker: () -> Boolean) =
-    debuggable && emulator() && marker()
+/**
+ * Off on every phone. #603: also in a build that is not debuggable, because only such a build runs the code
+ * that Android compiled ahead; the marker is a file in Atlas's own private folder, which only the CI fixture makes.
+ */
+internal inline fun perfA1Enabled(emulator: () -> Boolean, marker: () -> Boolean) = emulator() && marker()
 
 internal fun Context.perfA1Enabled(): Boolean = perfA1Enabled(
-    (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0,
     { Build.HARDWARE in setOf("ranchu", "goldfish") || Build.FINGERPRINT.contains("emulator") },
     { File(noBackupFilesDir, "atlas-perf-a1-enabled").isFile }
 )
@@ -28,11 +30,17 @@ internal enum class StartupPhase {
 internal var startupTrace: StartupPhaseTrace? = null
     private set
 
+/** #603: [step], timed as [name] while a start is traced; otherwise just [step]. */
+internal inline fun <T> startupStage(name: String, rows: (T) -> Int, step: () -> T): T {
+    val trace = startupTrace ?: return step()
+    return trace.stage(name, rows, step)
+}
+
 internal fun startStartupTrace(context: Context) {
     if (!context.perfA1Enabled()) return
     val entry = SystemClock.elapsedRealtimeNanos()
     startupTrace = StartupPhaseTrace(Process.myPid(), Process.getStartElapsedRealtime(),
-        SystemClock::elapsedRealtimeNanos) { Log.i("ATLAS_PERF_A1", it) }
+        SystemClock::elapsedRealtimeNanos, Debug::threadCpuTimeNanos) { Log.i("ATLAS_PERF_A1", it) }
     startupTrace?.mark(StartupPhase.APP, nowNs = entry)
 }
 
@@ -40,8 +48,30 @@ internal class StartupPhaseTrace(
     private val pid: Int,
     private val originMs: Long,
     private val clock: () -> Long,
+    private val threadCpu: () -> Long = { 0L },
     private val emit: (String) -> Unit
 ) {
+    /**
+     * #603: one step over the whole library (read the saved list, sort it, plan its rows). One line per run of
+     * a step that finished, never per photo. [cpu_ms] is the time its thread really worked, so a step that
+     * waited for a processor shows as such; a step that changes threads halfway has no usable one.
+     */
+    inline fun <T> stage(name: String, rows: (T) -> Int, step: () -> T): T {
+        val began = nowNs()
+        val worked = cpuNs()
+        val result = step()
+        finished(name, rows(result), began, nowNs() - began, cpuNs() - worked)
+        return result
+    }
+
+    @PublishedApi internal fun nowNs() = clock()
+    @PublishedApi internal fun cpuNs() = threadCpu()
+    @PublishedApi internal fun finished(name: String, rows: Int, beganNs: Long, tookNs: Long, workedNs: Long) {
+        fun ms(ns: Long) = "%.3f".format(java.util.Locale.ROOT, ns / 1e6)
+        emit("event=stage stage=$name pid=$pid rows=$rows elapsed_ms=${ms(tookNs)} cpu_ms=${ms(workedNs)} " +
+            "began_ms=${ms(beganNs - originMs * 1_000_000L)}")
+    }
+
     private val seen = mutableSetOf<StartupPhase>()
     private val milestones = mutableSetOf<Pair<StartupPhase, Long>>()
 
