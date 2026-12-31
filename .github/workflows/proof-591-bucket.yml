@@ -1,7 +1,7 @@
 name: proof 591 bucket 250k (throwaway, never merged)
 on:
   push:
-    branches: [claude/proof-591-bucket-250k-r2]
+    branches: [claude/proof-591-bucket-250k-r3]
 permissions:
   contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 355
     env:
-      CANDIDATE: c718a1bae38bc7e1d2155e0a2fc5b9adb453c4d3
+      CANDIDATE: f09a189e97d417ee4f03f09742f5155f129a23dd
     steps:
       - uses: actions/checkout@v4
         with:
