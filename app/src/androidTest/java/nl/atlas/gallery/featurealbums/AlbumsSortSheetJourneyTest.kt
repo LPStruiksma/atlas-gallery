@@ -46,7 +46,7 @@ class AlbumsSortLightJourneyTest : AlbumsSortSheetJourneyTest(dark = false)
 class AlbumsSortDarkJourneyTest : AlbumsSortSheetJourneyTest(dark = true)
 
 /**
- * Exactly four choices in the order line's dropdown, each captured at S24+ 1080x2340.
+ * Exactly six choices in the order line's dropdown, each captured at S24+ 1080x2340.
  * All album records are invented; no MediaStore permissions, photos or writes.
  */
 abstract class AlbumsSortSheetJourneyTest(private val dark: Boolean) {
@@ -62,22 +62,23 @@ abstract class AlbumsSortSheetJourneyTest(private val dark: Boolean) {
     }
     private val mode = if (dark) "dark" else "light"
 
-    @Test fun allFourSortsCloseReopenRemainSelectedAndBackDismisses() {
+    @Test fun everySortClosesReopensRemainsSelectedAndBackDismisses() {
         val callbacks = mutableListOf<AlbumSort>()
-        show(callbacks)
+        // Another key first, so that every choice below is a change.
+        show(callbacks, initial = AlbumSort.CUSTOM)
 
-        for (choice in AlbumSort.entries) {
+        for (choice in AlbumSortKey.entries) {
             open()
-            AlbumSort.entries.forEach { entry ->
+            AlbumSortKey.entries.forEach { entry ->
                 rule.onNodeWithTag(entry.tag()).assertExists()
             }
             rule.onNodeWithTag(choice.tag()).performClick()
             closed()
-            rule.runOnIdle { assertEquals(choice, callbacks.last()) }
+            rule.runOnIdle { assertEquals(AlbumSort.startingWith(choice), callbacks.last()) }
 
             open()
             rule.onNodeWithTag(choice.tag()).assertIsSelected()
-            AlbumSort.entries.filter { it != choice }.forEach { entry ->
+            AlbumSortKey.entries.filter { it != choice }.forEach { entry ->
                 rule.onNodeWithTag(entry.tag()).assertIsNotSelected()
             }
             rule.waitForIdle()
@@ -89,23 +90,40 @@ abstract class AlbumsSortSheetJourneyTest(private val dark: Boolean) {
         // A dismissed dropdown never resets the persistent Custom choice or invokes onSort.
         val before = callbacks.size
         open()
-        rule.onNodeWithTag(AlbumSort.CUSTOM.tag()).assertIsSelected()
+        rule.onNodeWithTag(AlbumSortKey.CUSTOM.tag()).assertIsSelected()
         back()
         closed()
         rule.runOnIdle { assertEquals(before, callbacks.size) }
-        assertEquals(AlbumSort.entries.toList(), callbacks)
+        assertEquals(AlbumSortKey.entries.map(AlbumSort::startingWith), callbacks)
+    }
+
+    /** #2527: a tap on the direction turns the same key around, as on a photo grid; Custom has none. */
+    @Test fun theDirectionTurnsAnAlbumOrderAround() {
+        val callbacks = mutableListOf<AlbumSort>()
+        show(callbacks, initial = AlbumSort.NAME)
+        rule.onNodeWithTag("atlas-album-sort-direction").performClick()
+        rule.waitForIdle()
+        rule.runOnIdle { assertEquals(AlbumSort.NAME_REVERSED, callbacks.single()) }
+        rule.onNodeWithText("Z to A").assertIsDisplayed()
+        saveUiEvidence("albums-2527-name-reversed-$mode.png")
+        rule.onNodeWithTag("atlas-album-sort-direction").performClick()
+        rule.runOnIdle { assertEquals(AlbumSort.NAME, callbacks.last()) }
+        open()
+        rule.onNodeWithTag(AlbumSortKey.CUSTOM.tag()).performClick()
+        closed()
+        rule.onNodeWithTag("atlas-album-sort-direction").assertDoesNotExist()
     }
 
     /**
-     * #20 brief item 6: at 200% font the four labels stay whole on one or two
-     * lines, all four rows stay inside the sheet and on screen; the render
+     * #20 brief item 6: at 200% font the labels stay whole on one or two
+     * lines, all rows stay inside the sheet and on screen; the render
      * shows the sheet anchored to the bottom above the navigation inset.
      */
     @Test fun twoHundredPercentFontKeepsLabelsWholeAndSheetAnchored() {
         val callbacks = mutableListOf<AlbumSort>()
         show(callbacks, initial = AlbumSort.COUNT, fontScale = 2f)
         open()
-        AlbumSort.entries.forEach { entry ->
+        AlbumSortKey.entries.forEach { entry ->
             rule.onNodeWithTag(entry.tag()).assertIsDisplayed()
             val label = rule.onNodeWithTag("atlas-album-sort-label-" + entry.name.lowercase(),
                 useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
@@ -120,9 +138,9 @@ abstract class AlbumsSortSheetJourneyTest(private val dark: Boolean) {
             assertTrue("${entry.name} label is not clipped at 200%",
                 !layout.hasVisualOverflow)
         }
-        rule.onNodeWithTag(AlbumSort.COUNT.tag()).assertIsSelected()
+        rule.onNodeWithTag(AlbumSortKey.COUNT.tag()).assertIsSelected()
         // SORT-UI #1797: the dropdown hangs under the order line and keeps
-        // all four choices inside itself and on screen at 200%.
+        // all choices inside itself and on screen at 200%.
         // The dropdown is its own window: compare on-screen rectangles.
         fun androidx.compose.ui.semantics.SemanticsNode.onScreen() =
             androidx.compose.ui.geometry.Rect(positionOnScreen,
@@ -130,11 +148,11 @@ abstract class AlbumsSortSheetJourneyTest(private val dark: Boolean) {
         val content = rule.onNodeWithTag("atlas-album-sort-menu").fetchSemanticsNode().onScreen()
         val screen = rule.onAllNodes(isRoot()).fetchSemanticsNodes()
             .maxOf { it.onScreen().bottom }
-        val lastRow = rule.onNodeWithTag(AlbumSort.CUSTOM.tag()).fetchSemanticsNode().onScreen()
-        val firstRow = rule.onNodeWithTag(AlbumSort.RECENT.tag()).fetchSemanticsNode().onScreen()
+        val lastRow = rule.onNodeWithTag(AlbumSortKey.CUSTOM.tag()).fetchSemanticsNode().onScreen()
+        val firstRow = rule.onNodeWithTag(AlbumSortKey.RECENT.tag()).fetchSemanticsNode().onScreen()
         val line = rule.onNodeWithTag("atlas-album-sort").fetchSemanticsNode().onScreen()
         val where = "menu=$content first=$firstRow last=$lastRow line=$line screen=$screen"
-        assertTrue("all four choices sit inside the dropdown ($where)",
+        assertTrue("all choices sit inside the dropdown ($where)",
             firstRow.top >= content.top - 1f && lastRow.bottom <= content.bottom + 1f)
         assertTrue("dropdown ends on screen ($where)", content.bottom <= screen + 1f)
         assertTrue("dropdown opens below its line ($where)", content.top >= line.top)
@@ -203,7 +221,7 @@ abstract class AlbumsSortSheetJourneyTest(private val dark: Boolean) {
                 AccessibilityService.GLOBAL_ACTION_BACK))
     }
 
-    private fun AlbumSort.tag() = "atlas-album-sort-" + name.lowercase()
+    private fun AlbumSortKey.tag() = "atlas-album-sort-" + name.lowercase()
 }
 
 /**
