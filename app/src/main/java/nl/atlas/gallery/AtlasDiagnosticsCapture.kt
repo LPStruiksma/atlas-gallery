@@ -149,6 +149,7 @@ internal suspend fun captureAtlasDiagnostics(
         version = info?.versionName ?: "unknown",
         build = info?.longVersionCode ?: 0L,
         androidApi = Build.VERSION.SDK_INT,
+        compiled = readCompiledCode(context),
         deviceModel = Build.MODEL ?: "unknown",
         memoryClassMb = activity?.memoryClass ?: 0,
         heapUsedBytes = (runtime.totalMemory() - runtime.freeMemory()).coerceAtLeast(0),

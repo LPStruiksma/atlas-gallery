@@ -53,6 +53,7 @@ internal data class AtlasDiagnosticsSnapshot(
     val version: String = "unknown",
     val build: Long = 0,
     val androidApi: Int = 0,
+    val compiled: CompiledCode? = null,
     val deviceModel: String = "unknown",
     val memoryClassMb: Int = 0,
     val heapUsedBytes: Long = 0,
@@ -236,6 +237,10 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     line("Version", s.version.takeIf(VERSION::matches) ?: "unknown")
     line("Build", count(s.build))
     line("Android API", count(s.androidApi))
+    s.compiled?.let {
+        line("Compiled by Android", "machine_code_bytes=${count(it.machineCodeBytes)} " +
+            "profile=${count(it.profile)} hours_since_update=${count(it.hoursSinceUpdate)}")
+    }
     line("Device model", s.deviceModel.takeIf(DEVICE::matches) ?: "unknown")
     line("Heap memory class MiB", count(s.memoryClassMb))
     line("Heap used bytes", count(s.heapUsedBytes))

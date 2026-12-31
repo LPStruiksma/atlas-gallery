@@ -1,0 +1,5 @@
+# #2574: every method of Atlas itself counts as used often, so Android compiles all of it when it installs an
+# update. Without this only what the captured profile names is compiled, and that list ages with every change.
+# Methods only: a class rule would also put the class in the start image, which has to stay small. The captured
+# profile (app/src/release/generated) still says what a start needs.
+HPLnl/atlas/gallery/**;->**(**)**
