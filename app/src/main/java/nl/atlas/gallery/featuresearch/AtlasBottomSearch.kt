@@ -470,7 +470,7 @@ private fun AtlasBottomSearchContents(
     // #2266: not above a suggestion with that very name; Whole library stays under the list.
     val offered = remember { OfferedSuggestions() }
     // #2400: earlier searches that begin with the typed words, over the other rows.
-    val recentRows = recentSearchesFor(history, historyScope, field.text)
+    val recentRows = recentSearchesFor(history, historyScope, field.text, entry.kept)
     val noMatch = noMatchBesideSuggestions(noMatchText, offered, recent = recentRows.isNotEmpty())
     val short = atlasShortWindow(LocalConfiguration.current.screenHeightDp)
     val chips: @Composable () -> Unit = {
