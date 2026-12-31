@@ -184,11 +184,15 @@ private fun String.hasWordStarting(word: String): Boolean {
     return at >= 0
 }
 
-/** The rows a field offers for [typed]; none without a history or a [scope] of its own. */
+/**
+ * The rows a field offers for [typed]; none without a history or a [scope] of its own, and none for
+ * words that the Search key took in [kept]: their photos are shown now, and the photos get the room.
+ */
 @Composable
 internal fun recentSearchesFor(
-    history: SearchHistoryController?, scope: SearchHistoryScope?, typed: String
-): List<SearchHistoryEntry> = if (history == null || scope == null) emptyList() else history.matching(scope, typed)
+    history: SearchHistoryController?, scope: SearchHistoryScope?, typed: String, kept: ScopedSearchState?
+): List<SearchHistoryEntry> = if (history == null || scope == null || kept != null && kept.asked > 0) emptyList()
+    else history.matching(scope, typed)
 
 /**
  * #2400: earlier searches above the other rows while typing, drawn as those rows are ([ScopedFacetPanel]),
