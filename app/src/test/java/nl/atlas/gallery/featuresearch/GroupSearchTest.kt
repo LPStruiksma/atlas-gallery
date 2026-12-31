@@ -54,7 +54,7 @@ class GroupSearchTest {
         assertNull("the search asks for her already", search.read("on June\u2019s shoulders", june))
         assertEquals("somebody else is still read", setOf(tom.key), search.read("Tom on June's shoulders", june)!!.people)
         assertEquals("June's shoulders", search.read("Tom on June's shoulders", june)!!.text)
-        assertEquals("her name alone adds nothing to look for", "2019", search.read("June 2019", june)!!.text)
+        assertEquals("her name alone adds nothing to look for", "2019", search.read("June Bakker 2019", june)!!.text)
     }
 
     @Test fun aSurnameIsEverybodyWhoHasIt() {
