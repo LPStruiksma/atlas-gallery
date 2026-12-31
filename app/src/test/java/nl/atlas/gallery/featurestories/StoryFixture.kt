@@ -25,8 +25,8 @@ internal class StoryFixture(val today: LocalDate = LocalDate.of(2026, 5, 14)) {
     /** Enough days at home for Atlas to know where home is, away from every window the tests look at. */
     fun atHome(year: Int = 2025) = repeat(12) { day(LocalDate.of(year, 9, 1).plusDays(it * 2L), place = home) }
 
-    fun library(policy: StorySuggestionPolicy = StorySuggestionPolicy()) = catalog().let {
-        StoryLibrary.of(it, planned(), now, zone, policy) }
+    fun library(policy: StorySuggestionPolicy = StorySuggestionPolicy()) =
+        planStoriesWithPool(catalog(), "g", now, zone, suggestionPolicy = policy).let { StoryLibrary.of(it.pool, it.deck.cards, now, zone) }
     fun catalog() = StoryCatalog("g", "r", media.toList())
     fun planned() = planStories(catalog(), "g", now, zone).cards
     fun page() = library().let { found ->

@@ -117,6 +117,8 @@ internal fun yearsCandidates(faces: PersonYearsFaces, records: RecordsByUri): Li
     faces.faces.mapIndexedNotNull { index, face ->
         val record = faces.uris[index]?.let(records::find) ?: return@mapIndexedNotNull null
         val media = storyMediaFromAuthorized(listOf(record)).single()
+        // A screenshot with somebody on it is no photo of them.
+        if (media.isScreenshot) return@mapIndexedNotNull null
         YearsCandidate(record.uri, record.takenAtOrNull() ?: 0L, face.confirmed, face.quality, face.belowSizeFloor,
             face.box.let { YearsFace(it.left, it.top, it.right, it.bottom) }, record.displayAspectRatioOrNull(),
             isVideo = media.isVideo, isHidden = media.isHidden, isTrashed = media.isTrashed)
