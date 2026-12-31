@@ -92,6 +92,61 @@ try {
     sib('frame', 36, 18713000, 2)];
   const entryRun = (lines, base = path()) => replay(base + '\n' + lines.join('\n'));
   const full = entryRun(entryAll);
+  // Phase six consumes the same winner plus the timestamped logcat (real PID/TID).
+  const analyzer = 'scripts/summarize_perf_a1_startup_trace.py';
+  const start = 918710000;
+  const trace = {
+    bounds: [{start_ts: 890000000, end_ts: 930000000}],
+    clocks: [{ts: 895000000, clock_value: 895000000}],
+    threads: [{pid: 42, tid: 42, name: 'nl.atlas.gallery', utid: 8, upid: 7}],
+    states: ['Running', 'R+', 'S', 'D'].map((state,i) =>
+      ({utid: 8, ts: start - 100 + i*500, dur: 500, state})),
+    slices: [[-100,1200,'frame'], [100,300,'layout'], [900,1200,'draw']].map(
+      ([offset,dur,name],id) => ({utid: 8, ts: start+offset, dur, name, id})),
+    loss: []
+  };
+  function stamped(record) {
+    return record.split('\n').filter(l => l.startsWith('event=path '))
+      .map(l => '12-30 04:00:00.001  42  42 I ATLAS_PERF_A1: ' + l).join('\n') + '\n' + record;
+  }
+  function analyze(changes = {}, record = stamped(full)) {
+    const input = join(dir,'replay.json');
+    writeFileSync(input, JSON.stringify({record, trace: {...trace, ...changes}}));
+    const result = spawnSync('python3', ['-B', '-c', `
+import json, sys
+sys.path.insert(0, 'scripts')
+from summarize_perf_a1_startup_trace import analyze
+print(json.dumps(analyze(**json.load(open(sys.argv[1])))))
+`,input], runOptions);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  }
+  const main = analyze();
+  assert.equal(main.start_ns, start);
+  assert.equal(main.end_ns, start+2000);
+  assert.deepEqual(main.scheduler_ns, {running:400, runnable:500, sleeping:500, blocked:500, unknown:100});
+  assert.equal(main.named_ns, 2000);
+  assert.equal(main.overlap_ns, 500);
+  assert.equal(main.names.layout.running_ns, 300);
+  assert.equal(main.names.draw.elapsed_ns, 1100);
+  assert.equal(analyze({states:[]}).scheduler_ns.unknown, 2000);
+  assert.equal(analyze({slices:[]}).uncovered_ns, 2000);
+  assert.equal(analyze({states:[...trace.states,trace.states[0]]}).scheduler_ns.unknown, 500);
+  for (const changes of [{clocks:[]}, {clocks:[{ts:42,clock_value:41}]}, {threads:[]},
+    {threads:[...trace.threads,...trace.threads]}, {loss:[{name:'overrun',value:1}]},
+    ...[{pid:43},{tid:43},{name:'foreign'}].map(change=>({threads:[{...trace.threads[0],...change}]}))]) {
+    assert.equal(analyze(changes).status, 'unknown');
+  }
+  assert.equal(analyze({}, stamped(full).replaceAll('42  42 I','42  43 I')).status, 'unknown');
+  assert.equal(analyze({}, stamped(entryRun([...entryAll,sib('effect',37,18711111)]))).status, 'unknown');
+  assert.equal(analyze({}, stamped(entryRun([...entryAll,extra('effect',37,25,18711111)]))).status, 'matched');
+  const failed = join(dir,'failed');
+  writeFileSync(failed+'.status', 'start exit=17\n');
+  writeFileSync(failed+'.log', 'PERFETTO raw daemon refusal\n');
+  const failure = spawnSync('python3',[analyzer,failed],runOptions);
+  assert.equal(failure.status, 0, failure.stderr);
+  assert.match(failure.stdout,/unknown.*start exit=17/);
+  assert.equal(readFileSync(failed+'.log','utf8'),'PERFETTO raw daemon refusal\n');
   assert.match(full, /entry_status=matched entry_reason=none entry_inputs_to_effect_ns=4000 .*entry_gap_inputs_to_declared_ns=500 entry_gap_declared_to_subcomposed_ns=500 entry_gap_subcomposed_to_launching_ns=500 entry_gap_launching_to_settled_ns=500 entry_gap_settled_to_effect_ns=2000 entry_gaps_sum_ns=4000 entry_unobserved=none entry_applied=observed entry_settled=observed/);
   assert.match(full, /entry_context_inputs_to_relearn_ns=3000 entry_context_relearn_to_effect_ns=1000 entry_frames_before_effect=1 entry_frames_after_effect=1 entry_context_inputs_to_first_frame_ns=2500 entry_context_last_frame_to_effect_ns=1500/);
   assert.match(full, /entry_before_applied=inputs,declared,subcomposed,launching,settled,effect entry_window_before_applied_ns=4000/);
