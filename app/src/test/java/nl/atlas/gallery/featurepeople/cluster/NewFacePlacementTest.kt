@@ -3,6 +3,7 @@ package nl.atlas.gallery.featurepeople.cluster
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Random
@@ -67,6 +68,8 @@ class NewFacePlacementTest {
             var state = FaceClusterer.update(FaceClusterState.empty("model", dim, policy),
                 add = random.faces(40 + random.nextInt(160), people, 1L))
             repeat(3) { state = FaceClusterer.update(state, reviews = random.answers(state)) }
+            val review = state
+            val steps = ArrayList<PlacedFaces>()
             for (step in 1L..4L) {
                 val new = random.faces(1 + random.nextInt(if (random.nextInt(3) == 0) 25 else 4), people, 1_000L * step)
                 val whole = MixedGroupMarks.carry(state, FaceClusterer.update(state, add = new))
@@ -84,6 +87,15 @@ class NewFacePlacementTest {
                     groups(state) - groups(placed.before).keys + groups(placed.after))
                 assertEquals(moment, whole.matched, state.matched + placed.after.matched)
                 assertEquals(moment, whole.reviews.mixedGroups, placed.after.reviews.mixedGroups)
+                steps += checkNotNull(PlacedFaces.of(placed)) { moment }
+                val followed = checkNotNull(FaceClusterer.follow(review, steps)) { moment }
+                assertEquals(moment, groups(whole), groups(followed))
+                assertEquals(moment, whole.matched, followed.matched)
+                assertEquals(moment, whole.reviews, followed.reviews)
+                assertEquals(moment, whole.faceCount, followed.faceCount)
+                for (face in whole.faces.values) {
+                    assertSame(moment, face, followed.faces[face.observation])
+                }
                 read += reads
                 stored += state.unknownClusters.size
                 joined += placed.before.unknownClusters.size + new.size - placed.after.matched.size -

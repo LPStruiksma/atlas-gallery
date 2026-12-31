@@ -353,6 +353,7 @@ class FaceIndexStoreScaleAndroidTest {
                 }
             }
             val work = requireNotNull(store.lastPublicationWork)
+            val way = requireNotNull(store.lastPublicationWay)
             val afterPublication = settled()
             // Keep the old review reachable through both heap readings.
             assertEquals(seedCount, review.clusters.faceCount)
@@ -370,7 +371,8 @@ class FaceIndexStoreScaleAndroidTest {
                 "publication_peak_increment_bytes" to (peak.get() - afterReview),
                 "after_publication_gc_bytes" to afterPublication,
                 "publication_rows_read" to work.rowsRead,
-                "publication_rows_written" to work.rowsWritten)
+                "publication_rows_written" to work.rowsWritten,
+                "publication_way" to way.replace(' ', '_'))
         }
     }
 
