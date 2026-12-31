@@ -12,7 +12,7 @@ ATLAS remembers recent searches on the phone, because the owner asked for it ("a
 ## While you type (#2400)
 
 - In a page's own search, in its header and in the bar above the keyboard, at most two earlier searches of the same area stand above the other rows: the newest that have a word beginning with each word you typed. All 50 kept entries count, not only the 10 pills.
-- The search that is already in the field is not offered.
+- The search that is already in the field is not offered, and on a page that looks for described scenes none are once the Search key took the words: the photos get the room until you type on.
 - A tap does what a tap on its pill does: the words go into the field, the search runs and becomes the newest.
 - An entry with a person who no longer has a name gives no row, and with the history off or cleared there are none.
 - "No pictures match" does not show while one is offered.

@@ -424,7 +424,7 @@ fun AtlasSearch(
         )
     }
     // #2400: earlier searches that begin with the typed words, over the other rows.
-    val recentRows = recentSearchesFor(history, historyScope, query)
+    val recentRows = recentSearchesFor(history, historyScope, query, kept)
     val contents: @Composable () -> Unit = {
         Column(
             (if (singleRow) Modifier else Modifier.widthIn(max = 360.dp))

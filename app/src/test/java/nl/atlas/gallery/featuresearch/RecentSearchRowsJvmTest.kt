@@ -205,6 +205,23 @@ class RecentSearchRowsJvmTest {
         awaitRows()
     }
 
+    /** The Search key took these words: the page shows their photos, and no other search over them. */
+    private fun noneAfterTheSearchKey(open: () -> Unit) {
+        searched("harbour sunset")
+        show(Page.PICTURES)
+        open()
+        compose.waitForIdle()
+        field.performTextInput("har")
+        awaitRows(recent("harbour sunset"), harbour)
+        compose.runOnIdle { shell.search.submit() }
+        awaitRows(harbour)
+        // The next letter is typing again.
+        field.performTextReplacement("harb")
+        awaitRows(recent("harbour sunset"), harbour)
+    }
+    @Test fun noneAfterTheSearchKeyInTheHeader() = noneAfterTheSearchKey(::openHeader)
+    @Test fun noneAfterTheSearchKeyInTheBar() = noneAfterTheSearchKey(::openBar)
+
     /** With no earlier search that matches, the other rows stand where they stood without a history. */
     @Test fun aSearchThatMatchesNothingMovesNothing() {
         show(Page.PICTURES)
