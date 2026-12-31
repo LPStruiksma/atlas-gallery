@@ -198,7 +198,7 @@ internal abstract class PersonYearsDriver(
         const val DAANS = 3
         val YEARS = listOf(2018, 2020, 2022, 2024, 2026)
         private val MENU = setOf("atlas-person-edit-name", "atlas-person-change-picture", "atlas-person-merge",
-            "atlas-person-remove", "atlas-person-birth-date", "atlas-person-hide", "atlas-person-ignore",
+            "atlas-person-remove", "atlas-person-birth-date", "atlas-person-groups-open", "atlas-person-hide", "atlas-person-ignore",
             "atlas-people-hidden-open", "atlas-people-ignored-open")
 
         fun taken(year: Int, month: Int, day: Int): Long = LocalDateTime.of(year, month, day, 12, 0)

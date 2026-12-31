@@ -1,6 +1,7 @@
 package nl.atlas.gallery
 
 import nl.atlas.gallery.featureface.NativeFaceObservationId
+import nl.atlas.gallery.featurepeople.groups.PersonGroupsEdit
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepeopleui.PersonPageFacts
 import nl.atlas.gallery.featurepersistence.PeopleUndoToken
@@ -142,6 +143,9 @@ internal fun personRefusalText(code: String): String = when (code) {
     "NOT_LOADED" -> "People is still loading. Nothing was changed. Try again in a moment."
     "STALE_SNAPSHOT", "COMMIT_STALE" -> "People was updating. Nothing was changed. Try again."
     "SCOPE_REPLACED" -> "Photo access changed. Nothing was changed."
+    PersonGroupsEdit.UNREADABLE -> "Your roles and associations could not be read. Nothing was changed."
+    PersonGroupsEdit.CHANGED -> "This was changed in the meantime. Nothing was saved. Close it and try again."
+    PersonGroupsEdit.NOT_SAVED -> "Couldn't save this change. Nothing was changed."
     "NO_ACTION", "INVALID_ACTION" -> "This change no longer fits these faces. Nothing was changed."
     "REDUCER_EXCEPTION", "COMMIT_EXCEPTION" -> "Couldn't save this change. Nothing was changed."
     else -> "Couldn't save this change ($code). Nothing was changed."
