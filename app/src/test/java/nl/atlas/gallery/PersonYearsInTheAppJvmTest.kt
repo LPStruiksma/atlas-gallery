@@ -233,7 +233,7 @@ internal class PersonYearsInTheAppJvmTest : PersonYearsDriver() {
         openPerson("Mila")
         openMenu()
         assertEquals(listOf("atlas-person-edit-name", "atlas-person-change-picture", "atlas-person-merge",
-            "atlas-person-remove", "atlas-person-birth-date", "atlas-person-hide", "atlas-person-ignore"), menu())
+            "atlas-person-remove", "atlas-person-birth-date", "atlas-person-groups-open", "atlas-person-hide", "atlas-person-ignore"), menu())
         click("atlas-person-ignore")
         waitFor("People without Mila") { exists(person("Daan")) && !exists(person("Mila")) }
         assertFalse(exists("atlas-person-page"))
