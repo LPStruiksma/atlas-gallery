@@ -42,8 +42,6 @@ internal class AtlasAppState(
     var peopleTabStartNs by mutableLongStateOf(0L)
 
     // People tools in Settings.
-    var visualIndexOpen by mutableStateOf(false)
-    var provenanceDetailsOpen by mutableStateOf(false)
     var confirmNamesExport by mutableStateOf(false)
     var pendingNamesImport by mutableStateOf<Pair<Uri, NativePeopleNamesPreview>?>(null)
 

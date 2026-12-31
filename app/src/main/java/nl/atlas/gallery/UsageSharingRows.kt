@@ -1,24 +1,12 @@
 package nl.atlas.gallery
 
 import android.os.SystemClock
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedSecureTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -27,14 +15,11 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -45,6 +30,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import nl.atlas.gallery.featuredesign.AtlasSpace
 import nl.atlas.gallery.usageupload.UsageSharing
 import nl.atlas.gallery.usageupload.UsageUploadState
 
@@ -58,56 +44,34 @@ internal fun usageUploadStatus(state: UsageUploadState, zone: ZoneId, locale: Lo
 }
 
 /**
- * USAGE-2 (#2160): Settings, Advanced options, below "Clear usage": the daily upload with its key
- * and status, then "Record a trace". [onTurnedOn] lets the caller start recording usage too, since
- * an upload without it would hold no daily counts.
+ * USAGE-2 (#2160): Help and diagnostics, below "Clear usage": the daily upload with its key and
+ * status. [onTurnedOn] lets the caller start recording usage too, since an upload without it would
+ * hold no daily counts. Without a key the switch opens the key page; Cancel there leaves it off.
  */
 @Composable
-internal fun UsageSharingRows(sharing: UsageSharing, onTurnedOn: () -> Unit) {
+internal fun UsageUploadRows(sharing: UsageSharing, onTurnedOn: () -> Unit, onKey: () -> Unit) {
     val upload by sharing.upload.collectAsState()
-    var keyDialog by rememberSaveable { mutableStateOf(false) }
-    fun turnOn() { sharing.setUploadOn(true); onTurnedOn() }
-
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 64.dp)
-            .toggleable(value = upload.on, role = Role.Switch, onValueChange = { on ->
-                when {
-                    !on -> sharing.setUploadOn(false)
-                    upload.keySet -> turnOn()
-                    else -> keyDialog = true // Cancel leaves the upload off.
-                }
-            })
-            .testTag("atlas-settings-usage-upload"),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-            Text("Upload usage daily", style = MaterialTheme.typography.bodyLarge)
-            Text("Once a day on Wi-Fi while charging, to your private atlas-usage repo. No photos, names or places.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+    SettingsSwitchRow("Upload usage daily", "atlas-settings-usage-upload", upload.on, { on ->
+        when {
+            !on -> sharing.setUploadOn(false)
+            upload.keySet -> { sharing.setUploadOn(true); onTurnedOn() }
+            else -> onKey()
         }
-        Spacer(Modifier.width(12.dp))
-        Switch(checked = upload.on, onCheckedChange = null)
-    }
+    }, "Once a day on Wi-Fi while charging, to your private atlas-usage repo. No photos, names or places.")
     if (upload.on) {
-        SettingsActionRow("Upload key", "atlas-settings-usage-upload-key",
-            onClick = { keyDialog = true }, value = if (upload.keySet) "Set" else "Not set")
-        val locale = LocalConfiguration.current.locales[0]
-        Text(usageUploadStatus(upload, ZoneId.systemDefault(), locale),
-            Modifier.fillMaxWidth().padding(vertical = 8.dp)
-                .testTag("atlas-settings-usage-upload-status"),
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (upload.keySet && upload.lastFailure != null) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.onSurfaceVariant)
+        SettingsPageRow("Upload key", "atlas-settings-usage-upload-key", onKey,
+            if (upload.keySet) "Set" else "Not set")
+        SettingsNote(usageUploadStatus(upload, ZoneId.systemDefault(),
+            LocalConfiguration.current.locales[0]), "atlas-settings-usage-upload-status",
+            problem = upload.keySet && upload.lastFailure != null)
     }
-    if (keyDialog) UploadKeyDialog(sharing, upload.keySet, onDismiss = { keyDialog = false },
-        onSaved = { keyDialog = false; if (!upload.on) turnOn() })
-    OwnTraceRows(sharing)
 }
 
+/** The upload key: saving one turns the daily upload on. */
 @Composable
-private fun UploadKeyDialog(sharing: UsageSharing, keySet: Boolean,
-                            onDismiss: () -> Unit, onSaved: () -> Unit) {
+internal fun UploadKeyPage(sharing: UsageSharing?, onBack: () -> Unit, onTurnedOn: () -> Unit) {
+    if (sharing == null) return
+    val upload by sharing.upload.collectAsState()
     // Not rememberSaveable: a key must never reach saved-instance state.
     val key = remember { TextFieldState() }
     var error by remember { mutableStateOf<String?>(null) }
@@ -121,41 +85,34 @@ private fun UploadKeyDialog(sharing: UsageSharing, keySet: Boolean,
             if (error == null) done()
         }
     }
-    AlertDialog(onDismissRequest = onDismiss,
-        modifier = Modifier.testTag("atlas-usage-key-dialog"),
-        title = { Text("Paste upload key") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedSecureTextField(state = key,
-                    modifier = Modifier.fillMaxWidth().testTag("atlas-usage-key-field")
-                        .semantics { contentDescription = "Upload key" },
-                    enabled = !saving, isError = error != null,
-                    supportingText = {
-                        Text(error ?: "Stored encrypted on this phone. Only used for the daily upload.",
-                            Modifier.testTag("atlas-usage-key-message"))
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password,
-                        autoCorrectEnabled = false))
-                if (keySet) TextButton(enabled = !saving,
-                    onClick = { commit(onDismiss) { sharing.removeKey() } },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-usage-key-remove")
-                ) { Text("Remove saved key") }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = !saving,
-                onClick = { commit(onSaved) { sharing.saveKey(key.text.toString()) } },
-                modifier = Modifier.testTag("atlas-usage-key-save")) { Text("Save") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.testTag("atlas-usage-key-cancel")) {
-                Text("Cancel")
-            }
-        })
+    SettingsPage("Upload key", onBack, "atlas-usage-key-screen") {
+        OutlinedSecureTextField(state = key,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = AtlasSpace.Gutter)
+                .padding(top = 20.dp, bottom = 8.dp).testTag("atlas-usage-key-field")
+                .semantics { contentDescription = "Upload key" },
+            enabled = !saving, isError = error != null,
+            supportingText = {
+                Text(error ?: "Stored encrypted on this phone. Only used for the daily upload.",
+                    Modifier.testTag("atlas-usage-key-message"))
+            },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password,
+                autoCorrectEnabled = false))
+        SettingsActionRow("Save", "atlas-usage-key-save", {
+            commit({
+                if (!upload.on) sharing.setUploadOn(true)
+                onTurnedOn()
+                onBack()
+            }) { sharing.saveKey(key.text.toString()) }
+        }.takeIf { !saving })
+        if (upload.keySet) SettingsActionRow("Remove saved key", "atlas-usage-key-remove",
+            { commit(onBack) { sharing.removeKey() } }.takeIf { !saving })
+        SettingsActionRow("Cancel", "atlas-usage-key-cancel", onBack)
+    }
 }
 
+/** "Record a trace": this app only, for finding out why something is slow. */
 @Composable
-private fun OwnTraceRows(sharing: UsageSharing) {
+internal fun OwnTraceRows(sharing: UsageSharing) {
     val context = LocalContext.current
     val state by sharing.trace.collectAsState()
     var shareError by remember { mutableStateOf<String?>(null) }
@@ -189,9 +146,8 @@ private fun OwnTraceRows(sharing: UsageSharing) {
             is OwnTraceState.Failed -> "Couldn’t record trace: ${s.reason}"
             else -> "10-30 s of Atlas only"
         },
-        enabled = !unsupported, valueMaxLines = Int.MAX_VALUE)
-    if (recording != null) TextButton(onClick = sharing.stopTrace,
-        modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-settings-trace-stop")) { Text("Stop") }
+        valueMaxLines = Int.MAX_VALUE)
+    if (recording != null) SettingsActionRow("Stop", "atlas-settings-trace-stop", sharing.stopTrace)
     (state as? OwnTraceState.Ready)?.let { ready ->
         SettingsActionRow("Share trace", "atlas-settings-trace-share", onClick = { share(ready) },
             value = shareError?.let { "Couldn’t open sharing: $it" } ?: ready.note ?: "Ready",

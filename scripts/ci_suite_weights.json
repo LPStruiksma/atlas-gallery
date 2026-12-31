@@ -193,7 +193,7 @@
   "nl.atlas.gallery.PersonPageSelectionJourneyTest": 15174,
   "nl.atlas.gallery.PersonPageSortEvidenceTest": 8363,
   "nl.atlas.gallery.PersonRouteRotationStateTest": 4461,
-  "nl.atlas.gallery.PhotoDetailsDialogEvidenceTest": 3763,
+  "nl.atlas.gallery.PhotoDetailsPageEvidenceTest": 3763,
   "nl.atlas.gallery.PhotoDnaComparePairTest": 5446,
   "nl.atlas.gallery.PhotoDnaJourneyTest": 4929,
   "nl.atlas.gallery.PhotoDnaKeepJourneyTest": 4972,

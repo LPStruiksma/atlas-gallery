@@ -219,7 +219,6 @@ import nl.atlas.gallery.featuredesign.AtlasDayLede
 import nl.atlas.gallery.featuredesign.AtlasPageColor
 import nl.atlas.gallery.featuredesign.AtlasSystemBarIcons
 import nl.atlas.gallery.featuredesign.LocalAtlasDark
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.ReadOnlyComposable
 import nl.atlas.gallery.featuregrid.HoldLeavingScreen
 import nl.atlas.gallery.featuregrid.PicturesKeeper
@@ -879,7 +878,7 @@ class MainActivity : ComponentActivity() {
         // Release builds and normal debug sessions never install a listener.
         val debugWitness = perfA1Enabled()
         perfA1Probe = PerfA1FrameProbe(window, debugWitness)
-        applyAtlasSystemBars(window, resources.configuration.isNightMode())
+        applyAtlasSystemBars(window, AtlasThemePreference.of(this).choice.dark(resources.configuration.isNightMode()))
         // FLOW-6 (#1938): before the first frame, so the first video never relayouts the window.
         prepareViewerVideoWindow(window)
         android.os.Trace.beginSection("atlas_activity_content")
@@ -901,7 +900,7 @@ class MainActivity : ComponentActivity() {
                 val imageScope by decodedImageFence.generation.collectAsState()
             CompositionLocalProvider(LocalGalleryPublicationEpoch provides imageScope,
                 LocalUserEdits provides (application as AtlasApplication).userEdits) {
-                val dark = isSystemInDarkTheme()
+                val dark = atlasDark()
                 AtlasSystemBarIcons(dark)
                 AtlasGalleryTheme(dark = dark) {
                     // Root background + readable content colour for EVERY route,
@@ -2281,13 +2280,10 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     val collectionsScrollStates = rememberCollectionsScrollStates()
     var statusOpen by navFlags.statusOpen
     var settingsOpen by navFlags.settingsOpen
-    var gesturesOpen by rememberSaveable { mutableStateOf(false) }
+    // ONE-4 (#1213): the page of Settings and its place, kept while Settings lies under another page.
+    val settingsState = rememberAtlasSettingsState(vm.navView.value.pages.any { it.pageState.settingsOpen })
     val tipSession = rememberGestureTipSession()
     fun completeGesture(kind: GestureTips.Kind) = tipSession.complete(kind)
-    LaunchedEffect(settingsOpen) { if (!settingsOpen) gesturesOpen = false }
-    // ONE-14B (#1899): AI Edit settings replace the Settings page and draw their own header.
-    val aiEditSettings = rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(settingsOpen) { if (!settingsOpen) aiEditSettings.value = false }
     BackHandler(enabled = statusOpen) { statusOpen = false }
     // INSIGHT-1 (#587): Library insights opens over Settings; Back returns to Settings.
     var insightsOpen by navFlags.insightsOpen
@@ -2295,7 +2291,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     var insightsReturn by navFlags.insightsReturn
     val insightsListState = rememberLazyListState()
     BackHandler(enabled = insightsOpen && !statusOpen) { insightsOpen = false }
-    BackHandler(enabled = settingsOpen && !statusOpen && !insightsOpen && !gesturesOpen) { settingsOpen = false }
+    BackHandler(enabled = settingsOpen && !statusOpen && !insightsOpen) { settingsOpen = false }
     LaunchedEffect(settingsOpen) { if (!settingsOpen) insightsOpen = false }
     var albumReturnToAlbums by navFlags.albumReturnToAlbums
     val host = context as? MainActivity
@@ -2812,8 +2808,6 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     val peoplePlaces = rememberPeopleListPlaces()
     var needsSplittingOpen by navFlags.needsSplittingOpen
     var hiddenNeedsSplittingOpen by navFlags.hiddenNeedsSplittingOpen
-    // #643: People maintenance tools live in Settings.
-    var peopleNumbersOpen by navFlags.peopleNumbersOpen
     // A retained ViewModel owns the person route across Activity rotation.
     // Its key and name never enter saved instance state; process death drops it.
     var nativePersonAlbum by navFlags.nativePersonAlbum
@@ -5884,8 +5878,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             addToAlbumOpen || newAlbumOpen || renameAlbumOpen || batchOperating ||
             albumPicker != null || vm.rotation.viewerFolders.picking != null ||
             hideAlbumsOpen || storiesOpen || photoDnaOpen ||
-            insightsOpen || collectionsLandingOpen || visualIndexOpen ||
-            provenanceDetailsOpen || peopleNumbersOpen || peopleReviewOpen ||
+            insightsOpen || collectionsLandingOpen || peopleReviewOpen ||
             hiddenPeopleOpen || needsSplittingOpen || hiddenNeedsSplittingOpen || bottomSearch.open ||
             trashPreflightPending || aiEditSourceUri != null || swapPersonSourceUri != null
     // The hosts read these from a long-lived flow, so plain values computed in this
@@ -7217,7 +7210,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             val searchOwnsTop = tab == 3 && personFilter == null && !statusOpen && !settingsOpen
             if (((tab != 1 && tab != 2) || personFilter != null || statusOpen || settingsOpen) &&
                 !headerScrollsWithGrid && !ratioHeaderScrollsWithGrid && !searchOwnsTop &&
-                !(settingsOpen && aiEditSettings.value)) {
+                // ONE-4 (#1213): Settings and its pages draw their own bar and headline.
+                (!settingsOpen || statusOpen || insightsOpen)) {
                 val ratioSelection = batchSelection?.takeIf {
                     (photosControls || personFilter != null) && !settingsOpen
                 }
@@ -7255,7 +7249,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             } else {
                 when {
                     statusOpen -> {
-                        // Advanced > Diagnostics: same read-only library facts.
+                        // Report a problem > Diagnostic status: same read-only library facts.
                         ActivityScreen(media.size, people.size, busy, error, vm::refresh)
                     }
                     insightsOpen -> {
@@ -7274,12 +7268,6 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             }
                         )
                     }
-                    settingsOpen && gesturesOpen -> {
-                        AtlasGesturesScreen(
-                            onBack = { gesturesOpen = false },
-                            onResetTips = { tipSession.tips.resetShown() }
-                        )
-                    }
                     settingsOpen -> {
                         DiscoveryReadScope {
                         val visualStatus = discovery.status?.visual
@@ -7293,11 +7281,24 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         val manualUi = discovery.status?.ui
                         val manualLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
                         AtlasSettingsScreen(
-                            aiEditOpen = aiEditSettings, hostPadding = insets,
-                            onShowGestureHelp = { gesturesOpen = true },
+                            state = settingsState, hostPadding = insets,
+                            onClose = { settingsOpen = false },
+                            photoAccess = photoAccessWords(grants),
+                            onPhotoAccess = ::openLocationSettings,
                             onLibraryInsights = { insightsOpen = true },
-                            scanPhase = manualUi?.phase,
-                            scanStatusNote = manualUi?.statusNote,
+                            onHidden = vm::openHiddenFromSettings,
+                            onStartScan = discovery.onStart,
+                            onDeleteVisualIndex = discovery.onDeleteVisualIndex,
+                            manualScanError = discovery.status?.manualForegroundError,
+                            showDates = picturesSurface.dates,
+                            onShowDates = { on ->
+                                if (albumRoute == null && access) applyPicturesView(PicturesViewMove.Square(
+                                    minOf(picturesSquareNow(), GridDensity.SMALL), timeline = on))
+                                else picturesSurface.dates = on
+                            },
+                            onResetTips = { tipSession.tips.resetShown() },
+                            swapPerson = rememberSwapPersonSetup(),
+                            scan = manualUi,
                             onScanNow = discovery.onScanNow.takeIf { access },
                             manualScanActive = discovery.status?.manualScanActive == true,
                             manualScanStopping = discovery.status?.manualScanStopping == true,
@@ -7312,30 +7313,33 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             scanHasSavedOptIn = discoveryHost.hasSavedScanOptIn(),
                             scanPhotoAccess = access,
                             visualStatus = visualStatus,
-                            onPauseScan = discovery.onPause.takeIf {
-                                discovery.status?.actions?.mayPauseScan == true
-                            },
-                            onResumeScan = discovery.onResume.takeIf {
-                                discovery.status?.actions?.mayResumeScan == true
-                            },
+                            onPauseScan = discovery.onPause,
+                            onResumeScan = discovery.onResume,
                             visualIndexOn = visualStatus?.enabled ?:
                                 discoveryHost.hasSavedVisualOptIn().takeIf { it },
-                            showPhotoDetails = provenance != null &&
-                                (provenance.missingPhotoFields.isNotEmpty() ||
-                                    provenance.ignoredPhotoRows > 0),
+                            photoDetails = provenance?.takeIf {
+                                it.missingPhotoFields.isNotEmpty() || it.ignoredPhotoRows > 0
+                            }?.let {
+                                photoDetailsContent(
+                                    checked = it.observedPhotoRows,
+                                    partial = it.weakPhotoRows,
+                                    skipped = it.ignoredPhotoRows,
+                                    missing = it.missingPhotoFields,
+                                    locale = Locale.getDefault()
+                                )
+                            },
                             versionName = remember(context) {
                                 runCatching {
                                     context.packageManager.getPackageInfo(
                                         context.packageName, 0).versionName
                                 }.getOrNull() ?: "Unknown"
                             },
-                            onVisualIndex = { visualIndexOpen = true },
-                            onPeopleNumbers = { peopleNumbersOpen = true },
+                            onVisualIndex = discovery.onVisualIndex,
+                            peopleNumbers = { back -> PeopleNumbersRoute(discoveryHost, searchGrant, back) },
                             onExportNames = { confirmNamesExport = true },
                             onImportNames = {
                                 importNamesLauncher.launch(arrayOf("*/*"))
                             },
-                            onPhotoDetails = { provenanceDetailsOpen = true },
                             onDiagnostics = { statusOpen = true },
                             searchHistoryOn = searchHistoryState.value.enabled,
                             onSearchHistoryOn = { searchHistory.setEnabled(it) },
@@ -7420,30 +7424,6 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 }
                             }
                         )
-                        if (peopleNumbersOpen) PeopleNumbersRoute(discoveryHost, searchGrant) {
-                            peopleNumbersOpen = false
-                        }
-                        if (visualIndexOpen && visualStatus != null) {
-                            Dialog(onDismissRequest = { visualIndexOpen = false }) {
-                                VisualSearchIndexPanel(
-                                    status = visualStatus,
-                                    onToggle = discovery.onVisualIndex,
-                                    onDelete = discovery.onDeleteVisualIndex
-                                )
-                            }
-                        }
-                        if (provenanceDetailsOpen && provenance != null) {
-                            PhotoDetailsDialog(
-                                content = photoDetailsContent(
-                                    checked = provenance.observedPhotoRows,
-                                    partial = provenance.weakPhotoRows,
-                                    skipped = provenance.ignoredPhotoRows,
-                                    missing = provenance.missingPhotoFields,
-                                    locale = Locale.getDefault()
-                                ),
-                                onClose = { provenanceDetailsOpen = false }
-                            )
-                        }
                         }
                     }
                     personFilter != null -> {

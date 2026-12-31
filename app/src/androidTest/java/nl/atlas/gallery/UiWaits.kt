@@ -141,6 +141,13 @@ fun ComposeTestRule.openGlobalSearch() {
     }
 }
 
+/** Settings is on screen: opens its pages one after the other, each by its row on the page before (#1213). */
+fun ComposeTestRule.openSettingsPages(vararg rows: String) = rows.forEach { row ->
+    waitForNode(androidx.compose.ui.test.hasTestTag(row))
+    tap(androidx.compose.ui.test.hasTestTag(row))
+    waitForIdle()
+}
+
 /** Open the real Albums category, not merely the Collections slab destination.
  * Paired capture tests also run against a baseline without the L5 landing.
  */

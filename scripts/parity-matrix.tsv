@@ -37,5 +37,5 @@ settings	light	yes	settings-664-photos-light.png	SystemLightThemeJourneyTest / S
 settings	dark	yes	settings-664-photos-dark.png	SystemLightThemeJourneyTest / SystemDarkThemeJourneyTest	
 search-overview	light	yes	theme-662-search-light.png	SystemLightThemeJourneyTest / SystemDarkThemeJourneyTest	
 search-overview	dark	yes	theme-662-search-dark.png	SystemLightThemeJourneyTest / SystemDarkThemeJourneyTest	
-dialog-photo-details	light	yes	photo-details-34-after-light.png	PhotoDetailsDialogEvidenceTest	
-dialog-photo-details	dark	yes	photo-details-34-after-dark.png	PhotoDetailsDialogEvidenceTest	
+dialog-photo-details	light	yes	photo-details-34-after-light.png	PhotoDetailsPageEvidenceTest	
+dialog-photo-details	dark	yes	photo-details-34-after-dark.png	PhotoDetailsPageEvidenceTest	

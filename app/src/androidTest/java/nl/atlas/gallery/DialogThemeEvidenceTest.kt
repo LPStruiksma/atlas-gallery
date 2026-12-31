@@ -79,7 +79,7 @@ class DialogThemeEvidenceTest {
 
     @Test fun peopleNumbersFollowsAppTheme() {
         rule.setContent {
-            Backdrop(true) { PeopleNumbersDialog(numbers = null, loaded = false, onClose = {}) }
+            Backdrop(true) { PeopleNumbersPage(numbers = null, loaded = false, onBack = {}) }
         }
         check("dialog-657-people-numbers.png", darkGalleryColors)
     }

@@ -24,11 +24,11 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import java.util.Locale
 
-/** #34 visual change: reproduce the old dialog, then render the new one in both themes.
+/** #34 visual change: reproduce the old dialog, then render the page of today (#1213) in both themes.
  * Screenshot evidence comes from emulator output, not from photo inventory.
  */
 @RunWith(AndroidJUnit4::class)
-class PhotoDetailsDialogEvidenceTest {
+class PhotoDetailsPageEvidenceTest {
     private val rule = createComposeRule()
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(rule)
     private val fields = mapOf(
@@ -43,9 +43,7 @@ class PhotoDetailsDialogEvidenceTest {
             AtlasGalleryTheme(dark = dark) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
                 if (updated) {
-                    PhotoDetailsDialog(
-                        content = photoDetailsContent(248_812, 219_098, 0, fields, Locale.US),
-                        onClose = {})
+                    PhotoDetailsPage(photoDetailsContent(248_812, 219_098, 0, fields, Locale.US), onBack = {})
                 } else {
                     // Faithful before-state reproduction of the old MainActivity dialog.
                     AlertDialog(
@@ -75,7 +73,7 @@ class PhotoDetailsDialogEvidenceTest {
         saveUiEvidence("photo-details-34-before-light.png")
         rule.runOnIdle { updated = true; dark = true }
         rule.waitForIdle()
-        rule.onNodeWithTag("atlas-people-details-dialog").assertExists()
+        rule.onNodeWithTag("atlas-people-details-screen").assertExists()
         rule.onNodeWithText("Rotation not recorded").assertExists()
         rule.onNodeWithText("Width/height unknown").assertExists()
         rule.onNodeWithText("heightPixels:", substring = true).assertDoesNotExist()

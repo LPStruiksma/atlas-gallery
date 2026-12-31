@@ -46,7 +46,7 @@ data class AtlasViewSection(val title: String?, val choices: List<AtlasViewChoic
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AtlasViewSheet(sections: List<AtlasViewSection>, onDismiss: () -> Unit) {
+fun AtlasViewSheet(sections: List<AtlasViewSection>, onDismiss: () -> Unit, title: String = "View") {
     val height = LocalConfiguration.current.screenHeightDp.dp
     // The sheet window provides its own density and direction; keep the caller's (font scale, RTL).
     val density = LocalDensity.current
@@ -59,7 +59,7 @@ fun AtlasViewSheet(sections: List<AtlasViewSection>, onDismiss: () -> Unit) {
         containerColor = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onSurface) {
       CompositionLocalProvider(LocalDensity provides density, LocalLayoutDirection provides direction) {
-        AtlasViewSheetContent(sections, onDismiss, Modifier.heightIn(max = height * 0.78f))
+        AtlasViewSheetContent(sections, onDismiss, Modifier.heightIn(max = height * 0.78f), title)
       }
     }
 }
@@ -70,12 +70,12 @@ fun AtlasViewSheet(sections: List<AtlasViewSection>, onDismiss: () -> Unit) {
  */
 @Composable
 fun AtlasViewSheetContent(sections: List<AtlasViewSection>, onDismiss: () -> Unit,
-    modifier: Modifier = Modifier) {
+    modifier: Modifier = Modifier, title: String = "View") {
     Column(modifier.fillMaxWidth()
         .padding(horizontal = AtlasSpace.Gutter)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             // EDITORIAL.md: sheets use the 32 / 36 sp headline in ink.
-            Text("View", Modifier.weight(1f).semantics { heading() }, style = AtlasSheetTitle)
+            Text(title, Modifier.weight(1f).semantics { heading() }, style = AtlasSheetTitle)
             IconButton(onClick = onDismiss, modifier = Modifier.size(AtlasSpace.MinimumTarget)
                 .testTag("one2-view-close")) { Icon(Icons.Filled.Close, "Close") }
         }

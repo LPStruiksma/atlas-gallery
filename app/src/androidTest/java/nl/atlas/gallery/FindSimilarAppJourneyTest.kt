@@ -51,7 +51,7 @@ class FindSimilarAppJourneyTest {
         } == true
     }
 
-    @Test fun peopleShowsTheIndexPanelAndFindSimilarReachesATypedState() {
+    @Test fun settingsHasTheIndexSwitchAndFindSimilarReachesATypedState() {
         // The shell (bottom bar included) waits for the first MediaStore scan.
         compose.openPeopleSection()
         // #643: the index opt-in lives in ⋮ → Library status & settings.
@@ -60,10 +60,6 @@ class FindSimilarAppJourneyTest {
         waitFor(hasTestTag("atlas-library-status"))
         compose.onNodeWithTag("atlas-library-status").performClick()
         waitFor(hasTestTag("atlas-people-visual-index"))
-        compose.onNodeWithTag("atlas-people-visual-index").performClick()
-        waitFor(hasTestTag("atlas-visual-index"))
-        compose.onNodeWithTag("atlas-visual-index-switch").assertExists()
-        dismissWithBack(compose, hasTestTag("atlas-visual-index"))
         // #664: Settings is a full route without the bottom navigation pill.
         compose.onNodeWithTag("atlas-header-back").performClick()
         waitFor(hasTestTag("atlas-nav-photos"))

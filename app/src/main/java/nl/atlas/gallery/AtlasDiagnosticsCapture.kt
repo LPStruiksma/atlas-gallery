@@ -220,8 +220,12 @@ internal suspend fun captureAtlasDiagnostics(
         ))
     } else formatAtlasDiagnostics(snapshot)
     // USAGE-2 (#2160): whether the daily upload works, with the whole record when it does not.
-    report + nl.atlas.gallery.usageupload.UsageUploadStore.get(context).diagnostics()
+    report + scanNowDiagnostic(status?.manualForegroundError) + nl.atlas.gallery.usageupload.UsageUploadStore.get(context).diagnostics()
 }
+
+/** ONE-4 (#1213): the whole record behind the one line under "Scan now" in Settings. */
+internal fun scanNowDiagnostic(error: String?): String =
+    if (error.isNullOrBlank()) "" else "\nScan now, foreground refused:\n${withoutPrivateText(error.trim())}\n"
 
 /** One exit; for an ANR with Android's thread dump, or the reason why there is none. */
 @androidx.annotation.RequiresApi(30)

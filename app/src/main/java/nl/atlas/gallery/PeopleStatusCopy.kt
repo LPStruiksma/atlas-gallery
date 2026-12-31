@@ -63,54 +63,68 @@ internal const val PEOPLE_SCAN_OFF = "Grouping is off"
 /** The worker holds background scans for a charger (also the host's status note). */
 internal const val PEOPLE_SCAN_WAITING_FOR_CHARGER = "Paused until charging"
 
-/** The saved opt-in survives scope restoration; it never authorizes reading photos. */
+/** Faces are being grouped or wait for their turn: the switch is on and can be turned off. */
+internal val FaceDiscoveryPhase.groupingIsOn: Boolean
+    get() = this != FaceDiscoveryPhase.UNAVAILABLE && this != FaceDiscoveryPhase.READY &&
+        this != FaceDiscoveryPhase.PAUSED && this != FaceDiscoveryPhase.PERMISSION_REQUIRED
+
+/**
+ * ONE-4 (#1213): the line under "Group faces into people", in the words of the People page
+ * ([peopleScanLine]). The saved opt-in survives scope restoration; it never authorizes reading photos.
+ */
 internal fun faceScanSettingsValue(
-    phase: FaceDiscoveryPhase?, loading: Boolean, savedOptIn: Boolean,
-    photoAccess: Boolean = true
+    scan: FaceDiscoveryUiState?, loading: Boolean, savedOptIn: Boolean,
+    photoAccess: Boolean = true, locale: Locale = Locale.getDefault()
 ): String {
-    if (!photoAccess && savedOptIn) return "Permission required"
-    if (loading) return "Restoring…"
-    return when (phase) {
-        FaceDiscoveryPhase.SCANNING -> "Finding people · Pause"
-        FaceDiscoveryPhase.GROUPING -> "Grouping people"
-        FaceDiscoveryPhase.QUEUED -> "Starting"
-        FaceDiscoveryPhase.PAUSED -> "Paused · Resume"
-        FaceDiscoveryPhase.PERMISSION_REQUIRED -> "Permission required"
-        FaceDiscoveryPhase.BATTERY_LOW -> "Battery low"
-        FaceDiscoveryPhase.WAITING_FOR_CHARGER -> "Waiting for charger"
-        FaceDiscoveryPhase.STORAGE_LOW -> "Storage low"
-        FaceDiscoveryPhase.FAILED -> "Needs attention"
-        FaceDiscoveryPhase.READY -> "Not started"
-        FaceDiscoveryPhase.FINISHED, FaceDiscoveryPhase.REVIEW_AVAILABLE -> "Finished"
-        FaceDiscoveryPhase.UNAVAILABLE, null -> if (savedOptIn) "Restoring…" else "Unavailable"
+    if (!photoAccess) return NEEDS_PHOTO_ACCESS
+    if (loading) return RESTORING
+    return when (scan?.phase) {
+        null, FaceDiscoveryPhase.UNAVAILABLE -> if (savedOptIn) RESTORING else "Unavailable"
+        FaceDiscoveryPhase.READY -> "Runs on this phone while charging."
+        // A queue without counts of its own yet is not a scan (#46).
+        FaceDiscoveryPhase.QUEUED -> if (scan.eligible > 0) peopleScanLine(scan, locale)!! else STARTING
+        else -> peopleScanLine(scan, locale)!!
     }
 }
 
 /**
- * Visual indexing is a separate queue in the same worker. Do not claim it is
- * finding people or actively indexing before its own done counter advances.
+ * The line under "Search by what is in a photo". Visual indexing is a separate queue in the same
+ * worker. Do not claim it is finding people or actively indexing before its own done counter advances.
  */
 internal fun visualIndexStatusText(
     enabled: Boolean, status: VisualIndexStatus?, phase: FaceDiscoveryPhase?,
-    loading: Boolean, photoAccess: Boolean = true
+    loading: Boolean, photoAccess: Boolean = true, locale: Locale = Locale.getDefault()
 ): String {
-    if (!enabled) return "Off"
-    if (!photoAccess || phase == FaceDiscoveryPhase.PERMISSION_REQUIRED) return "Permission required"
-    if (status?.failure != null || phase == FaceDiscoveryPhase.FAILED) return "Needs attention"
-    if (loading || phase == null || phase == FaceDiscoveryPhase.UNAVAILABLE) return "Restoring…"
-    when (phase) {
-        FaceDiscoveryPhase.PAUSED -> return "Paused"
-        FaceDiscoveryPhase.WAITING_FOR_CHARGER -> return "Waiting for charger"
-        FaceDiscoveryPhase.BATTERY_LOW -> return "Battery low"
-        FaceDiscoveryPhase.STORAGE_LOW -> return "Storage low"
-        FaceDiscoveryPhase.GROUPING -> return "Waiting for scan"
-        else -> Unit
-    }
+    // The host's own words for what went wrong, never a general one.
+    status?.failure?.let { return it }
+    if (!enabled) return if (status?.mayEnable == false && (phase == null ||
+            phase == FaceDiscoveryPhase.UNAVAILABLE || phase == FaceDiscoveryPhase.READY))
+        "Turn on Group faces into people first."
+    else "Runs on this phone while charging. Uses about 100 MB."
+    if (!photoAccess || phase == FaceDiscoveryPhase.PERMISSION_REQUIRED) return NEEDS_PHOTO_ACCESS
+    if (phase == FaceDiscoveryPhase.FAILED) return "Needs attention"
+    if (loading || phase == null || phase == FaceDiscoveryPhase.UNAVAILABLE) return RESTORING
+    val numbers = NumberFormat.getIntegerInstance(locale)
     val done = status?.done
     val total = status?.total
-    if (done != null && total != null) {
-        if (done >= total) return "Finished"
-        if (done > 0) return "Indexing photos"
+    val count = if (done != null && total != null && total > 0)
+        ", ${numbers.format(done)} of ${numbers.format(total)}" else ""
+    val line = when {
+        phase == FaceDiscoveryPhase.PAUSED -> "Paused$count"
+        phase == FaceDiscoveryPhase.WAITING_FOR_CHARGER -> PEOPLE_SCAN_WAITING_FOR_CHARGER
+        phase == FaceDiscoveryPhase.BATTERY_LOW -> "Paused, battery low"
+        phase == FaceDiscoveryPhase.STORAGE_LOW -> "Paused, storage almost full"
+        phase == FaceDiscoveryPhase.GROUPING -> "Waits until faces are grouped"
+        done == null || total == null -> STARTING
+        done >= total -> "Up to date"
+        done > 0 -> "Building$count"
+        else -> STARTING
     }
-    return "Starting"
+    val unreadable = status?.skipped?.takeIf { it > 0 }
+        ?.let { ". ${numbers.format(it)} unreadable, skipped" }.orEmpty()
+    return line + unreadable + visualIndexLeftOutText(status?.leftOut ?: 0)
 }
+
+private const val NEEDS_PHOTO_ACCESS = "Needs photo access"
+private const val RESTORING = "Restoring…"
+private const val STARTING = "Starting"

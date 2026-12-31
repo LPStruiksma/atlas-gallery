@@ -17,7 +17,6 @@ import java.util.Locale
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -97,7 +96,7 @@ class SpeedTestSmoothnessJourneyTest {
         compose.awaitThat("overflow menu open") { compose.exists(hasTestTag("atlas-library-status")) }
         compose.tap(hasTestTag("atlas-library-status"))
         compose.awaitThat("Settings open") { compose.exists(hasTestTag("atlas-settings-screen")) }
-        compose.onNodeWithTag("atlas-settings-speed-test").performScrollTo().performClick()
+        compose.openSettingsPages("atlas-settings-help", "atlas-settings-speed", "atlas-settings-speed-test")
 
         compose.awaitThat("speed test finished", 600_000L) {
             SpeedTestSession.state.value.let { it.report != null || it.failed != null }
@@ -148,7 +147,7 @@ class SpeedTestSmoothnessJourneyTest {
         assertTrue("report header: $report", report.startsWith(SpeedTestReport.HEADER))
         assertTrue("Settings not reopened:\n$report", "Smoothness run: Settings reopened" in report)
         // The run hands the screen back on Settings, where the report and Copy are.
-        compose.awaitThat("Settings shown again") { compose.exists(hasTestTag("atlas-settings-screen")) }
+        compose.awaitThat("the Speed page again") { compose.exists(hasTestTag("atlas-settings-speed-screen")) }
         compose.onNodeWithTag("atlas-settings-speed-test-copy").performScrollTo()
         compose.waitForIdle()
         saveUiEvidence("feel1-phone-speed-test-done.png")

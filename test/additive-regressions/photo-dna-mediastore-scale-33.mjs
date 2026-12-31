@@ -21,7 +21,7 @@ assert.match(source, /visible_album_cards=\$visibleAlbumCards/);
 assert.match(source, /photo_dna_menu=/);
 assert.match(source, /atlas-photo-dna-back/);
 assert.match(source, /1000 copies/);
-assert.match(source, /atlas-visual-index-switch/);
+assert.match(source, /atlas-people-visual-index/);
 assert.match(source, /assertIsOn\(/);
 assert.match(source, /LastCrashRecorder\.read/);
 assert.match(source, /inserted\.asReversed\(\)/);

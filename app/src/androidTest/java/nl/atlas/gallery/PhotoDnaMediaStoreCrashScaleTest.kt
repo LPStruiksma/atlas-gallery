@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import androidx.compose.ui.test.performScrollTo
 import android.Manifest
 import android.content.ContentValues
 import android.graphics.Bitmap
@@ -112,23 +113,23 @@ class PhotoDnaMediaStoreCrashScaleTest {
         compose.onNodeWithTag("atlas-header-more").performClick()
         compose.awaitThat("Library status", STEP_TIMEOUT_MS) { exists("atlas-library-status") }
         compose.onNodeWithTag("atlas-library-status").performClick()
-        compose.awaitThat("Visual index entry", STEP_TIMEOUT_MS) { exists("atlas-people-visual-index") }
-        compose.onNodeWithTag("atlas-people-visual-index").performClick()
-        compose.awaitThat("Visual index switch", STEP_TIMEOUT_MS) { exists("atlas-visual-index-switch") }
+        // ONE-4 (#1213): the switch is a row of Settings itself.
+        compose.awaitThat("Visual index switch", STEP_TIMEOUT_MS) { exists("atlas-people-visual-index") }
+        compose.onNodeWithTag("atlas-people-visual-index").performScrollTo()
         compose.awaitThat("Visual index can enable", 120_000L) {
             runCatching {
-                compose.onNodeWithTag("atlas-visual-index-switch").assertIsEnabled()
+                compose.onNodeWithTag("atlas-people-visual-index").assertIsEnabled()
             }.isSuccess
         }
-        compose.onNodeWithTag("atlas-visual-index-switch").performClick()
+        compose.onNodeWithTag("atlas-people-visual-index").performClick()
         compose.awaitThat("Visual index enabled", 120_000L) {
-            runCatching { compose.onNodeWithTag("atlas-visual-index-switch").assertIsOn() }.isSuccess
+            runCatching { compose.onNodeWithTag("atlas-people-visual-index").assertIsOn() }.isSuccess
         }
         scaleLog("visual-index-on", started)
         // Leave the background stage off for subsequent tests on this shard.
-        compose.onNodeWithTag("atlas-visual-index-switch").performClick()
+        compose.onNodeWithTag("atlas-people-visual-index").performClick()
         compose.awaitThat("Visual index disabled", STEP_TIMEOUT_MS) {
-            runCatching { compose.onNodeWithTag("atlas-visual-index-switch").assertIsOff() }.isSuccess
+            runCatching { compose.onNodeWithTag("atlas-people-visual-index").assertIsOff() }.isSuccess
         }
         assertEquals("no new handled/fatal exception during the routes",
             crashBefore, LastCrashRecorder.read(context))

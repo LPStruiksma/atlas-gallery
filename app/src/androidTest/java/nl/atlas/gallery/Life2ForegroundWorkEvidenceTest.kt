@@ -85,6 +85,7 @@ class Life2ForegroundUiEvidenceTest {
         val locale = Locale.US
 
         compose.runOnIdle { SpeedTestSession.resetForTest() }
+        val place = AtlasSettingsState()
         compose.setContent {
             val base = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale)) {
@@ -111,15 +112,13 @@ class Life2ForegroundUiEvidenceTest {
                                 )
                             } else {
                                 AtlasSettingsScreen(
-                                    scanPhase = FaceDiscoveryPhase.SCANNING,
+                                    state = place,
+                                    scan = FaceDiscoveryUiState(FaceDiscoveryPhase.SCANNING),
                                     onPauseScan = null,
                                     onResumeScan = null,
                                     visualIndexOn = null,
-                                    showPhotoDetails = false,
                                     versionName = "synthetic",
                                     onVisualIndex = {},
-                                    onPeopleNumbers = {},
-                                    onPhotoDetails = {},
                                     onDiagnostics = {},
                                     scanHasSavedOptIn = true,
                                     onScanNow = {},
@@ -171,12 +170,13 @@ class Life2ForegroundUiEvidenceTest {
         compose.awaitThat("Settings Scan now Stop shown") {
             compose.exists(hasTestTag("atlas-settings-scan-stop"))
         }
+        saveUiEvidence("life2-1794-settings-scan-light.png")
+        compose.runOnIdle { place.open(SettingsPlace.SPEED) }
         compose.onNodeWithTag("atlas-settings-speed-test").performScrollTo()
         compose.tap(hasTestTag("atlas-settings-speed-test"))
         compose.awaitThat("Speed test Stop shown") {
             compose.exists(hasTestTag("atlas-settings-speed-test-cancel"))
         }
-        compose.onNodeWithTag("atlas-settings-scan-now").performScrollTo()
         compose.waitForIdle()
         saveUiEvidence("life2-1794-settings-active-light.png")
 

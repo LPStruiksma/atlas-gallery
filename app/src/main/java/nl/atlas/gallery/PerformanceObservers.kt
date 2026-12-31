@@ -164,7 +164,7 @@ internal class PageEntryTimer {
  */
 internal val NavPageState.showsSearch: Boolean
     get() = tab == 3 && personKey == null && !holdsSearch && declutterFolder == null &&
-        !settingsOpen && !statusOpen && !insightsOpen && !peopleNumbersOpen
+        !settingsOpen && !statusOpen && !insightsOpen
 
 /** Which person's page this entry shows; a rename or a merge keeps the same opening. */
 internal val NavPageState.personKey: Any? get() = personFilter ?: nativePersonAlbum?.opening
