@@ -99,6 +99,7 @@ import nl.atlas.gallery.featuremedia.AnimatedViewerImage
 import nl.atlas.gallery.featuremedia.AnimatedPlayToggle
 import nl.atlas.gallery.featuremedia.rememberAnimatedViewerState
 import nl.atlas.gallery.featuremedia.AnimatedImageBadge
+import nl.atlas.gallery.featuremedia.MicroThumbnails
 import nl.atlas.gallery.featuremedia.isAnimatedMedia
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
@@ -141,6 +142,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.PlayerView
 import coil3.SingletonImageLoader
+import coil3.asImage
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import coil3.memory.MemoryCache
@@ -3094,8 +3096,12 @@ private fun ViewerPhotoPreview(
                 keyFor = { px -> media.presentationCacheKeyOrNull(px, epoch) },
                 isCached = { key -> memory[MemoryCache.Key(key)] != null })
         }
-        if (placeholder == null) preview
-        else preview.newBuilder().placeholderMemoryCacheKey(placeholder).build()
+        if (placeholder != null) preview.newBuilder().placeholderMemoryCacheKey(placeholder).build()
+        else {
+            // The year's cells have no decode of their own to borrow (#2565), only Atlas's small copy.
+            val copy = if (instant) MicroThumbnails.cachedCopyOf(media, epoch) else null
+            if (copy == null) preview else preview.newBuilder().placeholder(copy.asImage()).build()
+        }
     }
     var previewLoaded by remember(request) { mutableStateOf(false) }
     val currentOnLoaded by rememberUpdatedState(onLoaded)

@@ -130,9 +130,19 @@ internal object MicroThumbnails {
     /** The largest copy already in memory: micro, else tiny (main-thread safe). */
     fun cached(memoryKey: String): Bitmap? = memory.get(memoryKey) ?: tiny.get(memoryKey)
 
+    /** [cached] for a photo whose key nobody has yet: what a tapped cell showed. Null without access or a known revision. */
+    fun cachedCopyOf(media: MediaRecord, epoch: Long): Bitmap? =
+        if (!active) null else microThumbnailMemoryKey(media, epoch)?.let(::cached)?.takeIf { !it.isRecycled }
+
     /** Is [copy] what a tile asking for [requestPixels] waits with, or only better than nothing? */
     fun fits(copy: Bitmap?, requestPixels: Int): Boolean = copy != null && !copy.isRecycled &&
         (requestPixels <= TINY_REQUEST_PIXELS || min(copy.width, copy.height) > TINY_PIXELS * 5 / 4)
+
+    /**
+     * Is any copy all that a square cell of [cellPixels] can show? Then the photo itself is not decoded for
+     * it: the year's 1,700 cells of about 2 mm each asked for that, on top of the copy they already had.
+     */
+    fun enoughFor(cellPixels: Int): Boolean = active && cellPixels in 1..TINY_PIXELS * 4 / 3
 
     /**
      * How many more photos may be warmed for tiles asking for [requestPixels]

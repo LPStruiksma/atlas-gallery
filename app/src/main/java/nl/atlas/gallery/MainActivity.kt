@@ -8999,6 +8999,8 @@ fun MediaPreview(
      */
     gridTile: Boolean = false,
     sharp: Boolean = true,
+    /** The cell is so small that the micro thumbnail is all it can show; the photo is decoded only without one. */
+    copyOnly: Boolean = false,
     /**
      * #1216: pre-read URI from the enclosing tile so a single tile composition
      * does not reconstruct [MediaRecord.uri] multiple times.
@@ -9024,7 +9026,7 @@ fun MediaPreview(
     if (gridTile && !observeLoaded && !forceFresh) {
         GridTilePreview(
             media, resolvedUri, cacheKeyPrefix, request, modifier, scale, pixels,
-            publicationEpoch, onImageSize, sharp, entry
+            publicationEpoch, onImageSize, sharp, copyOnly, entry
         )
     } else if (onImageSize != null && !observeLoaded) {
         val currentOnImageSize by rememberUpdatedState(onImageSize)
@@ -9102,7 +9104,7 @@ internal fun gridTileMicroMemoryKey(cacheKeyPrefix: String?): String? =
 private fun GridTilePreview(
     media: MediaRecord, mediaUri: String, cacheKeyPrefix: String?, request: ImageRequest, modifier: Modifier, scale: ContentScale,
     pixels: Int, publicationEpoch: Long,
-    onImageSize: ((width: Int, height: Int) -> Unit)?, sharp: Boolean, entry: StartupPath?
+    onImageSize: ((width: Int, height: Int) -> Unit)?, sharp: Boolean, copyOnly: Boolean, entry: StartupPath?
 ) {
     val recomposeProbe = LocalGridTileRecompositionProbe.current
     recomposeProbe?.onGridTilePreviewComposed?.invoke(media.id)
@@ -9131,7 +9133,8 @@ private fun GridTilePreview(
     // other pinch level already decoded, so a level change never blinks grey.
     val fallbackPixels = nl.atlas.gallery.featuregrid.LocalGridTileFallbackPixels.current
     val fallback = remember(cacheKeyPrefix, pixels, sharpCached, fallbackPixels) {
-        if (sharpCached || fallbackPixels == null) null
+        if (sharpCached || fallbackPixels == null ||
+            (copyOnly && gridTileMicroMemoryKey(cacheKeyPrefix)?.let(MicroThumbnails::cached) != null)) null
         else nl.atlas.gallery.featuregrid.cachedSharpTileBitmap(context, cacheKeyPrefix,
             fallbackPixels.filter { it != pixels }.toIntArray())
     }
@@ -9160,29 +9163,35 @@ private fun GridTilePreview(
     // sharp tiles from recomposing when a fling starts or ends (#1216).
     var sharpUnlocked by remember(request) { mutableStateOf(false) }
     val sharpRequested = remember(request) { BooleanArray(1) }
-    if (!sharpRequested[0] && (sharpCached || microKey == null ||
-            (sharp && (sharpUnlocked || !androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
-                ThumbnailPipeline.fastScroll.value
-            })))) {
+    val calm = sharp && (sharpUnlocked || !androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+        ThumbnailPipeline.fastScroll.value
+    })
+    // With [copyOnly] the photo itself is only decoded when there is no copy to show.
+    var noCopy by remember(microKey) { mutableStateOf(false) }
+    val pictured = fallback != null || micro != null
+    val copyWillDo = copyOnly && (pictured || (microKey != null && !noCopy))
+    if (!sharpRequested[0] && (sharpCached || (!copyWillDo && (microKey == null || calm)))) {
         sharpRequested[0] = true
     }
     val showSharp = sharpRequested[0]
     if (tile != null) {
         tile.composed(fallback != null, sharpCached, showSharp)
     }
-    if (!showSharp && sharp) {
+    if (!showSharp && sharp && !calm && !(copyOnly && pictured)) {
         FastScrollSharpWaiter {
             sharpUnlocked = true
         }
     }
-    if (microKey != null && !MicroThumbnails.fits(micro, pixels)) {
+    if (microKey != null && !noCopy && !MicroThumbnails.fits(micro, pixels)) {
         // A stored micro copy is a cheap first frame. Making a new one is only
         // worth it while the sharp tile waits (fast fling, scrub); otherwise
         // it would decode the photo twice and take CPU from layout work.
-        LaunchedEffect(microKey, showSharp) {
+        val make = !showSharp && !calm
+        LaunchedEffect(microKey, make) {
             val generation = tile?.loading(StartupTile.MICRO)
-            val loaded = runCatching { MicroThumbnails.loadFor(media, publicationEpoch, pixels, generate = !showSharp) }
+            val loaded = runCatching { MicroThumbnails.loadFor(media, publicationEpoch, pixels, generate = make) }
                 .getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it else null }
+            if (loaded == null && copyOnly) noCopy = true
             if (loaded != null && generation != null && tile != null && microSource != null) {
                 microSource.tileId = tile.id
                 microSource.generation = generation
@@ -9205,7 +9214,7 @@ private fun GridTilePreview(
             // Once per tile instance when its picture first exists (not per recomposition).
             LaunchedEffect(shown) { drawSignal?.drawn() }
             val image = remember(shown) { shown.asImageBitmap() }
-            Image(image, contentDescription = null, contentScale = scale,
+            Image(image, contentDescription = if (copyOnly && !showSharp) media.name else null, contentScale = scale,
                 modifier = Modifier.matchParentSize().photoDrawModifier(photoDraw, publicationEpoch, tile,
                     if (fallback != null) StartupTile.FALLBACK else StartupTile.MICRO,
                     if (fallback != null || microSource == null) 0
