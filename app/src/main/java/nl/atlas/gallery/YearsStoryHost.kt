@@ -130,6 +130,14 @@ internal class YearsStories {
     /** The player's place, once there is one: a Story that is to come back is planned, and waited for. */
     var playback by mutableStateOf<StoryPlaybackState?>(null)
     private var records: Pair<List<MediaRecord>, RecordsByUri>? = null
+    /** TABLE-1 (#2413): the gatherings that come back, made of the same people. */
+    private val tables = TableYearsStories()
+
+    private suspend fun recordsOf(source: List<MediaRecord>): RecordsByUri = withContext(Dispatchers.Default) {
+        val worker = currentCoroutineContext()
+        records?.takeIf { it.first === source }?.second
+            ?: RecordsByUri(source) { worker.ensureActive() }.also { records = source to it }
+    }
 
     /** What the person's page shows; null without a Story, and while it is being planned. */
     fun of(person: PersonKey?): YearsStory? = person?.takeIf { it in people?.people.orEmpty() }
@@ -145,9 +153,7 @@ internal class YearsStories {
         val faces = host.readWhenPeopleFollows(keepWaiting = true) { host.personYears(galleryGrant, person) } ?: return null
         return withContext(Dispatchers.Default) {
             val worker = currentCoroutineContext()
-            val index = records?.takeIf { it.first === source }?.second
-                ?: RecordsByUri(source) { worker.ensureActive() }.also { records = source to it }
-            yearsCard(person, name, faces, index, ZoneId.systemDefault(), System.currentTimeMillis()) { worker.ensureActive() }
+            yearsCard(person, name, faces, recordsOf(source), ZoneId.systemDefault(), System.currentTimeMillis()) { worker.ensureActive() }
         }
     }
 
@@ -194,7 +200,7 @@ internal class YearsStories {
         }
         val off = people == null && !host.discoveryOptedIn()
         val held = held?.takeIf { it.tokens == tokens }
-        return remember(base, tokens, alone, held, people, waited, off) {
+        val deck = remember(base, tokens, alone, held, people, waited, off) {
             if (tokens == null) return@remember base
             fun card(person: PersonKey) = held?.cards?.get(person)?.takeIf { person in people?.people.orEmpty() }
             fun deckOf(cards: List<StoryCard>) = StoryDeck(tokens.grantEpoch, tokens.catalogRevision, cards)
@@ -213,5 +219,7 @@ internal class YearsStories {
                 deckOf(arrangeStories(base!!.cards + cards, Instant.now().atZone(zone).toLocalDate(), zone))
             }
         }
+        return tables.deck(deck, host, galleryGrant, source, tokens, people,
+            shown = overview && navigation.state.storiesOpen && alone == null, playback, ::recordsOf)
     }
 }

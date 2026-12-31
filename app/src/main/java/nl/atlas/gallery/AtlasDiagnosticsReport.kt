@@ -82,6 +82,8 @@ internal data class AtlasDiagnosticsSnapshot(
     val peopleStep: PeopleStepRecord? = null,
     /** #2157: People home served vs rebuilt and visual-count times, numbers only. */
     val peopleReads: PeopleReadStats.Snapshot? = null,
+    /** TABLE-1 (#2413): the gatherings Stories last looked for; null before it was open. */
+    val tableYears: TableYearsCounts.Last? = null,
     /** SWAP-L1 (#1531): Swap person step timings by [PerformanceAggregates.SWAP_KEYS] key. */
     val swapTimings: Map<String, PerformanceAggregates.Summary> = emptyMap(),
     val visualOptIn: Boolean? = null,
@@ -282,6 +284,7 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     line("People last step duration ms", count(s.peopleStep?.durationMs))
     line("People last step failure", stepFailure(s.peopleStep?.failure))
     line("People reads this session", s.peopleReads?.line() ?: "not read")
+    line("Gatherings through the years", TableYearsCounts.line(s.tableYears))
     // SWAP-L1 (#1531) & SPEED-TEST-4 (#2192): p50 / p90 / max in ms, then sample count; numbers only.
     val anySwapRecorded = PerformanceAggregates.SWAP_KEYS.any { key ->
         validSwapSummary(s.swapTimings[key])
