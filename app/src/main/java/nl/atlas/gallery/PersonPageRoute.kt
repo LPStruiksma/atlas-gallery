@@ -899,7 +899,8 @@ internal fun NativePersonAlbumRoute(
                 onClosed = { search.clear() },
                 inside = {
                     searchInsidePerson(request.target, facts?.name ?: request.name.takeIf { request.person != null },
-                        searchText, searchFacets, personSort, sortSeed, orderedMedia, scenes)
+                        searchText, searchFacets, personSort, sortSeed, orderedMedia, scenes,
+                        filter, filtered?.faces.orEmpty().filter { it.key in filter.people }.map { it.name })
                 },
                 scopeChip = rememberOverviewScopeChip(pageName, media?.items?.firstOrNull()),
                 onSubmitted = {

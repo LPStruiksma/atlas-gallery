@@ -26,6 +26,7 @@ import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
 import kotlin.math.abs
+import kotlinx.coroutines.runBlocking
 import nl.atlas.gallery.featureface.FaceFrameReader
 import nl.atlas.gallery.featureface.FaceVisibleMedia
 import nl.atlas.gallery.featureface.OnDeviceFaceLocator
@@ -37,10 +38,14 @@ import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
 import nl.atlas.gallery.featurepeopleui.PeopleHomePerson
 import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
+import nl.atlas.gallery.featurepeopleui.PersonPageTarget
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
+import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import nl.atlas.gallery.featuresearch.PageFilter
+import nl.atlas.gallery.featuresearch.ScopedNamedPeople
 import nl.atlas.gallery.featuresearch.ScopedSearchState
+import nl.atlas.gallery.featuresearch.SearchMediaKind
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -264,6 +269,17 @@ class PersonPageFilterJvmTest {
         compose.runOnIdle { readPeople() }
         shows(1L..16L, "16 items")
         assertEquals(PageFilter(), search.filter)
+    }
+
+    /** #181: a search by face or picture inside the page keeps to what the page showed, also in a changed library. */
+    @Test fun aSearchInsideThePageKeepsToTheFacesAndTheKind() = runBlocking {
+        openAda()
+        val ada = PersonPageTarget.Named(keys.getValue("Ada"))
+        val inside = searchInsidePerson(ada, "Ada", "", LocalSearchFacets(), MediaSort.default, 0L, null,
+            filter = PageFilter(setOf(keys.getValue("Bo").value), SearchMediaKind.VIDEOS), faces = listOf("Bo"))
+        assertEquals("Ada’s photos with Bo and only videos", inside.place.phrase)
+        val sources = SearchInsideSources(library, library, emptyList(), ScopedNamedPeople(emptyList(), { null }), null, "1", host, emptyList())
+        assertEquals(listOf(4L), checkNotNull(inside.again).invoke(sources)?.map { it.id })
     }
 
     @Test fun hiddenPeopleAreNotRead() {
