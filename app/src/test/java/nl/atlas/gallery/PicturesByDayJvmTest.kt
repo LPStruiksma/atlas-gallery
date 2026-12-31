@@ -230,7 +230,7 @@ class PicturesByDayJvmTest {
         const val ROWS = "atlas-ratio-gallery"
         const val SQUARES = "atlas-timeline-grid"
         /** A lede says the year of any other year than this one. */
-        val YEAR = if (LocalDate.now().year == 2026) "" else " 2026"
+        val YEAR = if (LocalDate.now(ZoneId.of(ZONE)).year == 2026) "" else " 2026"
         val LEDE = hasTestTag("atlas-day-heading")
         val TILE = SemanticsMatcher("media tile") { node ->
             node.config.getOrNull(SemanticsProperties.TestTag).orEmpty().startsWith("atlas-ratio-media-")
