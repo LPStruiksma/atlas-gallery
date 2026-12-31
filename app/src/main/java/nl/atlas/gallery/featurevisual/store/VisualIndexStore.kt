@@ -151,6 +151,23 @@ class VisualIndexStore(context: Context) :
             WHERE c.state='processed' AND c.revision=m.revision
                 AND m.model_version=? AND m.dimension=? AND m.media_key IN ($marks)"""
 
+        /**
+         * #1218: the processed rows [STATE_COUNT_SQL] counts that are skips. A
+         * processed row is a vector, a video's moments or a skip, each at the
+         * row's own revision and the store's one model: [completeBatch] writes
+         * exactly one of them with the state, and [commitSnapshot] queues a
+         * processed row that has none. So the rest is what is indexed, and
+         * nobody has to visit every vector row to count it. The few skips
+         * lead the join.
+         */
+        internal const val SKIPPED_COUNT_SQL =
+            """SELECT COUNT(*) FROM skips k CROSS JOIN catalog c
+            ON c.media_key=k.media_key AND c.frame_ms=k.frame_ms
+            WHERE c.state='processed' AND k.revision=c.revision AND k.model_version=?"""
+
+        /** One walk over `catalog_queue`, which holds nothing but the state and the key. */
+        internal const val STATE_COUNT_SQL = "SELECT state,COUNT(*) FROM catalog GROUP BY state"
+
         /** Journaled keys kept; an older stamp than the oldest kept one rebuilds. */
         internal const val MAX_JOURNAL = 16_384
         private const val KEY_CHUNK = 400
@@ -267,6 +284,7 @@ class VisualIndexStore(context: Context) :
 
     override fun onOpen(db: SQLiteDatabase) {
         super.onOpen(db)
+        forgetCounts()
         ensureDormantColumn(db)
         db.beginTransaction()
         try {
@@ -280,6 +298,13 @@ class VisualIndexStore(context: Context) :
         } finally {
             db.endTransaction()
         }
+        // Not before the reset above: until then the file still names the last process's epoch.
+        openedForReads = db
+    }
+
+    /** The next open authorises nothing, so nothing counted before may be served. */
+    override fun close() {
+        try { super.close() } finally { forgetCounts() }
     }
 
     /**
@@ -303,18 +328,60 @@ class VisualIndexStore(context: Context) :
     private var journalFloor = 0L
     private val journal = ArrayDeque<Pair<Long, String>>()
 
+    /** #1218: how many source items one write moved into (or out of) each state. */
+    private class Moved(val queued: Int = 0, val running: Int = 0, val indexed: Int = 0, val skipped: Int = 0)
+
+    /** #1218: the counts of the active [epoch] as its last write left them. */
+    private class KeptCounts(val epoch: String, val counts: VisualIndexProgress) {
+        fun after(moved: Moved) = KeptCounts(epoch, VisualIndexProgress(counts.queued + moved.queued,
+            counts.running + moved.running, counts.indexed + moved.indexed, counts.skipped + moved.skipped))
+    }
+
+    /**
+     * #1218: read without this store's monitor, so a People status read never
+     * waits for a write. Replaced only while [countsLock] is held.
+     */
+    @Volatile private var keptCounts: KeptCounts? = null
+    private val countsLock = Any()
+
+    /** Odd while a write runs. A count made beside a write is returned but never kept. */
+    private var countsTurn = 0L
+
+    /** How often [progress] had to count the rows, for tests. */
+    @Volatile internal var countsMade = 0
+        private set
+
+    private fun forgetCounts() = synchronized(countsLock) { keptCounts = null; countsTurn += 2 }
+
+    /**
+     * Every write of this store. [moved] says what a finished write did to the
+     * counts [progress] serves. A write that does not say so may change the
+     * scope or any row: the counts are dropped before it does, so a revoked
+     * epoch is never served from memory, and the next reader counts again.
+     */
     private inline fun <T> write(effect: RowEffect, keys: () -> Collection<String> = { emptyList() },
-                                 block: (SQLiteDatabase) -> T): T {
+                                 noinline moved: ((T) -> Moved)? = null, block: (SQLiteDatabase) -> T): T {
         val db = writableDatabase
+        var change: Moved? = null
         db.beginTransaction()
+        // After the line that can fail: every odd turn is ended below.
+        synchronized(countsLock) { countsTurn++; if (moved == null) keptCounts = null }
         try {
             val result = block(db)
             db.setTransactionSuccessful()
+            change = moved?.invoke(result)
             return result
         } finally {
+            var ended = false
             try {
                 db.endTransaction()
+                ended = true
             } finally {
+                synchronized(countsLock) {
+                    // A write that failed: the next reader counts what the file holds.
+                    keptCounts = change?.takeIf { ended }?.let { keptCounts?.after(it) }
+                    countsTurn++
+                }
                 // Counted whether the transaction committed or rolled back: a
                 // key named here is only read again, never trusted from before.
                 when (effect) {
@@ -730,7 +797,7 @@ class VisualIndexStore(context: Context) :
         validToken(epoch); validToken(modelVersion)
         require(maxItems in 1..MAX_BATCH && authorized.size <= MAX_BATCH)
         authorized.forEach(::validMedia)
-        return write(RowEffect.NONE) { db ->
+        return write(RowEffect.NONE, moved = { Moved(queued = -it.size, running = it.size) }) { db ->
             val active = activeModel(db, epoch)
             if (active == null || active.first != modelVersion) return@write emptyList()
             val results = ArrayList<VisualIndexLease>(maxItems)
@@ -804,7 +871,10 @@ class VisualIndexStore(context: Context) :
                 moment.frameMs to VisualVectorCodec.encode(moment.vector)
             }
         }
-        return write(RowEffect.KEYS, { leases.map { it.media.key } }) { db ->
+        return write(RowEffect.KEYS, { leases.map { it.media.key } }, moved = { done ->
+            if (done) Moved(running = -leases.size, indexed = writes.size + videos.size, skipped = skipped.size)
+            else Moved()
+        }) { db ->
             if (activeModel(db, lease0.permissionEpoch) !=
                 (lease0.modelVersion to lease0.dimension)) return@write false
             for (lease in leases) {
@@ -888,7 +958,7 @@ class VisualIndexStore(context: Context) :
     @Synchronized override fun recordFailure(lease: VisualIndexLease): Int {
         validMedia(lease.media)
         validToken(lease.permissionEpoch); validToken(lease.modelVersion)
-        return write(RowEffect.NONE) { db ->
+        return write(RowEffect.NONE, moved = { Moved() }) { db ->
             if (activeModel(db, lease.permissionEpoch) !=
                 (lease.modelVersion to lease.dimension)) return@write 0
             val key = lease.media.key
@@ -919,7 +989,7 @@ class VisualIndexStore(context: Context) :
     @Synchronized override fun releaseBatch(leases: List<VisualIndexLease>): Int {
         require(leases.size <= MAX_BATCH)
         if (leases.isEmpty()) return 0
-        return write(RowEffect.NONE) { db ->
+        return write(RowEffect.NONE, moved = { Moved(queued = it, running = -it) }) { db ->
             var released = 0
             for (lease in leases) {
                 if (activeModel(db, lease.permissionEpoch) !=
@@ -1034,9 +1104,10 @@ class VisualIndexStore(context: Context) :
         val db = readableDatabase
         if (activeModel(db, epoch) == null) return null
         // #482 follow-up: a window strictly after [after] in (key, frame) order.
+        // A row-value comparison seeks there; the OR form walked every queued row before it (#2322).
         val (continuation, args) = if (after == null) "" to arrayOf(limit.toString())
-            else " AND (media_key>? OR (media_key=? AND frame_ms>?))" to
-                arrayOf(after.key, after.key, frame(after).toString(), limit.toString())
+            else " AND (media_key,frame_ms)>(?,?)" to
+                arrayOf(after.key, frame(after).toString(), limit.toString())
         return db.rawQuery("""SELECT media_key,revision,frame_ms FROM catalog
             WHERE state='queued'$continuation ORDER BY media_key,frame_ms LIMIT ?""",
             args).use { c ->
@@ -1058,15 +1129,32 @@ class VisualIndexStore(context: Context) :
     /**
      * Counts for the opt-in's progress line; null unless [epoch] is active.
      *
-     * #2157: on API 35+ this is one read-only transaction on its own WAL
-     * reader connection, outside this store's monitor. People status shows
-     * these counts, and the indexer's own @Synchronized batch writes (and a
-     * restage's whole-catalogue commit) used to make every People status read
-     * queue behind them. The epoch check and the four counts still share one
-     * snapshot. Older releases keep the serialised read.
+     * #1218: counted once when the index opens or a catalogue is published,
+     * then moved along by every claim, completion and release, so a read
+     * costs nothing. People status asks after every step of the scan, and the
+     * scan asks after every batch whether anything is still queued; each used
+     * to join every processed row to its vector (about 1.7 s a time on the
+     * owner's phone, 503 s in one session).
+     *
+     * #2157: on API 35+ the count itself is one read-only transaction on its
+     * own WAL reader connection, outside this store's monitor: a restage's
+     * whole-catalogue commit never holds up a People status read. The epoch
+     * check and the counts share one snapshot. Older releases keep the
+     * serialised read.
      */
     fun progress(epoch: String): VisualIndexProgress? {
         validToken(epoch)
+        keptCounts?.let { if (it.epoch == epoch) return it.counts }
+        val turn = synchronized(countsLock) { countsTurn }
+        val counted = countNow(epoch) ?: return null
+        countsMade++
+        synchronized(countsLock) {
+            if (turn % 2 == 0L && countsTurn == turn) keptCounts = KeptCounts(epoch, counted)
+        }
+        return counted
+    }
+
+    private fun countNow(epoch: String): VisualIndexProgress? {
         if (Build.VERSION.SDK_INT < 35) return synchronized(this) { countProgress(readableDatabase, epoch) }
         val db = openedForReads?.takeIf { it.isOpen }
             ?: synchronized(this) { readableDatabase.also { openedForReads = it } }
@@ -1079,25 +1167,12 @@ class VisualIndexStore(context: Context) :
     }
 
     private fun countProgress(db: SQLiteDatabase, epoch: String): VisualIndexProgress? {
-        val (model, dimension) = activeModel(db, epoch) ?: return null
-        fun count(sql: String, args: Array<String> = emptyArray()) =
-            db.rawQuery(sql, args).use { check(it.moveToFirst()); it.getInt(0) }
-        val queued = count("SELECT COUNT(*) FROM catalog WHERE state='queued'")
-        val running = count("SELECT COUNT(*) FROM catalog WHERE state='running'")
-        val indexed = count("""SELECT COUNT(*) FROM catalog c JOIN vectors v
-            ON c.media_key=v.media_key AND c.frame_ms=v.frame_ms
-            WHERE c.state='processed' AND v.revision=c.revision
-            AND v.model_version=? AND v.dimension=?""", arrayOf(model, dimension.toString())) +
-            count("""SELECT COUNT(*) FROM catalog c WHERE c.state='processed'
-            AND c.frame_ms=-1 AND EXISTS (SELECT 1 FROM moments m
-                WHERE m.media_key=c.media_key AND m.revision=c.revision
-                AND m.model_version=? AND m.dimension=?)""",
-                arrayOf(model, dimension.toString()))
-        val skipped = count("""SELECT COUNT(*) FROM catalog c JOIN skips k
-            ON c.media_key=k.media_key AND c.frame_ms=k.frame_ms
-            WHERE c.state='processed' AND k.revision=c.revision
-            AND k.model_version=?""", arrayOf(model))
-        return VisualIndexProgress(queued, running, indexed, skipped)
+        val (model, _) = activeModel(db, epoch) ?: return null
+        val states = HashMap<String, Int>()
+        db.rawQuery(STATE_COUNT_SQL, null).use { while (it.moveToNext()) states[it.getString(0)] = it.getInt(1) }
+        val skipped = db.rawQuery(SKIPPED_COUNT_SQL, arrayOf(model)).use { check(it.moveToFirst()); it.getInt(0) }
+        return VisualIndexProgress(states["queued"] ?: 0, states["running"] ?: 0,
+            (states["processed"] ?: 0) - skipped, skipped)
     }
 
     /**
