@@ -38,7 +38,9 @@ data class DayMedia(
     val displayAspectRatio: Float?,
     /** Epoch day in the device zone, or null when the active sort has no dates. */
     val day: Long?,
-    val isVideo: Boolean = false
+    val isVideo: Boolean = false,
+    /** [DayHeroes] chose it to open its day. */
+    val chosen: Boolean = false
 )
 
 /** EDITORIAL-1 (#2028): a day with this many photos opens with one of them large. Videos do not count. */
@@ -64,18 +66,20 @@ fun GalleryZoomStop.dayHeroDp(): Float? = when (this) {
 }
 
 /**
- * The photo that opens a big day: the first one lying on its side (a very wide panorama would lose
- * most of itself in the hero's frame), else the day's first photo. The same day always picks the same.
+ * The photo that opens a big day: the one [DayHeroes] chose, and until it has chosen the first one lying
+ * on its side (a very wide panorama would lose most of itself in the hero's frame), else the day's first.
  */
 internal fun dayHeroIndex(items: List<DayMedia>, start: Int, end: Int): Int {
     var first = -1
+    var onItsSide = -1
     for (index in start until end) {
         val media = items[index]
         if (media.isVideo) continue
+        if (media.chosen) return index
         if (first < 0) first = index
-        if (media.displayAspectRatio.let { it != null && it >= 1.2f && it <= 2.4f }) return index
+        if (onItsSide < 0 && liesOnItsSide(media.displayAspectRatio)) onItsSide = index
     }
-    return first
+    return if (onItsSide >= 0) onItsSide else first
 }
 
 data class DayLayoutOptions(

@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.zIndex
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.MediaSort
@@ -214,6 +215,8 @@ internal fun LadderGhostLayer(
         }
     } }
     val day = ghost.plan is StopPlan.Day
+    val context = LocalContext.current
+    val heroes = remember(context) { DayHeroes.forApp(context) }
     val dayInsetPx = (ghost.plan as? StopPlan.Day)?.layout?.options?.horizontalInsetPx ?: 0
     Box(Modifier.zIndex(if (onTop) 1f else 0f).fillMaxSize().clipToBounds()) {
         PinchCrossLayer(ghost.cells, mediaAt, headerAt, candidatePixels, selectedMediaUris, selecting,
@@ -221,6 +224,7 @@ internal fun LadderGhostLayer(
             mediaUriAt = { items.getOrNull(it)?.uri },
             ledeInsetPx = dayInsetPx,
             cornerDp = if (day) DAY_CORNER_DP else 3f,
+            focusOf = { if (day) heroes.focusOf(it) else null },
             photoLayer = Modifier.graphicsLayer(place),
             headingLayer = Modifier.graphicsLayer {
                 place()

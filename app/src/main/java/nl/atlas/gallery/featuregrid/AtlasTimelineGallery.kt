@@ -695,7 +695,7 @@ fun AtlasTimelineGallery(
                 val options = dayLayoutOptions(stop, widthPx, heightPx, localDensity.density, dayHeadingPx)
                 return withContext(Dispatchers.Default) {
                     planDayRows(dayProjection(items, { it.displayAspectRatioOrNull() }, emptyMap(),
-                        mediaSort?.dateMillisOf(), zone) { parent.ensureActive() }, options) { parent.ensureActive() }
+                        mediaSort?.dateMillisOf(), zone, DayHeroes.forApp(context)) { parent.ensureActive() }, options) { parent.ensureActive() }
                 }
             }
             fun plannedLevel(level: Int): Boolean =

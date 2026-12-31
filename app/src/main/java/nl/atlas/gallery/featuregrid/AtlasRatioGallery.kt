@@ -86,6 +86,7 @@ import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaPreview
 import nl.atlas.gallery.featureperf.LocalPerfA1DebugWitness
 import nl.atlas.gallery.featureperf.LocalPerfA1PhotoDraw
+import nl.atlas.gallery.KeepDayHeroes
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.MediaSort
 import nl.atlas.gallery.timelineSort
@@ -182,6 +183,8 @@ fun AtlasRatioGallery(
     monthInHeadline: Boolean = false
 ) {
     val dayMode = dayStop != null && dayStop.isDayStop()
+    val appContext = LocalContext.current.applicationContext
+    val heroes = remember(appContext) { DayHeroes.forApp(appContext) }
     val dayStopChangeCurrent by rememberUpdatedState(onDayStopChange)
     val dateOfCurrent by rememberUpdatedState(dateMillisOf)
     // A day-stop pinch: the photo and the point inside it to restore after re-plan.
@@ -449,13 +452,15 @@ fun AtlasRatioGallery(
                 val work = effect?.step(PathStage.PREFIX)?.let { StartupWork(it) }
                 val prefix = withContext(Dispatchers.Default) {
                     work?.mark(PathStage.WORKER)
+                    val chosen = heroes.load()
                     val projection = object : AbstractList<DayMedia>() {
                         override val size: Int get() = items.size
                         override fun get(index: Int): DayMedia {
                             val media = items[index]
                             return DayMedia(media.uri,
                                 capturedAspect(media) ?: learnedNow[media.uri],
-                                capturedDate?.let { epochDayOrNull(it(media), planZone) }, media.isVideo)
+                                capturedDate?.let { epochDayOrNull(it(media), planZone) }, media.isVideo,
+                                chosen.of(media) != null)
                         }
                     }
                     planDayRowsFirstViewport(projection, dayOptions) { parentContext.ensureActive() }
@@ -474,7 +479,7 @@ fun AtlasRatioGallery(
                     { items[it].uriHashCodeWithoutAllocation() }, { items[it].uri }) {
                     parentContext.ensureActive()
                 }
-                planRows(items, dayOptions, options, capturedAspect, learnedNow, capturedDate, planZone)
+                planRows(items, dayOptions, options, capturedAspect, learnedNow, capturedDate, planZone, heroes)
                     .also { work?.mark(PathStage.FINISHED) }
             }
             val returned = work?.mark(PathStage.RETURNED)
@@ -524,6 +529,7 @@ fun AtlasRatioGallery(
             }
         }
         val ready = plan
+        KeepDayHeroes(items.takeIf { namesMonth && ready?.mediaCount == it.size }, dateMillisOf, planZone, publicationEpoch)
         SideEffect {
             if (ready != null) {
                 shownRows[0] = ShownRows(ready, items, dayStopCurrent, keepPlaceFor)
@@ -567,7 +573,7 @@ fun AtlasRatioGallery(
                     }
                     val options = dayLayoutOptions(stop, widthPx, heightPx, density.density, headerPx)
                     val built = withContext(Dispatchers.Default) {
-                        planDayRows(dayProjection(items, capturedAspect, learnedNow, capturedDate, planZone) {
+                        planDayRows(dayProjection(items, capturedAspect, learnedNow, capturedDate, planZone, heroes) {
                             parentContext.ensureActive()
                         }, options) { parentContext.ensureActive() }
                     }
@@ -818,7 +824,7 @@ fun AtlasRatioGallery(
                     val dates = next.order?.dateMillisOf()
                     val rows = dayOptions?.copy(dayHeaderPx = dayHeadingPx(density, dates != null))
                     val layout = if (same && completePlan) ready
-                        else planRows(next.items, rows, options, aspect, learnedNow, dates, planZone)
+                        else planRows(next.items, rows, options, aspect, learnedNow, dates, planZone, heroes)
                     layout.ladderGhost(index, fraction, y, shellHeaderPx, endPaddingPx)
                 }
             }
@@ -1119,7 +1125,10 @@ fun AtlasRatioGallery(
                                 // for the decoded size; the rest stay callback-free.
                                 val needsRatio = currentAspect(media) == null &&
                                     !learned.containsKey(mediaUri)
-                                MediaPreview(media, Modifier.fillMaxSize(), ContentScale.Crop,
+                                val focusY = if (row.isHero) heroes.focusOf(media) else null
+                                val ratio = if (focusY == null) null else currentAspect(media)
+                                MediaPreview(media, Modifier.fillMaxSize().then(if (focusY == null || ratio == null) Modifier
+                                    else Modifier.cropAround(ratio, focusY)), ContentScale.Crop,
                                     requestPixels,
                                     onImageSize = if (!needsRatio) null else { w, h ->
                                         learnedRatioOrNull(w, h)?.let { learned[mediaUri] = it }
@@ -1212,12 +1221,13 @@ private suspend fun planRows(
     aspectOf: (MediaRecord) -> Float?,
     learned: Map<String, Float>,
     dateOf: ((MediaRecord) -> Long)?,
-    zone: java.time.ZoneId
+    zone: java.time.ZoneId,
+    heroes: DayHeroes
 ): RatioLayout {
     val caller = coroutineContext
     return withContext(Dispatchers.Default) {
         if (dayOptions != null) planDayRows(dayProjection(items, aspectOf, learned,
-            dateOf.takeIf { dayOptions.dayHeaderPx > 0 }, zone) { caller.ensureActive() }, dayOptions) {
+            dateOf.takeIf { dayOptions.dayHeaderPx > 0 }, zone, heroes) { caller.ensureActive() }, dayOptions) {
             caller.ensureActive()
         } else {
             val projection = ArrayList<RatioMedia>(items.size)
@@ -1418,13 +1428,16 @@ internal fun dayProjection(
     learned: Map<String, Float>,
     dateOf: ((MediaRecord) -> Long)?,
     zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    heroes: DayHeroes? = null,
     checkpoint: () -> Unit
 ): List<DayMedia> {
+    val chosen = heroes?.load() ?: DayHeroTable.NONE
     val out = ArrayList<DayMedia>(items.size)
     items.forEachIndexed { index, media ->
         if ((index and 511) == 0) checkpoint()
         out.add(DayMedia(media.uri, aspectOf(media) ?: learned[media.uri],
-            dateOf?.let { epochDayOrNull(it(media), zone) }, media.isVideo))
+            dateOf?.let { epochDayOrNull(it(media), zone) }, media.isVideo,
+            chosen.of(media) != null))
     }
     return out
 }

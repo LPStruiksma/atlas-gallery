@@ -77,6 +77,8 @@ internal fun PinchCrossLayer(
     ledeInsetPx: Int = 0,
     /** Corner of a photo: the day rows' are a little rounder. */
     cornerDp: Float = 3f,
+    /** #2028: the height on a photo (0..1) its crop keeps in the middle; null crops the centre. */
+    focusOf: (MediaRecord) -> Float? = { null },
     /**
      * #1912: photos and date headings are layers of their own, so headings can
      * fade by themselves (never twice on screen) while the photos' picture is
@@ -135,8 +137,10 @@ internal fun PinchCrossLayer(
                         val scale = max(size.width / image.width, size.height / image.height)
                         val srcW = (size.width / scale).roundToInt().coerceIn(1, image.width)
                         val srcH = (size.height / scale).roundToInt().coerceIn(1, image.height)
+                        val focusY = mediaAt(cell.slotIndex)?.let(focusOf)
+                        val srcTop = if (focusY == null) (image.height - srcH) / 2 else heroCropTop(image.height, srcH, focusY)
                         fun photo() = drawImage(image,
-                            srcOffset = IntOffset((image.width - srcW) / 2, (image.height - srcH) / 2),
+                            srcOffset = IntOffset((image.width - srcW) / 2, srcTop),
                             srcSize = IntSize(srcW, srcH),
                             dstOffset = IntOffset(cell.left, cell.top),
                             dstSize = IntSize(cell.width, cell.height))

@@ -188,6 +188,7 @@ import nl.atlas.gallery.featurepersistence.EarlierPeopleReview
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featurepersistence.IndexedFacePageCursor
+import nl.atlas.gallery.featuregrid.HeroFace
 import nl.atlas.gallery.featurepersistence.IndexedMedia
 import nl.atlas.gallery.featurepersistence.PublishedPeopleCounts
 import nl.atlas.gallery.featurepersistence.StoredPersonEdit
@@ -3401,6 +3402,18 @@ internal class PeopleDiscoveryHost(
                 try { s.directory.authorizedUris(stored.faces.map { FaceMediaKey(it.media.key, it.media.revision) }) }
                 catch (_: SecurityException) { null }
                     ?.let { uris -> PersonYearsFaces(stored.born, stored.faces, uris) }
+            }
+        }
+
+    /**
+     * #2028: the faces on [photos], which the caller shows under the current grant: where they are and
+     * how good their picture is, not whose they are. A photo at another revision is left out. Null
+     * while People cannot answer ([readServed]). Blocking; IO only.
+     */
+    internal fun photoFaces(galleryGrant: String?, photos: Collection<IndexedMedia>): Map<IndexedMedia, List<HeroFace>>? =
+        readServed(galleryGrant) { _, storeEpoch ->
+            store.servedPhotoFaces(storeEpoch, photos)?.mapValues { (_, faces) ->
+                faces.map { HeroFace(it.box.top, it.box.bottom, it.quality) }
             }
         }
 
