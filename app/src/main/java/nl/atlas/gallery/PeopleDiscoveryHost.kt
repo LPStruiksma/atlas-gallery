@@ -1031,6 +1031,8 @@ internal class PeopleDiscoveryHost(
     private val faceCrops = FaceCropCache<Bitmap>(FACE_CROP_CACHE_ENTRIES)
     private val largeFaceCrops = FaceCropCache<Bitmap>(LARGE_FACE_CROP_CACHE_ENTRIES)
     private val largeFaceCropLock = Any()
+    /** #170: which faces stand for a group where only a few fit. */
+    internal val shownFaces = PeopleShownFaces(store, ::scopeCurrent) { hiddenInput.keys }
 
     /**
      * The identity-review snapshot last handed out, with the store generation
@@ -1478,6 +1480,7 @@ internal class PeopleDiscoveryHost(
         liveHome = null
         faceCrops.clear()
         largeFaceCrops.clear()
+        shownFaces.clear()
         PeopleScanWorkRuntime.clear()
         scheduler.cancel()
         scheduler.disarm()
@@ -2101,6 +2104,7 @@ internal class PeopleDiscoveryHost(
         optInMemory.savePublishedVisual(null)
         faceCrops.clear()
         largeFaceCrops.clear()
+        shownFaces.clear()
         PeopleScanWorkRuntime.clear()
         scheduler.cancel()
         scheduler.disarm()
@@ -4350,9 +4354,14 @@ internal fun PeopleReviewRoute(
             FaceCropPreview(host, cropEpoch, candidate.key.nativeFaceUid,
                 "Photo preview unavailable")
         },
-        scanState = scanState?.restrictedToGrant(liveEpoch)
+        scanState = scanState?.restrictedToGrant(liveEpoch),
+        clearFaces = { group -> rememberClearFaces(host, cropEpoch, group.id, group.members, HEADER_FACES) },
+        allFaces = { group -> rememberAllFaces(host, cropEpoch, group.id, group.members) }
     )
 }
+
+/** The most faces a group's header has room for, in the widest window. */
+private const val HEADER_FACES = 17
 
 /**
  * VS-V2: an authorised video's VS-V1a keyframes for the visual index, through
