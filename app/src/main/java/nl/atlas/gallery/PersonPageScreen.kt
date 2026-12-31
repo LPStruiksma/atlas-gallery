@@ -320,7 +320,7 @@ internal fun PersonPageScreen(
                 } else {
                     AtlasGalleryHeader(title = "", onBack = onBack, menuItems = menu, menuOpen = menuOpen,
                         passedTitle = ui.name.orEmpty(), actions = {
-                            if (view != null) PersonViewButton(view.kind) {
+                            if (view != null) PageViewButton(view.kind, "atlas-person-view") {
                                 // A size picked again after a pinch is a new choice.
                                 returnDensity = null
                                 viewOpen = true

@@ -103,7 +103,9 @@ internal fun picturesStopLabel(stop: GalleryZoomStop): String = when (stop) {
 internal fun picturesViewSections(
     state: PicturesViewState,
     onMove: (PicturesViewMove) -> Unit,
-    onToggleTimeline: () -> Unit
+    onToggleTimeline: () -> Unit,
+    /** An album's photos, videos or both (#2529); null without that choice. */
+    show: AtlasViewSection? = null
 ): List<AtlasViewSection> {
     val sizes = state.stops.map { stop ->
         AtlasViewChoice.Radio("atlas-view-" + stop.name.lowercase(), picturesStopLabel(stop),
@@ -123,7 +125,7 @@ internal fun picturesViewSections(
             if (state.dateSort) "Show dates" else "Timeline layout",
             checked = state.timelineEnabled, onChange = { onToggleTimeline() }))
     }
-    return listOf(AtlasViewSection("Tile size", sizes), AtlasViewSection(null, layout))
+    return listOfNotNull(AtlasViewSection("Tile size", sizes), AtlasViewSection(null, layout), show)
 }
 
 /**
@@ -142,5 +144,6 @@ internal fun PicturesViewSheet(
     state: PicturesViewState,
     onMove: (PicturesViewMove) -> Unit,
     onToggleTimeline: () -> Unit,
+    show: AtlasViewSection? = null,
     onDismiss: () -> Unit
-) = AtlasViewSheet(picturesViewSections(state, onMove, onToggleTimeline), onDismiss)
+) = AtlasViewSheet(picturesViewSections(state, onMove, onToggleTimeline, show), onDismiss)

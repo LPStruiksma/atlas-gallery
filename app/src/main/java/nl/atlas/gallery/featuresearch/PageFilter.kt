@@ -42,10 +42,11 @@ private const val CHECK_EVERY = 511
  *
  * The row's order is that of the whole page, most photos first, so a tap never moves the other
  * faces about; a face without a photo in what is left goes, a chosen one always stays.
+ * [before] itself comes back while the same photos are left, so the grid keeps its layout.
  */
 internal fun filterPage(
     source: List<MediaRecord>, filter: PageFilter, onPhoto: Map<String, Set<String>>?,
-    names: Map<String, String>, own: String? = null, checkpoint: () -> Unit = {}
+    names: Map<String, String>, own: String? = null, before: List<MediaRecord>? = null, checkpoint: () -> Unit = {}
 ): FilteredPage {
     val whole = HashMap<String, Int>()
     val left = HashMap<String, Int>()
@@ -74,7 +75,7 @@ internal fun filterPage(
         .mapNotNull { key -> names[key]?.let { PageFace(key, it, left[key] ?: 0) } }
         .sortedWith(compareByDescending<PageFace> { whole[it.key] ?: 0 }.thenBy { it.name }.thenBy { it.key })
         .toList()
-    return FilteredPage(source, filter, onPhoto, if (waits) null else items ?: source, faces, photos && videos)
+    return FilteredPage(source, filter, onPhoto, if (waits) null else items?.let { if (it == before) before else it } ?: source, faces, photos && videos)
 }
 
 /** This search and [filter] as one, for a rule that means what the page shows; null when one rule cannot. */

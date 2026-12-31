@@ -3599,8 +3599,13 @@ internal class PeopleDiscoveryHost(
                 val media = members.keys.toList()
                 try { s.directory.authorizedUris(media.map { FaceMediaKey(it.key, it.revision) }) }
                 catch (_: SecurityException) { null }?.let { uris ->
+                    // Few different groups of people stand on very many photos: one set for each.
+                    val groups = HashMap<Set<String>, Set<String>>()
                     HashMap<String, Set<String>>(media.size * 2).also { out ->
-                        media.forEachIndexed { i, one -> uris[i]?.let { out[it] = members.getValue(one) } }
+                        media.forEachIndexed { i, one -> uris[i]?.let {
+                            val here = members.getValue(one)
+                            out[it] = groups.getOrPut(here) { here }
+                        } }
                     }
                 }
             }

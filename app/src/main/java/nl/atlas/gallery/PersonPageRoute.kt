@@ -91,8 +91,6 @@ import nl.atlas.gallery.featuresearch.scene.rememberSceneSearchHost
 import nl.atlas.gallery.featuresearch.withSuggestion
 import nl.atlas.gallery.featuresearch.PageFilter
 import nl.atlas.gallery.featuresearch.PeopleStrip
-import nl.atlas.gallery.featuresearch.FilteredPage
-import nl.atlas.gallery.featuresearch.filterPage
 import nl.atlas.gallery.featuresearch.narrowedBy
 import nl.atlas.gallery.featuresearch.SearchMediaKind
 import nl.atlas.gallery.featurestories.YearsRow
@@ -521,8 +519,8 @@ internal fun NativePersonAlbumRoute(
     // PEOPLE-FILTER-1 (#2528): the faces tapped on the page and photos or videos narrow it first.
     // Everything below works on what is left; [media] stays whole for the page's own actions.
     val filter = search.filter
-    val filtered = rememberPersonPageFilter(host, galleryGrant, request, media, search, people,
-        keepWaiting = keepWhileRefreshing && galleryGrant != null)
+    val filtered = rememberFilteredPage(host, galleryGrant, media?.items, search, people, request.opening,
+        own = request.person, keepWaiting = keepWhileRefreshing && galleryGrant != null)
     val base = when {
         media == null -> null
         !filter.active -> media.items
@@ -1003,47 +1001,6 @@ internal fun NativePersonAlbumRoute(
         )
     }
 }
-
-/**
- * PEOPLE-FILTER-1 (#2528): [media] narrowed to the filter of [search], with the faces of who else is on it, worked out
- * off the main thread. While the next answer is made the last one stays, so the row never blinks.
- */
-@Composable
-private fun rememberPersonPageFilter(
-    host: PeopleDiscoveryHost, galleryGrant: String?, request: NativePersonAlbumRequest,
-    media: PersonPageMedia?, search: ScopedSearchState, people: PeopleHomeSummary?, keepWaiting: Boolean
-): FilteredPage? {
-    val filter = search.filter
-    val own = request.person
-    // Read again with every new state of the page: a face can have been named or taken away.
-    val onPhoto by produceState<Map<String, Set<String>>?>(null, galleryGrant, request.target, media) {
-        if (media == null) return@produceState
-        value = host.readWhenPeopleFollows(keepWaiting) { host.namedPeopleByPhoto(galleryGrant, own) }.orEmpty()
-    }
-    // A library change takes the names away for a moment: the row keeps the last ones.
-    val names = rememberLastLoaded(request.opening to (galleryGrant != null), people?.people)
-    val page by produceState<FilteredPage?>(null, media, filter, onPhoto, names) {
-        if (media == null) return@produceState
-        value = withContext(Dispatchers.Default) {
-            val worker = currentCoroutineContext()
-            filterPage(media.items, filter, onPhoto, names.orEmpty().entries.associate { it.key.value to it.value.name },
-                own?.value) { worker.ensureActive() }
-        }
-    }
-    // Somebody merged away or forgotten has no face to tap off any more, so they stop narrowing the page.
-    LaunchedEffect(people, onPhoto, filter, own) {
-        val now = people?.people ?: return@LaunchedEffect
-        if (onPhoto == null) return@LaunchedEffect
-        val left = filter.people.filterTo(HashSet()) { it != own?.value && PersonKey(it) in now }
-        if (left.size < filter.people.size && search.filter == filter) search.filter = filter.copy(people = left)
-    }
-    return page
-}
-
-/** The portrait People shows for [person]. */
-private fun stripCover(people: PeopleHomeSummary?, person: String): NativeFaceObservationId? =
-    people?.people?.get(PersonKey(person))?.coverFaceUid
-        ?.let { runCatching { NativeFaceObservationId(it) }.getOrNull() }
 
 /** The faces the Cover photo page last had, and the People epoch they were read in. */
 private class CoverFaces {

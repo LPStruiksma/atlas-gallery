@@ -50,6 +50,14 @@ class PageFilterTest {
         assertEquals("the way back stays", listOf(PageFace("c", "Mila", 0)), none.faces)
     }
 
+    @Test fun theSamePhotosAreTheSameList() {
+        val bo = PageFilter(setOf("b"))
+        val before = filter(bo).items
+        val more = onPhoto + ("content://atlas.test/2528/4" to setOf("a"))
+        assertSame("the grid keeps its layout", before, filterPage(page, bo, more, names, "a", before).items)
+        assertEquals(listOf(1L), filterPage(page, PageFilter(setOf("b", "c")), more, names, "a", before).ids())
+    }
+
     @Test fun aTapDoesNotChangeTheOrderOfTheFaces() {
         assertEquals(listOf("b", "c"), filter(PageFilter(setOf("c"))).faces.map { it.key })
     }

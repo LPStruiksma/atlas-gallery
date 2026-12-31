@@ -515,7 +515,7 @@ fun AtlasTimelineGallery(
     // scrolled (header folded) after a photo or another tab.
     val openHeader = rememberOpenHeaderHeight(gridState,
         if (picturesAtlasAccess != null) "pictures" else viewKey)
-    remember(landing) { landing?.let { openHeader.landOn(it.topPaddingPx) } }
+    remember(landing) { landing?.let { openHeader.landOn(it.topPaddingPx, it.plan.atTop) } }
     val shellHeaderPx = openHeader.px
     // The atlas hint makes the header taller: after a pinch from the rows it waits
     // for the first scroll, so it never pushes away the photo under the fingers.

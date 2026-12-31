@@ -82,8 +82,15 @@ internal fun planSquareStop(
 
 /** A stop's complete layout with the scroll it opens at. */
 internal sealed interface StopPlan {
-    class Day(val layout: RatioLayout, val target: RatioScrollTarget) : StopPlan
-    class Squares(val geometry: TimelineGridGeometry, val target: TimelineScrollTarget) : StopPlan
+    /** It opens at the very top of the page. */
+    val atTop: Boolean
+
+    class Day(val layout: RatioLayout, val target: RatioScrollTarget) : StopPlan {
+        override val atTop get() = target.firstRowIndex == 0 && target.firstRowScrollOffsetPx == 0
+    }
+    class Squares(val geometry: TimelineGridGeometry, val target: TimelineScrollTarget) : StopPlan {
+        override val atTop get() = target.firstSlotIndex == 0 && target.firstSlotScrollOffsetPx == 0
+    }
 }
 
 /** A stop as a still pinch layer: what its own screen would show with the pinched photo under the fingers. */

@@ -38,10 +38,10 @@ internal fun mediaKindSection(kind: SearchMediaKind, onKind: (SearchMediaKind) -
             selected = choice == kind, onSelect = { if (choice != kind) onKind(choice) })
     })
 
-/** The header's View icon, in lapis while the page shows only photos or only videos. */
+/** A header's View icon, in lapis while the page shows only photos or only videos. */
 @Composable
-internal fun PersonViewButton(kind: SearchMediaKind, onClick: () -> Unit) {
-    IconButton(onClick, Modifier.size(AtlasSpace.MinimumTarget).testTag("atlas-person-view")
+internal fun PageViewButton(kind: SearchMediaKind, tag: String, onClick: () -> Unit) {
+    IconButton(onClick, Modifier.size(AtlasSpace.MinimumTarget).testTag(tag)
         .semantics { if (kind != SearchMediaKind.ALL) stateDescription = mediaKindLabel(kind) + " only" }) {
         Icon(Icons.Outlined.GridView, contentDescription = "View",
             tint = if (kind == SearchMediaKind.ALL) LocalContentColor.current else MaterialTheme.colorScheme.primary)
