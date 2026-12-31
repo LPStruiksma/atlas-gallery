@@ -2198,6 +2198,12 @@ private class PendingEditor(
     val photo: MediaRecord, val swap: Boolean, val grant: GalleryMediaGrant, val viewer: Any?
 )
 
+private sealed interface EditorSource {
+    data object Pending : EditorSource
+    data object Unavailable : EditorSource
+    class Approved(val photo: MediaRecord, val session: String) : EditorSource
+}
+
 // Keep one keyed effect per live list, even when a selection retains the previous library.
 // Leaving the group cancels the build and releases its table. A new group starts unresolved.
 @Composable
@@ -5408,25 +5414,33 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
 
     // Keep only an already displayed still across a rebuild. A restored session must qualify
     // afresh, and a completed lookup (including a miss) always replaces the previous answer.
-    @Composable fun displayedEditorSource(uri: String, session: String?): MediaRecord? {
-        if (session == null || !galleryAccessCurrent() || readGalleryMediaGrant(context) != grants) return null
+    @Composable fun displayedEditorSource(uri: String, session: String?): EditorSource {
+        if (session == null || !galleryAccessCurrent() || readGalleryMediaGrant(context) != grants) {
+            return EditorSource.Unavailable
+        }
         val displayed = remember(uri, session, grants) {
             mutableStateOf<MediaRecord?>(null, referentialEqualityPolicy())
         }
-        val index = libraryMembership?.currentOrNull(media) ?: return displayed.value
-        val source = index.firstWithUri(uri, stillOnly = true)
-        SideEffect { displayed.value = source }
-        return source
+        val index = libraryMembership?.currentOrNull(media)
+        val source = if (index == null) {
+            displayed.value ?: return EditorSource.Pending
+        } else {
+            val match = index.firstWithUri(uri, stillOnly = true)
+            SideEffect { displayed.value = match }
+            match ?: return EditorSource.Unavailable
+        }
+        return EditorSource.Approved(source, session)
     }
 
     @Composable fun AiEditPage(selectedForAiEdit: String) {
         val draft = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
         @Composable fun AiEditRoute() {
-            val approved = displayedEditorSource(selectedForAiEdit, aiEditSession) != null
-            if (approved && aiEditSession != null) {
+            val source = displayedEditorSource(selectedForAiEdit, aiEditSession)
+            if (source == EditorSource.Pending) return
+            if (source is EditorSource.Approved) {
                 AiEditScreen(
                     sourceUri = Uri.parse(selectedForAiEdit),
-                    sessionId = aiEditSession!!,
+                    sessionId = source.session,
                     onRefresh = { vm.refresh() },
                     // Only View focuses the new copy; Done returns without moving focus (AIE-21 E).
                     onView = { newUri -> pendingAiSavedUri = newUri.toString() },
@@ -5466,12 +5480,12 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     @Composable fun SwapPersonPage(selectedForSwap: String) {
         val draft = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
         @Composable fun SwapPersonRoute() {
-            val session = swapPersonSession
-            val swapSource = displayedEditorSource(selectedForSwap, session)
-            if (swapSource != null && session != null) {
+            val swapSource = displayedEditorSource(selectedForSwap, swapPersonSession)
+            if (swapSource == EditorSource.Pending) return
+            if (swapSource is EditorSource.Approved) {
                 SwapPersonEntry(
-                    source = swapSource,
-                    sessionId = session,
+                    source = swapSource.photo,
+                    sessionId = swapSource.session,
                     ports = swapPersonPorts,
                     onClose = {
                         swapPersonSourceUri = null
@@ -5486,7 +5500,6 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                     }
                 )
             } else {
-                // Same fail-closed screen as AI Edit while a grant or membership is unresolved.
                 Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(24.dp), verticalArrangement = Arrangement.Center) {
                     Text("The selected photo is not currently accessible.")
