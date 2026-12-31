@@ -4219,8 +4219,7 @@ internal fun PeopleReviewRoute(
     var loadedReload by remember { mutableIntStateOf(0) }
     // PEOPLE-OPEN-1 (#1805): keep the last page of this grant on screen while
     // a newer one loads (a scan signals a change after every batch, so nulling
-    // it made the screen fall back to "not ready" most of the time). Actions
-    // stay off until the fresh page for the current version has arrived.
+    // it made the screen fall back to "not ready" most of the time).
     LaunchedEffect(galleryGrant, liveEpoch, after, reload, version) {
         loadedVersion = null
         val asked = reload
@@ -4236,9 +4235,13 @@ internal fun PeopleReviewRoute(
     }
     val userEdits = LocalUserEdits.current
     val editFeedback = (LocalContext.current.applicationContext as? AtlasApplication)?.editFeedback
-    val current = page?.takeIf {
-        loadedVersion == version && it.queue.permissionEpoch == liveEpoch
-    }
+    // #2526: a scan signals several times per batch. The groups on screen can be answered for as long
+    // as they are the live ones, so the buttons do not go grey each time the page is read again; they
+    // do when the groups were replaced, until the new ones are here.
+    fun isLive(shown: PeopleReviewPage, signal: Long): Boolean =
+        shown.queue.permissionEpoch == liveEpoch && (loadedVersion == signal ||
+            shown.clusters != null && host.liveReview(liveEpoch) === shown.clusters)
+    val current = page?.takeIf { isLive(it, version) }
     val displayed = page?.takeIf { access != null && host.retainsPeopleDisplay() }
     // A face keeps its id in the next catalogue, so its picture comes from the one that is live.
     val cropEpoch = host.publishedAvatarEpoch(galleryGrant) ?: displayed?.queue?.permissionEpoch
@@ -4269,9 +4272,7 @@ internal fun PeopleReviewRoute(
             // A tap captured before a same-epoch batch update is stale even
             // before Compose receives the change signal and recomposes.
             page?.takeIf {
-                loadedVersion == host.changes.value &&
-                    it.queue.permissionEpoch == liveEpoch &&
-                    host.scopeCurrent(it.queue.permissionEpoch)
+                isLive(it, host.changes.value) && host.scopeCurrent(it.queue.permissionEpoch)
             }?.let {
                 NativeReviewActionSnapshot(
                     NativeReviewScope(it.queue.permissionEpoch, it.queue.sourceGeneration),
