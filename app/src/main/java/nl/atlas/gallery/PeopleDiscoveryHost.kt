@@ -3378,7 +3378,10 @@ internal class PeopleDiscoveryHost(
                 tagged.mapValues { (_, media) ->
                     s.directory.authorizedUris(media.map { (key, revision) -> FaceMediaKey(key, revision) }).filterNotNullTo(HashSet())
                 }
-            } catch (_: SecurityException) { null }
+            } catch (e: SecurityException) {
+                Log.w("ATLAS_VISUAL", "Story tags outside the live grant", e)
+                null
+            }
         }
     }
 
