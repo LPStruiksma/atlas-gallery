@@ -372,6 +372,7 @@ import nl.atlas.gallery.featuresearch.SearchMediaKind
 import nl.atlas.gallery.featuresearch.SearchQuickFacet
 import nl.atlas.gallery.featuresearch.SearchStartSummary
 import nl.atlas.gallery.featuresearch.favouritesOn
+import nl.atlas.gallery.featuresearch.hasActiveFilterFacets
 import nl.atlas.gallery.featuresearch.planSearchStart
 import nl.atlas.gallery.featuresearch.rememberFavouriteShown
 import nl.atlas.gallery.featuresearch.searchedLibrary
@@ -3597,18 +3598,10 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         (albumRoute != null && sorted.isNotEmpty() && selectedAlbum == null) ||
             (albumRoute == null && sorted.isNotEmpty() && photosShown == null)
     val searchActive = personFilter == null && tab == 3 && (
-        searchFacets.text.isNotBlank() ||
-        searchFacets.confirmedPersonIds.isNotEmpty() ||
-        searchFacets.kind != SearchMediaKind.ALL ||
-        searchFacets.albumPaths.isNotEmpty() ||
-        searchFacets.albumLocations.isNotEmpty() ||
-        searchFacets.onlyTheseIndexedFaces ||
-        searchFacets.dateWindow != null ||
-        searchFacets.nativePersonKeys.isNotEmpty() || searchFacets.groupIds.isNotEmpty() ||
-        searchFacets.quickFacet != null || searchFacets.favouritesOnly
+        searchFacets.text.isNotBlank() || searchFacets.hasActiveFilterFacets()
     )
     // #554: named native People for Search's name suggestions and chips.
-    val searchPeople = rememberSearchTabPeople(discoveryHost, discoveryPeople, discoveryEpoch)
+    val searchPeople = rememberSearchTabPeople(discoveryHost, discoveryPeople, discoveryEpoch, media, tab == 3)
     // FIND-3a (#182): recent searches on this phone only (app-private file,
     // allowBackup=false). Loaded and written off the main thread; cleared
     // for every scope when photo access is reduced. Query text is never

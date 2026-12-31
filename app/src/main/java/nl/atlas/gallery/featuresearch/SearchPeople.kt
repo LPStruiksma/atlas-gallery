@@ -36,9 +36,10 @@ data class PeopleGroup(val id: String, val label: String, val kind: Kind, val me
 /** A [group] the typed words offer; [remainder] is what stays in the field after a tap. */
 data class PeopleGroupMatch(val group: PeopleGroup, val remainder: String)
 
-/** What the Search key read in the typed words: who, and the [text] that is still to be looked for. */
+/** What the Search key read in the typed words: who, where, and the [text] that is still to be looked for. */
 data class PeopleRead(
-    val people: Set<String>, val groups: Set<String>, val either: Boolean, val videos: Boolean, val text: String
+    val people: Set<String>, val groups: Set<String>, val either: Boolean, val videos: Boolean, val text: String,
+    val places: Set<String> = emptySet()
 )
 
 fun isPeopleGroupId(key: String): Boolean = key.startsWith(GROUP)
@@ -60,8 +61,14 @@ private const val LABEL = GROUP + "label:"
 class SearchPeople(
     val named: List<SearchPerson>,
     private val groups: PersonGroupState? = PersonGroupState(),
-    private val unreadable: Boolean = false
+    private val unreadable: Boolean = false,
+    /** PLACE-SEARCH (#2553): the places the library has photos of. */
+    val places: SearchPlaces = SearchPlaces.None
 ) {
+    /** The same people beside other [places]. */
+    fun with(places: SearchPlaces): SearchPeople =
+        if (places === this.places) this else SearchPeople(named, groups, unreadable, places)
+
     /** One word of a name: as written, folded, and the small words that stand before it ("van", "de"). */
     private class NameWord(val from: Int, val to: Int, val folded: String, val before: List<Pair<Int, String>>)
 
@@ -307,22 +314,27 @@ class SearchPeople(
     }
 
     /**
-     * What the Search key makes of [typed]: "my family in Paris" is the family, and "Paris" is left to
-     * look for. Null when it names nobody. Nobody is ever read into a word that only begins like a name.
+     * What the Search key makes of [typed]: "my family in Paris at the zoo" is the family and Paris, and
+     * "zoo" is left to look for. Null when it names nobody and no place. Nobody and nowhere is ever read
+     * into a word that only begins like a name.
      */
     fun read(typed: String): PeopleRead? {
         if (admittedSearchQueryWordsOrNull(typed).isNullOrEmpty()) return null
         val tokens = typed.trim().split(blank).map(::Token)
-        val claims = claims(tokens).ifEmpty { return null }
+        val claims = claims(tokens)
         val used = BooleanArray(tokens.size)
         claims.forEach { for (i in it.from until it.until) used[i] = true }
+        val where = places.claims(tokens.map { SearchPlaces.foldedWord(it.raw) }, used)
+        if (claims.isEmpty() && where.isEmpty()) return null
+        where.forEach { for (i in it.from until it.until) used[i] = true }
         val gaps = claims.zipWithNext { a, b -> tokens.subList(a.until, b.from).map { it.folded } }
-        val lead = tokens.subList(0, claims.first().from).map { it.folded }
+        val lead = tokens.subList(0, used.indexOf(true)).map { it.folded }
         return PeopleRead(claims.mapNotNullTo(LinkedHashSet()) { it.person?.key },
             claims.mapNotNullTo(LinkedHashSet()) { it.group?.id },
             either = gaps.isNotEmpty() && gaps.all { gap -> gap.any { it in EITHER_WORDS } && gap.all(::isConnector) },
             videos = lead.any { it in VIDEOS } && lead.all(::isLead),
-            text = leftOver(tokens.map { it.raw }, used))
+            text = leftOver(tokens.map { it.raw }, used),
+            places = where.mapTo(LinkedHashSet()) { it.place.id })
     }
 
     // Offering while typing ----------------------------------------------------------------------
@@ -451,7 +463,7 @@ class SearchPeople(
 /** These filters with what the Search key read in their words. */
 fun LocalSearchFacets.withPeople(read: PeopleRead): LocalSearchFacets {
     val first = pickedPeopleCount() == 0
-    val next = copy(text = read.text, nativePersonKeys = nativePersonKeys + read.people, groupIds = groupIds + read.groups,
+    val next = copy(text = read.text, nativePersonKeys = nativePersonKeys + read.people, groupIds = groupIds + read.groups, placeIds = placeIds + read.places,
         kind = if (read.videos && kind == SearchMediaKind.ALL) SearchMediaKind.VIDEOS else kind)
     return if (read.either && first) next.withPeopleMode(SearchPeopleMode.EITHER).normalizedPeopleMode() else next
 }
@@ -462,6 +474,18 @@ internal fun SearchPeople.withGroupPhotos(photos: Map<String, Set<String>>, ids:
         group(id)?.members?.mapNotNull { photos[it.key] }?.takeIf { it.isNotEmpty() }
             ?.let { sets -> id to (sets.singleOrNull() ?: sets.flatMapTo(HashSet()) { it }) }
     }
+
+/** And for each place [facets] chose the photos the library has of it, none when Atlas knows of none. */
+internal fun SearchPeople.withPlacePhotos(photos: Map<String, Set<String>>, facets: LocalSearchFacets): Map<String, Set<String>> =
+    if (facets.placeIds.isEmpty()) photos else photos + facets.placeIds.associateWith(places::photos)
+
+/** False while what these filters mean is still being read: which photos are of whom, and from where. */
+internal fun SearchPeople.knows(facets: LocalSearchFacets): Boolean =
+    facets.groupIds.all(::knows) && (facets.placeIds.isEmpty() || places.known != PlacesKnown.Starting)
+
+/** Why a search with [facets] finds nothing; null when all its words still mean something. */
+internal fun SearchPeople.whyNothing(facets: LocalSearchFacets): String? =
+    whyNobody(facets.groupIds) ?: places.whyNone(facets.placeIds)
 
 /** Everybody whose photos these filters need: the chosen people and whoever the chosen words mean. */
 internal fun SearchPeople.needed(facets: LocalSearchFacets): Set<String> =

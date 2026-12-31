@@ -43,6 +43,7 @@ import nl.atlas.gallery.featuresearch.atlasBarSaysNoMatch
 import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
 import nl.atlas.gallery.featuresearch.rememberScopedFacetSuggestions
 import nl.atlas.gallery.featuresearch.scopedMediaMatches
+import nl.atlas.gallery.featuresearch.whyNothing
 import nl.atlas.gallery.featuresearch.scene.SceneSearchHost
 
 /** A suggestion's or the scope chip's picture: at most 44 dp, so one small cached thumbnail serves both. */
@@ -214,12 +215,13 @@ internal fun rememberPageSearch(
     /** Another order is drawn: the page's grids go to their top. */
     toTop: () -> Unit
 ): PageSearch {
+    WantSearchPlaces(active)
     val nativeUris = rememberNamedPersonPhotos(named, search.facets.takeIf { active }, roster)
     val words = rememberOverviewMatches(search, active, base, library, people, epoch, galleryGrant,
         named, roster, nativeUris)
     val scenes = if (!active || galleryGrant == null) null else rememberPageScenes(search, base, words, people,
         epoch.toString(), nativeUris, sceneSearch, toTop = toTop)
-    return PageSearch(search, active, base, words, scenes, named.groups.whyNobody(search.facets.groupIds))
+    return PageSearch(search, active, base, words, scenes, named.groups.whyNothing(search.facets))
 }
 
 /**
@@ -231,7 +233,7 @@ internal fun rememberPageSearch(
 private fun rememberNamedPersonPhotos(
     named: ScopedNamedPeople, chosen: LocalSearchFacets?, roster: Any?
 ): Map<String, Set<String>>? {
-    val keys = chosen?.let { it.nativePersonKeys + it.groupIds }.orEmpty()
+    val keys = chosen?.let { it.nativePersonKeys + it.groupIds + it.placeIds }.orEmpty()
     val read by produceState<Pair<Set<String>, Map<String, Set<String>>>?>(null, named, keys, Same(roster)) {
         if (value?.first != keys) value = null
         // People turned off: nobody is known any more, so this person has no photos here.
