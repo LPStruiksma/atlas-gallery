@@ -41,7 +41,7 @@ data class ManualStory(
     val orderedUris: List<String>
 )
 
-enum class StoryKind { ON_THIS_DAY, LAST_MONTH, FAVORITES, MANUAL, TRIP, PERSON_YEARS }
+enum class StoryKind { ON_THIS_DAY, LAST_MONTH, FAVORITES, MANUAL, TRIP, PERSON_YEARS, TABLE_YEARS }
 
 data class StoryCard(
     val key: String,
@@ -57,10 +57,13 @@ data class StoryCard(
      */
     val route: TripRoute? = null,
     /** YEARS-1 (#586): set only for a person through the years; [items] are then its photos in order. */
-    val years: PersonYears? = null
+    val years: PersonYears? = null,
+    /** TABLE-1 (#2413): set only for a gathering that comes back; [items] are then its photos, each once, by year. */
+    val table: TableYears? = null
 ) {
-    /** A person's years show who they are now. */
+    /** A person's years, and a gathering's, show how it is now. */
     val cover: StoryMedia get() = years?.let { items[it.story.frames.indexOf(it.story.stops.last().best)] }
+        ?: table?.let { items.last() }
         ?: items.firstOrNull { it.isFavorite } ?: items.first()
 }
 
@@ -68,7 +71,9 @@ data class StoryCard(
 data class StoryDeck(
     val grantEpoch: String,
     val catalogRevision: String,
-    val cards: List<StoryCard>
+    val cards: List<StoryCard>,
+    /** TABLE-1 (#2413): the open gathering as it may be seen now, also when it is no longer among [cards]. */
+    val table: StoryCard? = null
 )
 
 /** A UI holding a stale projection must render nothing, never stale thumbnails. */
