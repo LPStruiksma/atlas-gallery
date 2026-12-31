@@ -5,7 +5,6 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -20,9 +19,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.MediaSort
@@ -57,11 +54,6 @@ internal fun MediaSort.dateMillisOf(): ((MediaRecord) -> Long)? = when (key) {
     MediaSortKey.DATE_CREATED -> takenMillis
     MediaSortKey.DATE_MODIFIED -> modifiedMillis
     else -> null
-}
-
-/** Height of a day heading band over the rows; 0 in an order without dates. */
-internal fun dayHeadingPx(density: Density, dated: Boolean): Int = if (!dated) 0 else with(density) {
-    DAY_HEADING_LINE_SP.sp.roundToPx() + DAY_HEADING_PADDING_DP.dp.roundToPx()
 }
 
 internal const val SQUARE_GAP_DP = 3
@@ -202,33 +194,33 @@ internal fun LadderGhostLayer(
     onTop: Boolean,
     motion: () -> Float,
     headingAlpha: () -> Float,
+    /** Day rows: the page's headline says the month of the first day. */
+    monthInHeadline: Boolean = false,
     place: GraphicsLayerScope.() -> Unit
 ) {
     val dateCurrent by rememberUpdatedState(dateOf)
     val mediaAt = remember(ghost, items) { { slot: Int -> ghost.mediaIndexAt(slot)?.let { items.getOrNull(it) } } }
-    val headerAt = remember(ghost, items) { { slot: Int ->
+    val headerAt = remember(ghost, items, monthInHeadline) { { slot: Int ->
         when (val plan = ghost.plan) {
             is StopPlan.Squares -> (plan.geometry.timeline.slots.getOrNull(slot) as? TimelineSlot.Header)?.toCrossHeader()
             is StopPlan.Day -> plan.layout.rows.getOrNull(slot)?.takeIf { it.headerPx > 0 }?.let { row ->
                 val zone = ZoneId.systemDefault()
-                val label = items.getOrNull(row.firstMediaIndex)?.let { dateCurrent?.invoke(it) }
-                    ?.let { epochDayOrNull(it, zone) }
-                    ?.let { dayHeadingLabel(it, LocalDate.now(zone), Locale.getDefault()) }.orEmpty()
+                val lede = row.day?.let { group -> items.getOrNull(row.firstMediaIndex)
+                    ?.let { dateCurrent?.invoke(it) }?.let { epochDayOrNull(it, zone) }
+                    ?.let { dayLedeText(it, group, group.newMonth || !monthInHeadline, LocalDate.now(zone), Locale.getDefault()) } }
                 val range = plan.layout.dayMediaRange(slot)
-                CrossHeader(label, range.first, range.last - range.first + 1)
+                CrossHeader(lede?.spoken.orEmpty(), range.first, range.last - range.first + 1, lede)
             }
         }
     } }
     val day = ghost.plan is StopPlan.Day
-    val dayStyle = MaterialTheme.typography.titleSmall.copy(
-        fontSize = DAY_HEADING_TEXT_SP.sp, lineHeight = DAY_HEADING_LINE_SP.sp)
+    val dayInsetPx = (ghost.plan as? StopPlan.Day)?.layout?.options?.horizontalInsetPx ?: 0
     Box(Modifier.zIndex(if (onTop) 1f else 0f).fillMaxSize().clipToBounds()) {
         PinchCrossLayer(ghost.cells, mediaAt, headerAt, candidatePixels, selectedMediaUris, selecting,
             motion = motion,
             mediaUriAt = { items.getOrNull(it)?.uri },
-            headerStyleOverride = if (day) dayStyle else null,
-            headerInsetDp = if (day) 16f else 8f,
-            cornerDp = if (day) 0f else 3f,
+            ledeInsetPx = dayInsetPx,
+            cornerDp = if (day) DAY_CORNER_DP else 3f,
             photoLayer = Modifier.graphicsLayer(place),
             headingLayer = Modifier.graphicsLayer {
                 place()

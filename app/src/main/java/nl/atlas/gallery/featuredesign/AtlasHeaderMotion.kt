@@ -84,6 +84,9 @@ class AtlasHeaderMotion internal constructor(private val photos: HeaderScroll, p
     /** How far the part under the bar has moved up by now. */
     internal fun shiftPx(): Float = photos.scrolledPx().coerceIn(0f, leavingPx.toFloat())
 
+    /** The lower edge of what the header still covers, counted from the top of the grid. */
+    internal fun coveredPx(): Float = open.px - shiftPx()
+
     /** The upper edge of [part], counted from the lower edge of the bar at the top of the page. */
     internal fun underBarPx(part: LayoutCoordinates): Float =
         (body?.takeIf { it.isAttached }?.localPositionOf(part, Offset.Zero)?.y ?: 0f) - open.barPx

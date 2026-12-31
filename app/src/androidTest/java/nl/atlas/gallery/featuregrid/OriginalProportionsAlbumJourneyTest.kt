@@ -308,13 +308,16 @@ private fun checkVisibleTiles(
     // nodes, and a detached node reports zero bounds.
     val rows = visible.groupBy { it.boundsInRoot.top.toInt() }.toSortedMap()
     val isLastRowOfAlbum = { top: Int -> top == rows.lastKey() }
+    // #2028: rows by day keep to the page's margins; the older rows run from edge to edge.
+    val margin = gallery.layoutInfo.density.run { DAY_INSET_DP * density }
+        .takeIf { m -> visible.all { it.boundsInRoot.left >= galleryBounds.left + m - 1f } } ?: 0f
     for ((top, cells) in rows) {
         if (isLastRowOfAlbum(top)) continue
         val all = visible.filter { it.boundsInRoot.top.toInt() == top }
         // BRAND-L8 (#661): a capped ORIGINAL portrait is centred narrower on purpose.
-        if (all.size == 1 && all.single().boundsInRoot.left > galleryBounds.left + 0.5f) continue
+        if (all.size == 1 && all.single().boundsInRoot.left > galleryBounds.left + margin + 1f) continue
         val used = all.sumOf { it.size.width } + gapPx * (all.size - 1)
-        assertEquals("row at $top must span the width", galleryBounds.width, used, 1.5f)
+        assertEquals("row at $top must span the width", galleryBounds.width - 2 * margin, used, 2f)
     }
     // BRAND-L8 (#661): one tall ORIGINAL photo can fill the viewport and sit
     // clipped at an edge; the per-shape loop aligns each one, and the caller

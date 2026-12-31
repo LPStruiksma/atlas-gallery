@@ -88,6 +88,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.layout.layout
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.text.font.Font
@@ -1362,6 +1364,9 @@ fun AtlasGalleryLoading(
     }
 }
 
+/** Each line of a lede is exactly as high as its line height, so that a page can plan the lede before it is drawn. */
+private val ledeLine = TextStyle(lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None))
+
 /**
  * EDITORIAL.md §2 day lede: the day number large and light (Funnel Display
  * 300, 44 sp, brand-text) beside two lines, the weekday (and place, when one
@@ -1373,19 +1378,28 @@ fun AtlasDayLede(
     dayNumber: String,
     weekdayLine: String,
     countLine: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(horizontal = AtlasSpace.Gutter, vertical = 12.dp),
+    /** A page that planned the lede's height says how far the count may run on. */
+    countLines: Int = Int.MAX_VALUE,
+    /** What TalkBack reads instead of the three texts, for a page that names the month elsewhere. */
+    spoken: String? = null,
+    trailing: @Composable () -> Unit = {}
 ) {
-    Row(modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)
-        .semantics(mergeDescendants = true) {},
+    Row(modifier.fillMaxWidth().padding(contentPadding)
+        .then(if (spoken == null) Modifier.semantics(mergeDescendants = true) {}
+            else Modifier.clearAndSetSemantics { contentDescription = spoken; heading() }),
         verticalAlignment = Alignment.CenterVertically) {
         Text(dayNumber, fontFamily = funnelDisplay, fontWeight = FontWeight.Light,
-            fontSize = 44.sp, lineHeight = 48.sp, color = MaterialTheme.colorScheme.primary)
+            fontSize = 44.sp, lineHeight = 48.sp, style = ledeLine, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(weekdayLine, fontFamily = funnelSans, fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onBackground)
-            Text(countLine, style = MaterialTheme.typography.bodyMedium,
+                fontSize = 14.sp, lineHeight = 20.sp, style = ledeLine, color = MaterialTheme.colorScheme.onBackground)
+            Text(countLine, style = MaterialTheme.typography.bodyMedium.merge(ledeLine),
+                maxLines = countLines, overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        trailing()
     }
 }

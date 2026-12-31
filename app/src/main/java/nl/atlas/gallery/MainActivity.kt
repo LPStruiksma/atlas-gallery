@@ -232,6 +232,7 @@ import nl.atlas.gallery.featuregrid.AtlasFeatureGrid
 import nl.atlas.gallery.featuregrid.awaitReadyUnlessUserDrags
 import nl.atlas.gallery.featuregrid.AtlasTimelineGallery
 import nl.atlas.gallery.featuregrid.GridDensity
+import nl.atlas.gallery.featuregrid.LocalPicturesMonth
 import nl.atlas.gallery.featuregrid.TimelineDisplayedSlots
 import nl.atlas.gallery.featuregrid.TimelineMedia
 import nl.atlas.gallery.featuregrid.TimelineSort
@@ -6974,7 +6975,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                     val mediaIndex = if (sourceMatches) {
                         ratioLayout?.rows?.getOrNull(
                             ratioListState.firstVisibleItemIndex)
-                            ?.firstMediaIndex
+                            ?.mediaIndexAt(0)
                     } else null
                     pendingViewerReturn = mediaIndex?.let { index ->
                         pictures.items.getOrNull(index)?.let { item ->
@@ -7026,7 +7027,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 val focusUri: String? = when {
                     originalProportions -> if (ratioCatalog === pictures.items &&
                         ratioEpoch == pictures.publicationEpoch) ratioLayout?.rows
-                        ?.getOrNull(ratioListState.firstVisibleItemIndex)?.firstMediaIndex
+                        ?.getOrNull(ratioListState.firstVisibleItemIndex)?.mediaIndexAt(0)
                         ?.let { pictures.items.getOrNull(it)?.uri } else null
                     timelineEnabled -> timelineGridState.layoutInfo.let { info ->
                         firstTimelineVisibleMediaUri(info.visibleItemsInfo.map { it.index },
@@ -7148,14 +7149,19 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         photosControls && timelineEnabled && !originalProportions && visible.isNotEmpty()
                     },
                     onOpenLibraryStatus = { settingsOpen = true }) {
+                // EDITORIAL-1 (#2028): over Pictures' day rows the headline is the month on screen.
+                val month = LocalPicturesMonth.current?.value
                 AtlasGalleryHeader(
-                    title = pageTitle,
+                    title = month?.name ?: pageTitle,
+                    secondary = month?.year,
+                    passedTitle = month?.inBar ?: pageTitle,
                     // EDITORIAL-0B (#2044): places, albums, people and Settings take
                     // the 52 sp headline; Library status and insights are sub-screens.
                     headline = if (statusOpen || insightsOpen) AtlasHeadline.Sub else AtlasHeadline.Page,
                     // Album detail swaps only the final count wording: Settings still
                     // hides the subtitle and pending sort/filter still say so.
-                    subtitle = if (photosControls && !settingsOpen && !statusOpen) {
+                    subtitle = if (month != null) month.count
+                        else if (photosControls && !settingsOpen && !statusOpen) {
                         if (filledEmpty) null
                         else if (openListAlbum?.living != null && !sortPending)
                             // ORG-LIVE: "Living album · 38 photos"; the added line sits in the rule block.
@@ -7654,6 +7660,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     // BRAND-L8: from the timeline, the 1 / ~3 / ~4 real-shape day stops.
                                     dayStop = if (ratioReturnToTimeline) ratioDayStop else null,
                                     allowFirstViewportPrefix = albumRoute == null,
+                                    monthInHeadline = albumRoute == null,
                                     // Held under the arriving squares, the rows keep their header (#1836).
                                     header = if (ratioHeaderScrollsWithGrid || leaving && ratioReturnToTimeline)
                                         scrollingPhotosHeader else null,
@@ -7780,6 +7787,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             readGalleryMediaGrant(context) == grants
                                     }) else null,
                                     onDisplayedSlots = { timelineDisplayed = it },
+                                    monthInHeadline = albumRoute == null,
                                     header = if (headerScrollsWithGrid) scrollingPhotosHeader else null,
                                     pinHeader = photosSelecting,
                                     // G zoom ladder (#494): pinch out past three columns

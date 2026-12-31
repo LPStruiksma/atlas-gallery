@@ -293,7 +293,9 @@ fun AtlasTimelineGallery(
     /** Only the Pictures host opts in; checked again on publication and jump. */
     picturesAtlasAccess: (() -> Boolean)? = null,
     /** #1920: what an empty page says when a search emptied it; null says there are no photos yet. */
-    emptyTitle: String? = null
+    emptyTitle: String? = null,
+    /** #2028: the day rows a pinch passes stand under a headline that names their month, as on their own screen. */
+    monthInHeadline: Boolean = false
 ) {
     val context = LocalContext.current
     // #435: application context reuses the file StartupPreferenceWarmup loaded off Main.
@@ -1392,7 +1394,8 @@ fun AtlasTimelineGallery(
                     LadderGhostLayer(ghost, items, mediaSort?.dateMillisOf(), candidates, selectedMediaUris,
                         selectedMediaUris != null && onMediaToggle != null, onTop,
                         motion = { crossPosition.floatValue },
-                        headingAlpha = { headingAlpha(crossNow, level, crossPosition.floatValue) }) {
+                        headingAlpha = { headingAlpha(crossNow, level, crossPosition.floatValue) },
+                        monthInHeadline = monthInHeadline) {
                         PinchCrossTiming.measure("pose") {
                             val v = crossPosition.floatValue
                             placeCrossLayer(poseAt(crossNow, level, v), lookAt(crossNow, level, v))

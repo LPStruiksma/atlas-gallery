@@ -26,6 +26,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import nl.atlas.gallery.featuregrid.dayHeadingLabel
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -162,7 +163,7 @@ class SelectionModeJourneyTest {
             SemanticsProperties.StateDescription, "Medium rows, real shape"))
         fun heading(day: java.time.LocalDate): SemanticsMatcher {
             val label = dayHeadingLabel(day.toEpochDay(), java.time.LocalDate.now(), java.util.Locale.getDefault())
-            return hasTestTag("atlas-day-heading") and hasText(label)
+            return hasTestTag("atlas-day-heading") and hasContentDescription(label, substring = true)
         }
         val first = heading(fixtures.firstDay)
         val second = heading(fixtures.firstDay.minusDays(1))

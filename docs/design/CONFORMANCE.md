@@ -26,7 +26,7 @@ This map gives each component its owning unit for each part. A component without
 
 | Component | Structure (One Atlas) | Look (Editorial) |
 |---|---|---|
-| Pictures, day zoom | BRAND-L8 #661, done | EDITORIAL-1 [#2028](https://github.com/LPStruiksma/atlas-gallery/issues/2028), next:dev |
+| Pictures, day zoom | BRAND-L8 #661, done | EDITORIAL-1 [#2028](https://github.com/LPStruiksma/atlas-gallery/issues/2028): month headline, day ledes, one large photo on days of 20 or more. Done; the choice of the best photo and place names follow |
 | Pictures, month and year zoom | BRAND-L8 #661, done | EDITORIAL-0 #2027 |
 | Atlas overlay (pull down) | BRAND-L6 [#659](https://github.com/LPStruiksma/atlas-gallery/issues/659), next:dev | BRAND-L6 #659 (amended) |
 | Collections home, Trash, Hidden, Favourites, Settings gear | ONE-5 [#1219](https://github.com/LPStruiksma/atlas-gallery/issues/1219), hold | ONE-5 #1219 (amended) |
