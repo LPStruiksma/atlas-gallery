@@ -33,6 +33,7 @@ import nl.atlas.gallery.featurepeople.cluster.PlacedFaces
 import nl.atlas.gallery.featurepeople.identity.ReviewTally
 import nl.atlas.gallery.featurepeople.identity.ReviewTap
 import nl.atlas.gallery.featurepeople.identity.TapCount
+import nl.atlas.gallery.featurepeople.showcase.FaceShot
 import nl.atlas.gallery.featureface.onnx.SFaceModel
 import nl.atlas.gallery.featureface.search.FaceSearchCorpus
 import nl.atlas.gallery.featureface.search.PersonMatchInputs
@@ -4619,6 +4620,65 @@ class FaceIndexStore(
                     IndexedFaceBox(c.getFloat(2), c.getFloat(3), c.getFloat(4), c.getFloat(5)),
                     if (c.isNull(6)) null else c.getLong(6))
         }
+    }
+
+    /**
+     * #170: what is known of [faces] for choosing which of them to show, without their vectors. Leaves
+     * out a face marked "not a face", one that is gone, and everything once [epoch] is not the active
+     * one. One short read per part, so a scan that writes meanwhile never waits for this.
+     */
+    fun faceShots(epoch: String, faces: List<NativeFaceObservationId>): List<FaceShot> {
+        validEpoch(epoch)
+        val shots = ArrayList<FaceShot>(faces.size)
+        for (part in faces.chunked(HIDDEN_KEY_CHUNK)) readableDatabase.rawQuery(
+            """SELECT f.face_uid,f.media_key,m.taken_ms,f.frame_ms,f.quality_score,f.quality_version,
+                f.quality_below_size_floor FROM faces f
+            JOIN catalog m ON m.media_key=f.media_key AND m.state='processed'
+            JOIN control c ON c.singleton=1 AND c.active_epoch=?
+            WHERE f.face_uid IN (${part.joinToString(",") { "?" }}) AND NOT EXISTS(
+                SELECT 1 FROM face_reviews r WHERE r.media_key=f.media_key AND r.ordinal=f.ordinal
+                    AND r.decision='NOT_A_FACE')""",
+            arrayOf(epoch, *part.map { it.localHex }.toTypedArray())).use { c ->
+            while (c.moveToNext()) shots += FaceShot(
+                NativeFaceObservationId(c.getString(0)), c.getString(1),
+                if (c.isNull(2)) null else c.getLong(2), if (c.isNull(3)) null else c.getLong(3),
+                if (c.isNull(4)) null else c.getFloat(4), if (c.isNull(5)) null else c.getInt(5),
+                if (c.isNull(6)) null else c.getInt(6) != 0)
+        }
+        return shots
+    }
+
+    /** #170: the current model's vectors of a few [faces]; nothing once [epoch] is not the active one. */
+    fun faceVectors(epoch: String, faces: List<NativeFaceObservationId>): Map<NativeFaceObservationId, FloatArray> {
+        validEpoch(epoch)
+        require(faces.size <= HIDDEN_KEY_CHUNK) { "Too many vectors at once" }
+        if (faces.isEmpty()) return emptyMap()
+        return readableDatabase.rawQuery("""SELECT e.face_uid,e.vector FROM embeddings e
+            JOIN control c ON c.singleton=1 AND c.active_epoch=? AND c.embedder_version=e.model_version
+            WHERE e.face_uid IN (${faces.joinToString(",") { "?" }})""",
+            arrayOf(epoch, *faces.map { it.localHex }.toTypedArray())).use { c ->
+            buildMap { while (c.moveToNext())
+                put(NativeFaceObservationId(c.getString(0)), FaceEmbeddingVectorCodec.decode(c.getBlob(1))) }
+        }
+    }
+
+    /** #170: up to [most] faces of the published unnamed group [anchor], in the order of their random ids. */
+    fun groupFaces(epoch: String, anchor: NativeFaceObservationId, most: Int): List<NativeFaceObservationId> {
+        validEpoch(epoch)
+        return readableDatabase.rawQuery("""SELECT m.face_uid FROM cluster_members m
+            JOIN control c ON c.singleton=1 AND c.active_epoch=?
+            WHERE m.anchor_uid=? ORDER BY m.face_uid LIMIT $most""", arrayOf(epoch, anchor.localHex)).use { c ->
+            buildList { while (c.moveToNext()) add(NativeFaceObservationId(c.getString(0))) }
+        }
+    }
+
+    /** #170: whether [face] is still in the published unnamed group [anchor]. */
+    fun inGroup(epoch: String, face: NativeFaceObservationId, anchor: NativeFaceObservationId): Boolean {
+        validEpoch(epoch)
+        return readableDatabase.rawQuery("""SELECT 1 FROM cluster_members m
+            JOIN control c ON c.singleton=1 AND c.active_epoch=?
+            WHERE m.face_uid=? AND m.anchor_uid=?""", arrayOf(epoch, face.localHex, anchor.localHex))
+            .use { it.moveToFirst() }
     }
 
     /** Undo must prove that a previously persisted decision is really gone. */
