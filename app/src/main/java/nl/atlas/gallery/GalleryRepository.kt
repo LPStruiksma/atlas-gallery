@@ -765,6 +765,8 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             }
         })
     }
+    /** NOTE-1 (#2414): what the person wrote about photos; opened only once there is a memory. */
+    internal val memories = nl.atlas.gallery.featurenotes.PhotoMemories(application, publishedInventory)
     private val _failedInventoryEpoch = MutableStateFlow(0L)
     val failedInventoryEpoch = _failedInventoryEpoch.asStateFlow()
     // #505: cold start opens straight into the last catalogue from disk.
@@ -1128,6 +1130,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         activeScan.abortAll()
         getApplication<Application>().contentResolver.unregisterContentObserver(mediaObserver)
         collections.close()
+        memories.close()
         super.onCleared()
     }
 
