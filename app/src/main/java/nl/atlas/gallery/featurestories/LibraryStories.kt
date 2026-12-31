@@ -150,6 +150,8 @@ internal object PlaceStories : StorySource {
     private const val NEW_VISIT_DAYS = 21
     private const val MAX_DAYS_A_YEAR = 12
     private const val FROM_HOME_METERS = 2_000.0
+    /** A little more than [FROM_HOME_METERS], as latitude. */
+    private const val NEAR_DEGREES = 0.02
     /** One holiday region is one story, however many places in it you go back to. */
     private const val APART_METERS = 25_000.0
     private const val MIN_ITEMS = 5
@@ -162,25 +164,29 @@ internal object PlaceStories : StorySource {
     override fun find(library: StoryLibrary, checkpoint: () -> Unit): List<StoryCard> {
         val home = library.home ?: return emptyList()
         // About 330 m a side; what lies in the eight cells around the busiest one is the same place.
-        val cells = HashMap<Long, MutableMap<LocalDate, MutableList<StoryMedia>>>()
+        class There(val date: LocalDate, val items: ArrayList<StoryMedia> = ArrayList(2))
+        val cells = HashMap<Long, ArrayList<There>>()
         for (day in library.days) {
             checkpoint()
             for (item in day.items) {
                 val at = item.tripCoordinate() ?: continue
-                if (tripDistanceMeters(home, at) <= FROM_HOME_METERS) continue
+                // Most photos are far enough north or south of home to need no more than that.
+                if (abs(at.latitude - home.latitude) < NEAR_DEGREES && tripDistanceMeters(home, at) <= FROM_HOME_METERS) continue
                 val row = floor(at.latitude / CELL_DEGREES).toLong()
                 val column = floor(at.longitude * cos(Math.toRadians(row * CELL_DEGREES)) / CELL_DEGREES).toLong()
-                cells.getOrPut(key(row, column)) { sortedMapOf() }.getOrPut(day.date) { ArrayList() } += item
+                val days = cells.getOrPut(key(row, column)) { ArrayList(2) }
+                val same = days.lastOrNull()?.takeIf { it.date == day.date } ?: There(day.date).also { days += it }
+                same.items += item
             }
         }
         val taken = HashSet<Long>()
-        val places = cells.entries.sortedWith(compareByDescending<Map.Entry<Long, Map<LocalDate, *>>> { it.value.size }.thenBy { it.key })
+        val places = cells.entries.sortedWith(compareByDescending<Map.Entry<Long, List<There>>> { it.value.size }.thenBy { it.key })
             .mapNotNull { (cell, own) ->
                 if (cell in taken) return@mapNotNull null
                 val around = (-1..1).flatMap { r -> (-1..1).map { c -> cell + key(r.toLong(), c.toLong()) } }
                     .filter { it in cells && taken.add(it) }
-                val days = around.flatMap { cells.getValue(it).entries }.groupBy({ it.key }, { it.value }).toSortedMap()
-                    .map { (date, items) -> StoryDay(date, items.flatten().sortedWith(storyTime)) }
+                val days = around.flatMap { cells.getValue(it) }.groupBy({ it.date }, { it.items }).toSortedMap()
+                    .map { (date, items) -> StoryDay(date, items.singleOrNull() ?: items.flatten().sortedWith(storyTime)) }
                 val years = days.mapTo(HashSet()) { it.date.year }
                 if (years.size < 2 || days.size > MAX_DAYS_A_YEAR * years.size) return@mapNotNull null
                 val visits = ArrayList<MutableList<StoryDay>>()
@@ -190,7 +196,7 @@ internal object PlaceStories : StorySource {
                     visits.last() += day
                 }
                 if (visits.size < MIN_VISITS) null
-                else Place(checkNotNull(own.values.first().first().tripCoordinate()), visits, years)
+                else Place(checkNotNull(own.first().items.first().tripCoordinate()), visits, years)
             }
         val kept = ArrayList<Place>()
         for (place in places.sortedWith(compareByDescending<Place> { it.years.size }.thenByDescending { it.visits.size }
@@ -214,30 +220,39 @@ internal object PlaceStories : StorySource {
 internal object TimeOfDayStories : StorySource {
     private const val MIN_DAYS = 8
     private const val SAME_CLOCK_DEGREES = 7.5
+    private const val LATE_ENDS = 4 * 3_600L
+    private const val EARLY_ENDS = 7 * 3_600L
 
     override fun find(library: StoryLibrary, checkpoint: () -> Unit): List<StoryCard> {
         val home = library.home ?: return emptyList()
         val rules = library.zone.rules
-        fun story(key: String, title: String, line: String, hours: IntRange): StoryCard? {
-            val days = library.days.mapNotNull { day ->
-                checkpoint()
-                val items = day.items.filter { item ->
-                    if (item.date != StoryDate.TIME) return@filter false
-                    val second = Math.floorMod(item.takenAtMillis / 1000 +
-                        rules.getOffset(Instant.ofEpochMilli(item.takenAtMillis)).totalSeconds, 86_400L)
-                    // Exactly midnight is what a date without a time looks like.
-                    second != 0L && (second / 3600).toInt() in hours &&
-                        item.tripCoordinate()?.let { abs(it.longitude - home.longitude) <= SAME_CLOCK_DEGREES } == true
-                }
-                if (items.isEmpty()) null else StoryDay(day.date, items)
+        val early = ArrayList<StoryDay>()
+        val late = ArrayList<StoryDay>()
+        for (day in library.days) {
+            checkpoint()
+            val before = ArrayList<StoryMedia>()
+            val after = ArrayList<StoryMedia>()
+            for (item in day.items) {
+                val second = Math.floorMod(item.takenAtMillis / 1000 +
+                    rules.getOffset(Instant.ofEpochMilli(item.takenAtMillis)).totalSeconds, 86_400L)
+                // A day is in order of time: the rest of it is later still.
+                if (second >= EARLY_ENDS) break
+                // Exactly midnight is what a date without a time looks like.
+                if (item.date == StoryDate.TIME && second != 0L &&
+                    item.tripCoordinate()?.let { abs(it.longitude - home.longitude) <= SAME_CLOCK_DEGREES } == true)
+                    (if (second < LATE_ENDS) after else before) += item
             }
+            if (before.isNotEmpty()) early += StoryDay(day.date, before)
+            if (after.isNotEmpty()) late += StoryDay(day.date, after)
+        }
+        fun story(key: String, title: String, line: String, days: List<StoryDay>): StoryCard? {
             if (days.size < MIN_DAYS) return null
             val years = days.groupBy { it.date.year }
             return StoryCard(key, title, "$line, ${yearsLine(years.keys)}", StoryKind.TIME_OF_DAY,
                 pickAcross(years.values.toList(), MAX_ITEMS, perDay = 1), rank = StoryRank(0.2f, 0.4f))
         }
-        return listOfNotNull(story("early", "Early mornings", "Before seven", 4..6),
-            story("late", "Late nights", "After midnight", 0..3))
+        return listOfNotNull(story("early", "Early mornings", "Before seven", early),
+            story("late", "Late nights", "After midnight", late))
     }
 }
 
