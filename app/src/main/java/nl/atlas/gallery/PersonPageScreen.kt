@@ -341,7 +341,14 @@ internal fun PersonPageScreen(
                 if (!selecting && onSort != null && items != null && (items.isNotEmpty() || narrowed || filtered)) {
                     if (scene?.order != null) PhotosOrderLine(scene.order,
                         toTop = { gridState.requestScrollToItem(0) })
-                    else PhotosOrderLine(sort = sort, onSort = onSort, onShuffle = onShuffle)
+                    else PhotosOrderLine(sort = sort, onSort = {
+                        // The rows of original proportions have no headings, and the albums' names are what this order is for.
+                        if (it.key == MediaSortKey.ALBUM && sort.key != MediaSortKey.ALBUM && ratioRows) {
+                            returnDensity = GridDensity.LARGE
+                            originalProportions = false
+                        }
+                        onSort(it)
+                    }, onShuffle = onShuffle, options = personSortOptions)
                 }
                 if (!selecting) people?.invoke()
                 if (!selecting && scene != null) {

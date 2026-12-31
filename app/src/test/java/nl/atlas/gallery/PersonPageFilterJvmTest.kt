@@ -9,8 +9,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -61,7 +63,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * PEOPLE-FILTER-1 (#2528): the real page of a person over the real People store. Its row of faces keeps
- * the photos with everybody tapped, its View sheet photos or videos. Invented people, stock pictures.
+ * the photos with everybody tapped, its View sheet photos or videos. PERSON-ALBUMS-1 (#2530): and its order
+ * Album puts them under the names of their albums. Invented people, stock pictures.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -112,6 +115,7 @@ class PersonPageFilterJvmTest {
     private var people by mutableStateOf<PeopleHomeSummary?>(null)
     private var shown: List<Long>? = null
     private var open by mutableStateOf(true)
+    private var selected by mutableStateOf<Set<String>?>(null)
     private lateinit var keys: Map<String, PersonKey>
 
     private fun boxOf(person: String) = who.indexOf(person).let { i ->
@@ -120,11 +124,13 @@ class PersonPageFilterJvmTest {
     private fun uri(id: Long) =
         "content://media/external_primary/${if (id in videos) "video" else "images"}/media/$id"
 
-    private val library = (1L..16L).map { id ->
-        MediaRecord(id, uri(id), "Still $id", "DCIM/Camera/", 1_000L + id, 1_760_000_000_000L - id * 3_600_000L,
+    /** Where each photo is; one album unless a test says otherwise. */
+    private var folderOf: (Long) -> String = { "DCIM/Camera/" }
+    private val library by lazy { (1L..16L).map { id ->
+        MediaRecord(id, uri(id), "Still $id", folderOf(id), 1_000L + id, 1_760_000_000_000L - id * 3_600_000L,
             isVideo = id in videos, durationMillis = if (id in videos) 9_000L else 0L, modifiedAtSeconds = 1_700_000_000L,
             volumeName = "external_primary", widthPixels = 480, heightPixels = 480)
-    }
+    } }
 
     @After fun cleanup() {
         host.pause()
@@ -158,7 +164,7 @@ class PersonPageFilterJvmTest {
         readPeople()
         screens.show {
             if (open) NativePersonAlbumRoute(host, "1", request, people, library, grid, 1L, onBack = {},
-                onOpen = { _, _ -> }, search = search, hostedSelection = PersonPageHostedSelection(null, {},
+                onOpen = { _, _ -> }, search = search, hostedSelection = PersonPageHostedSelection(selected, { selected = it },
                     { list -> if (list != null) shown = list.map { it.id } }, {}))
         }
         wait("the faces of who else is on Ada's photos") { row() == listOf("Bo", "Mila", "Noor") }
@@ -271,6 +277,94 @@ class PersonPageFilterJvmTest {
         assertEquals(PageFilter(), search.filter)
     }
 
+    private val albums = mapOf("Screenshots" to setOf(3L, 12L), "Harbour weekend" to setOf(2L, 5L, 6L, 7L, 11L))
+    private fun inAlbums() {
+        folderOf = { id -> albums.entries.firstOrNull { id in it.value }?.let { "Pictures/${it.key}/" } ?: "DCIM/Camera/" }
+    }
+
+    private fun heading(folder: String) = hasTestTag("atlas-timeline-header-header:ALBUM:external_primary:$folder/")
+    /** The headings on screen, as they are read. */
+    private fun headings(): List<String> = compose.onAllNodes(hasText("", substring = true) and
+        hasAnyAncestor(SemanticsMatcher("an album's heading") {
+            it.config.getOrNull(SemanticsProperties.TestTag).orEmpty().startsWith("atlas-timeline-header-header:ALBUM:") }),
+        useUnmergedTree = true).fetchSemanticsNodes()
+        .sortedWith(compareBy({ it.positionInRoot.y }, { it.positionInRoot.x }))
+        .map { it.config[SemanticsProperties.Text].single().text }.chunked(2).map { it.joinToString(" ") }
+
+    private fun byAlbum() {
+        compose.onNodeWithTag("atlas-photos-sort").performClick()
+        compose.onNodeWithTag("atlas-media-sort-album").performClick()
+    }
+
+    @Test fun theOrderAlbumPutsThemUnderTheNamesOfTheirAlbums() {
+        inAlbums()
+        openAda()
+        byAlbum()
+        val camera = (1L..16L) - albums.values.flatten().toSet()
+        shows(camera + listOf(2L, 5L, 6L, 7L, 11L) + listOf(3L, 12L), "16 items")
+        wait("the headings on the first screen") { headings() == listOf("Camera 9", "Harbour weekend 5") }
+        compose.onNodeWithTag("atlas-photos-sort-direction").performClick()
+        shows(listOf(3L, 12L) + listOf(2L, 5L, 6L, 7L, 11L) + camera, "16 items")
+        wait("Z to A") { headings().take(2) == listOf("Screenshots 2", "Harbour weekend 5") }
+        tap("Noor")
+        shows(listOf(5L, 6L, 11L), "3 items")
+        wait("only albums with photos of both") { headings() == listOf("Harbour weekend 3") }
+        show("videos")
+        shows(listOf(11L), "1 video")
+        wait("the number follows") { headings() == listOf("Harbour weekend 1") }
+        // Another visit finds the order this person has.
+        compose.runOnIdle { open = false }
+        compose.waitForIdle()
+        shown = null
+        compose.runOnIdle { search.filter = PageFilter(); open = true }
+        shows(listOf(3L, 12L) + listOf(2L, 5L, 6L, 7L, 11L) + camera, "16 items")
+    }
+
+    @Test fun theCircleOfAnAlbumTakesAllOfIt() {
+        inAlbums()
+        openAda()
+        byAlbum()
+        wait("the headings") { headings().size == 2 }
+        compose.runOnIdle { selected = emptySet() }
+        wait("the heading can be tapped") { compose.onAllNodes(heading("Pictures/Harbour weekend")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(heading("Pictures/Harbour weekend")).performClick()
+        compose.runOnIdle { assertEquals(albums.getValue("Harbour weekend").map(::uri).toSet(), selected) }
+    }
+
+    @Test fun originalProportionsMakeWayForTheNamesOfTheAlbums() {
+        inAlbums()
+        openAda()
+        compose.onNodeWithTag("atlas-person-view").performClick()
+        compose.onNodeWithTag("atlas-view-original").performClick()
+        compose.onNodeWithTag("one2-view-close").performClick()
+        byAlbum()
+        wait("the headings") { headings().firstOrNull() == "Camera 9" }
+    }
+
+    @Test fun albumsRenderLight() = rendersAlbums("light-100")
+    @Test fun albumsRenderDarkAt200Percent() {
+        RuntimeEnvironment.setFontScale(2f)
+        screens.dark = true
+        rendersAlbums("dark-200")
+    }
+
+    private fun rendersAlbums(look: String) {
+        inAlbums()
+        openAda()
+        compose.onNodeWithTag("atlas-photos-sort").performClick()
+        frame("person-2530-menu-$look")
+        compose.onNodeWithTag("atlas-media-sort-album").performClick()
+        wait("the headings") { headings().firstOrNull() == "Camera 9" }
+        frame("person-2530-albums-$look")
+        tap("Noor")
+        shows(listOf(5L, 6L, 11L), "3 items")
+        frame("person-2530-with-noor-$look")
+        tap("Noor")
+        show("videos")
+        shows(listOf(4L, 11L, 12L), "3 videos")
+        frame("person-2530-videos-$look")
+    }
+
     /** #181: a search by face or picture inside the page keeps to what the page showed, also in a changed library. */
     @Test fun aSearchInsideThePageKeepsToTheFacesAndTheKind() = runBlocking {
         openAda()
@@ -321,6 +415,7 @@ class PersonPageFilterJvmTest {
 
     @OptIn(ExperimentalRoborazziApi::class)
     private fun frame(name: String) {
+        compose.mainClock.advanceTimeBy(1_000) // the last tap has faded
         compose.waitForIdle()
         val file = File(JVM_SCREENSHOT_DIR, "$name.png")
         check(!file.exists() || file.delete()) { "cannot delete previous output ${file.absolutePath}" }

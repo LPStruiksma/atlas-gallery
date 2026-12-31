@@ -27,6 +27,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.MutableState
 import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
 import kotlin.math.roundToInt
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -1290,8 +1291,14 @@ fun AtlasTimelineGallery(
                                         SelectionCheckCircle(groupChecked, size = 20, onPage = true)
                                         Spacer(Modifier.width(8.dp))
                                     }
-                                    Text(slot.label, modifier = Modifier.weight(1f),
-                                        style = MaterialTheme.typography.titleSmall)
+                                    val detail = slot.detail
+                                    Text(slot.label, modifier = Modifier.weight(1f, fill = detail == null),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = if (detail == null) Int.MAX_VALUE else 1,
+                                        overflow = TextOverflow.Ellipsis)
+                                    if (detail != null) Text(detail, modifier = Modifier.padding(start = 8.dp, end = 16.dp),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                                     if (reviewableMonth) {
                                         // Only this label opens Declutter, so a stray tap on the
                                         // month row never starts a review. The row keeps its 42 dp

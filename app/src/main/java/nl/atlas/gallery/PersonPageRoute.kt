@@ -789,7 +789,8 @@ internal fun NativePersonAlbumRoute(
                 ?.let { onOpen(it, record) }
         },
         sort = onScreen?.sort ?: personSort,
-        onSort = { chosen ->
+        onSort = { picked ->
+            val chosen = personSortAfter(personSort, picked)
             // #177: another order starts at its top, as in Pictures; the screen does it for the scenes' order.
             if (chosen != personSort) gridState.requestScrollToItem(0)
             personSort = chosen

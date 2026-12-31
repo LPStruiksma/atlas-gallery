@@ -27,6 +27,7 @@ import androidx.compose.ui.zIndex
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.MediaSort
 import nl.atlas.gallery.MediaSortKey
+import nl.atlas.gallery.albumTimelineIndex
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import java.time.LocalDate
 import java.time.ZoneId
@@ -73,6 +74,9 @@ internal fun planSquareStop(
     bounds: GridViewportGeometry, headerHeightPx: Int, zone: ZoneId, locale: Locale,
     mergeSparseDays: Boolean = false, checkpoint: () -> Unit
 ): TimelineGridGeometry {
+    // #2530: under the names of the albums at every tile size.
+    if (mediaSort?.key == MediaSortKey.ALBUM)
+        return planTimelineVisualRows(albumTimelineIndex(items, checkpoint), columns, bounds, headerHeightPx, checkpoint)
     // PERF-6 (#127): slots read dates and keys from `items` on demand.
     val dateOf = if (mediaSort?.key == MediaSortKey.DATE_MODIFIED) modifiedMillis else takenMillis
     val index = buildGridTimelineIndex(items.size, { dateOf(items[it]) }, { items[it].uri }, sort, level, zone,
