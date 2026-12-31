@@ -179,6 +179,14 @@ class VisualCodeSnapshots internal constructor(
     }
 }
 
+/**
+ * #2322: a set of media keys that is asked about each row of the index, and answers without a new
+ * String for each. [holds] must not keep the sequence it is given: the next row reuses it.
+ */
+interface VisualKeySet : Set<String> {
+    fun holds(key: CharSequence): Boolean
+}
+
 /** #2322: what one scene query scans: the copy without [delta]'s keys, plus [delta]'s rows. */
 class ResidentCodes(val snapshot: VisualCodeSnapshot, val delta: VisualRowDelta, val epoch: String) {
     val isEmpty: Boolean get() = snapshot.count == 0 && delta.rows.isEmpty()
@@ -255,7 +263,10 @@ class VisualCodeSnapshot internal constructor(
     fun rowsOf(keys: Set<String>): BitSet {
         val out = BitSet(count)
         if (keys.isEmpty() || count == 0) return out
-        if (keys.size.toLong() * 24 < count) {
+        if (keys is VisualKeySet) {
+            val key = KeyBytes()
+            for (i in 0 until count) if (keys.holds(key.read(i))) out.set(i)
+        } else if (keys.size.toLong() * 24 < count) {
             for (key in keys) {
                 val from = lowerBound(key, strict = false)
                 val to = lowerBound(key, strict = true)
@@ -265,6 +276,30 @@ class VisualCodeSnapshot internal constructor(
             for (i in 0 until count) if (key(i) in keys) out.set(i)
         }
         return out
+    }
+
+    /** The key of one row after another, in the same bytes. Keys are ASCII; another byte matches nothing. */
+    private inner class KeyBytes : CharSequence {
+        private val view = names.duplicate()
+        private var bytes = ByteArray(128)
+        override var length = 0
+            private set
+
+        fun read(i: Int): KeyBytes {
+            val b = base(i)
+            length = codes.getInt(b + 28)
+            if (bytes.size < length) bytes = ByteArray(length)
+            view.position(codes.getLong(b + 20).toInt())
+            view.get(bytes, 0, length)
+            return this
+        }
+
+        override fun get(index: Int): Char {
+            if (index < 0 || index >= length) throw IndexOutOfBoundsException("$index of $length")
+            return (bytes[index].toInt() and 0xff).toChar()
+        }
+        override fun subSequence(startIndex: Int, endIndex: Int): CharSequence = toString().subSequence(startIndex, endIndex)
+        override fun toString(): String = String(bytes, 0, length, Charsets.UTF_8)
     }
 
     internal fun delete() {

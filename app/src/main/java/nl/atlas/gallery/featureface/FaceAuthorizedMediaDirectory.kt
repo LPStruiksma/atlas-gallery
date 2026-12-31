@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featureface
 
+import nl.atlas.gallery.MediaRecord
 import java.util.Arrays
 import java.util.BitSet
 import nl.atlas.gallery.featurepersistence.IndexedMedia
@@ -56,6 +57,8 @@ class FaceAuthorizedMediaDirectory<T> private constructor(
         private const val MAX_OFFSET = (1 shl OFFSET_BITS) - 1
         private const val OFFSET_MASK = (1L shl OFFSET_BITS) - 1L
         private const val PREFIX = "atlas-face-media-v1:"
+        /** No fingerprint: those are never negative. */
+        private const val NO_KEY = -1L
         /** #2157: lookups between two scope checks in [authorizedUris]. */
         const val CHECK_EVERY = 512
 
@@ -224,13 +227,25 @@ class FaceAuthorizedMediaDirectory<T> private constructor(
                 activeEpoch, providerSnapshotCurrent)
         }
 
-        private fun fingerprint(canonicalKey: String): Long {
-            require(canonicalKey.startsWith(PREFIX) && canonicalKey.length == PREFIX.length + 64)
+        private fun fingerprint(canonicalKey: String): Long =
+            fingerprintOrNone(canonicalKey).also { require(it != NO_KEY) { "Malformed face media key" } }
+
+        /** [NO_KEY] for anything that is no canonical key. Makes no objects: asked for every indexed photo. */
+        private fun fingerprintOrNone(canonicalKey: CharSequence): Long {
+            if (canonicalKey.length != PREFIX.length + 64 || !canonicalKey.startsWith(PREFIX)) return NO_KEY
             // Twelve exact hex chars = 48 bits; drop the low four => 44 bits,
             // leaving 20 bits for up to 1,048,576 admitted-row offsets.
-            val prefix = canonicalKey.substring(PREFIX.length, PREFIX.length + 12)
-            require(prefix.all { it in '0'..'9' || it in 'a'..'f' })
-            return prefix.toLong(16) ushr 4
+            var bits = 0L
+            for (i in PREFIX.length until PREFIX.length + 12) {
+                val c = canonicalKey[i]
+                val digit = when (c) {
+                    in '0'..'9' -> c - '0'
+                    in 'a'..'f' -> c - 'a' + 10
+                    else -> return NO_KEY
+                }
+                bits = (bits shl 4) or digit.toLong()
+            }
+            return bits ushr 4
         }
 
         /** The last 64 bits of a revision's digest; null when it is no digest. */
@@ -260,6 +275,34 @@ class FaceAuthorizedMediaDirectory<T> private constructor(
         }
         return FaceAuthorizedMediaDirectory(permissionEpoch, sources, projection, packedIndex,
             sourceOffsets, activeEpoch, providerSnapshotCurrent, repeatedRows)
+    }
+
+    /**
+     * #2322: which gallery row a key names, for a scene search that asks it of every indexed photo.
+     * Null when this index does not stand on the gallery's own rows. See [GalleryRowsByKey].
+     */
+    internal fun galleryRows(): GalleryRowsByKey? = (sources as? MediaRecordFaceView)?.let { rows ->
+        // The index is asked in the order of its keys, which is this one's too: look on from the last place.
+        var last = 0
+        GalleryRowsByKey { key ->
+            val prefix = fingerprintOrNone(key)
+            if (prefix == NO_KEY) return@GalleryRowsByKey null
+            val at = firstAt(prefix, last)
+            last = at
+            when {
+                at >= packedIndex.size || packedIndex[at] ushr OFFSET_BITS != prefix -> null
+                // Two rows share these 44 bits: only the whole key tells them apart.
+                at + 1 < packedIndex.size && packedIndex[at + 1] ushr OFFSET_BITS == prefix ->
+                    find(key.toString())?.let { rows.recordAt(offsetAt(it.position)) }
+                else -> rows.recordAt(offsetAt(at))
+            }
+        }
+    }
+
+    /** The place in [sources] of the row at [position] in the index. */
+    private fun offsetAt(position: Int): Int {
+        val offset = (packedIndex[position] and OFFSET_MASK).toInt()
+        return sourceOffsets?.get(offset) ?: offset
     }
 
     /**
@@ -385,12 +428,31 @@ class FaceAuthorizedMediaDirectory<T> private constructor(
         return null
     }
 
-    /** Where the rows with this key [prefix] start in the index, or would. */
-    private fun firstAt(prefix: Long): Int {
-        var pos = Arrays.binarySearch(packedIndex, prefix shl OFFSET_BITS)
-        if (pos < 0) return -pos - 1
-        while (pos > 0 && packedIndex[pos - 1] ushr OFFSET_BITS == prefix) pos--
-        return pos
+    /**
+     * Where the rows with this key [prefix] start in the index, or would. [near] is a guess, any one:
+     * the search widens from there, so asking in the order of the keys costs a step or two each.
+     */
+    private fun firstAt(prefix: Long, near: Int = packedIndex.size / 2): Int {
+        val target = prefix shl OFFSET_BITS
+        var low = near.coerceIn(0, packedIndex.size)
+        var high = low
+        var step = 1
+        while (low > 0 && packedIndex[low - 1] >= target) {
+            high = low - 1
+            low = maxOf(0, low - step)
+            step *= 2
+        }
+        step = 1
+        while (high < packedIndex.size && packedIndex[high] < target) {
+            low = high + 1
+            high = minOf(packedIndex.size, high + step)
+            step *= 2
+        }
+        while (low < high) {
+            val middle = (low + high) ushr 1
+            if (packedIndex[middle] < target) low = middle + 1 else high = middle
+        }
+        return low
     }
 
     /**
@@ -409,10 +471,7 @@ class FaceAuthorizedMediaDirectory<T> private constructor(
             stored.holds(sourceAt(at))) at else -1
     }
 
-    private fun sourceAt(position: Int): FaceVisibleMedia {
-        val offset = (packedIndex[position] and OFFSET_MASK).toInt()
-        return projection(sources[sourceOffsets?.get(offset) ?: offset])
-    }
+    private fun sourceAt(position: Int): FaceVisibleMedia = projection(sources[offsetAt(position)])
 
     /**
      * #2375: what differs between the catalogue a store holds and the media of
@@ -472,6 +531,15 @@ class FaceAuthorizedMediaDirectory<T> private constructor(
     fun sourceRevisionCurrent(media: FaceMediaKey): Boolean =
         try { authorizedUri(media); true }
         catch (_: SecurityException) { false }
+}
+
+/**
+ * #2322: from a canonical key to the gallery row it names, without hashing anything. 44 bits of the
+ * key's digest decide, so this narrows a search and grants nothing: whatever is shown goes through
+ * [FaceAuthorizedMediaDirectory.authorizedUri], which compares the whole key, revision and grant.
+ */
+fun interface GalleryRowsByKey {
+    fun row(key: CharSequence): MediaRecord?
 }
 
 fun FaceVisibleMedia.toDurableFaceKey(): FaceMediaKey =
