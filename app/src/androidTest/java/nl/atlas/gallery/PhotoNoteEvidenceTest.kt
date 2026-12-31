@@ -56,7 +56,7 @@ abstract class PhotoNoteEvidence(dark: Boolean, fontScale: Float) {
     private fun store() = PhotoNoteStore(InstrumentationRegistry.getInstrumentation().targetContext)
     private fun stored() = store().use { store -> store.notes().map { it.text } }
 
-    private fun shown(tag: String) = compose.awaitThat(tag, 60_000L) { exists(hasTestTag(tag)) }
+    private fun shown(tag: String) = compose.awaitThat(tag, 60_000L) { compose.exists(hasTestTag(tag)) }
     private fun save(name: String) {
         compose.waitForIdle()
         saveUiEvidence("photo-note-$look-$name.png")
@@ -83,7 +83,7 @@ abstract class PhotoNoteEvidence(dark: Boolean, fontScale: Float) {
         save("written")
 
         back()
-        compose.awaitThat("Pictures again") { !exists(hasTestTag("atlas-viewer")) }
+        compose.awaitThat("Pictures again") { !compose.exists(hasTestTag("atlas-viewer")) }
         compose.tap(hasTestTag("atlas-nav-search"))
         compose.tap(hasTestTag("atlas-search-scope-library"))
         shown("atlas-search-field")
@@ -98,7 +98,7 @@ abstract class PhotoNoteEvidence(dark: Boolean, fontScale: Float) {
         shown("atlas-memory-field")
         compose.onNodeWithTag("atlas-memory-field").performTextClearance()
         compose.hideKeyboard()
-        compose.awaitThat("Memory removed") { exists(hasText("Memory removed")) }
+        compose.awaitThat("Memory removed") { compose.exists(hasText("Memory removed")) }
         save("removed")
         assertEquals(emptyList<String>(), stored())
         compose.tap(hasTestTag("atlas-memory-undo"))
