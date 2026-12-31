@@ -181,14 +181,15 @@ internal fun mayHaveYears(person: PeopleHomePerson, zone: ZoneId): Boolean {
 internal class YearsStories {
     private class Held(
         val tokens: StoryPlanTokens,
-        /** Null for somebody who was asked for and has no Story. */
-        val cards: Map<PersonKey, StoryCard?>,
+        val cards: Map<PersonKey, StoryCard>,
         /** Who Stories shows, in order; null until they have all been planned. */
         val shown: List<PersonKey>? = null,
         /** STORY-2 (#2532): the stories about more than one person, about somebody new, and birthdays; STORY-5 (#2556): and groups. */
         val shared: List<PeopleStory> = emptyList(),
         /** STORY-3 (#2533): what comes back over the years, from the tags. */
-        val themes: List<StoryCard> = emptyList()
+        val themes: List<StoryCard> = emptyList(),
+        /** The one whose own page is open, with every photo of theirs; no card for somebody who has no Story. */
+        val page: Pair<PersonKey, StoryCard?>? = null
     )
 
     private var held by mutableStateOf<Held?>(null, referentialEqualityPolicy())
@@ -196,23 +197,28 @@ internal class YearsStories {
     private var tokens by mutableStateOf<StoryPlanTokens?>(null)
     /** The player's place, once there is one: a Story that is to come back is planned, and waited for. */
     var playback by mutableStateOf<StoryPlaybackState?>(null)
-    private var records: Pair<List<MediaRecord>, RecordsByUri>? = null
+    /** Of everything, and of what Stories may have. */
+    private var records: List<Pair<List<MediaRecord>, RecordsByUri>> = emptyList()
+    /** STORY-4 (#2555): what the owner left out. */
+    private val leftOut = StoriesLeftOut()
     /** TABLE-1 (#2413): the gatherings that come back, made of the same people. */
     private val tables = TableYearsStories()
 
     private suspend fun recordsOf(source: List<MediaRecord>): RecordsByUri = withContext(Dispatchers.Default) {
         val worker = currentCoroutineContext()
-        records?.takeIf { it.first === source }?.second
-            ?: RecordsByUri(source) { worker.ensureActive() }.also { records = source to it }
+        records.firstOrNull { it.first === source }?.second
+            ?: RecordsByUri(source) { worker.ensureActive() }.also { records = records.takeLast(1) + (source to it) }
     }
 
     /** What the person's page shows; null without a Story, and while it is being planned. */
     fun of(person: PersonKey?): YearsStory? = person?.takeIf { it in people?.people.orEmpty() }
-        ?.let { held?.takeIf { now -> now.tokens == tokens }?.cards?.get(it) }?.years?.story
+        ?.let { held?.takeIf { now -> now.tokens == tokens }?.of(it) }?.years?.story
+
+    private fun Held.of(person: PersonKey): StoryCard? = page?.takeIf { it.first == person }?.second ?: cards[person]
 
     private fun keep(tokens: StoryPlanTokens, person: PersonKey, card: StoryCard?) {
         val before = held?.takeIf { it.tokens == tokens }
-        held = Held(tokens, before?.cards.orEmpty() + (person to card), before?.shown, before?.shared.orEmpty(), before?.themes.orEmpty())
+        held = Held(tokens, before?.cards.orEmpty(), before?.shown, before?.shared.orEmpty(), before?.themes.orEmpty(), person to card)
     }
 
     private suspend fun <T> plan(host: PeopleDiscoveryHost, galleryGrant: String?, source: List<MediaRecord>,
@@ -256,6 +262,7 @@ internal class YearsStories {
             this.people = people
         }
         val alone = storyOfPersonPage(navigation)
+        val left = leftOut.now(base, host, galleryGrant, source, tokens, people, overview, ::recordsOf)
         val waited = playback?.waitingFor(tokens?.grantEpoch, tokens?.catalogRevision)
             ?.takeIf { key -> listOf(YEARS_KEY, PEOPLE_STORY_KEY, THEME_STORY_KEY).any(key::startsWith) }
         val page = alone ?: navigation.state.nativePersonAlbum?.person
@@ -278,12 +285,12 @@ internal class YearsStories {
                     yearsCard(page, name, faces, index, ZoneId.systemDefault(), System.currentTimeMillis(), checkpoint)
                 })
         }
-        LaunchedEffect(tokens, generation, overview, groups) {
-            if (tokens == null || people == null || !overview || groups == null) return@LaunchedEffect
+        LaunchedEffect(tokens, generation, overview, groups, left.key) {
+            if (tokens == null || people == null || !overview || groups == null || left.key == null) return@LaunchedEffect
             val zone = ZoneId.systemDefault()
             val today = Instant.now().atZone(zone).toLocalDate()
             val everybody = withContext(Dispatchers.Default) {
-                people.people.entries
+                people.people.entries.filter { it.key.value !in left.choices?.people.orEmpty() }
                     .sortedWith(compareByDescending<Map.Entry<PersonKey, PeopleHomePerson>> { it.value.photoCount }
                         .thenBy { it.key.value })
             }
@@ -296,7 +303,7 @@ internal class YearsStories {
                 val shares = known.size < MAX_STORY_PEOPLE || PeopleStories.mayBeNew(summary.firstAppearanceMs, today, zone)
                 val member = members.size < MAX_GROUP_PEOPLE && person.value in inGroups
                 if (!years && !shares && !member) continue
-                plan(host, galleryGrant, source, person) { faces, index, checkpoint ->
+                plan(host, galleryGrant, left.source, person) { faces, index, checkpoint ->
                     if (shares || member) storyPerson(person, summary.name, faces, index, checkpoint).let {
                         if (shares) known += it
                         if (member) members += it
@@ -306,6 +313,7 @@ internal class YearsStories {
             }
             val times = withContext(Dispatchers.Default) {
                 val worker = currentCoroutineContext()
+                // How old the library is and how full a day was do not change with what is left out.
                 takenTimes(source) { worker.ensureActive() }
             }
             val shared = withContext(Dispatchers.Default) {
@@ -313,38 +321,50 @@ internal class YearsStories {
                 PeopleStories.find(known, today, zone, libraryStart(times, zone)) { worker.ensureActive() } +
                     GroupStories.find(groups, members, today, zone) { worker.ensureActive() }
             }
-            held = Held(tokens, held?.takeIf { it.tokens == tokens }?.cards.orEmpty() + cards, cards.keys.toList(), shared,
-                themes(host, galleryGrant, source, times, today, zone))
+            val themes = themes(host, galleryGrant, left.source, times, today, zone)
+            held = Held(tokens, cards, cards.keys.toList(), shared, themes, held?.takeIf { it.tokens == tokens }?.page)
         }
         val off = people == null && !host.discoveryOptedIn()
         val held = held?.takeIf { it.tokens == tokens }
-        val deck = remember(base, tokens, alone, held, people, waited, off, groups) {
+        val deck = remember(base, tokens, alone, held, people, waited, off, groups, left) {
             if (tokens == null) return@remember base
-            fun card(person: PersonKey) = held?.cards?.get(person)?.takeIf { person in people?.people.orEmpty() }
+            fun card(person: PersonKey) = held?.of(person)?.takeIf { person in people?.people.orEmpty() }
             fun deckOf(cards: List<StoryCard>) = StoryDeck(tokens.grantEpoch, tokens.catalogRevision, cards)
             if (alone != null) return@remember when {
                 off || people != null && alone !in people.people -> deckOf(emptyList())
-                people == null || held == null || alone !in held.cards -> null
+                people == null || held == null || held.page?.first != alone && alone !in held.cards -> null
                 else -> deckOf(listOfNotNull(card(alone)))
             }
-            if (storyDeckNeedsPlan(base, tokens)) return@remember base
-            val back = waited?.let { key -> held?.cards.orEmpty().keys.firstOrNull { yearsStoryKey(it) == key } }
+            // Null too while it is not known which photos are left out.
+            if (left.base == null || storyDeckNeedsPlan(left.base, tokens)) return@remember left.base
+            fun shows(card: StoryCard) = left.shows(card, about(card))
+            val suggested = left.base.cards.filter(::shows)
+            val back = waited?.let { key -> held?.let { it.cards.keys + listOfNotNull(it.page?.first) }.orEmpty().firstOrNull { yearsStoryKey(it) == key } }
             if (waited != null && !off && back == null && held?.shown == null) return@remember null
-            val shown = held?.shown.orEmpty().mapNotNull(::card)
+            val shown = held?.shown.orEmpty().mapNotNull { person -> held?.cards?.get(person)?.takeIf { person in people?.people.orEmpty() } }
             // Somebody who was just hidden or ignored takes every story about them along at once, and
             // whoever is no longer in a group takes that of the group.
             val shared = held?.shared.orEmpty().filter { story ->
                 story.people.all { PersonKey(it) in people?.people.orEmpty() } &&
                     (story.group == null || groups.orEmpty().any { it.key == story.group && it.people.containsAll(story.people) })
             }
-            val cards = shown + listOfNotNull(back?.let(::card)?.takeIf { it !in shown }) +
-                shared.map { it.card } + held?.themes.orEmpty()
-            if (cards.isEmpty()) base else {
+            val own = back?.let(::card)?.takeIf { one -> shown.none { it.key == one.key } }
+            val cards = (shown + listOfNotNull(own) + shared.map { it.card } + held?.themes.orEmpty()).filter(::shows)
+            if (cards.isEmpty()) left.base.takeIf { suggested.size == it.cards.size } ?: deckOf(suggested) else {
                 val zone = ZoneId.systemDefault()
-                deckOf(arrangeStories(base!!.cards + cards, Instant.now().atZone(zone).toLocalDate(), zone))
+                deckOf(arrangeStories(suggested + cards, Instant.now().atZone(zone).toLocalDate(), zone))
             }
         }
-        return tables.deck(deck, host, galleryGrant, source, tokens, people,
-            shown = overview && navigation.state.storiesOpen && alone == null, playback, ::recordsOf)
+        val all = tables.deck(deck, host, galleryGrant, source, tokens, people,
+            shown = overview && navigation.state.storiesOpen && alone == null, playback, left, ::recordsOf)
+        val choices = remember(host, left.choices, people, held) { StoryChoicesOfHost(host, left.choices, people, ::about) }
+        return remember(all, choices, alone) { if (alone != null) all else all?.copy(choices = choices) }
+    }
+
+    /** Who [card] is about; nobody for a story of days and places. */
+    private fun about(card: StoryCard): Set<String> = when {
+        card.years != null -> setOf(card.key.removePrefix(YEARS_KEY))
+        card.table != null -> card.table.people.mapTo(HashSet()) { it.key }
+        else -> held?.shared.orEmpty().firstOrNull { it.card.key == card.key }?.people.orEmpty()
     }
 }

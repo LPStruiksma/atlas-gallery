@@ -35,6 +35,7 @@ import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -90,6 +91,9 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import nl.atlas.gallery.PageScenes
+import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
+import nl.atlas.gallery.featureorganization.SelectionResultSnackbarHost
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.ScopedSearchState
@@ -424,6 +428,15 @@ internal fun AtlasStoriesScreen(
         gridState.requestScrollToItem(0)
         page.startOver()
     }) { it.story.asSortRecord() }
+    // STORY-4 (#2555): held above an open story too, whose menu asks the same.
+    val choices = deck?.choices?.takeIf { !alone }
+    val choosing = rememberStoryChoicesOpen()
+    val sheets = @Composable {
+        StoryChoicesSheets(choosing, choices, allCards, onLeftOut = {
+            playback.position = null
+            playback.route = null
+        })
+    }
     // A position restored after a recreate (#451) settles once a live deck arrives.
     LaunchedEffect(playback, playback.restored, deck, currentGrantEpoch, currentCatalogRevision) {
         playback.settleRestored(deck, currentGrantEpoch, currentCatalogRevision)
@@ -457,9 +470,11 @@ internal fun AtlasStoriesScreen(
                 if (alone) onBack()
             },
             onOpenMedia = onOpenMedia,
+            onChoose = if (choices == null || opened.kind == StoryKind.MANUAL) null else ({ choosing.choose(opened, opened.items[index]) }),
             onVideoPlayerReleased = onVideoPlayerReleased,
             modifier = modifier
         )
+        sheets()
         return
     }
     // TABLE-1 (#2413): the host says what of it may be seen now, so it needs no tokens of its own.
@@ -531,9 +546,14 @@ internal fun AtlasStoriesScreen(
             }
         }
     }
+    val pageChoices = choices?.let { now ->
+        StoriesPageChoices(now.leftOut?.size ?: 0, onList = { choosing.list = true }, onChoose = { choosing.choose(it) })
+    }
+    sheets()
     UnderTheBar(modifier.fillMaxSize()) { full ->
+    Box(full) {
     Surface(
-        modifier = full,
+        modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground
     ) {
@@ -576,7 +596,7 @@ internal fun AtlasStoriesScreen(
             }
         )
         }
-        if (scenes?.awaited == true || cards.isEmpty() && waiting || !ready) {
+        if (scenes?.awaited == true || cards.isEmpty() && (waiting || deck == null && currentGrantEpoch != null) || !ready) {
             // #457: a restored slideshow waits for the re-planned deck, and a search for its scenes.
             StoriesPlanningPlaceholder()
         } else if (cards.isEmpty() && searchText.isNotBlank()) {
@@ -594,10 +614,15 @@ internal fun AtlasStoriesScreen(
         } else if (order == null) {
             StoriesPlanningPlaceholder()
         } else {
-            if (arranged) SuggestedStories(order.items.map { it.story }, page, gridState) { open(StoryMatch(it)) }
-            else StoriesInColumns(order.items, gridState, open)
+            if (arranged) SuggestedStories(order.items.map { it.story }, page, gridState, pageChoices) { open(StoryMatch(it)) }
+            else StoriesInColumns(order.items, gridState, pageChoices, open)
         }
       }
+    }
+    if (cards.isEmpty() && searchText.isBlank() && pageChoices != null && pageChoices.leftOut > 0)
+        LeftOutLine(pageChoices.leftOut, Modifier.align(Alignment.BottomCenter)
+            .padding(bottom = 16.dp + LocalAtlasBottomChrome.current).padding(horizontal = AtlasSpace.Gutter), pageChoices.onList)
+    SelectionResultSnackbarHost(choosing.messages, Modifier.align(Alignment.BottomCenter).padding(bottom = LocalAtlasBottomChrome.current))
     }
     }
 }
@@ -649,6 +674,8 @@ private fun StoryPlayback(
     onPositionChange: (index: Int, playing: Boolean) -> Unit,
     onClose: () -> Unit,
     onOpenMedia: (String) -> Unit,
+    /** STORY-4 (#2555): asks what to leave out; null for a story that cannot be. */
+    onChoose: (() -> Unit)?,
     onVideoPlayerReleased: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -710,6 +737,13 @@ private fun StoryPlayback(
             complete()
         }
     }
+    // The story stands still under the sheet, as it does under an opened photo.
+    val choose: (() -> Unit)? = onChoose?.let { ask ->
+        {
+            val open = { latestPositionChange(index, false); ask() }
+            if (playing) generation.commit(open) else generation.whileCurrent(open)
+        }
+    }
     if (story.years != null) {
         // YEARS-1 (#586): the same position, timer and steps, on the person's own page.
         PlaybackKeepScreenOn(LocalView.current, playing)
@@ -720,7 +754,7 @@ private fun StoryPlayback(
                 val open = { latestPositionChange(index, false); latestOpenMedia(item.uri) }
                 if (playing) generation.commit(open) else generation.whileCurrent(open)
             },
-            onClose = close, modifier = modifier.testTag("atlas-story-player"))
+            onChoose = choose, onClose = close, modifier = modifier.testTag("atlas-story-player"))
         return
     }
     var topBarHeight by remember { mutableStateOf(0) }
@@ -811,6 +845,9 @@ private fun StoryPlayback(
                                 if (playing) "Pause video" else "Resume video"
                             } else if (playing) "Pause slideshow" else "Resume slideshow",
                             tint = Color.White)
+                    }
+                    if (choose != null) IconButton(onClick = choose, modifier = Modifier.testTag("atlas-story-more")) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "Leave out of Stories", tint = Color.White)
                     }
                     IconButton(onClick = close,
                         modifier = Modifier.testTag("atlas-story-close")) {

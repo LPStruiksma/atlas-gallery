@@ -1,12 +1,6 @@
 package nl.atlas.gallery
 
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performScrollToIndex
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -33,7 +27,7 @@ import org.robolectric.shadows.ShadowLog
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = JVM_SCREENSHOT_QUALIFIERS)
-internal class GroupStoriesInTheAppJvmTest : PersonYearsDriver(pictures(), { id -> facesOn(id) }) {
+internal class GroupStoriesInTheAppJvmTest : StoriesDriver(pictures(), { id -> facesOn(id) }) {
 
     @Test fun aGroupHasAStoryAsLongAsTheOwnerSaysItIsOne() {
         openPeople(NAMES)
@@ -73,30 +67,6 @@ internal class GroupStoriesInTheAppJvmTest : PersonYearsDriver(pictures(), { id 
         val before = (holder.state.value as PersonGroupsRead.Ready).groups.members[key(name).value] ?: PersonGroups()
         val said = holder.edit(key(name).value, before, labels, people.review().names.keys.mapTo(HashSet()) { it.value })
         check(said is PersonGroupsEdit.Saved) { said }
-    }
-
-    private fun openStories() {
-        systemBack()
-        waitFor("Collections") { exists("atlas-collections-landing") }
-        compose.runOnUiThread { vm.editNav { it.copy(tab = 1, storiesOpen = true, collectionsLandingOpen = false) } }
-    }
-
-    /** Further down on the page, and further on in a row, counts too: only what is near the screen is built. */
-    private fun found(title: String): Boolean {
-        for (at in 0..6) {
-            if (runCatching { compose.onNodeWithTag("atlas-stories-grid").performScrollToIndex(at) }.isFailure) break
-            settle()
-            if (exists(hasText(title))) return true
-            for (row in nodes(SemanticsMatcher("a row") { it.config.getOrNull(SemanticsProperties.TestTag).orEmpty().startsWith("atlas-stories-row-") })) {
-                val list = row.children.firstOrNull { it.config.getOrNull(SemanticsActions.ScrollToIndex) != null } ?: continue
-                for (tile in 1..8) {
-                    if (runCatching { compose.runOnUiThread { check(list.config[SemanticsActions.ScrollToIndex].action!!(tile)) } }.isFailure) break
-                    settle()
-                    if (exists(hasText(title))) return true
-                }
-            }
-        }
-        return false
     }
 
     private companion object {

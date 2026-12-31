@@ -52,6 +52,20 @@ In "Suggested" the first story is large, and the others stand in rows by what th
 
 From the first touch on, stories keep their places until the page is opened again: what is found later joins at the end of its row. After a turn of the phone, or when the library is read again, a page that was moved waits up to two seconds for the stories it had, because those about people come last.
 
+## Leaving something out
+
+A long press on a story, or the three dots in an open one, offers what fits that story: each person it is about (at most four), the day of the photo on screen, and its kind; a theme or a group by its own title. The message has Undo, and "Left out of Stories" at the end of the page lists every choice and brings it back.
+
+| Left out | What it does |
+|---|---|
+| A person | no story about them, alone or with others, and no photo they are recognised in, in a story or on a cover |
+| A day | no photo of that date in any suggested story |
+| A kind, a theme or a group | no such story |
+
+Stories are planned again without those photos, so counts and covers are right too. The owner's own stories stay as they are, and so does the slideshow on a person's own page: there somebody asked for that person. Until it is known what is left out, the page waits and shows nothing. If the file cannot be read it is kept as it is and the error is logged; then Stories shows everything, and leaving out says that it could not be saved.
+
+The choices stand in `stories/left-out-v1.txt` in the app's own files: keys, dates and kinds, no name of a person. They follow a person when two groups of faces are joined. They are not in Atlas's backup file yet.
+
 ## Adding a source
 
 Write a `StorySource`, or for people and themes a host that reads its store and returns `StoryCard`s with a `StoryRank`, and give the cards to `arrangeStories` with the rest. Nothing else has to know. Waiting for this: events ([#670](https://github.com/LPStruiksma/atlas-gallery/issues/670)).

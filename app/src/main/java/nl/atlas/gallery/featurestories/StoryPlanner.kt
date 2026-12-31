@@ -87,7 +87,9 @@ data class StoryDeck(
     val catalogRevision: String,
     val cards: List<StoryCard>,
     /** TABLE-1 (#2413): the open gathering as it may be seen now, also when it is no longer among [cards]. */
-    val table: StoryCard? = null
+    val table: StoryCard? = null,
+    /** STORY-4 (#2555): what can be left out, and what is; null where a story is not part of the page. */
+    val choices: StoryChoicesOnPage? = null
 )
 
 /** A UI holding a stale projection must render nothing, never stale thumbnails. */

@@ -199,6 +199,8 @@ import nl.atlas.gallery.featurepeople.social.CoOccurrenceResult
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceStoreAdapter
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceToken
 import nl.atlas.gallery.featurepersistence.CoOccurrenceStoreProjection
+import nl.atlas.gallery.featurestories.StoryChoicesFile
+import nl.atlas.gallery.featurestories.StoryChoicesHolder
 
 /**
  * The complete operation outcome for a single People message. An inverse is
@@ -783,7 +785,9 @@ internal class PeopleDiscoveryHost(
     /** PRIV-3 (#1238): invoked when [revoke] clears People (opt-out or photo-grant loss). */
     private val onRevoked: () -> Unit = {},
     /** #1756: the role and associations of each named person. In memory only unless the app supplies its file. */
-    val personGroups: PersonGroupHolder = PersonGroupHolder(null)
+    val personGroups: PersonGroupHolder = PersonGroupHolder(null),
+    /** STORY-4 (#2555): who, among other things, is left out of Stories; it follows a merge as the roles do. */
+    val storyChoices: StoryChoicesHolder = StoryChoicesHolder(null)
 ) {
     companion object {
         /**
@@ -835,6 +839,8 @@ internal class PeopleDiscoveryHost(
             optInMemory = PeopleOptInMemory.preferences(context),
             photoGrantToken = { galleryPhotoGrantToken(context) },
             personGroups = PersonGroupHolder(PersonGroupFileStore.inFilesDir(context.filesDir)) { what, error ->
+                Log.e("PeopleDiscoveryHost", what, error) },
+            storyChoices = StoryChoicesHolder(StoryChoicesFile.inFilesDir(context.filesDir)) { what, error ->
                 Log.e("PeopleDiscoveryHost", what, error) },
             store = FaceIndexStore(context),
             photoGrantCurrent = { readGalleryMediaGrant(context).let { it.images || it.selected } },
@@ -3155,9 +3161,11 @@ internal class PeopleDiscoveryHost(
                     next.copy(sourceGeneration = epoch + "|" + generation), generation)
                     .also { servedReview = it }
                 liveHome = null
+                val merged = command.action as? PeopleReviewAction.MergePeople
                 personGroups.afterReview(live.state.names.keyValues(), next.names.keyValues(),
-                    (command.action as? PeopleReviewAction.MergePeople)?.let {
-                        PersonGroupLifecycle.Merge(it.source.value, it.target.value) }, pending?.id)
+                    merged?.let { PersonGroupLifecycle.Merge(it.source.value, it.target.value) }, pending?.id)
+                storyChoices.afterReview(live.state.names.keyValues(), next.names.keyValues(),
+                    merged?.source?.value, merged?.target?.value, pending?.id)
                 PeopleReviewOutcome.Accepted(generation,
                     pending?.let { PeopleUndoToken(epoch, generation, it.id) })
             }
@@ -3269,6 +3277,7 @@ internal class PeopleDiscoveryHost(
                     .also { servedReview = it }
                 liveHome = null
                 personGroups.afterReviewUndo(token.id, live.state.names.keyValues(), restored.names.keyValues())
+                storyChoices.afterReviewUndo(token.id)
                 PeopleReviewOutcome.Accepted(generation, undo = null)
             }
         }
