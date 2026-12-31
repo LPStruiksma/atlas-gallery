@@ -193,7 +193,9 @@ internal fun authorizedStoryViewerUriOrNull(
     liveTokens: StoryPlanTokens?,
     viewerSource: List<MediaRecord>
 ): String? {
-    val cards = currentStoryCards(deck, liveTokens)
+    // TABLE-1 (#2413): the open gathering, which may have too few photos left for a card.
+    val table = deck?.table?.takeIf { deck.grantEpoch == liveTokens?.grantEpoch && deck.catalogRevision == liveTokens.catalogRevision }
+    val cards = currentStoryCards(deck, liveTokens) + listOfNotNull(table)
     // TRIP-ROUTE (#1786): a trip's day page shows every photo of the day, not only the played ones.
     if (cards.none { card -> card.items.any { it.uri == uri } ||
             card.route?.days?.any { day -> day.media.any { it.uri == uri } } == true }) return null
