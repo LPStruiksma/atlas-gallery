@@ -16,8 +16,8 @@ import kotlin.math.abs
 /** One named person and the photos on screen they are in. */
 class StoryPerson(val key: String, val name: String, val born: LocalDate?, val items: List<StoryMedia>)
 
-/** A card and everybody it is about, so that it goes at once when one of them is hidden or ignored. */
-class PeopleStory(val card: StoryCard, val people: Set<String>)
+/** A card and everybody it is about, so that it goes at once when one of them is hidden or ignored, or no longer in [group]. */
+class PeopleStory(val card: StoryCard, val people: Set<String>, val group: String? = null)
 
 /** Every key of a story of this file starts with this: it can only come back once People has answered. */
 internal const val PEOPLE_STORY_KEY = "people:"
