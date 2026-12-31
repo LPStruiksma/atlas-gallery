@@ -10,6 +10,7 @@ class SortCoverageStaticTest {
     private val excluded = setOf(
         "AtlasFeatureGrid.kt:AtlasFeatureGrid", // Shared renderer, checked at its callers.
         "AtlasTimelineGallery.kt:AtlasTimelineGallery", // Shared timeline renderer.
+        "StoriesPage.kt:StoriesGrid", // The body of AtlasStoriesScreen, whose header has the order line.
         "MainActivity.kt:GalleryGrid", // Unused legacy tile renderer.
         "ExternalPickerHost.kt:PickerGrid", // External media picker.
         "ExternalPickerHost.kt:PickerPersonGrid", // External picker filtered by person.
