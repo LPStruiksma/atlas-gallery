@@ -20,6 +20,10 @@ Direct evidence counts unordered distinct-person pairs in one photo or exactly t
 
 Neighbors rank by direct count descending, session count descending, stable person key ascending. ALL-person intersections require the same photo/frame; empty or unknown selection yields no results. Evidence is ordered by media key and frame offset, and carries the exact source-revision string, effective date and selected membership provenance.
 
+## Suggested associations
+
+`CoOccurrenceGraph.company` turns the exact moments into days: per person, who was in one photo or one video with them on that day. A day begins at five in the morning, and all undated media is one day. `AssociationSuggestions` offers an association when somebody spent at least 3 days and 60% of their days in company with at least two of its people. Members who are there for everybody (a partner, a small child) do not count, it has to hold without the member who is there most, and it has to stand out against people the owner placed elsewhere. It reads only what the owner wrote, never another suggestion, and it never writes. `AssociationSuggestionsTest` measures it on made-up lives of four circles.
+
 ## Proof and limitations
 
 JVM tests exercise hand-calculated boundaries, shuffled independent oracle, stale and malformed tokens, duplicates, provenance, same-frame and triple negatives, and a deterministic 250,000-photo / 1,000-video (10 frames each) fixture with crowded and dense sessions. Build sorts rows, stores compact per-moment membership arrays and inverted posting lists, and accumulates only observed pairs; it does not compare every library item with every other item. Pair enumeration depends on membership cardinality. The scale test compares all pair counts/date ranges and representative exact intersections against a separate set-based oracle.

@@ -141,7 +141,9 @@ internal data class PersonPageUi(
     val ignored: Boolean = false,
     val hasBirthDate: Boolean = false,
     /** #1756: the role and associations under the name, or why they are not there; empty without any. */
-    val groups: String = ""
+    val groups: String = "",
+    /** PEOPLE-GROUPS-2 (#2548): "Perhaps Rowing?", while nothing is chosen yet. */
+    val groupsHint: String = ""
 )
 
 /** The modal step the page is in; one at a time, like Samsung. */
@@ -609,13 +611,15 @@ private fun PersonHeader(
                 .semantics { heading() }
                 .testTag("atlas-person-name")
         )
-        if (ui.groups.isNotEmpty()) Text(ui.groups,
-            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground,
+        val groups = ui.groups.ifEmpty { if (onGroups != null) ui.groupsHint else "" }
+        if (groups.isNotEmpty()) Text(groups,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (ui.groups.isEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
             maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
             modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp)
                 .then(if (onGroups != null) Modifier.clickable(onClickLabel = "Role and association", onClick = onGroups)
                     else Modifier)
-                .testTag("atlas-person-groups"))
+                .testTag(if (ui.groups.isEmpty()) "atlas-person-groups-hint" else "atlas-person-groups"))
         if (items != null) {
             val videos = items.count { it.isVideo }
             Text(nl.atlas.gallery.featurepeopleui.personPageCount(items.size - videos, videos),
