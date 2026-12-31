@@ -77,7 +77,7 @@ class MediaMetadataTest {
             photo.copy(name = "renamed.jpg", relativePath = "DCIM/NEW/").mediaIdentity())
     }
 
-    @Test fun sameIdAndNameAcrossRemovableVolumeCannotLeakV4PersonMembership() {
+    @Test fun sameIdAndNameAcrossRemovableVolumeCannotLeakPersonMembership() {
         val primary = synthetic(volume = "external_primary")
         val sdcard = synthetic(volume = "1234-ABCD")
         val unknown = synthetic(volume = "unknown")
@@ -90,7 +90,7 @@ class MediaMetadataTest {
         val reviewedPrimaryOnly = setOf(primary.absolutePath)
         assertEquals(listOf(primary),
             selectPersonPhotos(listOf(primary, sdcard, unknown), reviewedPrimaryOnly))
-        // A filename-only guessed V4 match would have returned all three.
+        // A filename-only guessed match would have returned all three.
         assertEquals(1, countAccessiblePersonPhotos(reviewedPrimaryOnly,
             setOf(primary.absolutePath, sdcard.absolutePath, unknown.absolutePath)))
     }

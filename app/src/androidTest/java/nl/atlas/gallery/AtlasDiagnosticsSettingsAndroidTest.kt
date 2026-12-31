@@ -51,7 +51,7 @@ class AtlasDiagnosticsSettingsAndroidTest {
                     scanPhase = null, onPauseScan = null, onResumeScan = null,
                     visualIndexOn = true, showPhotoDetails = false,
                     versionName = "0.40.2", onVisualIndex = {}, onPeopleNumbers = {},
-                    onPhotoDetails = {}, onImportV4 = {}, onLinkV4 = {},
+                    onPhotoDetails = {},
                     onDiagnostics = {}, onReadDiagnostics = { report },
                     onCopyDiagnostics = { copied = it }, onShareDiagnostics = { shared = it }
                 )

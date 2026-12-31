@@ -75,7 +75,7 @@ class AndroidBitmapFaceFrame internal constructor(
  * resolver. It must reject missing/changed/revoked media before this callback.
  *
  * MUST run off main; do not invoke from a Compose callback. This adapter never
- * queries a filesystem path, reads V4, uses an Internet client or schedules jobs.
+ * queries a filesystem path, reads imported people, uses an Internet client or schedules jobs.
  * ImageDecoder honors supported EXIF orientation on decode; verify pixel-box
  * orientation on emulator fixtures before allowing review portraits.
  */

@@ -92,7 +92,7 @@ test("cold grid requests and timeline fallback share one URI-derived presentatio
   const fallback = read("app/src/main/java/nl/atlas/gallery/featuregrid/GridTileFallback.kt");
   const preview = sliceBetween(mainActivity, "fun MediaPreview(", "internal class GridTileRecompositionProbe(");
   const tile = sliceBetween(mainActivity, "private fun GridTilePreview(", "internal fun mediaPreviewRequest(");
-  const request = sliceBetween(mainActivity, "internal fun mediaPreviewRequest(", "private fun PeopleScreen(");
+  const request = sliceBetween(mainActivity, "internal fun mediaPreviewRequest(", "private fun ActivityScreen(");
   assert.match(preview, /presentationCacheKeyPrefixOrNull\(publicationEpoch, imageRevision, resolvedUri\)/);
   assert.match(preview, /cacheKeyPrefix = cacheKeyPrefix/);
   assert.match(request, /data\(mediaUri\)/);

@@ -7,7 +7,7 @@ import java.util.TimeZone
  * #554: Samsung-style "type a name, pick the person" Search.
  *
  * A [SearchPerson] is a person the user named themselves (a native People
- * name or a reviewed V4 person). [key] is opaque here; the caller owns its
+ * name or a reviewed imported person). [key] is opaque here; the caller owns its
  * meaning. Nothing in this file infers an identity from a face or a score.
  */
 data class SearchPerson(val key: String, val name: String) {

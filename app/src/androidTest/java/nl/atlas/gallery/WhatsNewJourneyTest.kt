@@ -107,8 +107,8 @@ class WhatsNewJourneyTest {
                                         scanPhase = null, onPauseScan = null, onResumeScan = null,
                                         visualIndexOn = null, showPhotoDetails = false,
                                         versionName = installed, onVisualIndex = {},
-                                        onPeopleNumbers = {}, onPhotoDetails = {}, onImportV4 = {},
-                                        onLinkV4 = {}, onDiagnostics = {}, changelog = changelog)
+                                        onPeopleNumbers = {}, onPhotoDetails = {},
+                                        onDiagnostics = {}, changelog = changelog)
                                 }
                             }
                         }

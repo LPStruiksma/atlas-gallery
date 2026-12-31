@@ -98,7 +98,7 @@ class PeopleSafBackupIO(private val resolver: ContentResolver) {
             "This does not restore settings, SAF access or original photographs."
     }
 
-    // Separate from the path-bearing V4 backup; both retain independent formats.
+    // Separate from the path-bearing backup; both retain independent formats.
     /** Runs only after a fresh, affirmative destination warning and SAF choice. */
     internal fun exportNamesToSelectedDocument(
         uri: Uri, host: PeopleDiscoveryHost, galleryGrant: String?,
@@ -192,7 +192,7 @@ class PeopleSafBackupIO(private val resolver: ContentResolver) {
 
     /**
      * Optional, more useful additive restore preview for U's explicit consent UI.
-     * It does not mutate confirmed labels, connected V4 state, document provider
+     * It does not mutate confirmed labels, document provider
      * data or SAF grants. Still reopen the chosen URI upon final approval.
      */
     fun compareSelectedImport(uri: Uri, repository: PeopleRepository): PeopleRestoreComparison {

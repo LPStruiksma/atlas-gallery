@@ -45,7 +45,7 @@ class SpeedTestSettingsJvmScreenshotTest {
                             scanPhase = null, onPauseScan = null, onResumeScan = null,
                             visualIndexOn = null, showPhotoDetails = false, versionName = "test",
                             onVisualIndex = {}, onPeopleNumbers = {}, onPhotoDetails = {},
-                            onImportV4 = {}, onLinkV4 = {}, onDiagnostics = {},
+                            onDiagnostics = {},
                             onRunSpeedTest = { _, _ -> "test" }, onCopySpeedTest = {})
                     }
                 }

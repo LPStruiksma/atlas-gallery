@@ -16,7 +16,7 @@ data class PeopleBackupRow(
 )
 
 /**
- * Original ATLAS-only, explicit, versioned People backup. This is NOT a V4 CSV
+ * Original ATLAS-only, explicit, versioned People backup. This is NOT a list of paths
  * or a raw SQLite backup and contains no photos, preferences, SAF grants or keys.
  * SHA-256 detects truncation/accidental corruption; it is NOT encryption or
  * authentication. Callers must disclose SAF cloud-provider risk.

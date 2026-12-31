@@ -52,7 +52,7 @@ class SpeedTestSettingsEvidenceTest {
                             scanPhase = null, onPauseScan = null, onResumeScan = null,
                             visualIndexOn = null, showPhotoDetails = false, versionName = "test",
                             onVisualIndex = {}, onPeopleNumbers = {}, onPhotoDetails = {},
-                            onImportV4 = {}, onLinkV4 = {}, onDiagnostics = {},
+                            onDiagnostics = {},
                             onRunSpeedTest = { progress, _ ->
                                 progress(5, 10, SpeedTestSteps.labels.getValue(SpeedTestSteps.PEOPLE_STATUS))
                                 release.await()

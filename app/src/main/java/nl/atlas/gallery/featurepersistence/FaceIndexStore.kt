@@ -62,7 +62,7 @@ data class IndexedFaceLease(
     val token: String
 )
 /**
- * Native detector observation IDs are NOT V4 face IDs or person identifiers.
+ * Native detector observation IDs are NOT imported face IDs or person identifiers.
  * [frameMs] (VS-V1b) is the keyframe time of a face in a video, null for a photo.
  */
 data class IndexedFaceObservation(
@@ -185,7 +185,7 @@ object FaceEmbeddingVectorCodec {
 }
 
 /**
- * Schema v1 remains separate from the V4 confirmed-identity People DB.
+ * Schema v1 remains separate from the imported confirmed-identity People DB.
  * Only app-private vectors and unknown-cluster memberships are added, never images,
  * absolute paths, inferred person IDs or media permissions. A unique full MediaStore key + revision is required.
  *
@@ -2165,7 +2165,7 @@ class FaceIndexStore(
             boxes.forEachIndexed { index, b ->
                 db.insertOrThrow("faces",null,ContentValues().apply {
                     put("media_key",lease.media.key);put("ordinal",index)
-                    // Generated independently; cannot collide with V4 numeric face_id.
+                    // Generated independently; cannot collide with imported numeric face_id.
                     put("face_uid", UUID.randomUUID().toString().replace("-", ""))
                     put("l",b.left.toDouble());put("t",b.top.toDouble())
                     put("r",b.right.toDouble());put("b",b.bottom.toDouble())
@@ -4522,7 +4522,7 @@ class FaceIndexStore(
      *
      * Ordinal is solely a stable keyset page position. Save LATER/NOT_A_FACE
      * against the opaque nativeFaceUid with reviewObservation(), never against
-     * a possibly reused ordinal or a confirmed V4 identity.
+     * a possibly reused ordinal or a confirmed imported identity.
      *
      * A new snapshot owns a fresh one-time epoch. A cursor from a prior epoch
      * cannot silently skip records in the newly authorized review inbox.

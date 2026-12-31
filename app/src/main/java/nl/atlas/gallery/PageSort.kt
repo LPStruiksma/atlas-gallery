@@ -271,7 +271,7 @@ internal fun GridSortState.orderSearch(
  * itself, so the two are kept and forgotten together.
  */
 @Composable
-internal fun RotationRoutes.TopOfEachPlace(name: String, grid: LazyGridState, place: Any) {
+internal fun RotationRoutes.TopOfEachPlace(name: String, grid: LazyGridState, place: Any?) {
     LaunchedEffect(place) { if (gridPlaces.put(name, place) != place) grid.scrollToItem(0) }
 }
 

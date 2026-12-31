@@ -21,6 +21,7 @@ import nl.atlas.gallery.PeopleRepository
 import nl.atlas.gallery.S24DisplayRule
 import nl.atlas.gallery.SyntheticHeaderFixtures
 import nl.atlas.gallery.awaitStatusBarIconInk
+import nl.atlas.gallery.featurepersistence.PeopleBackupRow
 import nl.atlas.gallery.saveUiEvidence
 import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.assertFullyVisible
@@ -28,6 +29,7 @@ import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.exists
+import nl.atlas.gallery.testkit.keepPeople
 import nl.atlas.gallery.testkit.tap
 import nl.atlas.gallery.waitForNode
 import org.junit.Assert.assertEquals
@@ -71,14 +73,12 @@ abstract class CollectionsNamedRouteJourney(
         folderOf = { folders[it - 1] },
         nameOf = { step, _ -> filename(step) },
         beforeLaunch = { context ->
-            val csv = buildString {
-                appendLine("person_id,person_name,image_path,face_id,confidence")
-                for (i in fixtureNames.indices) {
-                    appendLine("${faceIds[i]},${fixtureNames[i]},/storage/emulated/0/Pictures/${folders[i]}/${filename(i + 1)},${faceIds[i]},1.0")
-                }
+            val rows = fixtureNames.indices.map { i ->
+                PeopleBackupRow(faceIds[i], faceIds[i], fixtureNames[i],
+                    "/storage/emulated/0/Pictures/${folders[i]}/${filename(i + 1)}")
             }
             PeopleRepository(context).use { repository ->
-                val inserted = repository.mergeFromV4Export(csv)
+                val inserted = repository.keepPeople(rows)
                 seeded = inserted == faceIds.size
                 assertEquals("Fixture names must be new", faceIds.size, inserted)
             }

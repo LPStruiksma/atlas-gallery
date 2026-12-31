@@ -16,7 +16,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Search-only synthetic metadata: no private gallery, V4 source or device DB.
+ * Search-only synthetic metadata: no private gallery or device DB.
  * Repeated changes must show results from the latest query and People
  * inventory, never stale matches carried over from a previous generation.
  * Uses the v2 compose rule (issue #452, as #447 did for AsyncPeopleCoversTest):

@@ -25,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import nl.atlas.gallery.featurecollections.AlbumActions
 import nl.atlas.gallery.featureorganization.SelectionResultMessages
+import nl.atlas.gallery.featurepersistence.PeopleBackupRow
 import nl.atlas.gallery.featuresearch.SearchHistoryState
 import nl.atlas.gallery.featuresearch.SearchMediaKind
 import nl.atlas.gallery.featuresearch.searchHistoryStoreFor
@@ -33,6 +34,7 @@ import nl.atlas.gallery.testkit.FakePeople
 import nl.atlas.gallery.testkit.FakePicture
 import nl.atlas.gallery.testkit.FakeVideo
 import nl.atlas.gallery.testkit.FakeVideos
+import nl.atlas.gallery.testkit.keepPeople
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -51,12 +53,13 @@ internal abstract class SortedPagesDriver(pictures: List<FakePicture> = SIXTY, v
     protected val library = FakeMediaLibrary(pictures, startStop)
     protected val people = FakePeople()
 
-    /** Vera comes from an imported list, on the first twelve pictures. */
+    /** Vera was kept from an earlier list, on the first twelve pictures. */
     private val importedList = object : ExternalResource() {
         override fun before() {
             PeopleRepository(RuntimeEnvironment.getApplication()).use { store ->
-                store.replaceFromV4Export("person_id,person_name,image_path,face_id,confidence\n" +
-                    VERA.joinToString("\n") { "77,Vera,/storage/emulated/0/Pictures/$HARBOUR/${name(it)},$it,0.9" })
+                store.keepPeople(VERA.map {
+                    PeopleBackupRow(it.toLong(), 77, "Vera", "/storage/emulated/0/Pictures/$HARBOUR/${name(it)}")
+                })
             }
         }
     }
