@@ -206,7 +206,7 @@ fun LocalSearchControls(
                 keyboardActions = KeyboardActions(onSearch = {
                     // "Susanne 2019" + Search: the name becomes her chip. #2519: "my family at the beach"
                     // becomes the family's chip, and "Lotte" that of everybody called Lotte.
-                    val read = searchPeople.read(filters.text)
+                    val read = searchPeople.read(filters.text, filters.nativePersonKeys + filters.groupIds)
                     val next = if (read != null) filters.withPeople(read) else filters
                     if (read != null) onFiltersChange(next)
                     submitted(next)

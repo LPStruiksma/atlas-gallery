@@ -1,5 +1,7 @@
 package nl.atlas.gallery
 
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
@@ -8,6 +10,7 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.featurepeople.groups.PersonGroups
 import nl.atlas.gallery.testkit.KeyboardAfter
+import nl.atlas.gallery.testkit.awaitKeyboardShown
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
@@ -32,6 +35,8 @@ abstract class GroupSearchEvidence(dark: Boolean) : PersonYearsSetup(dark, "1756
         give("Mila", PersonGroups("Daughter", setOf("Family")))
         give("Daan", PersonGroups("Son", setOf("Family", "Rowing club")))
         compose.tap(hasTestTag("atlas-nav-search"))
+        // The bar opens with the keyboard, which lifts it: only then does it stand still.
+        compose.awaitKeyboardShown()
         compose.tap(hasTestTag("atlas-search-scope-library"))
         shows("atlas-search-start-group")
         evidence("start")
@@ -45,7 +50,7 @@ abstract class GroupSearchEvidence(dark: Boolean) : PersonYearsSetup(dark, "1756
         compose.typeText(hasTestTag(FIELD), "my family", KeyboardAfter.Shown)
         compose.onNodeWithTag(FIELD).performImeAction()
         shows(CHIP)
-        compose.awaitThat("both of them", WAIT_MS) { text(CHIP) == "Family \u00B7 2" }
+        shows(hasTestTag(CHIP) and hasAnyDescendant(hasText("Family \u00B7 2")))
         evidence("chip")
         compose.tap(hasTestTag(CHIP))
         shows("atlas-search-group-people")
@@ -62,8 +67,9 @@ abstract class GroupSearchEvidence(dark: Boolean) : PersonYearsSetup(dark, "1756
         evidence("in-pictures")
     }
 
-    private fun shows(tag: String) = compose.awaitThat("$tag is there", WAIT_MS) {
-        compose.exists(hasTestTag(tag), useUnmergedTree = true)
+    private fun shows(tag: String) = shows(hasTestTag(tag))
+    private fun shows(what: SemanticsMatcher) = compose.awaitThat("${what.description} is there", WAIT_MS) {
+        compose.exists(what, useUnmergedTree = true)
     }
 
     private companion object {

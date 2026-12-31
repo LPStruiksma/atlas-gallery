@@ -48,6 +48,15 @@ class GroupSearchTest {
         assertEquals("birthday", left("Tom's birthday"))
     }
 
+    @Test fun whatBelongsToSomebodyWhoIsChosenAlreadyStaysInTheWords() {
+        val june = setOf(june.key)
+        assertEquals("shoulders", left("on June's shoulders"))
+        assertNull("the search asks for her already", search.read("on June\u2019s shoulders", june))
+        assertEquals("somebody else is still read", setOf(tom.key), search.read("Tom on June's shoulders", june)!!.people)
+        assertEquals("June's shoulders", search.read("Tom on June's shoulders", june)!!.text)
+        assertEquals("her name alone adds nothing to look for", "2019", search.read("June 2019", june)!!.text)
+    }
+
     @Test fun aSurnameIsEverybodyWhoHasIt() {
         assertEquals(setOf("Vries2"), who("vries"))
         assertEquals(setOf("de Vries2"), who("de vries"))
