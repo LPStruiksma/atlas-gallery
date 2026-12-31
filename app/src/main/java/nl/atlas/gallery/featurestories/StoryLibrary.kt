@@ -37,22 +37,10 @@ class StoryLibrary private constructor(
     fun inTrip(date: LocalDate): Boolean = trips.any { date in it }
 
     companion object {
-        fun of(catalog: StoryCatalog, known: List<StoryCard>, nowMillis: Long, zone: ZoneId,
-               policy: StorySuggestionPolicy = StorySuggestionPolicy(), checkpoint: () -> Unit = {}): StoryLibrary {
+        /** [pool] is what the date planner found that may be suggested; [known] are its cards. */
+        fun of(pool: List<StoryMedia>, known: List<StoryCard>, nowMillis: Long, zone: ZoneId, checkpoint: () -> Unit = {}): StoryLibrary {
             fun dateOf(millis: Long) = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
-            val blocked = HashSet<String>()
-            catalog.media.forEachIndexed { index, item ->
-                if ((index and 1023) == 0) checkpoint()
-                if (item.isHidden || item.isTrashed) blocked += item.uri
-            }
-            val seen = HashSet<String>()
-            val items = ArrayList<StoryMedia>(if (policy.enabled) catalog.media.size else 0)
-            if (policy.enabled) catalog.media.forEachIndexed { index, item ->
-                if ((index and 1023) == 0) checkpoint()
-                if (item.date != StoryDate.FILE && !item.isScreenshot && item.takenAtMillis in 1L..nowMillis &&
-                    safeContentUri(item.uri) && item.uri !in blocked && item.uri !in policy.excludedUris &&
-                    seen.add(item.uri)) items += item
-            }
+            val items = pool.filterTo(ArrayList(pool.size)) { it.date != StoryDate.FILE }
             checkpoint()
             items.sortWith(storyTime)
             val days = ArrayList<StoryDay>()
@@ -63,7 +51,7 @@ class StoryLibrary private constructor(
                 val end = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
                 var to = from + 1
                 while (to < items.size && items[to].takenAtMillis < end) to++
-                if (date !in policy.excludedDates) days += StoryDay(date, items.subList(from, to))
+                days += StoryDay(date, items.subList(from, to))
                 from = to
             }
             return StoryLibrary(dateOf(nowMillis), zone, days,
@@ -83,7 +71,11 @@ fun interface StorySource {
     fun find(library: StoryLibrary, checkpoint: () -> Unit): List<StoryCard>
 }
 
-internal val storyTime = compareBy<StoryMedia>({ it.takenAtMillis }, { it.uri })
+/** Without a boxed number for every comparison: a whole library is put in this order. */
+internal val storyTime = Comparator<StoryMedia> { a, b ->
+    val byTime = a.takenAtMillis.compareTo(b.takenAtMillis)
+    if (byTime != 0) byTime else a.uri.compareTo(b.uri)
+}
 
 /** Photos taken within ten minutes of the first one tell the same moment. */
 private const val MOMENT_MILLIS = 10 * 60_000L
@@ -102,7 +94,7 @@ internal fun momentsOf(items: List<StoryMedia>): List<List<StoryMedia>> {
 }
 
 /** A favourite, else the photo in the middle, else the video in the middle. */
-private fun bestOf(moment: List<StoryMedia>): StoryMedia {
+internal fun bestOf(moment: List<StoryMedia>): StoryMedia {
     moment.firstOrNull { it.isFavorite }?.let { return it }
     val photos = moment.filter { !it.isVideo }.ifEmpty { moment }
     return photos[photos.size / 2]
@@ -111,6 +103,11 @@ private fun bestOf(moment: List<StoryMedia>): StoryMedia {
 /** The moments you took most of come first; a favourite goes before them. */
 private val byWeight = compareByDescending<List<StoryMedia>> { moment -> moment.any { it.isFavorite } }
     .thenByDescending { it.size }.thenBy { it.first().takenAtMillis }.thenBy { it.first().uri }
+
+/** One item for each of the [limit] best moments of [items], of one day, the best first. */
+internal fun bestMomentsOf(items: List<StoryMedia>, limit: Int): MutableList<StoryMedia> =
+    momentsOf(items.sortedWith(storyTime)).sortedWith(compareByDescending<List<StoryMedia>> { moment -> moment.any { it.isFavorite } }
+        .thenByDescending { it.size }.thenByDescending { it.first().takenAtMillis }).take(limit).mapTo(ArrayList(limit), ::bestOf)
 
 /** One item per moment, spread over the whole of [items]; in order of time. */
 internal fun pickMoments(items: List<StoryMedia>, limit: Int): List<StoryMedia> {

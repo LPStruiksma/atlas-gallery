@@ -93,21 +93,34 @@ class StoryChooserTest {
         assertTrue(page.all { it.items.isNotEmpty() && it.items.size == it.items.toSet().size })
     }
 
-    @Test fun aHundredAndFiftyThousandItemsStayWithinTwiceTodaysPlanner() {
+    @Test fun aHundredAndFiftyThousandItemsTakeAtMostTwiceTheOldPlanner() {
         val f = StoryFixture(LocalDate.of(2026, 12, 31))
         val start = LocalDate.of(2012, 1, 1).atTime(5, 0)
         repeat(150_000) { n ->
             f.add(start.plusMinutes(n * 52L), place = if (n % 3 == 0) f.home.first + (n % 700) * 0.01 to f.home.second else null, video = n % 20 == 0)
         }
         val catalog = f.catalog()
-        fun millis(run: () -> Unit) = (1..7).map { val t = System.nanoTime(); run(); (System.nanoTime() - t) / 1e6 }.drop(2).sorted()[2]
-        val known = f.planned()
-        val planner = millis { planStories(catalog, "g", f.now, f.zone) }
-        val all = millis {
-            val library = StoryLibrary.of(catalog, known, f.now, f.zone)
-            arrangeStories(known + libraryStorySources.flatMap { it.find(library) {} }, f.today, f.zone)
+        // The planner as it was before the new kinds.
+        val before = StorySuggestionPolicy(onePerMoment = false)
+        fun whole() {
+            val plan = planStoriesWithPool(catalog, "g", f.now, f.zone)
+            val library = StoryLibrary.of(plan.pool, plan.deck.cards, f.now, f.zone)
+            arrangeStories(plan.deck.cards + libraryStorySources.flatMap { it.find(library) {} }, f.today, f.zone)
         }
-        println("STORY-1 rows=150000 planner=%.0f ms new=%.0f ms".format(planner, all))
-        assertTrue("planner=$planner new=$all", all <= planner * 2 + 50)
+        fun millis(run: () -> Unit): Double { val t = System.nanoTime(); run(); return (System.nanoTime() - t) / 1e6 }
+        // In turns, and the fastest of each: another program on the machine makes a run slower, never
+        // faster. So a slow machine gets more runs, and a planner that is too slow fails them all.
+        var planner = Double.MAX_VALUE
+        var all = Double.MAX_VALUE
+        for (run in 1..60) {
+            val old = millis { planStories(catalog, "g", f.now, f.zone, suggestionPolicy = before) }
+            val new = millis(::whole)
+            if (run <= 8) continue
+            planner = minOf(planner, old)
+            all = minOf(all, new)
+            if (run >= 20 && all <= planner * 2) break
+        }
+        println("STORY-1 rows=150000 before=%.0f ms whole=%.0f ms".format(planner, all))
+        assertTrue("before=$planner whole=$all", all <= planner * 2)
     }
 }

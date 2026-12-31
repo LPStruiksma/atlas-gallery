@@ -51,7 +51,7 @@ import nl.atlas.gallery.featurestories.StoryPlaybackState
 import nl.atlas.gallery.featurestories.arrangeStories
 import nl.atlas.gallery.featurestories.currentStoryCardsOrEmpty
 import nl.atlas.gallery.featurestories.libraryStorySources
-import nl.atlas.gallery.featurestories.planStories
+import nl.atlas.gallery.featurestories.planStoriesWithPool
 import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicLong
 
@@ -165,10 +165,11 @@ internal fun planStoryDeck(
     checkpoint: () -> Unit = {}
 ): StoryDeck {
     val catalog = StoryCatalog(tokens.grantEpoch, tokens.catalogRevision, storyMediaFromAuthorized(source, checkpoint, location))
-    val deck = planStories(catalog, currentGrantEpoch = tokens.grantEpoch, nowMillis = nowMillis, zone = zone,
+    val plan = planStoriesWithPool(catalog, currentGrantEpoch = tokens.grantEpoch, nowMillis = nowMillis, zone = zone,
         cancellationCheckpoint = checkpoint)
     // STORY-1 (#2531): what every other source finds, and one order for all of it.
-    val library = StoryLibrary.of(catalog, deck.cards, nowMillis, zone, checkpoint = checkpoint)
+    val deck = plan.deck
+    val library = StoryLibrary.of(plan.pool, deck.cards, nowMillis, zone, checkpoint)
     val found = libraryStorySources.flatMap { checkpoint(); it.find(library, checkpoint) }
     return deck.copy(cards = arrangeStories(deck.cards + found, library.today, zone))
 }

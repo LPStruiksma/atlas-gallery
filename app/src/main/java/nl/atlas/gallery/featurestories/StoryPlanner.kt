@@ -38,7 +38,9 @@ data class StoryCatalog(
 data class StorySuggestionPolicy(
     val enabled: Boolean = true,
     val excludedDates: Set<LocalDate> = emptySet(),
-    val excludedUris: Set<String> = emptySet()
+    val excludedUris: Set<String> = emptySet(),
+    /** Photos of one moment give a story one photo. */
+    val onePerMoment: Boolean = true
 )
 
 data class ManualStory(
@@ -98,6 +100,9 @@ private const val MAX_PER_DAY = 3
 private const val MAX_MANUAL_STORIES = 24
 private const val MAX_MANUAL_URIS = 64
 
+/** A deck, and everything a suggested story may use: what the other sources go on with. */
+internal class StoryPlan(val deck: StoryDeck, val pool: List<StoryMedia>)
+
 /** Original, bounded offline recap selection; never implies machine-rated "best" memories. */
 fun planStories(
     catalog: StoryCatalog,
@@ -107,10 +112,21 @@ fun planStories(
     manualStories: List<ManualStory> = emptyList(),
     cancellationCheckpoint: (() -> Unit)? = null,
     suggestionPolicy: StorySuggestionPolicy = StorySuggestionPolicy()
-): StoryDeck {
+): StoryDeck = planStoriesWithPool(catalog, currentGrantEpoch, nowMillis, zone, manualStories, cancellationCheckpoint,
+    suggestionPolicy).deck
+
+internal fun planStoriesWithPool(
+    catalog: StoryCatalog,
+    currentGrantEpoch: String?,
+    nowMillis: Long,
+    zone: ZoneId,
+    manualStories: List<ManualStory> = emptyList(),
+    cancellationCheckpoint: (() -> Unit)? = null,
+    suggestionPolicy: StorySuggestionPolicy = StorySuggestionPolicy()
+): StoryPlan {
     if (catalog.grantEpoch.isBlank() || catalog.catalogRevision.isBlank() ||
         catalog.grantEpoch != currentGrantEpoch || nowMillis <= 0L
-    ) return StoryDeck(catalog.grantEpoch, catalog.catalogRevision, emptyList())
+    ) return StoryPlan(StoryDeck(catalog.grantEpoch, catalog.catalogRevision, emptyList()), emptyList())
 
     val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
     val lastMonth = YearMonth.from(today).minusMonths(1)
@@ -132,8 +148,11 @@ fun planStories(
         it.orderedUris.take(MAX_MANUAL_URIS)
     }.filter(::safeContentUri).toSet()
     val availableManual = HashMap<String, StoryMedia>()
-    // TRIP-ROUTE (#1786): everything that may be suggested, for the trip finder.
-    val tripPool = ArrayList<StoryMedia>()
+    // TRIP-ROUTE (#1786): everything that may be suggested, for the trip finder and the other sources.
+    val pool = ArrayList<StoryMedia>()
+    fun add(days: MutableMap<LocalDate, MutableList<StoryMedia>>, date: LocalDate, item: StoryMedia) {
+        if (suggestionPolicy.onePerMoment) days.getOrPut(date) { ArrayList() } += item else addBounded(days, date, item)
+    }
 
     catalog.media.forEachIndexed { index, item ->
         if ((index and 1023) == 0) cancellationCheckpoint?.invoke()
@@ -156,20 +175,25 @@ fun planStories(
         }.getOrNull() ?: return@forEachIndexed
         if (requestedManually) availableManual[item.uri] = item
         if (eligibleForSuggestion && date !in suggestionPolicy.excludedDates) {
-            tripPool += item
+            pool += item
             if (date.isBefore(today) && date.month == today.month && date.dayOfMonth == today.dayOfMonth) {
-                addBounded(matchingDay, date, item)
+                add(matchingDay, date, item)
             }
             // Compare scalar fields instead of allocating a YearMonth per row.
             if (date.year == lastMonth.year && date.monthValue == lastMonth.monthValue) {
-                addBounded(lastMonthDays, date, item)
+                add(lastMonthDays, date, item)
             }
             if (item.isFavorite && !date.isBefore(recentStart) && !date.isAfter(today)) {
-                addBounded(favoriteDays, date, item)
+                add(favoriteDays, date, item)
             }
         }
     }
     cancellationCheckpoint?.invoke()
+
+    if (suggestionPolicy.onePerMoment) for (days in listOf(matchingDay, lastMonthDays, favoriteDays)) {
+        cancellationCheckpoint?.invoke()
+        days.replaceAll { _, items -> bestMomentsOf(items, MAX_PER_DAY) }
+    }
 
     val cards = mutableListOf<StoryCard>()
     val thisDay = balanced(matchingDay, 18)
@@ -192,8 +216,8 @@ fun planStories(
         items = favorites
     )
     // Without one known position there can be no trip; skip the finder (and its checkpoints).
-    val trips = if (tripPool.none { it.latitude != null }) emptyList()
-        else TripFinder.find(tripPool, zone) { cancellationCheckpoint?.invoke() }
+    val trips = if (pool.none { it.latitude != null }) emptyList()
+        else TripFinder.find(pool, zone) { cancellationCheckpoint?.invoke() }
     for (trip in trips) {
         val route = buildTripRoute(trip, zone) ?: continue
         cards += StoryCard(
@@ -219,7 +243,7 @@ fun planStories(
         )
     }
     cancellationCheckpoint?.invoke()
-    return StoryDeck(catalog.grantEpoch, catalog.catalogRevision, cards)
+    return StoryPlan(StoryDeck(catalog.grantEpoch, catalog.catalogRevision, cards), pool)
 }
 
 internal fun safeContentUri(value: String): Boolean = value.startsWith("content://") &&
