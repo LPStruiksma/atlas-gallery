@@ -30,6 +30,9 @@ Goal: [#100](https://github.com/LPStruiksma/atlas-gallery/issues/100). Code: [`f
 | Together | four or more named people on one photo, on 4 days | Together |
 | Somebody new | first photo at most 180 days ago, 3 days, in a library at least a year older | Noor’s first photos |
 | Birthday | from 2 days before to 4 days after a birthday the owner filled in; photos within a day of it in 2 earlier years | Mila’s birthdays |
+| Theme | one of the tags in `ThemeStories.THEMES` on 4 days in 2 years; at most three, in turn. Snow, Christmas and fireworks only within 30 days of where they were in 2 earlier years | Dogs; Snow |
+
+A tag is a suggestion and is sometimes wrong. Themes use only tags that were right at least four times in five in the [calibration](../visual-search/TAGS_0.md), and a day counts only when two of its moments carry the tag and those are at least a quarter of that day. With 0.8% wrong photos, the most among these tags, one wrong moment is ordinary; two out of eight on one day happen about twice in a thousand such days. Themes need the visual index of Search; without it there are none.
 
 The stories about people use the faces the owner confirmed and those Atlas accepted by itself, as a person's page does; a face that is still a question is in none. They read the 24 people with the most photos, and everybody whose first photo is recent. A story keeps the keys of everybody it is about, and goes the moment one of them is hidden or ignored.
 
@@ -41,4 +44,4 @@ The stories about people use the faces the owner confirmed and those Atlas accep
 
 ## Adding a source
 
-Write a `StorySource`, or for people and themes a host that reads its store and returns `StoryCard`s with a `StoryRank`, and give the cards to `arrangeStories` with the rest. Nothing else has to know. Waiting for this: themes from tags ([#2533](https://github.com/LPStruiksma/atlas-gallery/issues/2533)), and later groups and roles ([#1756](https://github.com/LPStruiksma/atlas-gallery/issues/1756)) and events ([#670](https://github.com/LPStruiksma/atlas-gallery/issues/670)).
+Write a `StorySource`, or for people and themes a host that reads its store and returns `StoryCard`s with a `StoryRank`, and give the cards to `arrangeStories` with the rest. Nothing else has to know. Waiting for this: groups and roles ([#1756](https://github.com/LPStruiksma/atlas-gallery/issues/1756)) and events ([#670](https://github.com/LPStruiksma/atlas-gallery/issues/670)).

@@ -3365,6 +3365,23 @@ internal class PeopleDiscoveryHost(
             }
         }
 
+    /**
+     * STORY-3 (#2533): the photos and videos of the current grant with each of [tags], from the tags
+     * the visual index already has; nothing while that index is off. An item outside the grant or at
+     * another revision is left out. Null while People cannot answer ([readServed]). Blocking; IO only.
+     */
+    internal fun taggedUris(galleryGrant: String?, tags: Collection<String>): Map<String, Set<String>>? {
+        if (visualTags == null || !synchronized(lock) { visualOptedIn }) return emptyMap()
+        return readServed(galleryGrant) { s, _ ->
+            val tagged = visualTags.taggedMedia(tags) ?: return@readServed emptyMap()
+            try {
+                tagged.mapValues { (_, media) ->
+                    s.directory.authorizedUris(media.map { (key, revision) -> FaceMediaKey(key, revision) }).filterNotNullTo(HashSet())
+                }
+            } catch (_: SecurityException) { null }
+        }
+    }
+
     /** Read through the same active permission and model fence as face crops. IO only. */
     fun currentPersonCover(galleryGrant: String?, person: PersonKey): String? {
         val epoch = displayEpoch(galleryGrant) ?: return null

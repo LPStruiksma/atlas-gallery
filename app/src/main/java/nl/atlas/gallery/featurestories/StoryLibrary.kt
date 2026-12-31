@@ -85,6 +85,13 @@ fun interface StorySource {
 
 internal val storyTime = compareBy<StoryMedia>({ it.takenAtMillis }, { it.uri })
 
+/** [items] by the day they were taken, up to [today]: what says so itself, and belongs in a suggestion. */
+internal fun storyDays(items: List<StoryMedia>, today: LocalDate, zone: ZoneId): List<StoryDay> =
+    items.filter { it.date != StoryDate.FILE && !it.isScreenshot && !it.isHidden && !it.isTrashed }
+        .distinctBy { it.uri }.sortedWith(storyTime)
+        .groupBy { Instant.ofEpochMilli(it.takenAtMillis).atZone(zone).toLocalDate() }
+        .filterKeys { it <= today }.map { (date, own) -> StoryDay(date, own) }
+
 /** Photos taken within ten minutes of the first one tell the same moment. */
 private const val MOMENT_MILLIS = 10 * 60_000L
 
@@ -99,6 +106,20 @@ internal fun momentsOf(items: List<StoryMedia>): List<List<StoryMedia>> {
         }
     }
     return out
+}
+
+/** How many moments a day has, by the [times] in order that everything in the library was taken at. */
+internal fun momentsPerDay(times: LongArray, zone: ZoneId): (LocalDate) -> Int = { date ->
+    val end = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+    var at = times.binarySearch(date.atStartOfDay(zone).toInstant().toEpochMilli()).let { if (it >= 0) it else -it - 1 }
+    while (at > 0 && at < times.size && times[at - 1] == times[at]) at--
+    var moments = 0
+    var from = Long.MIN_VALUE
+    while (at < times.size && times[at] < end) {
+        if (moments == 0 || times[at] - from > MOMENT_MILLIS) { moments++; from = times[at] }
+        at++
+    }
+    moments
 }
 
 /** A favourite, else the photo in the middle, else the video in the middle. */

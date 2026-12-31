@@ -54,6 +54,13 @@ class VisualTagHook(
         }
     }
 
+    /** STORY-3 (#2533): [VisualTagger.taggedMedia]; null when tags cannot be read this time. IO only. */
+    fun taggedMedia(tags: Collection<String>): Map<String, Map<String, String>>? = try {
+        tagger()?.taggedMedia(tags)
+    } catch (_: RuntimeException) {
+        null
+    }
+
     /**
      * The user deleted the visual index: every tag row goes too. Best effort;
      * a failure leaves rows that the next sweep (or fence) clears.

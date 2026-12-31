@@ -192,6 +192,13 @@ class VisualTagBackfillAndroidTest {
                 assertEquals(n, store.mediaForTag("dog", TagScope.Library, 60_000).size)
                 assertEquals((0 until 10).map(::key), store.mediaForTag("dog", TagScope.Library, 10))
                 assertEquals(emptyList<String>(), store.mediaForTag("cat", TagScope.Library, 10))
+                // STORY-3 (#2533): all of them with their revision, and none while the rows are of another matrix.
+                store.useFence("now")
+                store.putRows(listOf(TaggedRow(TagRowKey(worst, 0L), "r2", listOf(TagHit("dog", 0.5f, 0.1f))),
+                    TaggedRow(TagRowKey(worst, 900L), "r2", listOf(TagHit("dog", 0.5f, 0.2f)))))
+                assertEquals(mapOf(worst to "r2"), store.revisionsWithTag("dog", "now"))
+                assertEquals(emptyMap<String, String>(), store.revisionsWithTag("dog", "before"))
+                assertEquals(emptyMap<String, String>(), store.revisionsWithTag("cat", "now"))
             }
         } finally {
             dir.deleteRecursively()
