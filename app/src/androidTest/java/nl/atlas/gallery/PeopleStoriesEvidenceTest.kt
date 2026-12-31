@@ -55,7 +55,7 @@ class PeopleStoriesEvidenceTest {
         evidence("page", mode)
         fontScale = 2f
         evidence("page-200", mode)
-        compose.onNodeWithTag("atlas-stories-grid").performScrollToIndex(4)
+        compose.onNodeWithTag("atlas-stories-grid").performScrollToIndex(2)
         evidence("more-200", mode)
     }
 
