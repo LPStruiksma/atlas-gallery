@@ -71,7 +71,6 @@ Each linked plate puts light on the left, dark on the right and notes outside bo
 | Record a trace, Stop and Share trace | Actions. Record Atlas only. Stop finishes early. Block duplicate starts while saving. Share the completed file through the chooser. | [Idle](one4-preflight/help.md#help), [recording](one4-preflight/traces.md#recording), [finishing](one4-preflight/traces.md#finishing), [unsupported](one4-preflight/traces.md#unsupported), [failed](one4-preflight/traces.md#trace-error), [ready](one4-preflight/traces.md#share), [share failure](one4-preflight/traces.md#share-error) |
 | People numbers | Page. Show existing counts and Copy the aggregate line only when populated. | [Loading](one4-preflight/diagnostics.md#loading), [empty](one4-preflight/diagnostics.md#none), [populated](one4-preflight/diagnostics.md#numbers) |
 | Photo details → Missing photo details | Page only with missing fields or ignored photo rows. Preserve provenance, counts, percentages, effects and skipped note. | [Present](one4-preflight/help.md#help), [absent](one4-preflight/help.md#empty), [details](one4-preflight/diagnostics.md#missing) |
-| Import from Monochrome Studio and Link Monochrome Studio export | One page, two actions. Preserve separate picker modes, review and existing confirmation paths. | [Both file actions](one4-preflight/diagnostics.md#studio) |
 | How People works | Read-only existing explanation at the foot of Help. No expander. | [Help 1b/2c](one4-preflight/help.md#help) |
 
 ## Editorial self-assessment · cell K

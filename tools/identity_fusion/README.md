@@ -71,7 +71,7 @@ bounded observation geometry, single-session correlated evidence,
 contradictions, always-valid Unknown and no accidental writes to an
 existing synthetic V4/Native SQLite database.
 
-**Not yet implemented:** adapters for consistent V4 backup snapshots
+**Not yet implemented:** consistent backup snapshots
 and path-move evidence reconciliation; detector/body features;
 face+body embedding inference; verified photo-session partitioning;
 multiple decades/appearance changes; uncertainty calibration; user
@@ -79,61 +79,18 @@ review/undo UI; durable audit export; actual S24+ performance. V1 is a
 testable foundation, **not** a solved V5 capability. No photographed
 person or private path is included in source or CI artifacts.
 
-## First read-only integration: V4 confirmed faces → V5 evidence references
+## Occlusion that was not measured
 
-`import_v4_snapshot.py` now exposes
-`load_confirmed_v4_snapshot(snapshot_path)`, which reads only an **offline,
-consistent standalone copy** of the private V4 SQLite database. The offline source is opened through no-symlink directory/file descriptors;
-symlink and hardlink aliases, files over **512 MiB**, SQLite header
-mismatches and source-file mutations during the bounded read are grounds
-for rejection. The pinned bytes are deserialized into a **separate in-memory
-SQLite database** with `query_only=ON`, so SQLite never reopens an attacker-
-replaceable source pathname for any query. A Python/SQLite runtime without
-`Connection.deserialize` fails closed; it does **not** fall back to URI
-`mode=ro&immutable=1`. `-wal/-shm/-journal` sidecars are also grounds for
-rejection. This still does **not** prove a separately copied input was
-transactionally consistent: prepare it using SQLite's backup API while
-source writers are coordinated or stopped. It checks schema
-and `PRAGMA integrity_check`; this is NOT a command to copy the live
-Termux V4 file while it is being written. Make a consistent local snapshot
-with SQLite's backup API first, separately, before using this adapter.
-
-Only `faces.review='confirmed'`, attached to real V4 person IDs, not ignored,
-and with successfully indexed `images.state='done'` are considered. If
-face geometry is invalid/outside known dimensions, or the source path
-is not a supported exact Android local path, that record is **skipped**,
-with aggregate count diagnostics only. File bytes, images and source
-face embeddings are never opened by the adapter, and no filename
-matching, moved-photo linking, age/appearance inference or new-person
-guessing occurs.
-
-For every valid confirmed face, the adapter constructs a separate
-**in-memory V5 evidence store**, with the source `v4-face:<id>`,
-`v4-photo:<id>` correlation group and a confirmed-*source* method
-reference. It **does not copy native/V4 confirmation authority into V5**:
-V5 still reports a review-only candidate with `Unknown` available and
-no API to assign a person. The source V4 SQLite bytes remain unchanged.
-
-V4 stores face location but not a trustworthy body occlusion estimate.
-Accordingly, the V5 schema has an explicit `occlusion_known` flag:
-`0` means no measurement, even though the numeric placeholder field is
-zero; `1` means a measured numeric fraction. This is an additive,
-backward-compatible migration of existing V5 v1 evidence DBs.
-The adapter uses visibility `unknown` and unknown occlusion rather
-than pretending it knows the camera angle or whether the person is
-obscured. This distinction is essential before any body-model pilot.
+The V5 schema has an explicit `occlusion_known` flag: `0` means no
+measurement, even though the numeric placeholder field is zero; `1` means a
+measured numeric fraction. This is an additive, backward-compatible
+migration of existing V5 v1 evidence DBs.
 
 Run the offline-only synthetic tests:
 
 ```sh
 python tools/identity_fusion/test_evidence_store.py
-python tools/identity_fusion/test_import_v4_snapshot.py
 ```
-
-**Important:** No real V4 snapshot, phone or biometric data has been read,
-created, installed or uploaded by these tests. A full source backup,
-photo-path/move reconciliation, versioned observation lineage, body
-detection and recognition-quality calibration remain future stages.
 
 ## Synthetic V5 evidence ablations and conservative Unknown gate
 
