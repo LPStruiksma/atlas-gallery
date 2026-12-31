@@ -33,9 +33,9 @@ const css = `
 @font-face{font-family:FD;src:url(${data('app/src/main/res/font/funnel_display.ttf', 'font/ttf')});font-weight:300 800}
 @font-face{font-family:FS;src:url(${data('app/src/main/res/font/funnel_sans.ttf', 'font/ttf')});font-weight:300 800}
 *{box-sizing:border-box;margin:0}
-body{--s:1;--ground:#FBFBF8;--rule:#E3E4EC;--ink:#0E1030;--ink2:#5A5F7A;--brand:#2639C9;--fill:#2639C9;
+body{--s:1;--ground:#FBFBF8;--rule:#E3E4EC;--ink:#0E1030;--ink2:#5A5F7A;--brand:#2639C9;--fill:#2639C9;--field:#F2F3F8;
   width:384px;height:832px;overflow:hidden;background:var(--ground);color:var(--ink);font-family:FS;position:relative}
-body.dark{--ground:#000;--rule:#24263A;--ink:#F2F3F8;--ink2:#9AA0B8;--brand:#8C9BFF;--fill:#3448E0}
+body.dark{--ground:#000;--rule:#24263A;--ink:#F2F3F8;--ink2:#9AA0B8;--brand:#8C9BFF;--fill:#3448E0;--field:#16182A}
 .status{position:absolute;inset:0 0 auto;height:29px;background:var(--ground);z-index:3;font:600 13px/29px FS;padding:2px 24px;display:flex;justify-content:space-between}
 .page{position:absolute;inset:29px 0 0}
 .bar{height:48px;display:flex;justify-content:space-between;align-items:center;padding:0 8px}
@@ -58,6 +58,16 @@ h3{font:600 calc(18px*var(--s))/calc(24px*var(--s)) FD;margin:28px 20px 10px}
 .slab{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);height:56px;border-radius:28px;background:var(--fill);color:#fff;display:flex;align-items:center;padding:4px;font:600 14px FS;z-index:3;white-space:nowrap}
 .slab span{padding:0 18px 0 26px}.slab .on{background:#fff;color:#2639C9;border-radius:24px;height:48px;display:grid;place-items:center;padding:0 20px;margin-right:2px}
 .slab .key{background:#fff;border-radius:24px}
+.big .slab{height:110px;width:252px;flex-wrap:wrap;justify-content:center;align-content:center;border-radius:28px;font-size:26px;gap:2px}
+.big .slab span{width:100%;text-align:center;padding:0;line-height:50px}.big .slab .on{padding:0 16px;height:50px}.big .slab .key{height:50px}
+.field{margin:8px 12px 0;height:calc(40px + 16px*var(--s));border-radius:28px;background:var(--field);display:flex;align-items:center;font:400 calc(16px*var(--s)) FS}
+.field span{flex:1}.field i{display:inline-block;width:2px;height:1.2em;background:var(--brand);margin-left:2px;vertical-align:-.2em}
+.chips{display:flex;gap:8px;padding:12px 20px 0;font:500 14px FS}.chips b{font-weight:600;background:var(--field);border-radius:8px;padding:9px 16px}
+.chips em{font-style:normal;color:var(--ink2);border:1px solid var(--rule);border-radius:8px;padding:8px 16px}
+.none{text-align:center;font:600 18px/24px FD;padding-top:56px}
+.keys{position:absolute;inset:auto 0 0;height:300px;background:var(--rule);z-index:4;padding:44px 4px 0;display:grid;gap:8px;align-content:start}
+.keys div{display:flex;gap:5px;justify-content:center}.keys b{height:46px;flex:0 1 33px;border-radius:6px;background:var(--ground);display:grid;place-items:center;font:400 19px FS}
+.keys .w{flex:0 1 50px;font-size:14px}.keys .sp{flex:0 1 190px}.keys .go{background:var(--fill)}
 .nav{position:absolute;bottom:8px;left:50%;width:118px;height:4px;margin-left:-59px;border-radius:2px;background:var(--ink);z-index:3}`;
 const icon = (d, c = 'currentColor') => `<svg width="24" height="24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const back = icon('<path d="M21 12H3m7-7-7 7 7 7"/>'), search = (c) => icon('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>', c);
@@ -69,6 +79,14 @@ const slim = `<div class="bar" style="justify-content:flex-start"><div class="ke
   <div class="order">Suggested<svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 6 5 5 5-5"/></svg></div>`;
 const head = (order) => `<div class="bar"><div class="key">${back}</div><div class="key">${search()}</div></div><h1>Stories</h1><div class="rule"></div>
   <div class="order">${order}<svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 6 5 5 5-5"/></svg></div>`;
+const cross = icon('<path d="m6 6 12 12M18 6 6 18"/>');
+const searching = (words, line) => `<div class="field"><div class="key">${back}</div><span>${words}<i></i></span><div class="key">${cross}</div></div>
+  <div class="chips"><b>This screen</b><em>Whole library</em></div>` + (line ? `<div class="order">Relevance<svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 6 5 5 5-5"/></svg></div>
+  <p class="line" style="margin:0 20px 10px">${line}</p>` : '');
+const keyboard = '<div class="keys">' + ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'].map((row, i) =>
+  `<div>${i === 2 ? '<b class="w">⇧</b>' : ''}${[...row].map((c) => `<b>${c}</b>`).join('')}${i === 2 ? '<b class="w">⌫</b>' : ''}</div>`).join('') +
+  `<div><b class="w">?123</b><b>,</b><b class="sp"></b><b>.</b><b class="w go">${search('#fff')}</b></div></div>`;
+const own = ['Your stories', [['Our garden', '24 photos', photo(T + 'p106.jpg')], ['Coffee places', '31 photos', photo(T + 'p1060.jpg')]]];
 const all = bands.flatMap(([, tiles]) => tiles);
 const frames = {
   '01-light': { body: head('Suggested') + heroHtml + bandHtml(bands) },
@@ -77,6 +95,10 @@ const frames = {
   '04-large-text': { scale: 2, body: head('Suggested') + heroHtml + bandHtml(bands), top: 250 },
   '05-few': { body: head('Suggested') + heroHtml + `<div style="height:24px"></div><div class="grid">${[all[0], all[8]].map(tile).join('')}</div>` },
   '06-by-date': { body: head('Date taken, newest first') + `<div class="grid">${[all[7], all[2], all[6], all[9], all[4], all[1]].map(tile).join('')}</div>` },
+  '08-last-row': { body: head('Suggested') + heroHtml + bandHtml([...bands, own]), end: 96 },
+  '09-last-row-large-text': { scale: 2, body: head('Suggested') + heroHtml + bandHtml([...bands, own]), end: 150 },
+  '10-search': { keys: true, body: searching('dogs', '1 story, best match first') + `<div class="grid">${tile(all[10])}</div>` },
+  '11-search-nothing': { keys: true, body: searching('sailing') + '<p class="none">No matching stories</p>' },
   '07-landscape': { wide: true, body: slim + heroHtml + bandHtml(bands), top: 0 },
 };
 (async () => {
@@ -86,9 +108,11 @@ const frames = {
   for (const [name, f] of Object.entries(frames)) {
     const s = f.scale || 1;
     await page.setViewportSize(f.wide ? { width: 832, height: 384 } : { width: 384, height: 832 });
-    await page.setContent(`<style>${css}</style><body class="${f.dark ? 'dark' : ''}${f.wide ? 'wide' : ''}" style="--s:${s};${s > 1 ? '--w:240px;--h:240px' : ''}${f.wide ? 'width:832px;height:384px' : ''}">
+    await page.setContent(`<style>${css}</style><body class="${f.dark ? 'dark' : ''}${f.wide ? 'wide' : ''}${s > 1 ? 'big' : ''}" style="--s:${s};${s > 1 ? '--w:240px;--h:240px' : ''}${f.wide ? 'width:832px;height:384px' : ''}">
       <div class="status"><i style="font-style:normal">9:41</i></div><div class="page" style="top:${29 - (f.top || 0)}px">${f.body}</div>
-      <div class="slab"><span>Pictures</span><div class="on">Collections</div><div class="key">${search('#2639C9')}</div></div><div class="nav"></div>`);
+      <div class="slab"><span>Pictures</span><div class="on">Collections</div><div class="key">${search('#2639C9')}</div></div>${f.keys ? keyboard : ''}<div class="nav"></div>`);
+    // The end of the page: the last row stands clear of the slab, its margins and the gesture bar.
+    if (f.end) await page.evaluate((room) => { const p = document.querySelector('.page'); p.style.top = `${832 - room - p.scrollHeight}px`; p.style.bottom = 'auto'; }, f.end + 16);
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: path.join(out, name + '.png') });
   }

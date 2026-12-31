@@ -51,19 +51,31 @@ The page has moved up 250 dp here. Tiles grow to 240 × 240 dp so that a name fi
 
 [<img src="stories-page-preflight/05-few.png" width="384" alt="The large story above two tiles side by side, without headings">](stories-page-preflight/05-few.png)
 
-With fewer than six stories, headings would each stand above one tile. The large story stays and the others follow in two columns.
+With fewer than six stories, headings would each stand above one tile. The large story stays, because it is still the story of today, and the others follow in two columns.
 
 ### 6 · Another order, or a search
 
 [<img src="stories-page-preflight/06-by-date.png" width="384" alt="Two columns of stories, newest first">](stories-page-preflight/06-by-date.png)
 
-Someone who picks “Date taken” or searches wants one list. The page is then two columns without a large story or rows. The page is the one of today with the tiles of this design.
+Someone who picks “Date taken” or searches wants one list. The page is then two columns without a large story or rows: the page of today with the tiles of this design. Frames 10 and 11 show the search.
 
 ### 7 · On its side
 
 [<img src="stories-page-preflight/07-landscape.png" width="640" alt="The large photo on the left with its title beside it">](stories-page-preflight/07-landscape.png)
 
 On a short window the header folds as it does now. The photo is 300 × 200 dp with its title beside it, so both are seen at once.
+
+### 8 and 9 · The end of the page
+
+[<img src="stories-page-preflight/08-last-row.png" width="320" alt="Your stories as the last row, with its dates above the navigation bar">](stories-page-preflight/08-last-row.png) [<img src="stories-page-preflight/09-last-row-large-text.png" width="320" alt="The last row at 200% text, clear of the taller navigation bar">](stories-page-preflight/09-last-row-large-text.png)
+
+While the page moves, photos and words pass under the navigation bar, as on every Atlas page. At the end nothing stays under it: the room below the last row is the measured height of the bar with its margins and the gesture inset, plus 16 dp. That is 112 dp here, and 166 dp at 200%, where the bar takes two lines.
+
+### 10 and 11 · Searching
+
+[<img src="stories-page-preflight/10-search.png" width="320" alt="The word dogs in the search field, one story below it, keyboard open">](stories-page-preflight/10-search.png) [<img src="stories-page-preflight/11-search-nothing.png" width="320" alt="The word sailing and the line No matching stories, keyboard open">](stories-page-preflight/11-search-nothing.png)
+
+The search itself does not change; only the tile does. The keyboard is drawn 300 dp high, which leaves a whole tile with its title and date above it. The cross empties the field, and the arrow or Back closes the search and brings the page back where it was. The Search key puts the keyboard away and leaves the results. With no result the words stay in the field, so that one can change them, and “Whole library” goes to the Search page.
 
 ## Touch, voice and states
 
@@ -74,7 +86,7 @@ On a short window the header folds as it does now. The photo is 300 × 200 dp wi
 | TalkBack | One stop per story: “Ada, 2018 to 2026, 42 moments”. Headings are headings. |
 | Many stories | Rows build only the tiles near the screen |
 | New day or new photos | The order changes the next time the page is opened, not under a finger |
-| Getting stories ready, no stories, no search result | The three states of today, unchanged |
+| Getting stories ready, no stories | The states of today, unchanged |
 | A photo that does not load | The tile keeps its size on the plain surface colour, with title and line |
 | Some photos of an own story are gone | “3 items unavailable” stays, under the line |
 
