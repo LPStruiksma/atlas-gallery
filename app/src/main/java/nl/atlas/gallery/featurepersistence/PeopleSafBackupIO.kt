@@ -157,6 +157,7 @@ class PeopleSafBackupIO(private val resolver: ContentResolver) {
         if (backup.groups.members.isEmpty()) return result
         val groups = PersonGroupBackup.restore(PersonGroupFileStore.inFilesDir(context.filesDir),
             backup.groups, backup.people.names.keys)
+        host.personGroups.reload()
         return NativePeopleNamesImportResult(result.applied + groups.applied, result.skipped + groups.skipped)
     }
 
