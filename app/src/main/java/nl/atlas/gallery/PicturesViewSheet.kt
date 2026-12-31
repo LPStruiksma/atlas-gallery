@@ -130,9 +130,12 @@ internal fun picturesViewSections(
  * The square grid's remembered density, read where AtlasTimelineGallery and
  * AtlasFeatureGrid write it (same file, same "photos" key, same default).
  */
-internal fun picturesSquareDensity(context: Context): GridDensity = GridDensity.fromColumns(
+internal fun picturesSquareDensity(context: Context): GridDensity = gridDensity(context, "photos")
+
+/** The square density a grid last wrote under [viewKey]. */
+internal fun gridDensity(context: Context, viewKey: String): GridDensity = GridDensity.fromColumns(
     context.applicationContext.getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE)
-        .getInt("photos", GridDensity.MEDIUM.columns))
+        .getInt(viewKey, GridDensity.MEDIUM.columns))
 
 @Composable
 internal fun PicturesViewSheet(
