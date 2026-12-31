@@ -35,6 +35,8 @@ import nl.atlas.gallery.featureface.OnDeviceFaceLocator
 import nl.atlas.gallery.featureface.onnx.SFaceModel
 import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepeople.groups.PersonGroupFileStore
+import nl.atlas.gallery.featurepeople.groups.PersonGroupHolder
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
@@ -71,46 +73,7 @@ class PersonYearsLightJourneyTest : PersonYearsJourney(dark = false)
 @RunWith(AndroidJUnit4::class)
 class PersonYearsDarkJourneyTest : PersonYearsJourney(dark = true)
 
-abstract class PersonYearsJourney(dark: Boolean) {
-    private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private val target = instrumentation.targetContext
-    private val dir = File(target.cacheDir, "person-years-586-" + UUID.randomUUID())
-    private val inserted = mutableListOf<Uri>()
-    private val suffix = if (dark) "dark" else "light"
-    private val optIn = object : PeopleOptInMemory {
-        @Volatile var value: PeopleOptIn? = null
-        override fun load() = value
-        override fun save(value: PeopleOptIn?) { this.value = value }
-    }
-    private lateinit var host: PeopleDiscoveryHost
-    private lateinit var store: FaceIndexStore
-
-    private val setup = object : TestRule {
-        override fun apply(base: Statement, description: Description) = object : Statement() {
-            override fun evaluate() {
-                listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
-                    .forEach { instrumentation.uiAutomation.grantRuntimePermission(target.packageName, it) }
-                clearGalleryInventoryCacheForTest(target)
-                PeopleScanWorkRuntime.clear()
-                try {
-                    insertPhotos()
-                    installHost()
-                    base.evaluate()
-                } finally {
-                    PeopleDiscoveryHost.replaceAppForTest(null)
-                    PeopleScanWorkRuntime.clear()
-                    if (::store.isInitialized) runCatching { store.close() }
-                    dir.deleteRecursively()
-                    inserted.forEach { runCatching { target.contentResolver.delete(it, null, null) } }
-                }
-            }
-        }
-    }
-    private val compose = createAndroidComposeRule<MainActivity>()
-
-    @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
-        .around(DisplayPrefsRule(dark)).around(setup).around(compose)
-
+abstract class PersonYearsJourney(dark: Boolean) : PersonYearsSetup(dark, "586-person-years") {
     @Test fun aBirthDateTheStoryAndIgnoringTogether() {
         seedPeople()
         openPerson("Mila", PERSON)
@@ -167,14 +130,6 @@ abstract class PersonYearsJourney(dark: Boolean) {
         assertEquals(emptySet<PersonKey>(), review().ignored)
     }
 
-    // ---- Steps ----------------------------------------------------------------
-
-    private fun choose(item: String) {
-        compose.awaitScreenStill(LOG)
-        compose.tap(hasTestTag("atlas-header-more"))
-        compose.tap(hasTestTag(item))
-    }
-
     private fun fill(day: String, month: String, year: String) {
         compose.waitForNode(hasTestTag("atlas-birth-date"), WAIT_MS, useUnmergedTree = true)
         for ((field, words) in listOf("day" to day, "month" to month, "year" to year))
@@ -183,8 +138,58 @@ abstract class PersonYearsJourney(dark: Boolean) {
 
     private fun note(words: String) =
         compose.awaitThat("\"$words\" under the birth date", WAIT_MS) { words in text("atlas-birth-date-note") }
+}
 
-    private fun gone(tag: String) =
+/** The photos, the two invented people and the hands of [PersonYearsJourney]. [shots] is how its frames start. */
+abstract class PersonYearsSetup(dark: Boolean, private val shots: String) {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val target = instrumentation.targetContext
+    private val dir = File(target.cacheDir, "person-years-586-" + UUID.randomUUID())
+    private val inserted = mutableListOf<Uri>()
+    private val suffix = if (dark) "dark" else "light"
+    private val optIn = object : PeopleOptInMemory {
+        @Volatile var value: PeopleOptIn? = null
+        override fun load() = value
+        override fun save(value: PeopleOptIn?) { this.value = value }
+    }
+    private lateinit var host: PeopleDiscoveryHost
+    private lateinit var store: FaceIndexStore
+
+    private val setup = object : TestRule {
+        override fun apply(base: Statement, description: Description) = object : Statement() {
+            override fun evaluate() {
+                listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
+                    .forEach { instrumentation.uiAutomation.grantRuntimePermission(target.packageName, it) }
+                clearGalleryInventoryCacheForTest(target)
+                PeopleScanWorkRuntime.clear()
+                try {
+                    insertPhotos()
+                    installHost()
+                    base.evaluate()
+                } finally {
+                    PeopleDiscoveryHost.replaceAppForTest(null)
+                    PeopleScanWorkRuntime.clear()
+                    if (::store.isInitialized) runCatching { store.close() }
+                    dir.deleteRecursively()
+                    inserted.forEach { runCatching { target.contentResolver.delete(it, null, null) } }
+                }
+            }
+        }
+    }
+    protected val compose = createAndroidComposeRule<MainActivity>()
+
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
+        .around(DisplayPrefsRule(dark)).around(setup).around(compose)
+
+    // ---- Steps ----------------------------------------------------------------
+
+    protected fun choose(item: String) {
+        compose.awaitScreenStill(LOG)
+        compose.tap(hasTestTag("atlas-header-more"))
+        compose.tap(hasTestTag(item))
+    }
+
+    protected fun gone(tag: String) =
         compose.awaitThat("$tag is closed", WAIT_MS) { !compose.exists(hasTestTag(tag), useUnmergedTree = true) }
 
     private fun row(name: String, tag: String) = SemanticsMatcher("$name in a row $tag") { node ->
@@ -194,9 +199,9 @@ abstract class PersonYearsJourney(dark: Boolean) {
         node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
             node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } + node.children.flatMap(::words)
 
-    private fun listed(name: String, tag: String) = compose.exists(row(name, tag), useUnmergedTree = true)
+    protected fun listed(name: String, tag: String) = compose.exists(row(name, tag), useUnmergedTree = true)
 
-    private fun openPerson(name: String, tag: String) {
+    protected fun openPerson(name: String, tag: String) {
         compose.awaitThat("$name is listed", WAIT_MS) { listed(name, tag) }
         if (tag == PERSON) compose.onNodeWithTag("atlas-people-home").performScrollToNode(row(name, tag))
         compose.awaitScreenStill(LOG)
@@ -205,15 +210,15 @@ abstract class PersonYearsJourney(dark: Boolean) {
         compose.awaitScreenStill(LOG)
     }
 
-    private fun text(tag: String): String =
+    protected fun text(tag: String): String =
         words(compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()).joinToString(" ")
 
-    private fun evidence(name: String) {
+    protected fun evidence(name: String) {
         compose.awaitScreenStill(LOG)
-        saveUiEvidence("586-person-years-$name-$suffix.png")
+        saveUiEvidence("$shots-$name-$suffix.png")
     }
 
-    private fun review() = requireNotNull(host.reviewState(requireNotNull(store.activeEpoch())))
+    protected fun review() = requireNotNull(host.reviewState(requireNotNull(store.activeEpoch())))
 
     // ---- Fixture --------------------------------------------------------------
 
@@ -298,13 +303,14 @@ abstract class PersonYearsJourney(dark: Boolean) {
                 override fun later() = Unit
                 override fun cancel() = Unit
             },
-            optInMemory = optIn
+            optInMemory = optIn,
+            personGroups = PersonGroupHolder(PersonGroupFileStore(File(dir, "person-groups-v1.txt")))
         )
         PeopleDiscoveryHost.replaceAppForTest(host)
     }
 
     /** Publish through the app's own "Discover faces", then answer the scan with the two people. */
-    private fun seedPeople() {
+    protected fun seedPeople() {
         compose.openPeopleSection(WAIT_MS)
         compose.waitForNode(hasTestTag("atlas-people-home"), WAIT_MS, useUnmergedTree = true)
         compose.tap(hasText("Discover faces"), timeoutMs = WAIT_MS) {
@@ -343,7 +349,7 @@ abstract class PersonYearsJourney(dark: Boolean) {
         compose.awaitThat("Mila and Daan are listed", WAIT_MS) { listed("Mila", PERSON) }
     }
 
-    private companion object {
+    protected companion object {
         val YEARS = listOf(2017, 2019, 2021, 2023, 2025)
         const val OTHERS = 3
         const val FOLDER = "ATLAS-Years-586"

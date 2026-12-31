@@ -70,6 +70,13 @@ import nl.atlas.gallery.featurepeopleui.removeAction
 import nl.atlas.gallery.featurepeopleui.samePersonAnswer
 import nl.atlas.gallery.featurepeopleui.samePersonQuestion
 import nl.atlas.gallery.featurepeopleui.targetAfter
+import nl.atlas.gallery.featurepeople.groups.PersonGroupState
+import nl.atlas.gallery.featurepeople.groups.PersonGroups
+import nl.atlas.gallery.featurepeople.groups.PersonGroupsEdit
+import nl.atlas.gallery.featurepeople.groups.PersonGroupsRead
+import nl.atlas.gallery.featurepeopleui.PersonGroupsDraft
+import nl.atlas.gallery.featurepeopleui.PersonGroupsSheet
+import nl.atlas.gallery.featurepeopleui.personGroupsLine
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
@@ -126,6 +133,9 @@ internal data class NativePersonAlbumRequest(
      * turning the phone keeps what was typed; like the page itself it is never in saved state.
      */
     var birthDate by mutableStateOf<BirthDateDraft?>(null)
+
+    /** #1756: the open role and association sheet, kept as long as [birthDate] is. */
+    var groups by mutableStateOf<PersonGroupsDraft?>(null)
 }
 
 private val personPageOpenings = java.util.concurrent.atomic.AtomicLong()
@@ -493,6 +503,36 @@ internal fun NativePersonAlbumRoute(
             }
         })
     }
+    // #1756: who this person is to the owner.
+    val groupsRead by host.personGroups.state.collectAsState()
+    LaunchedEffect(host) { withContext(Dispatchers.IO) { host.personGroups.load() } }
+    val knownGroups = (groupsRead as? PersonGroupsRead.Ready)?.groups
+    val ownGroups = request.person?.let { knownGroups?.members?.get(it.value) } ?: PersonGroups()
+    fun saveGroups(person: PersonKey, draft: PersonGroupsDraft, chosen: PersonGroups) {
+        fun refused(code: String) {
+            if (request.groups === draft) draft.problem = personRefusalText(code)
+            else feedback.show(personRefusalText(code), SelectionResultDuration.LONG)
+        }
+        userEdits.submit("Role and association", { host.setPersonGroups(person, draft.opened, chosen) }, completed = { outcome ->
+            when (outcome) {
+                is PersonGroupsEdit.Refused -> refused(outcome.code)
+                is PersonGroupsEdit.Saved -> {
+                    if (request.groups === draft) request.groups = null
+                    // Undo works after the page closed too, like that of Ignore.
+                    outcome.change?.let { change ->
+                        feedback.show("Role and association saved", SelectionResultDuration.LONG,
+                            action = SelectionResultAction("Undo", "atlas-person-undo") {
+                                personFeedbackScope.launch {
+                                    val undone = withContext(Dispatchers.IO) { host.undoPersonGroups(change) }
+                                    feedback.show(if (undone is PersonGroupsEdit.Refused) personRefusalText(undone.code)
+                                        else "Role and association are as they were", SelectionResultDuration.LONG)
+                                }
+                            })
+                    }
+                }
+            }
+        }, failed = { refused(PersonGroupsEdit.NOT_SAVED) })
+    }
     fun mergeInto(into: NativePersonAlbum) {
         dialog = null
         val before = facts
@@ -752,7 +792,9 @@ internal fun NativePersonAlbumRoute(
             mayHide = request.target is PersonPageTarget.Named,
             ignored = facts?.ignored == true,
             hasBirthDate = facts?.birthDate != null,
-            kind = onScreen?.filter?.kind ?: filter.kind
+            kind = onScreen?.filter?.kind ?: filter.kind,
+            groups = if (request.person == null) "" else if (groupsRead is PersonGroupsRead.Unreadable)
+                "Role and association could not be read" else personGroupsLine(ownGroups)
         ),
         gridState = gridState,
         catalogueEpoch = gridEpoch,
@@ -874,6 +916,8 @@ internal fun NativePersonAlbumRoute(
         onBirthDate = facts?.takeIf { request.person != null }?.let { now ->
             { request.birthDate = BirthDateDraft(now.birthDate) }
         },
+        onGroups = if (request.person == null || groupsRead is PersonGroupsRead.NotYet) null
+            else ({ request.groups = PersonGroupsDraft(ownGroups, knownGroups ?: PersonGroupState()) }),
         onIgnore = facts?.let { now -> request.person?.let { person -> { on: Boolean ->
             val name = now.name ?: request.name
             ignore(person, on, if (on) PersonPageChange.Ignored(name, now.hidden)
@@ -962,6 +1006,9 @@ internal fun NativePersonAlbumRoute(
                 completed = { settled(it?.let { why -> personRefusalText(why.code) }) },
                 failed = { settled(personRefusalText("COMMIT_EXCEPTION")) })
         })
+    val groupsDraft = request.groups
+    if (groupsDraft != null && bornPerson != null) PersonGroupsSheet(facts?.name ?: request.name, groupsDraft,
+        onDismiss = { request.groups = null }, onSave = { saveGroups(bornPerson, groupsDraft, it) })
     val coverPerson = request.person
     // Why the last cover was not saved. The page covers the message line, so it says it itself.
     var coverProblem by remember(coverPageOf) { mutableStateOf<String?>(null) }

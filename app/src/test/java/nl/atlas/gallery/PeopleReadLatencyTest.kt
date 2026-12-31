@@ -13,6 +13,7 @@ import nl.atlas.gallery.featureface.toDurableFaceKey
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featurepersistence.IndexedMedia
+import nl.atlas.gallery.featurevisual.store.VisualIndexProgress
 import nl.atlas.gallery.featurevisual.store.VisualIndexStore
 import nl.atlas.gallery.featurevisual.store.VisualMedia
 import org.junit.Assert.assertEquals
@@ -71,7 +72,8 @@ class PeopleReadLatencyTest {
             store.beginSnapshot("visual-a")
             store.stageBatch("visual-a", List(40) { VisualMedia("synthetic-$it", "r1", null) })
             store.commitSnapshot("visual-a", "model-a", 4)
-            val before = requireNotNull(store.progress("visual-a"))
+            // Nothing has asked yet, so the first read below has to count (#1218 keeps counts after that).
+            assertEquals(0, store.countsMade)
             holding(3_000, { started, release ->
                 // As the indexer does: a @Synchronized store method around one write transaction.
                 synchronized(store) {
@@ -88,10 +90,11 @@ class PeopleReadLatencyTest {
                 }
             }) {
                 // The last committed counts, read now; the uncommitted claim is not visible.
-                assertEquals(before, store.progress("visual-a"))
+                assertEquals(VisualIndexProgress(queued = 40, running = 0, indexed = 0, skipped = 0),
+                    store.progress("visual-a"))
+                assertEquals(1, store.countsMade)
                 assertNull(store.progress("visual-other"))
             }
-            assertEquals(40, store.progress("visual-a")?.running)
         }
     }
 
