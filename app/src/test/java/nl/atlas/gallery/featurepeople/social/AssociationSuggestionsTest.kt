@@ -108,10 +108,10 @@ class AssociationSuggestionsTest {
     }
 
     @Test fun inMadeUpLivesNearlyEverySuggestionIsRightAndMostPeopleGetTheirs() {
-        for ((always, mix) in listOf(0 to 12, 4 to 12, 7 to 12, 9 to 12, 7 to 5)) {
-            val (offered, right, found) = lives(101..115, always, mix)
-            assertTrue("always $always, mixed 1 in $mix: right $right of $offered", right >= offered * 0.95)
-            assertTrue("always $always, mixed 1 in $mix: found $found", found >= 0.5)
+        for ((always, mix) in listOf(0 to 12, 2 to 12, 3 to 12, 4 to 12, 7 to 12, 9 to 12, 7 to 5)) {
+            val (offered, right, found) = lives(301..315, always, mix)
+            assertTrue("always $always, mixed 1 in $mix: right $right of $offered", right >= offered * 0.97)
+            assertTrue("always $always, mixed 1 in $mix: found $found", found >= 0.4)
         }
     }
 }

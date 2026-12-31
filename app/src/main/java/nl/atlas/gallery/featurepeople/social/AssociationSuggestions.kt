@@ -34,8 +34,8 @@ object AssociationSuggestions {
     private const val MIN_MEMBERS = 2
     private const val MIN_OTHERS = 2
     private const val STANDS_OUT = 2.0
-    /** A member who is there on more than this share of other people's days is there for everybody. */
-    private const val EVERYWHERE = 0.4
+    /** A member who is there on more than this share of the days of the others is there for everybody. */
+    private const val EVERYWHERE = 0.2
     const val MAX = 2
 
     /** Whether [state] holds anything to go by; without it nobody has to read who is with whom. */
@@ -48,7 +48,7 @@ object AssociationSuggestions {
         return membersOf(state).entries.filter { it.key !in own && it.key !in declined }.mapNotNull { (_, group) ->
             val others = elsewhere(person, group, state, company)
             val members = (group.people - person).filterTo(LinkedHashSet()) { member ->
-                others.isEmpty() || others.map { days -> days.count { member in it }.toDouble() / days.size }.average() <= EVERYWHERE
+                others.isEmpty() || others.map { days -> days.count { member in it }.toDouble() / days.size }.middle() <= EVERYWHERE
             }
             val hits = days.count { day -> day.any(members::contains) }
             val share = hits.toDouble() / days.size
@@ -77,6 +77,9 @@ object AssociationSuggestions {
             key != person && key !in group.people && (labels.groups.isNotEmpty() || PersonRoleWords.isFamily(labels.relationship))
         }.keys.mapNotNull { other -> company.of[other]?.takeIf { it.size >= MIN_DAYS } }
             .takeIf { it.size >= MIN_OTHERS }.orEmpty()
+
+    /** Of these people the one in the middle: a partner among them, who sees everybody, does not move it. */
+    private fun List<Double>.middle(): Double = sorted()[(size - 1) / 2]
 
     private class Group(val label: String, val people: Set<String>)
 
