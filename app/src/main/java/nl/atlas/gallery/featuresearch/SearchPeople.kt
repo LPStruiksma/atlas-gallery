@@ -224,6 +224,8 @@ class SearchPeople(
         val words: List<String> = (if (folded in KEEP_S) folded else folded.removeSuffix("'s").removeSuffix("'"))
             .split(nameWordSplit).filter { it.isNotEmpty() }
         val plain: String = words.joinToString(" ")
+        /** "Lotte's", of something that is hers. */
+        val owns: Boolean = folded !in KEEP_S && (folded.endsWith("'s") || folded.endsWith("'"))
 
         private companion object {
             val KEEP_S = setOf("oma's", "opa's", "collega's", "foto's", "video's")
@@ -317,11 +319,14 @@ class SearchPeople(
      * What the Search key makes of [typed]: "my family in Paris at the zoo" is the family and Paris, and
      * "zoo" is left to look for. Null when it names nobody and no place. Nobody and nowhere is ever read
      * into a word that only begins like a name.
+     * Once Mila is [chosen], "dad on Mila's shoulders" only says what is in the picture, and stays whole.
      */
-    fun read(typed: String): PeopleRead? {
+    fun read(typed: String, chosen: Set<String> = emptySet()): PeopleRead? {
         if (admittedSearchQueryWordsOrNull(typed).isNullOrEmpty()) return null
         val tokens = typed.trim().split(blank).map(::Token)
-        val claims = claims(tokens)
+        val claims = claims(tokens).filterNot { claim ->
+            (claim.person?.key ?: claim.group?.id) in chosen && claim.until < tokens.size && tokens[claim.until - 1].owns
+        }
         val used = BooleanArray(tokens.size)
         claims.forEach { for (i in it.from until it.until) used[i] = true }
         val where = places.claims(tokens.map { SearchPlaces.foldedWord(it.raw) }, used)
