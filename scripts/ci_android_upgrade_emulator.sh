@@ -276,7 +276,10 @@ if [[ "${ATLAS_PERF_A1_SCALE:-0}" == "1" ]]; then
   # profile lies in the release source set only; without the copy this build would carry no line about Atlas.
   mkdir -p app/src/nonMinifiedRelease/baselineProfiles
   cp app/src/release/generated/baselineProfiles/baseline-prof.txt app/src/nonMinifiedRelease/baselineProfiles/
-  gradle :app:assembleNonMinifiedRelease :app:assembleDebugAndroidTest --no-daemon --stacktrace
+  # One after the other: both compile all of the app's Kotlin, and side by side they ran the compiler out of
+  # memory ("GC overhead limit exceeded", run 53054231351).
+  gradle :app:assembleNonMinifiedRelease --no-daemon --stacktrace
+  gradle :app:assembleDebugAndroidTest --no-daemon --stacktrace
   adb install -r app/build/outputs/apk/nonMinifiedRelease/app-nonMinifiedRelease.apk
   adb install -r "$TEST"
   # The arm itself stands below the suite, which runs it too; read its functions from there.
