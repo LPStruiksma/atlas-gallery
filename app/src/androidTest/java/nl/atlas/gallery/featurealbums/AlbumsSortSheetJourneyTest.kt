@@ -104,7 +104,9 @@ abstract class AlbumsSortSheetJourneyTest(private val dark: Boolean) {
         rule.onNodeWithTag("atlas-album-sort-direction").performClick()
         rule.waitForIdle()
         rule.runOnIdle { assertEquals(AlbumSort.NAME_REVERSED, callbacks.single()) }
-        rule.onNodeWithText("Z to A").assertIsDisplayed()
+        // The words themselves say nothing to TalkBack; the button around them does.
+        rule.onNodeWithTag("atlas-album-sort-direction").assertIsDisplayed()
+            .assertContentDescriptionEquals("Z to A. Change to A to Z")
         saveUiEvidence("albums-2527-name-reversed-$mode.png")
         rule.onNodeWithTag("atlas-album-sort-direction").performClick()
         rule.runOnIdle { assertEquals(AlbumSort.NAME, callbacks.last()) }
