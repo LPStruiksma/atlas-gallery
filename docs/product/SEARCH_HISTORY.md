@@ -17,6 +17,13 @@ ATLAS remembers recent searches on the phone, because the owner asked for it ("a
 - An entry with a person who no longer has a name gives no row, and with the history off or cleared there are none.
 - "No pictures match" does not show while one is offered.
 
+## While you type in the Search tab (#182)
+
+- The rows, in this order: at most two earlier searches of the Search tab, the people and albums, at most two months or years with their number of photos, and at most one beginning of a file name.
+- An earlier search is also found by the names of the people in it. A tap does what its pill does, people included. None are offered beside a person or group you picked, because an earlier search brings its own.
+- Months and file names come from the photos the Search tab may show. They are read once per library change, after the first letter, off the main thread; they are kept in memory only.
+- A month or year becomes the date filter, a file name goes into the field. No month shows beside a chosen date, or when the Date suggestion says the same. The number of photos is that of the whole library, so it does not show beside another filter.
+
 ## Where
 
 - One app-private file, `filesDir/search-history-v1.txt`, written atomically off the main thread. The manifest sets `allowBackup="false"`, so it is not backed up or copied off the phone.

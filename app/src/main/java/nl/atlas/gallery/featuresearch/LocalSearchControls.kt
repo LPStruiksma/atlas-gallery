@@ -56,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -64,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.PersonEntry
 import nl.atlas.gallery.featuredesign.AtlasPageHeadline
 import nl.atlas.gallery.CatalogSourceKey
+import nl.atlas.gallery.MediaRecord
 
 /** Up to this many suggestion sources are matched while composing; more go to a worker. */
 private const val FEW_SUGGESTION_SOURCES = 40
@@ -115,7 +117,8 @@ fun LocalSearchControls(
     /**
      * FIND-3a (#182): persistent recents for this scope, already filtered for
      * the current grant and named people. Non-null replaces [history]'s terms
-     * with removable pills; null keeps the older in-memory pills.
+     * with removable pills; null keeps the older in-memory pills. The pills are the
+     * first ten; #182: while typing, the others are offered too.
      */
     recentSearches: List<SearchHistoryEntry>? = null,
     /** FIND-3a: the pill's ✕ (the caller offers Undo). */
@@ -140,7 +143,9 @@ fun LocalSearchControls(
      */
     onSaveAsLivingAlbum: (() -> Unit)? = null,
     /** #2519: [namedPeople] with their roles and associations; null knows them by their names only. */
-    peopleWords: SearchPeople? = null
+    peopleWords: SearchPeople? = null,
+    /** #182: the photos this search may show, for the months and file names among them; empty offers none. */
+    photos: List<MediaRecord> = emptyList()
 ) {
     val searchPeople = peopleWords ?: remember(namedPeople) { SearchPeople(namedPeople) }
     // #1919: Either resets to Together once fewer than two people are picked,
@@ -325,6 +330,21 @@ fun LocalSearchControls(
         val groupMatches = remember(searchPeople, filters.groupIds, filters.text) {
             searchPeople.suggest(filters.text, filters.groupIds)
         }
+        val searchAgain: (SearchHistoryEntry) -> Unit = { entry ->
+            val next = replayRecentSearch(filters, entry)
+            onFiltersChange(next)
+            submitted(next)
+        }
+        // #182: first of all the earlier searches these letters begin, by the names in them too. Not beside a
+        // picked person: an earlier search brings its own people, and would take this one away.
+        val earlier = remember(recentSearches, namedPeople, searchPeople, filters.text, picked) {
+            if (picked) emptyList() else matchingRecentSearches(recentSearches.orEmpty(), filters.text) { entry ->
+                (entry.groupIds.map(searchPeople::labelOf) +
+                    namedPeople.filter { it.key in entry.personKeys }.map { it.name } + entry.text).joinToString(" ")
+            }
+        }
+        RecentSearchRows(earlier, searchAgain, Modifier.padding(horizontal = 16.dp),
+            labelOf = { recentPillLabel(namedPeople, it, searchPeople) })
         if (personMatches.isNotEmpty() || groupMatches.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().testTag("atlas-search-person-suggestions")) {
                 groupMatches.forEach { match ->
@@ -362,11 +382,7 @@ fun LocalSearchControls(
             if (filters.text.isBlank() && !picked) RecentSearchPills(
                 entries = recentSearches,
                 labelOf = { entry -> recentPillLabel(namedPeople, entry, searchPeople) },
-                onPick = { entry ->
-                    val next = replayRecentSearch(filters, entry)
-                    onFiltersChange(next)
-                    submitted(next)
-                },
+                onPick = searchAgain,
                 onRemove = onRemoveRecent,
                 onClear = onClearHistory
             )
@@ -609,6 +625,32 @@ fun LocalSearchControls(
                         shape = SearchChipShape,
                         modifier = Modifier.testTag("atlas-search-suggestion")
                     )
+                }
+            }
+        }
+        // #182: the months and one file name of this library, as the search inside a page offers them (#2364).
+        val monthsAndNames = rememberSearchTabMonthsAndNames(photos, currentPermissionEpoch, filters.text, datePhrase?.window)
+            .filter { it.source.dateWindow == null ||
+                filters.dateWindow == null && it.source.dateWindow != datePhrase?.window }
+        if (monthsAndNames.isNotEmpty()) {
+            // Counted over the whole library, so beside another filter the number would promise too much.
+            val countHolds = filters.copy(text = "") == LocalSearchFacets()
+            val locale = LocalConfiguration.current.locales[0]
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                monthsAndNames.forEach { suggestion ->
+                    val title = suggestion.source.title
+                    if (suggestion.source.kind == SearchSuggestionKind.DATE) {
+                        val detail = suggestion.inside?.takeIf { countHolds }
+                            ?.let { "Date, ${suggestionCount(it, locale)}" } ?: "Date"
+                        SearchOfferRow(Icons.Filled.CalendarMonth, title, detail,
+                            "Date $title, add as filter", "atlas-search-month-row", state = detail) {
+                            onFiltersChange(filters.withSuggestion(suggestion.source).copy(text = ""))
+                        }
+                    } else SearchOfferRow(null, title, "File name",
+                        "File name $title, search for this", "atlas-search-name-row") {
+                        onFiltersChange(filters.copy(text = boundSearchQueryInput(title)))
+                    }
                 }
             }
         }
