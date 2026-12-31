@@ -111,6 +111,15 @@ class TripRouteTest {
         assertEquals(day2, play.drop(4))
     }
 
+    /** STORY-1 (#2531). */
+    @Test fun aBurstPlaysAsOnePhotoAndTheCoverStandsForItsOwn() {
+        val burst = (0 until 9).map { at(d1, 10, 64.14, -21.94, minute = it) }
+        val later = at(d1, 15, 64.14, -21.94)
+        val route = buildTripRoute(burst + later, zone)!!
+        assertEquals(burst[5].uri, route.days.single().cover.uri)
+        assertEquals(listOf(burst[5], later), tripPlayItems(route))
+    }
+
     @Test fun titlesAndCountLines() {
         val en = Locale.ENGLISH
         assertEquals("7 – 12 March", tripDateTitle(d1, LocalDate.of(2025, 3, 12), en).replace("\u00A0", " "))
