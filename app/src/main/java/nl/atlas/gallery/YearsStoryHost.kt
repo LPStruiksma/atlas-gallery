@@ -28,6 +28,7 @@ import nl.atlas.gallery.featurestories.YearsCandidate
 import nl.atlas.gallery.featurestories.YearsFace
 import nl.atlas.gallery.featurestories.YearsStory
 import nl.atlas.gallery.featurestories.YearsStoryPlanner
+import nl.atlas.gallery.featurestories.arrangeStories
 
 /*
  * YEARS-1 (#586): joins what People knows about a named person to the Stories deck. The planner
@@ -151,7 +152,7 @@ internal class YearsStories {
     }
 
     /**
-     * [base], the deck of [tokens], with the people's cards after its suggestions and trips. Everything
+     * [base], the deck of [tokens], with the people's cards among its suggestions. Everything
      * is planned off the main thread, and again only when the photo list or something in People
      * changed. [overview] is true while Stories may be shown; otherwise only the person whose page
      * is open is planned.
@@ -207,8 +208,10 @@ internal class YearsStories {
             if (waited != null && !off && back == null && held?.shown == null) return@remember null
             val shown = held?.shown.orEmpty().mapNotNull(::card)
             val cards = shown + listOfNotNull(back?.let(::card)?.takeIf { it !in shown })
-            val at = base!!.cards.indexOfFirst { it.kind == StoryKind.MANUAL }.let { if (it < 0) base.cards.size else it }
-            if (cards.isEmpty()) base else deckOf(base.cards.take(at) + cards + base.cards.drop(at))
+            if (cards.isEmpty()) base else {
+                val zone = ZoneId.systemDefault()
+                deckOf(arrangeStories(base!!.cards + cards, Instant.now().atZone(zone).toLocalDate(), zone))
+            }
         }
     }
 }

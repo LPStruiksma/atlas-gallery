@@ -18,8 +18,14 @@ data class StoryMedia(
     val latitude: Double? = null,
     val longitude: Double? = null,
     /** Width / height when the provider reported both, for real-shape rows. */
-    val aspect: Float? = null
+    val aspect: Float? = null,
+    /** What the time says: only a story about the hour needs more than the day. */
+    val date: StoryDate = StoryDate.TIME,
+    val isScreenshot: Boolean = false
 )
+
+/** The moment it was taken, only the day, or no more than when the file was written. */
+enum class StoryDate { TIME, DAY, FILE }
 
 /** Both strings must change when MediaStore or the current selected-media grant changes. */
 data class StoryCatalog(
@@ -41,7 +47,10 @@ data class ManualStory(
     val orderedUris: List<String>
 )
 
-enum class StoryKind { ON_THIS_DAY, LAST_MONTH, FAVORITES, MANUAL, TRIP, PERSON_YEARS }
+enum class StoryKind {
+    ON_THIS_DAY, LAST_MONTH, FAVORITES, MANUAL, TRIP, PERSON_YEARS,
+    THIS_WEEK, SEASON, YEAR, BIG_DAY, PLACE, TIME_OF_DAY, VIDEOS
+}
 
 data class StoryCard(
     val key: String,
@@ -57,11 +66,15 @@ data class StoryCard(
      */
     val route: TripRoute? = null,
     /** YEARS-1 (#586): set only for a person through the years; [items] are then its photos in order. */
-    val years: PersonYears? = null
+    val years: PersonYears? = null,
+    /** What the source says for its place on the page; null for the first kinds, which [arrangeStories] knows. */
+    val rank: StoryRank? = null,
+    /** Set when another story on the page already shows the usual cover. */
+    val otherCover: StoryMedia? = null
 ) {
     /** A person's years show who they are now. */
     val cover: StoryMedia get() = years?.let { items[it.story.frames.indexOf(it.story.stops.last().best)] }
-        ?: items.firstOrNull { it.isFavorite } ?: items.first()
+        ?: otherCover ?: items.firstOrNull { it.isFavorite } ?: items.first()
 }
 
 /** A computed view, NOT an authorization token or a durable story database. */
@@ -135,7 +148,7 @@ fun planStories(
         // Avoid calendar conversions for rows that can contribute to neither
         // suggestions nor a deliberate manual story.
         val requestedManually = item.uri in manualUris
-        val eligibleForSuggestion = suggestionPolicy.enabled &&
+        val eligibleForSuggestion = suggestionPolicy.enabled && !item.isScreenshot &&
             item.uri !in suggestionPolicy.excludedUris
         if (!eligibleForSuggestion && !requestedManually) return@forEachIndexed
         val date = runCatching {
@@ -209,7 +222,7 @@ fun planStories(
     return StoryDeck(catalog.grantEpoch, catalog.catalogRevision, cards)
 }
 
-private fun safeContentUri(value: String): Boolean = value.startsWith("content://") &&
+internal fun safeContentUri(value: String): Boolean = value.startsWith("content://") &&
     value.length in 11..2048 && value.none { it == '\n' || it == '\r' || it == '\u0000' }
 
 /** Same total ordering as favorite-descending, time-descending, URI-ascending. */
