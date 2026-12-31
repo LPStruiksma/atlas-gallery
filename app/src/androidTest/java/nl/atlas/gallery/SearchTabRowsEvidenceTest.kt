@@ -117,7 +117,7 @@ class SearchTabRowsEvidenceTest {
                                         suggestionSources = if (filters.text.isBlank()) emptyList() else listOf(album),
                                         currentPermissionEpoch = "synthetic", hasResults = results.isNotEmpty(),
                                         namedPeople = listOf(juna),
-                                        personAvatar = { DrawnFace(it.key.hashCode().toLong()) },
+                                        personAvatar = { Box(Modifier.fillMaxSize().background(picture(3))) },
                                         recentSearches = listOf(SearchHistoryEntry("june rain"),
                                             SearchHistoryEntry("2019", listOf("juna")), SearchHistoryEntry("red bicycle")),
                                         photos = library)
