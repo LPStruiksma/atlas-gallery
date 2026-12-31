@@ -469,7 +469,9 @@ private fun AtlasBottomSearchContents(
     }
     // #2266: not above a suggestion with that very name; Whole library stays under the list.
     val offered = remember { OfferedSuggestions() }
-    val noMatch = noMatchBesideSuggestions(noMatchText, offered)
+    // #2400: earlier searches that begin with the typed words, over the other rows.
+    val recentRows = recentSearchesFor(history, historyScope, field.text)
+    val noMatch = noMatchBesideSuggestions(noMatchText, offered, recent = recentRows.isNotEmpty())
     val short = atlasShortWindow(LocalConfiguration.current.screenHeightDp)
     val chips: @Composable () -> Unit = {
         for ((choice, label, tag) in listOf(
@@ -524,20 +526,22 @@ private fun AtlasBottomSearchContents(
                 }
             }
             tools()
-            if (history != null && historyScope != null && field.text.isBlank() && !chipsActive) {
-                RecentSearchPills(
+            if (history != null && historyScope != null) {
+                val searchAgain: (SearchHistoryEntry) -> Unit = { picked ->
+                    edit(TextFieldValue(picked.text, TextRange(picked.text.length)))
+                    history.remember(historyScope, picked)
+                    showResults()
+                    onSubmitted()
+                }
+                if (field.text.isBlank() && !chipsActive) RecentSearchPills(
                     entries = history.visible(historyScope),
                     labelOf = { it.text },
-                    onPick = { picked ->
-                        edit(TextFieldValue(picked.text, TextRange(picked.text.length)))
-                        history.remember(historyScope, picked)
-                        showResults()
-                        onSubmitted()
-                    },
+                    onPick = searchAgain,
                     onRemove = { history.remove(historyScope, it) },
                     onClear = { history.clear(historyScope) },
                     oneLine = true
                 )
+                RecentSearchRows(recentRows, searchAgain, Modifier.padding(horizontal = AtlasTokens.Spacing.Gutter))
             }
             // Chips and suggestions start where the entries and scope chips under them start.
             Box(Modifier.padding(horizontal = AtlasTokens.Spacing.Gutter)) {

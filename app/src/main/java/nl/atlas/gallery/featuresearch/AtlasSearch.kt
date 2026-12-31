@@ -423,6 +423,8 @@ fun AtlasSearch(
             modifier = Modifier.testTag("atlas-search-scope-library")
         )
     }
+    // #2400: earlier searches that begin with the typed words, over the other rows.
+    val recentRows = recentSearchesFor(history, historyScope, query)
     val contents: @Composable () -> Unit = {
         Column(
             (if (singleRow) Modifier else Modifier.widthIn(max = 360.dp))
@@ -454,18 +456,20 @@ fun AtlasSearch(
             imageTool?.invoke()
             filtersTool?.invoke()
             historyTool?.invoke()
-            if (history != null && historyScope != null && showQueryField && query.isBlank() && !chipsActive) {
-                RecentSearchPills(
+            if (history != null && historyScope != null && showQueryField) {
+                val searchAgain: (SearchHistoryEntry) -> Unit = { entry ->
+                    onQueryChange(boundSearchQueryInput(entry.text))
+                    history.remember(historyScope, entry)
+                    onSubmitted()
+                }
+                if (query.isBlank() && !chipsActive) RecentSearchPills(
                     entries = history.visible(historyScope),
                     labelOf = { it.text },
-                    onPick = { entry ->
-                        onQueryChange(boundSearchQueryInput(entry.text))
-                        history.remember(historyScope, entry)
-                        onSubmitted()
-                    },
+                    onPick = searchAgain,
                     onRemove = { history.remove(historyScope, it) },
                     onClear = { history.clear(historyScope) }
                 )
+                RecentSearchRows(recentRows, searchAgain)
             }
             suggestionsTool?.invoke()
         }
@@ -516,7 +520,7 @@ fun AtlasSearch(
                         }
                     }
                     val offered = remember { OfferedSuggestions() }
-                    val noMatch = noMatchBesideSuggestions(noMatchText, offered)
+                    val noMatch = noMatchBesideSuggestions(noMatchText, offered, recent = recentRows.isNotEmpty())
                     if (noMatch != null && (query.isNotBlank() || chipsActive)) {
                         Text(
                             noMatch,
@@ -530,21 +534,23 @@ fun AtlasSearch(
                     imageTool?.invoke()
                     filtersTool?.invoke()
                     historyTool?.invoke()
-                    if (history != null && historyScope != null && query.isBlank() && !chipsActive) {
-                        RecentSearchPills(
+                    if (history != null && historyScope != null) {
+                        val searchAgain: (SearchHistoryEntry) -> Unit = { entry ->
+                            onQueryChange(boundSearchQueryInput(entry.text))
+                            history.remember(historyScope, entry)
+                            bottom?.headerTyping = false
+                            keyboard?.hide()
+                            focusManager.clearFocus()
+                            onSubmitted()
+                        }
+                        if (query.isBlank() && !chipsActive) RecentSearchPills(
                             entries = history.visible(historyScope),
                             labelOf = { it.text },
-                            onPick = { entry ->
-                                onQueryChange(boundSearchQueryInput(entry.text))
-                                history.remember(historyScope, entry)
-                                bottom?.headerTyping = false
-                                keyboard?.hide()
-                                focusManager.clearFocus()
-                                onSubmitted()
-                            },
+                            onPick = searchAgain,
                             onRemove = { history.remove(historyScope, it) },
                             onClear = { history.clear(historyScope) }
                         )
+                        RecentSearchRows(recentRows, searchAgain)
                     }
                     OfferingSuggestions(offered) { suggestionsTool?.invoke() }
                     if (entries != null && !together) HeaderSearchEntries(entries, bottomEntry)
