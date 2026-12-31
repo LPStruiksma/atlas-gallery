@@ -139,7 +139,9 @@ internal data class PersonPageUi(
     val mayHide: Boolean,
     /** YEARS-1 (#586): offered, like Hide, only for a named person. */
     val ignored: Boolean = false,
-    val hasBirthDate: Boolean = false
+    val hasBirthDate: Boolean = false,
+    /** #1756: the role and associations under the name, or why they are not there; empty without any. */
+    val groups: String = ""
 )
 
 /** The modal step the page is in; one at a time, like Samsung. */
@@ -234,6 +236,8 @@ internal fun PersonPageScreen(
     /** YEARS-1 (#586): "Through the years", drawn above the order line; null for a person without a Story. */
     years: (@Composable () -> Unit)? = null,
     onBirthDate: (() -> Unit)? = null,
+    /** #1756: "Role and association", for a named person; also what a tap on them under the name opens. */
+    onGroups: (() -> Unit)? = null,
     onIgnore: ((Boolean) -> Unit)? = null
 ) {
     val items = ui.items
@@ -257,6 +261,7 @@ internal fun PersonPageScreen(
             onClick = { onSelectionChange(emptySet()) }))
         if (onBirthDate != null) add(AtlasHeaderMenuItem(
             if (ui.hasBirthDate) "Edit birth date" else "Set birth date", "atlas-person-birth-date", onClick = onBirthDate))
+        if (onGroups != null) add(AtlasHeaderMenuItem("Role and association", "atlas-person-groups-open", onClick = onGroups))
         // An ignored person is out of People already: only the way back is offered.
         if (ui.mayHide && !ui.ignored) add(AtlasHeaderMenuItem(
             if (ui.hidden) "Show this person" else "Hide this person",
@@ -306,6 +311,7 @@ internal fun PersonPageScreen(
                     // #1649: the face opens the picture chooser, except while
                     // selecting, when the selected photos stay the focus.
                     onPortrait = if (selecting) null else onChangePortrait,
+                    onGroups = if (selecting) null else onGroups,
                     compact = compactHeader) }
                 if (!selecting && scene == null && !narrowed) years?.invoke()
                 // SORT-UI #1797: the same order line as Pictures, under the
@@ -523,6 +529,7 @@ private fun PersonHeader(
     portrait: @Composable () -> Unit,
     onName: (() -> Unit)?,
     onPortrait: (() -> Unit)? = null,
+    onGroups: (() -> Unit)? = null,
     compact: Boolean = false
 ) {
     if (compact) {
@@ -602,6 +609,13 @@ private fun PersonHeader(
                 .semantics { heading() }
                 .testTag("atlas-person-name")
         )
+        if (ui.groups.isNotEmpty()) Text(ui.groups,
+            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp)
+                .then(if (onGroups != null) Modifier.clickable(onClickLabel = "Role and association", onClick = onGroups)
+                    else Modifier)
+                .testTag("atlas-person-groups"))
         if (items != null) {
             val videos = items.count { it.isVideo }
             Text(nl.atlas.gallery.featurepeopleui.personPageCount(items.size - videos, videos),
