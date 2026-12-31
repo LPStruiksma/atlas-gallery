@@ -1,5 +1,11 @@
 package nl.atlas.gallery
 
+import nl.atlas.gallery.featurenotes.PhotoMemoryMessages
+import nl.atlas.gallery.featurenotes.and
+import nl.atlas.gallery.featuresearch.PhotoMemoriesOrPhotos
+import nl.atlas.gallery.featuresearch.PhotoMemoryChooser
+import nl.atlas.gallery.featuresearch.PhotoMemoryQuestion
+import nl.atlas.gallery.featuresearch.PhotoMemoryResults
 import nl.atlas.gallery.featurecreate.CollagePage
 import nl.atlas.gallery.featurecreate.CreateEligibility
 import nl.atlas.gallery.featurecreate.CreateKind
@@ -3646,6 +3652,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         searchSource.takeUnless { sortPending }, people, publishedGallery.epoch.toString(), nativeSearchUris,
         selected = pendingSelectionRestore)
     val sceneResults = searchScenes.results
+    // NOTE-1 (#2414): the same words and chips are asked of the memories.
+    val memoryQuestion = PhotoMemoryQuestion(searchFacets, searchActive, media, hiddenKeys, people,
+        nativeSearchUris, publishedGallery.epoch.toString(), searchQuickSummary?.largestFileFloorBytes)
     val searchOrder = pageSorts.search(searchTab.searchId)
     val searchResults = rememberSearchTabResults(searchActive, searchFacets to searchTab.access,
         searchOrder.orderSearch(
@@ -5753,6 +5762,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     // Its message line is drawn above the viewer, like Hide's (HIDE-1).
     val viewerAlbumResults = remember { SelectionResultMessages() }
     viewerAlbumResultsHolder.value = viewerAlbumResults
+    PhotoMemoryMessages(vm.memories) { messagesOnScreen() }
     val viewerMessages = remember { ViewerMessageArea() }
     val viewerAlbumActions = remember(vm) { AlbumActions(vm.collections, atlasScope, viewerAlbumResults) }
     val latestViewerLibrary = rememberUpdatedState(media)
@@ -5762,7 +5772,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             onAddToAlbum = { record -> viewerFolders.sheetUri = record.uri },
             onOpenAlbum = { link -> openDetailsLayer(DetailsLayer.ListAlbum(link.uid)) },
             folders = viewerFolders,
-            ownWrites = vm.collections)
+            ownWrites = vm.collections.and(vm.memories), memories = vm.memories)
     }
     // Leaving the viewer closes its Add sheet and its folder picker with no change.
     LaunchedEffect(viewerUri == null) { if (viewerUri == null) viewerFolders.reset() }
@@ -6562,6 +6572,10 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 onLibrary = { searchInside = null },
                 onClose = { if (forFace) closeFaceSearch() else closeFindSimilar() }) }
         }
+        return
+    }
+    vm.memories.choosing?.let { memory ->
+        PageLayer(pageMotion) { PhotoMemoryChooser(vm.memories, memory, sorted) }
         return
     }
     val similarRoute = similarStep
@@ -8403,6 +8417,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             personBwFolderOnly = false
                             personFilter = selectedPerson
                         }
+                        PhotoMemoryResults(vm.memories, memoryQuestion, visible.isNotEmpty()) { items, uri ->
+                            openViewer(items, uri)
+                        }
                         }, panel = {
                                 sceneHost.Panel(
                                     granted = searchGrant != null, epoch = publishedGallery.epoch,
@@ -8436,7 +8453,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         // #644: at rest Search shows only the field, recents and
                         // suggestions; results appear once there is a query.
                         // Key by identity, not Compose's structural List.equals over 150k rows.
-                        key(CatalogSourceKey(visible)) {
+                        PhotoMemoriesOrPhotos(vm.memories, memoryQuestion, visible.isNotEmpty(),
+                            onOpen = { items, uri -> openViewer(items, uri) }) { key(CatalogSourceKey(visible)) {
                         AtlasFeatureGrid(
                             items = visible,
                             state = searchGridState,
@@ -8462,7 +8480,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             emptyDetail = "Try another word or name.",
                             cover = vm.rotation.searchFold
                         )
-                        }
+                        } }
                         }
                     }
                     tab == 2 -> {
