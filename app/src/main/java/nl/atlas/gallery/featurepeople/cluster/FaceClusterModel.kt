@@ -26,11 +26,14 @@ import kotlin.math.sqrt
  * and the model's own int8 noise). Every reader, the reference clusterer in
  * the tests included, sees the same decoded values, so clustering stays
  * deterministic.
+ *
+ * #599: those bytes are vector [at] of [vectors], which may hold many faces'.
  */
 class FaceEmbedding internal constructor(
     val observation: NativeFaceObservationId,
     val modelVersion: String,
-    internal val quantized: ByteArray,
+    internal val vectors: FaceVectors,
+    private val at: Int,
     internal val scale: Float,
     /**
      * #580: how much more crowded this face's neighbourhood is than a typical
@@ -49,6 +52,11 @@ class FaceEmbedding internal constructor(
         observation: NativeFaceObservationId, modelVersion: String, vector: FloatArray,
         crowd: Float = 0f, frame: Long = 0L
     ) : this(observation, modelVersion, Rounded(vector), crowd, frame)
+
+    internal constructor(
+        observation: NativeFaceObservationId, modelVersion: String, quantized: ByteArray, scale: Float,
+        crowd: Float, frame: Long
+    ) : this(observation, modelVersion, LoneVector(quantized), 0, scale, crowd, frame)
 
     private constructor(
         observation: NativeFaceObservationId, modelVersion: String, vector: Rounded, crowd: Float, frame: Long
@@ -82,15 +90,28 @@ class FaceEmbedding internal constructor(
         }
     }
 
-    /** A fresh copy of the (decoded) unit vector. */
-    internal val unit: FloatArray get() = FloatArray(quantized.size).also(::unitInto)
-
-    /** Decodes the unit vector into [out] without allocating. */
-    internal fun unitInto(out: FloatArray) {
-        for (i in quantized.indices) out[i] = quantized[i] * scale
+    /** The same face with its vector in place [at] of [shelf], which it is put in. */
+    internal fun on(shelf: VectorShelf, at: Int): FaceEmbedding {
+        shelf.put(at, quantized)
+        return FaceEmbedding(observation, modelVersion, shelf, at, scale, crowd, frame)
     }
 
-    val dimension: Int get() = quantized.size
+    /** The same face with its vector by itself. */
+    internal fun alone(): FaceEmbedding =
+        if (vectors is LoneVector) this else FaceEmbedding(observation, modelVersion, quantized, scale, crowd, frame)
+
+    internal val quantized: ByteArray get() = vectors.steps(at)
+
+    /** A fresh copy of the (decoded) unit vector. */
+    internal val unit: FloatArray get() = FloatArray(dimension).also(::unitInto)
+
+    /** Decodes the unit vector into [out] without allocating. */
+    internal fun unitInto(out: FloatArray) = vectors.unitInto(at, scale, out)
+
+    /** The steps of the vector times [vector] from [from] on; times [scale] it is that of [unit]. */
+    internal fun dot(vector: FloatArray, from: Int = 0): Float = vectors.dot(at, vector, from)
+
+    val dimension: Int get() = vectors.dimension
 
     companion object {
         const val MAX_DIMENSION = 1024

@@ -56,7 +56,6 @@ import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicLong
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -125,16 +124,17 @@ import nl.atlas.gallery.featureface.work.PeopleScanWorkScheduler
 import nl.atlas.gallery.featureface.work.PeopleVisualScanStep
 import nl.atlas.gallery.featureface.work.PeopleQualityBackfillStep
 import nl.atlas.gallery.featurevisual.ImageEmbedder
+import nl.atlas.gallery.featurevisual.SceneModelThreads
+import nl.atlas.gallery.featurevisual.TunedImageEmbedder
 import nl.atlas.gallery.featurevisual.VisualEmbedOutcome
 import nl.atlas.gallery.featurevisual.VisualKeyframe
+import nl.atlas.gallery.featurevisual.VisualQueue
 import nl.atlas.gallery.featurevisual.VisualScanResult
 import nl.atlas.gallery.featurevisual.VisualScanStage
 import nl.atlas.gallery.featurevisual.tags.store.VisualTagHook
 import nl.atlas.gallery.featurevisual.VisualScanStop
-import nl.atlas.gallery.featurevisual.VisualStepPlan
 import nl.atlas.gallery.featurevisual.VisualVideoBudget
 import nl.atlas.gallery.featurevisual.VisualVideoFrames
-import nl.atlas.gallery.featurevisual.VisualWindowScan
 import nl.atlas.gallery.featurevisual.onnx.SiglipImageEmbedder
 import nl.atlas.gallery.featurevisual.onnx.SiglipModel
 import nl.atlas.gallery.featurevisual.search.StoreVisualVectorSource
@@ -793,10 +793,8 @@ internal class PeopleDiscoveryHost(
          * budget fit the store's 500k catalogue.
          */
         const val MAX_CATALOG_PHOTOS = 400_000
-        /** Queued visual candidates read per window (#482). */
+        /** Queued visual items a step offers the store, which claims at most eight (#482). */
         const val VISUAL_WINDOW = 64
-        /** Windows one visual step may read before it hands over (#482 follow-up). */
-        const val VISUAL_WINDOWS_PER_STEP = 16
         /**
          * #508 review: delayed retries of a failed publication after the photo
          * queue drained, in a row. Past it the run stops retrying; the next
@@ -855,7 +853,12 @@ internal class PeopleDiscoveryHost(
             faceCropDecoder = MediaStoreFaceCropDecoder(context.contentResolver),
             visualStore = VisualIndexStore(context),
             visualTags = VisualTagHook.forApp(context),
-            visualEmbedderFactory = { SiglipImageEmbedder.open(context) },
+            visualEmbedderFactory = {
+                // #2613: verified once, then opened again when another number of threads is tried.
+                val file = SiglipImageEmbedder.modelFile(context)
+                TunedImageEmbedder(SceneModelThreads.shared) { threads, ran ->
+                    SiglipImageEmbedder.fromModelFile(file, threads, ran) }
+            },
             visualDecoderFor = { directory ->
                 { media ->
                     // Same gate as faces: only a URI the live grant resolves.
@@ -941,8 +944,8 @@ internal class PeopleDiscoveryHost(
 
     /**
      * A visual catalogue published for one face scope, under its own epoch.
-     * [cursor] is where the next step's candidate window starts (#482
-     * follow-up). A revived scope starts with a fresh in-memory cursor.
+     * [queue] is what its steps still have to do (#2608); a revived scope
+     * reads it from the store again.
      * Staging behind the readable face catalogue holds the worker.
      */
     private class VisualScope(
@@ -952,7 +955,7 @@ internal class PeopleDiscoveryHost(
         val leftOutPhotos: Int = 0,
         val staging: Boolean = false
     ) {
-        val cursor = AtomicReference<VisualMedia?>(null)
+        val queue = VisualQueue()
     }
 
     private data class Snapshot(
@@ -2518,12 +2521,12 @@ internal class PeopleDiscoveryHost(
             }
 
         /**
-         * One bounded visual step: the next window of queued items of the
-         * visual epoch, each resolved through this scope's authorized directory
-         * first, then decoded (a video: sampled, VS-V2) and embedded with the
-         * run's embedder. Photos go first; a window without photos runs one
-         * video ([VisualStepPlan]). Unreadable items are recorded skips (#480);
-         * a grant change holds the whole step.
+         * One bounded visual step: the next queued items of the visual epoch
+         * ([VisualQueue]: the newest photos, or one video when no photo waits),
+         * resolved through this scope's authorized directory first, then
+         * decoded (a video: sampled, VS-V2) and embedded with the run's
+         * embedder. Unreadable items are recorded skips (#480); a grant change
+         * holds the whole step.
          */
         private fun runVisualStep(canContinue: () -> Boolean): VisualScanResult? {
             val store = visualStore ?: return null
@@ -2532,30 +2535,61 @@ internal class PeopleDiscoveryHost(
             if (visual.staging || stagingEpoch != null || !canContinue()) {
                 return VisualScanResult(0, 0, held = true, stop = VisualScanStop.BUDGET_OR_GUARD)
             }
-            val window = try { authorizedWindow(store, visual) }
-                catch (_: SQLException) { null } ?: return null
-            if (window.isEmpty()) return VisualScanResult(0, 0, held = false)
-            val selected = VisualStepPlan.select(window) { it.second }
-            val videos = selected.filter { it.second }.mapTo(HashSet()) { it.first }
+            val read = try {
+                visual.queue.read(canContinue,
+                    page = { after -> store.queuedCandidates(visual.epoch, VisualIndexStore.MAX_BATCH, after) },
+                    placeOf = { owned.directory.placeOf(it.key) })
+            } catch (_: SQLException) { null }
+            when (read) {
+                null, VisualQueue.Read.GONE -> return null
+                VisualQueue.Read.STOPPED ->
+                    return VisualScanResult(0, 0, held = true, stop = VisualScanStop.BUDGET_OR_GUARD)
+                VisualQueue.Read.READY -> Unit
+            }
+            val places = visual.queue.next(VISUAL_WINDOW, owned.directory::isVideoAt)
+            val offered = try { owned.directory.keysAt(places) }
+                catch (_: SecurityException) { emptyList() }
+                .map { VisualMedia(it.canonicalMediaKey, it.sourceRevision) }
+            if (offered.isEmpty()) return VisualScanResult(0, 0, held = false)
+            val isVideo = owned.directory.isVideoAt(places.first())
+            val tried = ArrayList<Int>()
             val embedder = embedderForRun() ?: return null
-            val decode = visualDecoderFor(owned.directory)
-            val sample = visualVideoFramesFor?.invoke(owned.directory)
+            // #2610: how much of an item is the picture, and how much the model.
+            var pictureMs = 0L
+            var modelMs = 0L
+            val decoder = visualDecoderFor(owned.directory)
+            val sampler = visualVideoFramesFor?.invoke(owned.directory)
+            val decode = { media: VisualMedia ->
+                val from = clockElapsedMs()
+                try { decoder(media) } finally { pictureMs += clockElapsedMs() - from }
+            }
+            val sample = sampler?.let { sampled ->
+                { media: VisualMedia ->
+                    val from = clockElapsedMs()
+                    try { sampled(media) } finally { pictureMs += clockElapsedMs() - from }
+                }
+            }
+            val embed = { picture: Bitmap ->
+                val from = clockElapsedMs()
+                try { embedder.embed(picture) } finally { modelMs += clockElapsedMs() - from }
+            }
             val stage = VisualScanStage(visualTags?.wrap(store) ?: store,
                 embedder.modelVersion, embedder.dimension,
                 { media ->
-                    if (media !in videos) {
-                        VisualScanStage.decodeAndEmbedWith(media, decode, embedder::embed,
+                    tried += places[offered.indexOf(media)]
+                    if (!isVideo) {
+                        VisualScanStage.decodeAndEmbedWith(media, decode, embed,
                             Bitmap::recycle)
                     } else if (sample == null) {
                         VisualEmbedOutcome.Unreadable("VIDEO_UNSUPPORTED")
                     } else {
-                        VisualScanStage.embedVideoWith(media, sample, embedder::embed,
+                        VisualScanStage.embedVideoWith(media, sample, embed,
                             Bitmap::recycle, visualVideoBudget, clockElapsedMs, canContinue)
                     }
                 }, clockElapsedMs)
             val batchStartMs = clockElapsedMs()
             val result = try {
-                stage.runBatch(visual.epoch, selected.map { it.first }, canContinue = canContinue)
+                stage.runBatch(visual.epoch, offered, canContinue = canContinue)
             } catch (e: CancellationException) {
                 visualThroughput.recordInterrupted(embedder.modelVersion)
                 throw e
@@ -2566,13 +2600,16 @@ internal class PeopleDiscoveryHost(
                 VisualScanResult(0, 0, held = true, stop = VisualScanStop.HELD)
             }
             val batchEndMs = clockElapsedMs()
-            visualThroughput.recordBatch(embedder.modelVersion, result, batchStartMs, batchEndMs)
-            // Nothing in this window could be claimed: look past it next time.
-            // Move only past what this step tried (review #486 note 4), so the
-            // other authorized items of a video-only window keep their turn.
-            if (result.stop == VisualScanStop.NOTHING_CLAIMED) {
-                visual.cursor.set(selected.last().first)
-            }
+            visualThroughput.recordBatch(embedder.modelVersion, result, batchStartMs, batchEndMs,
+                pictureMs, modelMs)
+            visual.queue.remove(when (result.stop) {
+                // None of them is queued any more: look past them next time.
+                VisualScanStop.NOTHING_CLAIMED -> places
+                // Nothing of this step was kept. The item it ended on steps
+                // aside, so the same one cannot hold every step.
+                VisualScanStop.HELD -> tried.takeLast(1)
+                VisualScanStop.COMPLETED, VisualScanStop.BUDGET_OR_GUARD -> tried
+            })
             return result
         }
 
@@ -2597,31 +2634,6 @@ internal class PeopleDiscoveryHost(
             if (!sweep.moreWork) return result
             return result.copy(held = true, stop = VisualScanStop.BUDGET_OR_GUARD,
                 tagged = sweep.examined)
-        }
-
-        /**
-         * #482 follow-up: the first window of up to [VISUAL_WINDOW] queued
-         * items, from the scope's cursor on, with at least one item this
-         * scope's directory resolves (paired with "is a video"). A window with
-         * none moves the cursor past it, so items further in key order are
-         * reached; the end wraps to the start once. At most
-         * [VISUAL_WINDOWS_PER_STEP] windows are read per step; the cursor keeps
-         * the place for the next one. Empty: nothing claimable was found. Null:
-         * the visual epoch is no longer active.
-         */
-        private fun authorizedWindow(
-            store: VisualIndexStore, visual: VisualScope
-        ): List<Pair<VisualMedia, Boolean>>? {
-            val scan = VisualWindowScan.next(visual.cursor.get(), VISUAL_WINDOWS_PER_STEP,
-                read = { after -> store.queuedCandidates(visual.epoch, VISUAL_WINDOW, after) },
-                resolve = { media ->
-                    try {
-                        owned.directory.authorizedSource(FaceMediaKey(media.key, media.revision))
-                            .isVideo
-                    } catch (_: SecurityException) { null }
-                }) ?: return null
-            visual.cursor.set(scan.cursor)
-            return scan.window
         }
 
         override fun afterBatch(result: FaceBatchResult, visual: VisualScanResult?) {
