@@ -87,6 +87,11 @@ internal class SpeedTestRunner(
         }
         val cancelled = stopRequested()
         val total = (SystemClock.elapsedRealtimeNanos() - started) / 1e6
+        // Android holds every thread still while it writes the dump, so this comes after all that is timed.
+        val heap = if (cancelled) null else {
+            withContext(Dispatchers.Main) { onProgress(steps.size, steps.size, "What fills the memory (Atlas stands still for a moment)") }
+            heapContents()
+        }
         val passive = runCatching {
             val p = PerformanceSession.aggregate
             PerformanceReport.overview(p).map { row ->
@@ -102,7 +107,9 @@ internal class SpeedTestRunner(
         return SpeedTestReport.format(contextLines(photos.size, media.size - photos.size, results) +
             listOf("Conditions at start" to conditionsAtStart, "Conditions at end" to conditions()) +
             listOfNotNull(smoothness?.let { "Smoothness run" to it.note }), results, cancelled, total, passive,
-            diagnostics = smoothness?.noteFailure?.let { "Smoothness run record (reopening Settings stopped):\n$it" })
+            diagnostics = listOfNotNull(
+                smoothness?.noteFailure?.let { "Smoothness run record (reopening Settings stopped):\n$it" }, heap
+            ).joinToString("\n\n").ifEmpty { null })
     }
 
     /** The five FEEL-1 journeys, one row each; returns how the run left the screen. */
@@ -433,6 +440,34 @@ internal class SpeedTestRunner(
         val runtime = Runtime.getRuntime()
         runtime.gc()
         return runtime.totalMemory() - runtime.freeMemory()
+    }
+
+    /**
+     * #2580: what fills the Java heap once every step is done, by class and by the field that holds it.
+     * The dump is as private as the heap itself: it stays in Atlas's own cache, and is gone when it is read.
+     */
+    private fun heapContents(): String {
+        val dump = heapDumpFile(context)
+        val heading = "What fills the Java heap after the run"
+        return try {
+            val room = context.cacheDir.usableSpace
+            val needed = 2 * held()
+            if (room < needed) return "$heading: not read, $room bytes free of the $needed it needs"
+            val began = SystemClock.elapsedRealtime()
+            android.os.Debug.dumpHprofData(dump.path)
+            val written = SystemClock.elapsedRealtime()
+            val contents = HeapContents.read(dump) {
+                if (stopRequested()) throw java.util.concurrent.CancellationException("stopped while reading the heap")
+            }
+            "$heading: ${contents.report()}\n(a dump of ${dump.length()} bytes, written in " +
+                "${written - began} ms, read in ${SystemClock.elapsedRealtime() - written} ms)"
+        } catch (e: Exception) {
+            "$heading: no answer\n${e.stackTraceToString()}"
+        } catch (e: OutOfMemoryError) {
+            "$heading: no answer\n${e.stackTraceToString()}"
+        } finally {
+            dump.delete()
+        }
     }
 
     private fun heapParts(): List<SpeedTestReport.HeapPart> = listOf(

@@ -59,10 +59,16 @@ internal class StoriesSearchInTheAppJvmTest : SortedPagesDriver(PICTURES) {
         assertTrue("still in Stories", exists(hasTestTag(BACK)))
         assertTrue("and no photo came in", ids().isEmpty())
         typeHere("")
-        // With an earlier search in it the bar leaves room for one row of stories only.
-        waitFor("all of them again") { stories().containsAll(listOf(ON_THIS_DAY, LAST_MONTH)) }
-        compose.onNodeWithTag("atlas-stories-grid").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 10_000f) }
-        waitFor("the last one too") { exists(hasTestTag("atlas-story-favorites")) }
+        // With an earlier search in it the bar leaves room for a part of the page only.
+        // Which story stands last changes by the week (STORY-1 #2531): look at both ends of the grid.
+        val seen = HashSet<String>()
+        waitFor("some of them again") { stories().isNotEmpty() }
+        for (by in listOf(10_000f, -10_000f)) {
+            compose.onNodeWithTag("atlas-stories-grid").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, by) }
+            frames(5)
+            seen += stories()
+        }
+        assertEquals("all of them again", TAGS.keys, seen)
     }
 
     @Test fun wholeLibraryIsTheBlankSearchTabAndBackIsStoriesWithoutASearch() {
@@ -151,7 +157,8 @@ internal class StoriesSearchInTheAppJvmTest : SortedPagesDriver(PICTURES) {
             frames(5)
             val bar = compose.onNodeWithTag("atlas-bottom-search").fetchSemanticsNode().boundsInRoot
             // Unclipped: the grid may go on under the bar.
-            val end = compose.onNodeWithTag("atlas-story-favorites").fetchSemanticsNode().let { it.positionInRoot.y + it.size.height }
+            val end = TAGS.values.filter { exists(hasTestTag(it)) }.maxOf { tag ->
+                compose.onNodeWithTag(tag).fetchSemanticsNode().let { it.positionInRoot.y + it.size.height } }
             assertTrue("$name: the last story ends at $end, above the bar at ${bar.top}", end <= bar.top - 8 * dp)
             typeHere("harbour")
             waitFor("nothing found, $name") { exists(hasText("No stories match “harbour”")) }

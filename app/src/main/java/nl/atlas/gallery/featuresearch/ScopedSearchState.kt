@@ -31,6 +31,12 @@ open class ScopedSearchState(query: String = "", scope: AtlasSearchScope = Atlas
     var scope: AtlasSearchScope by scopeState
     var facets: LocalSearchFacets by facetsState
 
+    /**
+     * PEOPLE-FILTER-1 (#2528): the faces and the kind chosen on the page itself. They stand beside the
+     * search: they show on the page, never open the field, and stay when the search is closed.
+     */
+    var filter: PageFilter by mutableStateOf(PageFilter())
+
     /** True while words or chips narrow the page. */
     val active: Boolean get() = query.isNotBlank() || facets.hasScopedChips()
 
