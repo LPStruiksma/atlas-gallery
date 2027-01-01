@@ -87,6 +87,7 @@ import nl.atlas.gallery.featureface.FaceFrameReader
 import nl.atlas.gallery.featureface.FaceQualityBackfillRunner
 import nl.atlas.gallery.featureface.FaceQualityBackfillResult
 import nl.atlas.gallery.featureface.FaceMediaKey
+import nl.atlas.gallery.featureface.GalleryRowsByKey
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featureface.durableFaceKeyOrNull
 import nl.atlas.gallery.featureface.FaceScanConditions
@@ -4006,6 +4007,8 @@ internal class PeopleDiscoveryHost(
             catch (_: SecurityException) { null }
             catch (_: IllegalArgumentException) { null }
         }
+
+        override fun galleryRows(epoch: String): GalleryRowsByKey? = scope(epoch)?.directory?.galleryRows()
 
         override fun personName(epoch: String, person: PersonKey): String? =
             // A name only: never load the whole People snapshot for it (OOM fix).
