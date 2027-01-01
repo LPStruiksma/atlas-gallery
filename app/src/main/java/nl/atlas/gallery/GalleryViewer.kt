@@ -1706,6 +1706,8 @@ private fun GalleryViewerSnapshot(
                     WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                 .testTag("atlas-viewer-bottom-chrome")
         ) {
+            // The controls fade in, so the strip may follow the buttons by a frame: together they were a late one.
+            val built = rememberBuildSteps(1)
             // #573: one caller-granted item has no strip (never a lone filmstrip tile).
             // VIDEO-V2 (#961): a lone video still gets its frame strip (no tiles).
             val loneVideoStrip = !(access == ViewerAccess.LIBRARY || items.size > 1) && current.isVideo
@@ -1717,7 +1719,8 @@ private fun GalleryViewerSnapshot(
             val besideMin = if (current.isVideo) VIEWER_TRANSPORT_MIN
                 else if (hasStrip) STRIP_ITEM_WIDTH * 3 else 0.dp
             val fullBar = actionBar(inSheet = false)
-            val namedWidth = viewerSlabNamedWidth(fullBar)
+            // Upright the cells share the whole width: measuring the names took 5 ms of the frame the controls came in.
+            val namedWidth = if (landscapeChrome && !largeChromeText) viewerSlabNamedWidth(fullBar) else 0.dp
             val namedSlab = !landscapeChrome ||
                 !largeChromeText && bandWidth >= namedWidth + 8.dp + besideMin
             val iconRoom = bandWidth - 8.dp - (if (current.isVideo) VIEWER_TARGET + 8.dp else 0.dp)
@@ -1760,7 +1763,7 @@ private fun GalleryViewerSnapshot(
                 val videoStripShown = videoStripEligible && (loneVideoStrip || seekerCovering)
                 val stripCentreSlotPx = with(LocalDensity.current) { STRIP_ITEM_WIDTH.toPx() } / 2f
                 val latestStripEligible by rememberUpdatedState(videoStripEligible)
-                if (!loneVideoStrip) {
+                if (!loneVideoStrip) BuildStep(built, 1) {
                 LazyRow(
                     state = stripState,
                     flingBehavior = snapFling,

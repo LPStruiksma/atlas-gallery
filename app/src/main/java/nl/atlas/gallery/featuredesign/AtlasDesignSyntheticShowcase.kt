@@ -136,8 +136,7 @@ fun AtlasDesignSyntheticShowcase(dark: Boolean = true) {
                         AtlasGalleryHeader("People", onOpenLibraryStatus = { showStatus = true })
                         AtlasEmptyState(
                             title = "People you have reviewed",
-                            explanation = "Native face discovery is not yet available. " +
-                                "Confirmed V4 People can be connected separately.",
+                            explanation = "Native face discovery is not yet available.",
                             icon = Icons.Filled.People
                         )
                     }

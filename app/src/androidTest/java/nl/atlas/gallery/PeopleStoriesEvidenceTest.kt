@@ -19,6 +19,7 @@ import nl.atlas.gallery.featurestories.StoryDeck
 import nl.atlas.gallery.featurestories.StoryMedia
 import nl.atlas.gallery.featurestories.StoryPerson
 import nl.atlas.gallery.featurestories.arrangeStories
+import nl.atlas.gallery.testkit.OwnImageLoaderRule
 import nl.atlas.gallery.testkit.StockPhotosRule
 import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
@@ -31,7 +32,8 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class PeopleStoriesEvidenceTest {
     private val compose = createComposeRule()
-    @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(StockPhotosRule()).around(compose)
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
+        .around(OwnImageLoaderRule()).around(StockPhotosRule()).around(compose)
 
     private val zone = ZoneId.of("Europe/Amsterdam")
     private val today = LocalDate.of(2026, 5, 14)

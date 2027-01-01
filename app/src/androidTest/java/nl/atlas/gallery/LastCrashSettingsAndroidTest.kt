@@ -27,7 +27,7 @@ class LastCrashSettingsAndroidTest {
                     scanPhase = null, onPauseScan = null, onResumeScan = null,
                     visualIndexOn = null, showPhotoDetails = false,
                     versionName = "0.3.0", onVisualIndex = {}, onPeopleNumbers = {},
-                    onPhotoDetails = {}, onImportV4 = {}, onLinkV4 = {},
+                    onPhotoDetails = {},
                     onDiagnostics = {}, onReadLastCrash = { report },
                     onCopyLastCrash = { copied = it }, onShareLastCrash = { shared = it }
                 )

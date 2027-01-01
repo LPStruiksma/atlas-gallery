@@ -132,7 +132,10 @@ internal class ListsAhead(
 }
 
 /** What Pictures shows of a library first: the photos that are not hidden, and those in its order. */
-internal class OpeningLists(val visible: ListsAhead.Outcome, val pictures: ListsAhead.Outcome)
+internal class OpeningLists(val visible: ListsAhead.Outcome, val pictures: ListsAhead.Outcome) {
+    /** In the order Pictures shows them. */
+    @Suppress("UNCHECKED_CAST") val photos: List<MediaRecord> get() = pictures.made as List<MediaRecord>
+}
 
 /**
  * The first lists of [library], made where it was read. Null when the order takes long to work out (names,

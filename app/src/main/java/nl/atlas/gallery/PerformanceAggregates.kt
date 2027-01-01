@@ -1,5 +1,7 @@
 package nl.atlas.gallery
 
+import nl.atlas.gallery.featureperf.StartStep
+import nl.atlas.gallery.featureperf.startSteps
 import nl.atlas.gallery.featurevisual.nls.ScenePhaseTimings
 import kotlin.math.ceil
 
@@ -51,7 +53,8 @@ class PerformanceAggregates(
         // PERF-FLING-2 (#2158): per scroll, blocking GC and named frame-path totals.
         "grid_scroll_gc_ms", "grid_scroll_tile_ms", "grid_scroll_header_ms", "grid_scroll_prefetch_ms",
         "face_photos_min", "visual_photos_min", "heap_fraction") +
-        (1..22).map { "action_a${it}_ms" } + SWAP_KEYS + ScenePhaseTimings.KEYS
+        (1..22).map { "action_a${it}_ms" } + SWAP_KEYS + ScenePhaseTimings.KEYS +
+        StartStep.entries.map { it.key }
     private class Ring(capacity: Int) {
         private val values = DoubleArray(capacity)
         private var next = 0
@@ -397,8 +400,12 @@ internal object PerformanceSession {
         if (!aggregate.record("cold_start_ms", elapsedMs)) return false
         recordActionMs(1, elapsedMs)
         firstGridReported = true
+        startSteps.counted()
         return true
     }
+
+    /** #603: one step of a cold start that counts ([StartStep]). */
+    fun recordStartStep(metric: String, elapsedMs: Double) = aggregate.record(metric, elapsedMs)
 
     /** Separate sample: a same-Activity stopped -> started Photos return. */
     fun warmGridFrame(elapsedMs: Double): Boolean =

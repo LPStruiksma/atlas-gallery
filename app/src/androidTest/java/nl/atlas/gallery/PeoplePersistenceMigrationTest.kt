@@ -39,10 +39,6 @@ class PeoplePersistenceMigrationTest {
         check(directory.mkdirs())
         val file = File(directory, "isolated_fixture.db")
         val isolated = object : ContextWrapper(base) {
-            // Do not mutate the production V4 link preferences in tests.
-            override fun getSharedPreferences(name: String, mode: Int):
-                android.content.SharedPreferences =
-                super.getSharedPreferences("atlas-lane-x-${directory.name}-$name", mode)
             override fun getDatabasePath(name: String): File = file
             override fun openOrCreateDatabase(
                 name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?
@@ -58,8 +54,6 @@ class PeoplePersistenceMigrationTest {
     }
 
     private fun cleanupFixture(file: File) {
-        val namespace = "atlas-lane-x-${file.parentFile?.name}-atlas_v4_live_sync"
-        base.deleteSharedPreferences(namespace)
         file.parentFile?.deleteRecursively()
     }
 
@@ -138,7 +132,6 @@ class PeoplePersistenceMigrationTest {
                 assertEquals(1,plan.existingAssignmentCount)
                 assertEquals(1,plan.identicalAssignmentCount)
                 assertEquals(1,plan.newAssignmentCount)
-                assertTrue(plan.canRequestApproval)
                 assertEquals(1,repo.people().size) // read-only preview
                 assertEquals(1,repo.mergeNativeBackup(bytes,plan.document.sha256))
                 assertEquals(0,repo.compareNativeBackupWithCurrentPeople(bytes).newAssignmentCount)
@@ -150,12 +143,6 @@ class PeoplePersistenceMigrationTest {
                     repo.compareNativeBackupWithCurrentPeople(conflicting)
                     fail("Conflicting confirmed face identifier should refuse preview")
                 } catch (_: IllegalArgumentException) { }
-                assertEquals(2,repo.people().size)
-                assertTrue(context.getSharedPreferences("atlas_v4_live_sync", Context.MODE_PRIVATE)
-                    .edit().putString("uri","content://fictional/live-link").commit())
-                val blocked = repo.compareNativeBackupWithCurrentPeople(bytes)
-                assertTrue(blocked.v4LiveLinkMustBeDisconnected)
-                assertFalse(blocked.canRequestApproval)
                 assertEquals(2,repo.people().size)
             }
         } finally { cleanupFixture(dbFile) }
@@ -187,69 +174,6 @@ class PeoplePersistenceMigrationTest {
                     repo.mergeNativeBackup(payload, "0".repeat(64))
                     fail("Approval digest mismatch was accepted")
                 } catch (_: IllegalArgumentException) { }
-                assertEquals(2, repo.people().size)
-            }
-        } finally {
-            cleanupFixture(dbFile)
-        }
-    }
-
-    @Test fun malformedLegacyV4ReplacementRefusesBeforeDeletingConfirmedRows() {
-        val (context, dbFile) = fixture()
-        try {
-            seedV1(dbFile)
-            PeopleRepository(context).use { repo ->
-                val header = "person_id,person_name,image_path,face_id,confidence\n"
-                val badRows = listOf(
-                    "71002,Fictional\uD800,/storage/emulated/0/DCIM/photo.jpg,91002,1.0",
-                    "71002,Valid,/storage/emulated/0/DCIM/../escape.jpg,91002,1.0",
-                    "-1,Valid,/storage/emulated/0/DCIM/photo.jpg,91002,1.0",
-                    "71002,Valid,/storage/emulated/0/DCIM/photo.jpg,-1,1.0"
-                )
-                for (row in badRows) {
-                    try {
-                        repo.replaceFromV4Export(header + row + "\n")
-                        fail("Unsafe V4 replacement was accepted")
-                    } catch (_: IllegalArgumentException) { }
-                    assertEquals(1, repo.people().size)
-                    assertEquals(setOf(old.imagePath), repo.people().single().imagePaths)
-                }
-                // Valid legacy replacement remains available with the same
-                // consented replacing semantics: it does NOT merge.
-                val valid = header + "71002,Another Fictional Person," +
-                    "/storage/emulated/0/DCIM/photo.jpg,91002,1.0\n"
-                assertEquals(1, repo.replaceFromV4Export(valid))
-                assertEquals(1, repo.people().size)
-                assertEquals(71002L, repo.people().single().id)
-            }
-        } finally {
-            cleanupFixture(dbFile)
-        }
-    }
-
-    @Test fun linkedV4CannotOverwriteAdditiveRestoration() {
-        val (context, dbFile) = fixture()
-        try {
-            seedV1(dbFile)
-            val preferences = context.getSharedPreferences(
-                "atlas_v4_live_sync", Context.MODE_PRIVATE
-            )
-            val payload = PeopleBackupCodec.encode(listOf(old, second))
-            PeopleRepository(context).use { repo ->
-                val preview = repo.previewPeopleBackup(payload)
-                assertTrue(preferences.edit()
-                    .putString("uri", "content://fictional-provider/live-v4")
-                    .putString("sha256", "synthetic-digest").commit())
-                try {
-                    repo.mergeNativeBackup(payload, preview.sha256)
-                    fail("Restoration succeeded with an active replacing V4 link")
-                } catch (_: IllegalArgumentException) { }
-                assertEquals(setOf(old.imagePath), repo.people().single().imagePaths)
-
-                // In production Lane I must do this only after user approval
-                // and under PeopleCsvSyncCoordinator.exclusive.
-                assertTrue(preferences.edit().remove("uri").remove("sha256").commit())
-                assertEquals(1, repo.mergeNativeBackup(payload, preview.sha256))
                 assertEquals(2, repo.people().size)
             }
         } finally {

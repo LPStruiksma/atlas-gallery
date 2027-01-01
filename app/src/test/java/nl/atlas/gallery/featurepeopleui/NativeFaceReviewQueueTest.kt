@@ -36,7 +36,7 @@ class NativeFaceReviewQueueTest {
         assertNull(currentNativeFaceReviewQueueOrNull(null, "grant1", "snapshot1"))
     }
 
-    @Test fun reviewCommandUsesExactNativeUidNotOrdinalOrV4NumericId() {
+    @Test fun reviewCommandUsesExactNativeUidNotOrdinalOrNumericId() {
         val p = page(listOf(item(1), item(33)))
         assertEquals(item(1).key.ordinal, item(33).key.ordinal)
         val first = currentNativeReviewCommandOrNull(
@@ -95,7 +95,7 @@ class NativeFaceReviewQueueTest {
 
     @Test fun rejectsNumericOrMalformedNativeUidsAndUnprovenSnapshots() {
         assertThrows(IllegalArgumentException::class.java) {
-            item(1).key.copy(nativeFaceUid = "1") // historical V4 face_id
+            item(1).key.copy(nativeFaceUid = "1") // an old numeric face_id
         }
         assertThrows(IllegalArgumentException::class.java) {
             item(1).key.copy(nativeFaceUid = "G".repeat(32))

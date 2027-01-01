@@ -14,9 +14,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
@@ -130,31 +133,39 @@ internal const val FACE_CROP_CACHE_ENTRIES = 96
 /** Large crops kept in memory: at most 1.6 MB each, for a look back at the previous face. */
 internal const val LARGE_FACE_CROP_CACHE_ENTRIES = 4
 
-/** A cached crop belongs to one epoch, one observation and one source revision. */
+/**
+ * A cached crop belongs to one photo access ([PeopleDiscoveryHost.photoAccess]: it stays the same while
+ * photos are added), one observation and one source revision.
+ */
 internal data class FaceCropKey(
-    val epoch: String, val faceUid: String, val mediaKey: String, val revision: String
+    val access: String, val faceUid: String, val mediaKey: String, val revision: String
 )
 
 /**
- * Small in-memory LRU of review crops. Never on disk. Any key of another epoch
- * empties it first, so a crop never outlives the permission scope it was
- * decoded under; [clear] runs on revoke.
+ * Small in-memory LRU of review crops. Never on disk. Any key of another photo
+ * access empties it first, so a crop never outlives the access it was decoded
+ * under; [clear] runs on revoke.
  */
 internal class FaceCropCache<V : Any>(private val maxEntries: Int = 32) {
     init { require(maxEntries > 0) }
-    private var epoch: String? = null
+    private var access: String? = null
     private val entries = object : LinkedHashMap<FaceCropKey, V>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<FaceCropKey, V>?) =
             size > maxEntries
     }
 
-    @Synchronized fun get(key: FaceCropKey): V? { fence(key.epoch); return entries[key] }
-    @Synchronized fun put(key: FaceCropKey, value: V) { fence(key.epoch); entries[key] = value }
-    @Synchronized fun clear() { entries.clear(); epoch = null }
+    @Synchronized fun get(key: FaceCropKey): V? { fence(key.access); return entries[key] }
+    @Synchronized fun put(key: FaceCropKey, value: V) { fence(key.access); entries[key] = value }
+    @Synchronized fun clear() { entries.clear(); access = null }
     val size: Int @Synchronized get() = entries.size
 
+    /** The newest crop of a face, whatever the revision of its photo; asking does not keep it longer. */
+    @Synchronized fun last(access: String, faceUid: String): V? =
+        if (this.access != access) null
+        else entries.entries.lastOrNull { it.key.faceUid == faceUid }?.value
+
     private fun fence(next: String) {
-        if (epoch != next) { entries.clear(); epoch = next }
+        if (access != next) { entries.clear(); access = next }
     }
 }
 
@@ -275,10 +286,26 @@ internal class MediaStoreFaceCropDecoder(private val resolver: ContentResolver) 
 }
 
 /**
- * A review face crop, or the neutral icon while it loads or when the source
- * is outside the live grant. Rereads on every host change, so a revoke or a
- * new epoch drops the image.
+ * The crop of [face], or null while it loads or when its photo is outside the live grant. Read again on
+ * every host change, so a revoke drops the image. #2486: one that is still in memory is there in the first
+ * frame already; it used to come a few frames later, every time a page of People was opened again.
  */
+@Composable
+internal fun rememberFaceCrop(
+    host: PeopleDiscoveryHost, epoch: String?, face: String?, large: Boolean = false
+): ImageBitmap? {
+    val version by host.changes.collectAsState()
+    val crop = remember {
+        mutableStateOf(if (face == null) null else host.heldFaceCrop(epoch, face, large), referentialEqualityPolicy())
+    }
+    LaunchedEffect(epoch, face, version) {
+        crop.value = if (face == null) null else withContext(Dispatchers.IO) { host.faceCrop(epoch, face, large) }
+    }
+    val bitmap = crop.value ?: return null
+    return remember(bitmap) { bitmap.asImageBitmap() }
+}
+
+/** A review face crop, or the neutral icon while there is none. */
 @Composable
 internal fun FaceCropPreview(
     host: PeopleDiscoveryHost,
@@ -291,14 +318,9 @@ internal fun FaceCropPreview(
     large: Boolean = false,
     fallback: (@Composable () -> Unit)? = null
 ) {
-    val version by host.changes.collectAsState()
     val face = if (LocalPortraitOfGroup.current)
         rememberGroupFace(host, epoch, NativeFaceObservationId(nativeFaceUid))?.localHex else nativeFaceUid
-    val crop by produceState<ImageBitmap?>(null, epoch, face, version) {
-        value = if (face == null) null
-            else withContext(Dispatchers.IO) { host.faceCrop(epoch, face, large) }?.asImageBitmap()
-    }
-    val image = crop
+    val image = rememberFaceCrop(host, epoch, face, large)
     if (image != null) {
         Image(image, "Face crop", imageModifier.testTag("atlas-face-crop"),
             contentScale = ContentScale.Crop)

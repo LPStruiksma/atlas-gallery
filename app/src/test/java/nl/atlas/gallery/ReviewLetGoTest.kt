@@ -20,7 +20,6 @@ import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
-import nl.atlas.gallery.featurepeopleui.ReviewDisplay
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.testkit.awaitStoreReaders
@@ -178,16 +177,13 @@ class ReviewLetGoTest {
     /** The page of unknown faces keeps what it showed for when it opens again; that held the whole review. */
     @Test fun theClosedPageOfUnknownFacesHoldsNoReview() {
         val epoch = library(5)
-        val display = ReviewDisplay { true }
-        fun show() {
-            val page = host.reviewPage("gallery-1")!!
-            display.page = page.queue to page.clusters
-        }
+        val display = ReviewDisplay()
+        fun show() = display.keep(host.reviewPage("gallery-1"), "access")
         show()
-        assertNotNull("the host still has it", display.page?.second)
+        assertNotNull("the host still has it", display.page("access")?.clusters)
         time.backgroundScope.launch { host.letGoOfUnusedReview() }
         minutes(6)
         assertTrue("out of memory", collected(epoch))
-        assertNull(display.page)
+        assertNull(display.page("access"))
     }
 }
