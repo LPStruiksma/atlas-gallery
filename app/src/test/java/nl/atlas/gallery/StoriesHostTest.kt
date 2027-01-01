@@ -1,6 +1,7 @@
 package nl.atlas.gallery
 
 import nl.atlas.gallery.featurestories.RestoredStoryPosition
+import nl.atlas.gallery.featurestories.StoryDate
 import nl.atlas.gallery.featurestories.StoryKind
 import nl.atlas.gallery.featurestories.StoryPlaybackPosition
 import nl.atlas.gallery.featurestories.StoryPlaybackState
@@ -66,6 +67,22 @@ class StoriesHostTest {
         assertEquals(listOf(true, false, false), mapped.map { it.isFavorite })
         assertEquals(listOf(false, false, true), mapped.map { it.isVideo })
         assertTrue(mapped.none { it.isHidden || it.isTrashed })
+    }
+
+    @Test fun mappingSaysWhatTheDateKnowsAndWhatIsAScreenshot() {
+        val base = record(1, today)
+        fun with(source: MediaDateSource, name: String = "a.jpg", path: String = "DCIM/Camera/") = storyMediaFromAuthorized(listOf(
+            MediaRecord(id = 1, uri = base.uri, name = name, relativePath = path, sizeBytes = 1L,
+                takenAtMillis = base.takenAtMillis, isVideo = false, dateSource = source))).single()
+        assertEquals(listOf(StoryDate.TIME, StoryDate.TIME, StoryDate.DAY, StoryDate.FILE, StoryDate.FILE, StoryDate.FILE),
+            MediaDateSource.entries.map { with(it).date })
+        assertTrue(with(MediaDateSource.TAKEN, "Screenshot_20261101.png", "DCIM/Screenshots/").isScreenshot)
+        assertFalse(with(MediaDateSource.TAKEN).isScreenshot)
+    }
+
+    @Test fun screenshotsAreInNoSuggestedStory() {
+        val shots = (1L..4L).map { record(it, today.minusYears(it), "Screenshot_$it.png", "DCIM/Screenshots/") }
+        assertTrue(planStoryDeck(shots, tokens(shots), now, zone).cards.isEmpty())
     }
 
     @Test fun mappingFlagsTrashedPendingAndDotFolderRows() {

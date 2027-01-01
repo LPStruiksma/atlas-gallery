@@ -22,7 +22,10 @@ internal data class VisualModelThroughput(
     val measuredBatches: Int,
     val interruptedBatches: Int = 0,
     val skippedOnlyBatches: Int = 0,
-    val invalidTimingBatches: Int = 0
+    val invalidTimingBatches: Int = 0,
+    /** #2610: what reading the picture and running the model took of it; a video's moments too. */
+    val pictureMs: Long = 0L,
+    val modelMs: Long = 0L
 ) {
     /**
      * Aggregate items/minute across all valid measured batches for [modelVersion],
@@ -46,6 +49,10 @@ internal data class VisualModelThroughput(
             return perItem.takeIf { it.isFinite() && it > 0.0 }
         }
 
+    private fun parts(): String = if (pictureMs <= 0L && modelMs <= 0L) "" else
+        "of which picture ${"%.1f".format(Locale.US, pictureMs.toDouble() / indexedItems)} " +
+            "and model ${"%.1f".format(Locale.US, modelMs.toDouble() / indexedItems)}, "
+
     /** Formats one aggregate-only value string for diagnostics v2. */
     fun formatValue(): String {
         val notes = buildList {
@@ -60,7 +67,7 @@ internal data class VisualModelThroughput(
             val extra = if (notes.isEmpty()) "" else ", " + notes.joinToString(", ")
             return "${"%.1f".format(Locale.US, rate)} items/min " +
                 "($indexedItems items in $elapsedMs ms, " +
-                "${"%.1f".format(Locale.US, perItem)} ms/item, " +
+                "${"%.1f".format(Locale.US, perItem)} ms/item, " + parts() +
                 "$measuredBatches $batchWord$extra)"
         }
         val reason = when {
@@ -86,6 +93,8 @@ internal class VisualIndexThroughput {
         var interruptedBatches = 0
         var skippedOnlyBatches = 0
         var invalidTimingBatches = 0
+        var pictureMs = 0L
+        var modelMs = 0L
     }
 
     private val lock = Any()
@@ -100,14 +109,18 @@ internal class VisualIndexThroughput {
         modelVersion: String,
         result: VisualScanResult,
         startElapsedMs: Long,
-        endElapsedMs: Long
+        endElapsedMs: Long,
+        pictureMs: Long = 0L,
+        modelMs: Long = 0L
     ): Boolean = recordBatch(
         modelVersion = modelVersion,
         indexed = result.indexed,
         startElapsedMs = startElapsedMs,
         endElapsedMs = endElapsedMs,
         stop = result.stop,
-        skipped = result.skipped
+        skipped = result.skipped,
+        pictureMs = pictureMs,
+        modelMs = modelMs
     )
 
     /**
@@ -126,7 +139,9 @@ internal class VisualIndexThroughput {
         startElapsedMs: Long,
         endElapsedMs: Long,
         stop: VisualScanStop = VisualScanStop.COMPLETED,
-        skipped: Int = 0
+        skipped: Int = 0,
+        pictureMs: Long = 0L,
+        modelMs: Long = 0L
     ): Boolean {
         if (!VISUAL_MODEL_ID.matches(modelVersion)) return false
         synchronized(lock) {
@@ -146,6 +161,9 @@ internal class VisualIndexThroughput {
                 bucket.indexedItems += indexed
                 bucket.elapsedMs += elapsed
                 bucket.measuredBatches++
+                // Parts of [elapsed], so they stay under the same limit.
+                bucket.pictureMs += pictureMs.coerceIn(0L, elapsed)
+                bucket.modelMs += modelMs.coerceIn(0L, elapsed)
                 return true
             }
             when {
@@ -181,7 +199,9 @@ internal class VisualIndexThroughput {
                     measuredBatches = b.measuredBatches,
                     interruptedBatches = b.interruptedBatches,
                     skippedOnlyBatches = b.skippedOnlyBatches,
-                    invalidTimingBatches = b.invalidTimingBatches
+                    invalidTimingBatches = b.invalidTimingBatches,
+                    pictureMs = b.pictureMs,
+                    modelMs = b.modelMs
                 )
             }
     }
