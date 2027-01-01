@@ -57,7 +57,8 @@ After that, Obtainium checks in the background and notifies you when a new ATLAS
 Since #1240 every library, plugin and build tool that Gradle downloads must match a SHA-256 digest in [`gradle/verification-metadata.xml`](../gradle/verification-metadata.xml). That file is in Git. Gradle applies it by itself to every build: on a PR, on `main`, in the signed release, on the Mac and in a cloud seat. A file that is missing from the list or has another digest stops the build before its code is used.
 
 - `verify-metadata` is `true`, so the descriptors (`.pom`, `.module`) are checked too. `verify-signatures` is `false`, so no build asks a key server. Both stay that way.
-- The list has no trusted groups, no ignored files and no second digest for one file. Never add one to get a build through, and never use `--dependency-verification=off` or `lenient`.
+- The list has no trusted groups and no ignored files, and one digest per file with the one exception below. Never add anything by hand to get a build through, and never use `--dependency-verification=off` or `lenient`.
+- **The exception: plugin pointers.** A file `<plugin id>.gradle.plugin-<version>.pom` only names the library that holds the plugin. The Gradle Plugin Portal writes its own text for some of them, and Gradle takes that text when Maven Central refuses a request (HTTP 429). That stopped the [first release run with this check](https://github.com/LPStruiksma/atlas-gallery/actions/runs/53119030270/job/164509234278). So a pointer may have the Portal's digest as `also-trust`. The refresh script adds it, and only when both texts name the same one library and nothing else. That library has its own single digest.
 - An ordinary build never changes the list.
 - The repositories behind it are Google Maven, Maven Central and the Gradle Plugin Portal. CI and cloud seats may download from a mirror, because the digest decides, not the address.
 - Not covered: what Gradle does not download as a dependency. That is Gradle itself (pinned by digest in `release-signed.yml` and `owner_mac_release.sh`), the JDK, the Android SDK, GitHub Actions, and the Android jars Robolectric fetches for unit tests.
@@ -76,6 +77,7 @@ The script compares a fresh list with the one committed at `HEAD`, which is the 
 - **The same file with the same digest** is kept.
 - **The same file with another digest, or with a second one,** stops the script, and nothing is written. A published version never changes its bytes. Find out why before anything else, also when the repository itself now serves the new bytes. If you cannot explain it, leave the dependency alone and report it on the PR.
 - **A new file**, which every new version is, is looked up at its own repository: the published SHA-256, or the bytes when none is published. A mirror or the Gradle cache does not count. A file the repository does not have, or has with another digest, stops the script.
+- **A plugin pointer** that the Plugin Portal words differently gets the Portal's digest next to its own, as described above. A Portal text that names another library, or holds anything more, stops the script.
 - **A file that is no longer requested** is kept and listed. You may delete its lines by hand once no branch uses that version.
 
 Then review before you commit:
@@ -84,7 +86,7 @@ Then review before you commit:
 2. No existing digest changed: `git diff gradle/verification-metadata.xml | grep '^-.*<sha256'` prints nothing, unless you deleted old versions yourself.
 3. `verify-metadata` is still `true` and `verify-signatures` still `false`.
 
-Put the script's summary in the PR. `test/additive-regressions/dependency-verification-1240.mjs` checks the settings and the single digests in CI.
+Put the script's summary in the PR. `test/additive-regressions/dependency-verification-1240.mjs` checks the settings and the digests in CI.
 
 ### When a build stops on it
 
