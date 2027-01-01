@@ -63,6 +63,24 @@ internal class AssociationSuggestionsInTheAppJvmTest : PersonYearsDriver(PICTURE
         assertFalse("not asked again", exists(HINT))
     }
 
+    private fun offered(name: String) =
+        people.host.associationSuggestions("${vm.publishedInventory.value.epoch}", person(name)).map { it.label to it.days }
+
+    /** Without Bo there is one rower left, and one friend in the club says nothing. */
+    @Test fun somebodyWhoIsIgnoredSaysNothingFromThenOn() {
+        open()
+        assertEquals(listOf("Rowing" to 5), offered("Cas"))
+        openCas()
+        click("atlas-person-groups-close")
+        val bo = person("Bo")
+        people.ignore(bo)
+        assertEquals(emptyList<Pair<String, Int>>(), offered("Cas"))
+        waitFor("the hint is gone") { !exists(HINT) }
+        people.ignore(bo, on = false)
+        assertEquals(listOf("Rowing" to 5), offered("Cas"))
+        waitFor("the hint is back") { exists(HINT) }
+    }
+
     private companion object {
         const val HINT = "atlas-person-groups-hint"
         const val OFFER = "atlas-person-suggestion"

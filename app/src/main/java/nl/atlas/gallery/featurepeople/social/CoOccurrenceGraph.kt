@@ -54,9 +54,10 @@ class CoOccurrenceGraph private constructor(
     /**
      * PEOPLE-GROUPS-2 (#2548): per person the days on which they are in one photo or one video with somebody,
      * and who that was. A party of fifty photos is one day. A night out belongs to the day it began;
-     * media without a date is one day together, as nobody can say how many it was.
+     * media without a date is one day together, as nobody can say how many it was. [hidden] are the
+     * media keys of hidden photos and videos: they say nothing.
      */
-    fun company(current: CoOccurrenceToken, zone: ZoneId): CoOccurrenceResult<CompanyDays> {
+    fun company(current: CoOccurrenceToken, zone: ZoneId, hidden: Set<String> = emptySet()): CoOccurrenceResult<CompanyDays> {
         if (current != token) return CoOccurrenceResult.Unavailable(tokenFailure(token, current))
         val days = Array(people.size) { HashMap<Long, MutableSet<String>>() }
         var i = 0
@@ -68,7 +69,7 @@ class CoOccurrenceGraph private constructor(
                 for (member in moments[i].members) members.add(ordinal(member))
                 i++
             }
-            if (members.size < 2) continue
+            if (members.size < 2 || first.key.mediaKey in hidden) continue
             val day = first.date?.let {
                 Instant.ofEpochMilli(it).atZone(zone).minusHours(DAY_BEGINS_AT).toLocalDate().toEpochDay()
             } ?: NO_DATE

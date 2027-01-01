@@ -50,14 +50,15 @@ object AssociationSuggestions {
             val members = (group.people - person).filterTo(LinkedHashSet()) { member ->
                 others.isEmpty() || others.map { days -> days.count { member in it }.toDouble() / days.size }.middle() <= EVERYWHERE
             }
-            val hits = days.count { day -> day.any(members::contains) }
-            val share = hits.toDouble() / days.size
-            if (hits < MIN_DAYS || share < MIN_SHARE) return@mapNotNull null
             val met = members.associateWith { member -> days.count { member in it } }
                 .filterValues { it >= MIN_DAYS_WITH_MEMBER }.entries
                 .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).map { it.key }
             if (met.size < MIN_MEMBERS) return@mapNotNull null
-            val withoutBest = members - met.first()
+            // Only the days of those who are named as the reason.
+            val hits = days.count { day -> day.any(met::contains) }
+            val share = hits.toDouble() / days.size
+            if (hits < MIN_DAYS || share < MIN_SHARE) return@mapNotNull null
+            val withoutBest = met.drop(1)
             if (days.count { day -> day.any(withoutBest::contains) } < maxOf(2.0, MIN_SHARE_WITHOUT_BEST * days.size))
                 return@mapNotNull null
             val odds = (hits + 0.5) / (days.size - hits + 0.5)

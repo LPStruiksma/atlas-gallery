@@ -517,8 +517,8 @@ internal fun NativePersonAlbumRoute(
         val names = state?.names
         value = if (person == null || names == null || knownGroups == null) emptyList()
         else withContext(Dispatchers.IO) { host.associationSuggestions(galleryGrant, person) }.mapNotNull { offer ->
-            // A reason that cannot name two people is none.
-            offer.with.map(::PersonKey).filter { it !in state.hidden && it !in state.ignored }.mapNotNull(names::get).takeIf { it.size >= 2 }
+            // The days are those of everybody in the reason. Somebody who just left it: the next read comes with that change.
+            offer.with.map(::PersonKey).filter { it !in state.hidden && it !in state.ignored }.mapNotNull(names::get).takeIf { it.size == offer.with.size }
                 ?.let { SuggestedAssociation(offer.label, suggestionReason(it, offer.days, offer.ofDays)) }
         }
     }

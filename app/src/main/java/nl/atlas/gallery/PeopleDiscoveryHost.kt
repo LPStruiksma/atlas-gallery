@@ -3239,7 +3239,10 @@ internal class PeopleDiscoveryHost(
                 personGroups.settle(next.names.keyValues())
                 val was = live.state.names.keyValues()
                 val now = next.names.keyValues()
-                declinedAssociations.forget((was - now) + (now - was))
+                declinedAssociations.follow(was - now, now - was,
+                    (command.action as? PeopleReviewAction.MergePeople)?.let {
+                        PersonGroupLifecycle.Merge(it.source.value, it.target.value) }, pending?.id)
+                peopleEdits.incrementAndGet()
                 PeopleReviewOutcome.Accepted(generation,
                     pending?.let { PeopleUndoToken(epoch, generation, it.id) })
             }
@@ -3353,6 +3356,8 @@ internal class PeopleDiscoveryHost(
                     .also { servedReview = it }
                 liveHome = null
                 personGroups.settle(restored.names.keyValues())
+                declinedAssociations.undo(token.id, restored.names.keyValues())
+                peopleEdits.incrementAndGet()
                 PeopleReviewOutcome.Accepted(generation, undo = null)
             }
         }
@@ -3429,27 +3434,35 @@ internal class PeopleDiscoveryHost(
     /** PEOPLE-GROUPS-2 (#2548): [label] is not what [person] belongs to. IO only. */
     fun declineAssociation(person: PersonKey, label: String) = declinedAssociations.add(person.value, listOf(label))
 
-    /** Who was with whom, and when that was read. */
-    private class Company(val token: CoOccurrenceToken, val days: CompanyDays, val readAtMs: Long)
+    /** Moves with everything the owner changes in People (who is hidden, ignored, merged, on a photo), not with a scan. */
+    private val peopleEdits = AtomicLong()
+
+    /** Who was with whom, and what that was read from. */
+    private class Company(val token: CoOccurrenceToken, val edits: Long, val hidden: HiddenInput,
+                          val days: CompanyDays, val readAtMs: Long)
     private var company: Company? = null
     private val companyLock = Any()
 
     /**
      * PEOPLE-GROUPS-2 (#2548): the associations [person] may have, going by whom they are photographed with;
      * none while People cannot say. Blocking, IO only: it reads who is on every photo. A scan changes
-     * People every few seconds and hardly ever this, so what was read stays good for a while; the
-     * caller names only people who are there now.
+     * People every few seconds and hardly ever this, so what was read stays good for a while. It is
+     * read again after every change the owner makes: somebody hidden or ignored, or a hidden photo, says nothing.
      */
     fun associationSuggestions(galleryGrant: String?, person: PersonKey): List<AssociationSuggestion> {
         val known = (personGroups.state.value as? PersonGroupsRead.Ready)?.groups ?: return emptyList()
         if (!AssociationSuggestions.possible(known)) return emptyList()
         val days = synchronized(companyLock) {
+            // Both before the read: a change during it makes what was read old at once.
+            val edits = peopleEdits.get()
+            val hidden = hiddenInput
             val token = coOccurrenceToken(galleryGrant).orLog()
-            if (token == null) { company = null; return emptyList() }
-            company?.takeIf { it.token == token || it.token.authorizationEpoch == token.authorizationEpoch &&
-                it.token.modelVersion == token.modelVersion && clockElapsedMs() - it.readAtMs < COMPANY_GOOD_MS }?.days
-                ?: coOccurrenceGraph(galleryGrant).orLog()?.company(token, ZoneId.systemDefault())?.orLog()
-                    ?.also { company = Company(token, it, clockElapsedMs()) } ?: return emptyList()
+            if (token == null || hidden.keys == null) { company = null; return emptyList() }
+            company?.takeIf { it.edits == edits && it.hidden === hidden && (it.token == token ||
+                it.token.authorizationEpoch == token.authorizationEpoch && it.token.modelVersion == token.modelVersion &&
+                clockElapsedMs() - it.readAtMs < COMPANY_GOOD_MS) }?.days
+                ?: coOccurrenceGraph(galleryGrant).orLog()?.company(token, ZoneId.systemDefault(), hidden.keys)?.orLog()
+                    ?.also { company = Company(token, edits, hidden, it, clockElapsedMs()) } ?: return emptyList()
         }
         return AssociationSuggestions.of(person.value, known, days, declinedAssociations.of(person.value))
     }
@@ -3508,7 +3521,7 @@ internal class PeopleDiscoveryHost(
                 PeopleReviewOutcome.Refused("COMMIT_EXCEPTION", error.toString(), error)
             }
         }
-        if (refused == null) changed()
+        if (refused == null) { peopleEdits.incrementAndGet(); changed() }
         else Log.w("PeopleDiscoveryHost", "$what refused ${refused.code}: ${refused.detail}", refused.error)
         return refused
     }
@@ -3602,6 +3615,7 @@ internal class PeopleDiscoveryHost(
             merged
         } } finally {
             // #447: also when the regrouping fails: the names are in and the live review is gone.
+            peopleEdits.incrementAndGet()
             changed()
         }
         return result
@@ -4115,7 +4129,7 @@ internal class PeopleDiscoveryHost(
                 "Store has no such processed face in the active epoch, or no decision to undo")
             else -> null
         }
-        if (refused == null) changed()
+        if (refused == null) { peopleEdits.incrementAndGet(); changed() }
         else logReviewRefused(command.decision.name, hostRefusalReason(null, null, refused.code), refused)
         return refused
     }

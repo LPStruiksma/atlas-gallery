@@ -22,7 +22,7 @@ Neighbors rank by direct count descending, session count descending, stable pers
 
 ## Suggested associations
 
-`CoOccurrenceGraph.company` turns the exact moments into days: per person, who was in one photo or one video with them on that day. A day begins at five in the morning, and all undated media is one day. `AssociationSuggestions` offers an association when somebody spent at least 3 days and 60% of their days in company with at least two of its people. Members who are there for everybody (a partner, a small child) do not count, it has to hold without the member who is there most, and it has to stand out against people the owner placed elsewhere. It reads only what the owner wrote, never another suggestion, and it never writes. `AssociationSuggestionsTest` measures it on made-up lives of four circles.
+`CoOccurrenceGraph.company` turns the exact moments into days: per person, who was in one photo or one video with them on that day. A day begins at five in the morning, and all undated media is one day. `AssociationSuggestions` offers an association when somebody spent at least 3 days and 60% of their days in company with at least two of its people. Only people seen with them on two days or more count, and the days it names are the days with those people. Hidden photos and hidden or ignored people say nothing, from the moment the owner hides them. Members who are there for everybody (a partner, a small child) do not count, it has to hold without the member who is there most, and it has to stand out against people the owner placed elsewhere. It reads only what the owner wrote, never another suggestion, and it never writes. `AssociationSuggestionsTest` measures it on made-up lives of four circles.
 
 ## Proof and limitations
 

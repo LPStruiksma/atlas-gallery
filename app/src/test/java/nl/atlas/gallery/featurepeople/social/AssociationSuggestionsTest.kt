@@ -16,7 +16,7 @@ class AssociationSuggestionsTest {
     /** One photo or video of these people; [frame] places somebody in a frame of a video. */
     private class Shot(val day: Int, val people: List<String>, val hour: Int = 12, val frames: Boolean = false, val dated: Boolean = true)
 
-    private fun company(shots: List<Shot>): CompanyDays {
+    private fun company(shots: List<Shot>, hidden: Set<String> = emptySet()): CompanyDays {
         val rows = shots.flatMapIndexed { i, shot ->
             shot.people.mapIndexed { n, person ->
                 CoOccurrenceRow(token, person, "media-%05d".format(i), "r", if (shot.frames) CoOccurrenceMedia.VIDEO else CoOccurrenceMedia.PHOTO,
@@ -26,7 +26,7 @@ class AssociationSuggestionsTest {
             }
         }
         val graph = CoOccurrenceGraph.build(CoOccurrenceSnapshot(token, rows))
-        return (graph.company(token, ZoneOffset.UTC) as CoOccurrenceResult.Available).value
+        return (graph.company(token, ZoneOffset.UTC, hidden) as CoOccurrenceResult.Available).value
     }
 
     private fun groups(vararg of: Pair<String, String>) = PersonGroupState(of.groupBy({ it.first }, { it.second })
@@ -55,6 +55,22 @@ class AssociationSuggestionsTest {
 
     @Test fun togetherInOneVideoCountsAlsoInDifferentFrames() =
         assertEquals(listOf(setOf("ann")), company(listOf(Shot(1, listOf("cas", "ann"), frames = true))).of["cas"])
+
+    @Test fun theDaysAreThoseOfThePeopleInTheReason() {
+        val club = groups("ann" to "Rowing", "bo" to "Rowing", "dee" to "Rowing")
+        val two = List(2) { Shot(it, listOf("cas", "ann", "bo")) }
+        assertEquals("one day with Dee is chance", emptyList<AssociationSuggestion>(),
+            AssociationSuggestions.of("cas", club, company(two + Shot(2, listOf("cas", "dee")))))
+        assertEquals(listOf(AssociationSuggestion("Rowing", 3, 4, listOf("ann", "bo"))),
+            AssociationSuggestions.of("cas", club, company(two + Shot(2, listOf("cas", "ann")) + Shot(3, listOf("cas", "dee")))))
+    }
+
+    @Test fun aHiddenPhotoSaysNothing() {
+        val shots = List(3) { Shot(it, listOf("cas", "ann", "bo")) }
+        assertEquals(3, AssociationSuggestions.of("cas", rowing, company(shots)).single().days)
+        assertEquals(2, company(shots, setOf("media-00001")).of.getValue("cas").size)
+        assertTrue(AssociationSuggestions.of("cas", rowing, company(shots, setOf("media-00001"))).isEmpty())
+    }
 
     @Test fun oneFriendInTheClubSaysNothingAboutSomebody() {
         val days = List(10) { Shot(it, listOf("cas", "ann")) } + Shot(11, listOf("cas", "bo"))
