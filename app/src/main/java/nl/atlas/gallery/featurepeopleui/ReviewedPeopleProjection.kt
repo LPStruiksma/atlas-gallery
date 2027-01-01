@@ -15,7 +15,7 @@ data class ReviewedPersonCollectionRow(
 
 /**
  * Already-permitted input only. The caller must explicitly establish that the
- * row is from the primary emulated-storage identity domain used by V4 exports.
+ * row is from the primary emulated-storage identity domain of the imported list.
  * Do NOT pass a default true lambda: other volumes share display/path strings.
  */
 class ReviewedPeopleProjection(
@@ -69,7 +69,7 @@ fun currentReviewedPeopleCollectionRowsOrNull(
 }?.collectionRows
 
 /**
- * One inventory pass; restrict to the exact reviewed V4 paths and current
+ * One inventory pass; restrict to the exact reviewed imported paths and current
  * primary-storage MediaStore images. Conflicting URI matches are dropped to
  * Unknown rather than picking an arbitrary cover or inflating photo counts.
  *
@@ -89,7 +89,7 @@ fun buildReviewedPeopleProjection(
     val distinctPeopleIds = HashSet<Long>()
     people.forEachIndexed { index, person ->
         if ((index and 31) == 0) cancellationCheckpoint()
-        // A corrupt V4 import must not publish two different named cards
+        // A corrupt list must not publish two different named cards
         // under the same stable ID. Search applies the same no-winner rule.
         if (!distinctPeopleIds.add(person.id)) return ReviewedPeopleProjection(
             source = media, people = people, permissionEpoch = permissionEpoch,

@@ -13,7 +13,7 @@ import kotlin.math.sqrt
 /**
  * VS-F1 (#468): data model of "search by face". Pure Kotlin, no Android,
  * storage, network or model runtime. Only native observation IDs, media keys,
- * boxes and on-device SFace vectors; never pixels, paths or V4 face IDs.
+ * boxes and on-device SFace vectors; never pixels, paths or imported face IDs.
  */
 
 /**

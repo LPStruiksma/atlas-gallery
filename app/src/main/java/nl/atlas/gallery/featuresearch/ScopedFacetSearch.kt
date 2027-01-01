@@ -87,7 +87,7 @@ internal fun scopedFacetSuggestionSources(
     screen.forEachIndexed { index, item ->
         if ((index and 511) == 0) cancellationCheckpoint()
         val path = item.absolutePath
-        if (mayAttributeReviewedV4Person(item.uri, item.isVideo, item.volumeName, path)) {
+        if (mayAttributeReviewedPerson(item.uri, item.isVideo, item.volumeName, path)) {
             val earlier = firstUriByPath.putIfAbsent(path, item.uri)
             if (earlier != null && earlier != item.uri) ambiguousPaths.add(path)
         }
@@ -96,7 +96,7 @@ internal fun scopedFacetSuggestionSources(
         left.forPeople.forEachIndexed { index, item ->
             if ((index and 511) == 0) cancellationCheckpoint()
             val path = item.absolutePath
-            if (mayAttributeReviewedV4Person(item.uri, item.isVideo, item.volumeName, path)) add(path)
+            if (mayAttributeReviewedPerson(item.uri, item.isVideo, item.volumeName, path)) add(path)
         }
     }
     left.forAlbums.forEachIndexed { index, item ->
@@ -284,7 +284,7 @@ private fun countInside(
             val path = item.absolutePath
             // The matcher's own attribution, so the count is what the chip will show.
             if (path !in ambiguousPaths && paths.any { path in it.second } &&
-                mayAttributeReviewedV4Person(item.uri, item.isVideo, item.volumeName, path))
+                mayAttributeReviewedPerson(item.uri, item.isVideo, item.volumeName, path))
                 paths.forEach { (index, owned) -> if (path in owned) count(index, item) }
         }
         if (uris.isNotEmpty()) {

@@ -54,7 +54,7 @@ class SettingsLongValueRowAndroidTest {
                                 visualIndexOn = null, showPhotoDetails = false,
                                 versionName = "synthetic", onVisualIndex = {},
                                 onPeopleNumbers = {}, onPhotoDetails = {},
-                                onImportV4 = {}, onLinkV4 = {}, onDiagnostics = {},
+                                onDiagnostics = {},
                                 scanHasSavedOptIn = true, onScanNow = {})
                         }
                     }

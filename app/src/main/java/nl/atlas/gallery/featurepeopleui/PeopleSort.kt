@@ -16,7 +16,7 @@ data class PeopleSortEntry(
 )
 
 /**
- * No media reads here. Indexed database / reviewed V4 projection supply the statistics.
+ * No media reads here. Indexed database / reviewed imported projection supply the statistics.
  * A blank name always trails named people, in either direction. Undated entries
  * likewise trail dated entries. Person IDs are never persisted or logged.
  */

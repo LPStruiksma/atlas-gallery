@@ -311,7 +311,7 @@ class SearchHistoryEvidenceTest {
                             scanPhase = null, onPauseScan = null, onResumeScan = null,
                             visualIndexOn = null, showPhotoDetails = false, versionName = "test",
                             onVisualIndex = {}, onPeopleNumbers = {}, onPhotoDetails = {},
-                            onImportV4 = {}, onLinkV4 = {}, onDiagnostics = {},
+                            onDiagnostics = {},
                             searchHistoryOn = state.value.enabled,
                             onSearchHistoryOn = { history.setEnabled(it) },
                             onClearSearchHistory = { history.clearAll() }

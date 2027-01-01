@@ -84,17 +84,6 @@ class DialogThemeEvidenceTest {
         check("dialog-657-people-numbers.png", darkGalleryColors)
     }
 
-    @Test fun peopleCsvApprovalFollowsAppTheme() {
-        rule.setContent {
-            Backdrop(true) {
-                PeopleCsvApprovalDialog(
-                    PendingPeopleCsv("content://synthetic/people.csv", PeopleCsvMode.IMPORT_ONCE),
-                    existingProfiles = 2, onCancel = {}, onApprove = {})
-            }
-        }
-        check("dialog-657-csv-approval.png", darkGalleryColors)
-    }
-
     @Test fun declutterDiscardConfirmFollowsAppTheme() {
         val deck = listOf(MediaRecord(1, "content://media/external/images/media/1",
             "synthetic-large", "DCIM/Fictional/", 10_000_000L, 12L, false))

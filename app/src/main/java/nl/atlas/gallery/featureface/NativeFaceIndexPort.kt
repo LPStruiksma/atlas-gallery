@@ -10,7 +10,7 @@ import nl.atlas.gallery.featurepersistence.IndexedMedia
  * X's separate app-private detected-face SQLite store.
  *
  * X owns storage, migrations, catalog staging, epoch revocation and UUIDs.
- * This adapter does not touch PeopleRepository/V4, launch WorkManager, open
+ * This adapter does not touch PeopleRepository, launch WorkManager, open
  * media, infer an identity, or grant permission. I must supply one correctly
  * initialized store only after both source branches have been integrated.
  *
@@ -30,7 +30,7 @@ class NativeFaceIndexPort(private val store: FaceIndexStore) : FaceScanIndexPort
         require(observations.size <= FaceDiscoveryContract.MAX_FACES_PER_IMAGE) {
             "Unbounded face observations"
         }
-        // No bare ordinals, V4 numeric face IDs, filenames or identity labels
+        // No bare ordinals, imported numeric face IDs, filenames or identity labels
         // cross this boundary. X atomically rechecks epoch/revision/model/token
         // and mints private observation UUIDs only on successful completion.
         return store.complete(lease.toIndexedLease(), observations.map {
