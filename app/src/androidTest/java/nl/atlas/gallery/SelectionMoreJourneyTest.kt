@@ -151,20 +151,17 @@ class SelectionMoreJourneyTest {
         assertEquals(fixtures.nameOf(2), fixtures.displayNameOf(ids[2]))
         waitFor(hasTestTag("atlas-nav-photos"))
 
-        // 4. Albums ⋮ → Hide albums: the fixture album leaves Photos, then returns.
-        compose.openAlbumsSection()
-        waitFor(hasText(FIXTURE_ALBUM))
-        compose.onNodeWithTag("atlas-header-more").performClick()
-        waitFor(hasTestTag("atlas-albums-menu-hide"))
-        compose.onNodeWithTag("atlas-albums-menu-hide").performClick()
-        waitFor(hasTestTag("atlas-hide-albums-grid"))
+        // 4. Collections → Hidden → Hide albums: the fixture album leaves Photos, then returns.
+        compose.openHideAlbums()
         waitFor(hasText(FIXTURE_ALBUM))
         compose.onNodeWithText(FIXTURE_ALBUM).assertIsOff().performClick()
         compose.onNodeWithText(FIXTURE_ALBUM).assertIsOn()
         compose.waitForIdle()
         saveUiEvidence("hide-568-albums.png")
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        waitFor(hasTestTag("atlas-album-grid"))
+        // Hidden names the album and brings it back; Albums no longer has it.
+        waitFor(hasTestTag("atlas-hidden-album"))
+        compose.openAlbumsSection()
         compose.onNodeWithText(FIXTURE_ALBUM).assertDoesNotExist()
         compose.onNodeWithTag("atlas-nav-photos").performClick()
         // Copies in the target album stay; the fixture album's own items go.
@@ -176,10 +173,7 @@ class SelectionMoreJourneyTest {
         compose.waitForIdle()
         saveUiEvidence("hide-568-photos.png")
 
-        compose.openAlbumsSection()
-        compose.onNodeWithTag("atlas-header-more").performClick()
-        waitFor(hasTestTag("atlas-albums-menu-hide"))
-        compose.onNodeWithTag("atlas-albums-menu-hide").performClick()
+        compose.openHideAlbums()
         waitFor(hasText(FIXTURE_ALBUM))
         compose.onNodeWithText(FIXTURE_ALBUM).performClick()
         compose.onNodeWithText(FIXTURE_ALBUM).assertIsOff()

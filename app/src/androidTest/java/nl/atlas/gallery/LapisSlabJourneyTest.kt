@@ -211,9 +211,8 @@ abstract class LapisSlabJourney(private val dark: Boolean) {
         saveUiEvidence("l5-658-collections-$mode.png")
         compose.openCollectionsCategory("albums", hasTestTag("atlas-album-grid"))
         compose.onNodeWithTag("atlas-nav-albums").assertIsSelected()
-        compose.onNodeWithTag("atlas-collections-albums").assertIsSelected()
-        compose.onNodeWithTag("atlas-collections-people").assertIsNotSelected()
-        compose.onNodeWithTag("atlas-collections-stories").assertIsNotSelected()
+        // #1227: Albums is a page of Collections; its way back is the arrow, not a row of chips.
+        compose.onNodeWithTag("atlas-header-back").assertIsDisplayed()
         compose.awaitScreenStill("l4-657-collections-albums-$mode")
         saveUiEvidence("l4-657-collections-albums-$mode.png")
 
@@ -233,7 +232,6 @@ abstract class LapisSlabJourney(private val dark: Boolean) {
         // People keeps Collections current in the slab.
         compose.onNodeWithTag("atlas-nav-albums").assertIsSelected()
         // #1221: People is a page of Collections; its way back is the arrow, not a row of chips.
-        compose.onNodeWithTag("atlas-collections-sections").assertDoesNotExist()
         compose.onNodeWithTag("atlas-header-back").assertIsDisplayed()
         compose.awaitScreenStill("l4-657-collections-people-$mode")
         saveUiEvidence("l4-657-collections-people-$mode.png")

@@ -69,18 +69,12 @@ class PhotoDnaMediaStoreCrashScaleTest {
         compose.awaitThat("Albums nav", STEP_TIMEOUT_MS) { exists("atlas-nav-albums") }
         compose.openAlbumsSection(STEP_TIMEOUT_MS)
         logAlbumsUiState("albums-selected")
-        // A header also exists during the initial loading state. Opening its
-        // menu there races the transition to the loaded grid and can lose the
-        // popup. Wait for the actual grid before interacting with overflow.
+        // The way back to Collections is asked only once the albums are really there.
         compose.awaitThat("loaded Albums grid", STEP_TIMEOUT_MS) {
             exists("atlas-album-grid") && exists("atlas-header-more")
         }
         logAlbumsUiState("albums-grid-ready")
-        logAlbumsUiState("before-overflow")
-        compose.onNodeWithTag("atlas-header-more").performClick()
-        logAlbumsUiState("after-overflow")
-        compose.awaitThat("Photo DNA menu", STEP_TIMEOUT_MS) { exists("atlas-albums-menu-photo-dna") }
-        compose.onNodeWithTag("atlas-albums-menu-photo-dna").performClick()
+        compose.openPhotoDna(STEP_TIMEOUT_MS)
         compose.awaitThat("Photo DNA route", STEP_TIMEOUT_MS) { exists("atlas-photo-dna") }
         // The two byte-identical sets of 1,000 invented files must be hashed
         // from MediaStore, not merely supplied as in-memory CurationAssets.
@@ -158,7 +152,6 @@ class PhotoDnaMediaStoreCrashScaleTest {
                 "loading_combined=$loading visible_album_cards=$visibleAlbumCards " +
                 "grid=${exists("atlas-album-grid")} " +
                 "header_more=${exists("atlas-header-more")} " +
-                "photo_dna_menu=${exists("atlas-albums-menu-photo-dna")} " +
                 "photo_dna_route=${exists("atlas-photo-dna")}"
         }.getOrElse { "state_unavailable=${it.javaClass.simpleName}" }
         Log.i("ATLAS_SCALE", "crash33 ui_phase=$phase $summary")

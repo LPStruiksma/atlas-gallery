@@ -7,9 +7,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.testkit.ConfigurationRule
-import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.awaitWindowSettled
-import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 import org.junit.Rule
 import org.junit.Test
@@ -71,13 +69,8 @@ abstract class Editorial0bEvidence(private val dark: Boolean, private val fontSc
         compose.tap(hasTestTag("atlas-stories-back"))
         await(hasTestTag("atlas-collections-landing"))
 
-        // A 32 sp sub-screen: Albums ⋮ → Hide albums.
-        compose.openAlbumsSection()
-        compose.tap(hasTestTag("atlas-header-more"))
-        compose.awaitThat("Hide albums in the Albums menu") {
-            compose.exists(hasTestTag("atlas-albums-menu-hide"))
-        }
-        compose.tap(hasTestTag("atlas-albums-menu-hide"))
+        // A 32 sp sub-screen: Collections → Hidden → Hide albums.
+        compose.openHideAlbums()
         awaitHeadline("Hide albums")
         capture("sub-hide-albums")
     }

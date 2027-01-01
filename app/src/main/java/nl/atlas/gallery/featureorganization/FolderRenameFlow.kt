@@ -14,7 +14,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -181,31 +180,21 @@ fun rememberFolderRenameFlow(
     return flow
 }
 
-/** Fresh folder scope for the folder page More; Absent while it loads. */
-@Composable
-fun rememberFolderRenameAvailability(
-    folder: AlbumBucketKey?,
-    hiddenKeys: Set<String>?,
-    refreshKey: Any?
-): FolderRenameAvailability {
-    val context = LocalContext.current
-    val state = produceState<FolderRenameAvailability>(FolderRenameAvailability.Absent, folder, hiddenKeys, refreshKey) {
-        value = FolderRenameAvailability.Absent
-        if (folder == null || Build.VERSION.SDK_INT < 30) return@produceState
-        value = withContext(Dispatchers.IO) {
-            try {
-                val store = MediaStoreFolderRenameStore(context,
-                    fullAccess = { readGalleryMediaGrant(context).let { it.images && it.videos } },
-                    hiddenKeys = { hiddenKeys })
-                folderRenameAvailability(Build.VERSION.SDK_INT, store.scope(folder), store.members(folder).size)
-            } catch (failure: Exception) {
-                Log.w(FOLDER_RENAME_LOG, "availability failed", failure)
-                FolderRenameAvailability.Absent
-            }
+/** Whether [folder] may be renamed now, from a fresh scope: for its page and for its card. */
+internal suspend fun readFolderRenameAvailability(
+    context: android.content.Context, folder: AlbumBucketKey, hiddenKeys: Set<String>?
+): FolderRenameAvailability = if (Build.VERSION.SDK_INT < 30) FolderRenameAvailability.Absent
+    else withContext(Dispatchers.IO) {
+        try {
+            val store = MediaStoreFolderRenameStore(context,
+                fullAccess = { readGalleryMediaGrant(context).let { it.images && it.videos } },
+                hiddenKeys = { hiddenKeys })
+            folderRenameAvailability(Build.VERSION.SDK_INT, store.scope(folder), store.members(folder).size)
+        } catch (failure: Exception) {
+            Log.w(FOLDER_RENAME_LOG, "availability failed", failure)
+            FolderRenameAvailability.Absent
         }
     }
-    return state.value
-}
 
 /** The shared name sheet, titled Rename folder, with the folder's current name. */
 @Composable

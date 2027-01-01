@@ -12,6 +12,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import nl.atlas.gallery.featurealbums.AlbumMediaFilter
+import nl.atlas.gallery.featurealbums.AlbumRoute
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import org.junit.Assert.assertEquals
@@ -38,10 +40,7 @@ class CompactHeaderTest {
                         onBack = { calls += "back" },
                         backDescription = "All albums",
                         onOpenLibraryStatus = { calls += "status" },
-                        menuItems = photosHeaderMenu(
-                            canDeclutter = true,
-                            onDeclutter = { calls += "declutter" }
-                        ),
+                        menuItems = menuOfAFolder { calls += "declutter" },
                         // SORT-UI #1797: the order line sits under the slim row.
                         orderLine = {
                             PhotosOrderLine(MediaSort(MediaSortKey.RANDOM, SortDirection.DESCENDING),
@@ -71,9 +70,13 @@ class CompactHeaderTest {
     }
 
     @Test fun declutterOnlyAppearsWhenItCanRun() {
-        val menu = photosHeaderMenu(canDeclutter = false, onDeclutter = {})
         // ONE-2 (#1210): view choices live in the View sheet; the menu holds actions only.
-        assertEquals(emptyList<String>(), menu.map { it.testTag })
+        assertEquals(listOf("atlas-cover-picker-open", "atlas-folder-hide", "atlas-album-pin-shortcut"),
+            menuOfAFolder(onDeclutter = null).map { it.testTag })
         assertEquals("Ordering library…", photosHeaderStatus(true, false, 3))
     }
+
+    private fun menuOfAFolder(onDeclutter: (() -> Unit)?) = folderMenu(
+        AlbumRoute("DCIM/ATLAS-TEST/", AlbumMediaFilter.ALL), null, FolderOffers.None,
+        FolderDeeds(null, {}, {}, {}, {}, {}, {}), onDeclutter = onDeclutter)
 }

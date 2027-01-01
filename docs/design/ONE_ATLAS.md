@@ -12,9 +12,9 @@
 
 ### 1.1 Three generations of navigation live side by side
 - The slab (Pictures, Collections, search) from BRAND-L4.
-- A chip row under Collections (Albums, People, Stories), a stopgap until BRAND-L5 (`AtlasCollectionsSections`).
-- Overflow menus that hold **places**: Albums ⋮ has Stories, Photo DNA and Hide albums (`AtlasAlbumsScreen.kt:340-348`); People ⋮ has Hidden, Same person?, Needs splitting (N), Show skipped, Scan now, Discover faces, Review unknown faces (`MainActivity.kt:4805-4830`, `PeopleHomeScreen.kt:211-224`); Stories is reachable from a chip and from a menu.
-- **Settings is an item in four menus** (Pictures, Albums, People, Search), appended by `AtlasGalleryHeader` and `LocalSearchControls.kt:177`. It has no fixed home.
+- A chip row under Collections (Albums, People, Stories), a stopgap until BRAND-L5 (`AtlasCollectionsSections`). **Gone:** from People with #1221 and from Albums with #1227.
+- Overflow menus that hold **places**: Albums ⋮ has Stories, Photo DNA and Hide albums (`AtlasAlbumsScreen.kt:340-348`); People ⋮ has Hidden, Same person?, Needs splitting (N), Show skipped, Scan now, Discover faces, Review unknown faces (`MainActivity.kt:4805-4830`, `PeopleHomeScreen.kt:211-224`); Stories is reachable from a chip and from a menu. **Gone:** People has no ⋮ since #1221, and Albums ⋮ holds only New album, New folder and Reorder folders since #1227.
+- **Settings is an item in four menus** (Pictures, Albums, People, Search), appended by `AtlasGalleryHeader` and `LocalSearchControls.kt:177`. It has no fixed home. **Since #1227** it is out of the menus of Albums and People, with the gear in Collections (#1219).
 - Cleanup has three unrelated homes and names: Declutter (Pictures ⋮, only inside an album folder), Photo DNA (Albums ⋮), Library insights (Settings → Library).
 
 ### 1.2 Settings is ordered by merge date
@@ -54,7 +54,7 @@ See the vocabulary table in section 3. Worst cases: five names for the face scan
 
 ### 1.5 Things you can only find by accident
 - Select: long-press only. No menu item.
-- Album cover: long-press an album card. Reorder albums: long-press and drag.
+- Album cover: long-press an album card. Reorder albums: long-press and drag. **Both visible since #1227:** the pencil on the large cover, Cover photo in ⋮ and in the sheet of a held card, and Reorder folders in the ⋮ of Albums.
 - Real-shape rows: pinch out past the largest tile size.
 - Details: swipe up is the quick way, and the only named entry is an unlabelled icon.
 - Viewer actions are icons without names; the ⋮ there appears only for some photos and holds only AI Edit and Swap person.

@@ -196,6 +196,13 @@ fun ComposeTestRule.openLeftOutPeople(ignored: Boolean = false, timeoutMillis: L
     tap(row, timeoutMs = timeoutMillis) { exists(list) }
 }
 
+/** #1227: which albums are hidden is chosen on a page of Hidden. */
+fun ComposeTestRule.openHideAlbums(timeoutMillis: Long = 60_000L) {
+    openFromCollections("atlas-albums-hidden-row", androidx.compose.ui.test.hasTestTag("atlas-hidden"), timeoutMillis)
+    val grid = androidx.compose.ui.test.hasTestTag("atlas-hide-albums-grid")
+    tap(androidx.compose.ui.test.hasTestTag("atlas-hide-albums-open"), timeoutMs = timeoutMillis) { exists(grid) }
+}
+
 /** Exact copies and similar photos, from its row in Collections. */
 fun ComposeTestRule.openPhotoDna(timeoutMillis: Long = 60_000L) =
     openFromCollections("atlas-collections-copies", androidx.compose.ui.test.hasTestTag("atlas-photo-dna"), timeoutMillis)

@@ -102,10 +102,7 @@ class StoriesJourneyTest {
 
     @Test fun hiddenAlbumMomentsDisappearAndRemainingMomentsOpen() {
         waitFor(hasTestTag("atlas-nav-albums"))
-        compose.openAlbumsSection()
-        compose.tap(hasTestTag("atlas-header-more"))
-        waitFor(hasTestTag("atlas-albums-menu-hide"))
-        compose.tap(hasTestTag("atlas-albums-menu-hide"))
+        compose.openHideAlbums()
         val hiddenAlbum = hasContentDescription("ATLAS-Stories-Hidden", substring = true)
         waitFor(hiddenAlbum)
         val shown = hiddenAlbum and SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Shown")
@@ -113,7 +110,7 @@ class StoriesJourneyTest {
         waitFor(shown)
         compose.tap(shown) { compose.exists(hidden) }
         pressBack()
-        waitFor(hasTestTag("atlas-album-grid"))
+        waitFor(hasTestTag("atlas-hide-albums-open"))
         pressBack()
         compose.openStories()
         waitFor(hasTestTag("atlas-story-on_this_day"))
@@ -131,19 +128,16 @@ class StoriesJourneyTest {
             compose.onNodeWithContentDescription("Resume slideshow").assertExists()
             if (index < 3) compose.tap(hasTestTag("atlas-story-next"))
         }
-        // Unhide through the real menu; the same publication must replan.
+        // Unhide on the real page; the same publication must replan.
         pressBack()
         waitFor(hasTestTag("atlas-stories-grid"))
         pressBack()
-        compose.openAlbumsSection()
-        compose.tap(hasTestTag("atlas-header-more"))
-        waitFor(hasTestTag("atlas-albums-menu-hide"))
-        compose.tap(hasTestTag("atlas-albums-menu-hide"))
+        compose.openHideAlbums()
         waitFor(hiddenAlbum)
         waitFor(hidden)
         compose.tap(hidden) { compose.exists(shown) }
         pressBack()
-        waitFor(hasTestTag("atlas-album-grid"))
+        waitFor(hasTestTag("atlas-hide-albums-open"))
         pressBack()
         compose.openStories()
         waitFor(hasTestTag("atlas-story-on_this_day"))

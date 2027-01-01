@@ -9,6 +9,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -39,7 +40,11 @@ class AlbumReorderScreenTest {
                     albums = shown, sort = sort, onSort = { sort = it },
                     mediaFilter = AlbumMediaFilter.ALL, onMediaFilterChange = {},
                     onOpenAlbum = { opened = it },
-                    onChooseCover = { coverFor = it },
+                    albumActions = { card ->
+                        listOf(AtlasHeaderMenuItem("Cover photo", "atlas-cover-picker-open", onClick = {
+                            coverFor = AlbumRoute(card.relativePath, AlbumMediaFilter.ALL)
+                        }))
+                    },
                     onReorderAlbums = { next ->
                         reordered = next.map { it.title }
                         shown = next
@@ -72,7 +77,7 @@ class AlbumReorderScreenTest {
         (1..steps).map { from + (to - from) * (it / steps.toFloat()) }
 
     /** One short journey (ATLAS emulator budget): every touch rule of #515's custom order. */
-    @Test fun holdToDragReordersAndHoldToReleaseOffersCover() {
+    @Test fun holdToDragReordersAndHoldToReleaseOffersTheMenuOfTheFolder() {
         show()
         // Pinned Camera neither moves nor opens anything when dragged.
         hold(centreOfCard(0), line(centreOfCard(0), centreOfCard(3), 4))
@@ -84,7 +89,7 @@ class AlbumReorderScreenTest {
             assertNull("Pinned or same-order drags must not reorder", reordered)
             assertNull(opened)
         }
-        // Hold and release offers the cover menu, not the album.
+        // Hold and release offers what can be done to the folder, not the album.
         hold(centreOfCard(2))
         rule.onNodeWithTag("atlas-cover-picker-open").performClick()
         rule.runOnIdle {

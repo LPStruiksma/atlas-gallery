@@ -175,7 +175,7 @@ The reproduction command run on `main` at `e99609703a1a` (2026-12-11) matches 99
 | `ViewerMoreMenu.kt:362` | `AlertDialog` for a viewer image-action error (OK only, scrolling text) | **Merge** into the shared message host (ONE-2) |
 | `featureorganization/MediaLocationDialogs.kt:13, :35, :55` | Three `AlertDialog`s: "Keep photo locations?" (two variants) and "Photo location access" | **Keep/merge** into shared confirm where the question is irreversible; location access is a consent explanation, check against ORG units |
 | `featureorganization/HiddenUndoSnackbar.kt` + `MainActivity.kt` | `HiddenUndoSnackbarHost`, a fourth local snackbar host with Undo | **Merge** into the one global host (ONE-2) |
-| `MainActivity.kt:1663, 3098, 4876, 6457` | Four more `Toast.makeText` (retry notice, album no longer available, a result message, home-screen shortcut unavailable) | **Merge** into shared snackbar |
+| `MainActivity.kt:1663, 3098, 4876, 6457` | Four more `Toast.makeText` (retry notice, album no longer available, a result message, home-screen shortcut unavailable) | **Merge** into shared snackbar; the last one is gone with #1227: Add to Home screen is only offered where the phone can do it |
 
 Counts for the changed primitives on `main`: 28 `AlertDialog` lines, 10 `DropdownMenu`, 34 `Toast.makeText`, 10 `SnackbarHost` (including wrapper definitions and callers). A rerun of the census on the commit that lands the first fold unit should refresh the tables; none of these additions changes a fold proposal A–G.
 

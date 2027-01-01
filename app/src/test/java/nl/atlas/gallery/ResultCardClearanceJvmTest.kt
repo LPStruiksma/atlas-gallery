@@ -56,8 +56,6 @@ import nl.atlas.gallery.featurealbums.AlbumSort
 import nl.atlas.gallery.featurealbums.AlbumSummary
 import nl.atlas.gallery.featurealbums.AtlasAlbumsScreen
 import nl.atlas.gallery.featurealbums.HiddenMediaScreen
-import nl.atlas.gallery.featuredesign.AtlasCollectionsSection
-import nl.atlas.gallery.featuredesign.AtlasCollectionsSections
 import nl.atlas.gallery.featuredesign.AtlasDestination
 import nl.atlas.gallery.featuredesign.AtlasFoldWhenScrolled
 import nl.atlas.gallery.featuredesign.AtlasGalleryNavigation
@@ -123,7 +121,7 @@ class ResultCardClearanceJvmTest {
     /** [ownDp]: what the page itself keeps below its last row, on top of the bar. */
     private enum class Page(val list: String, val lastRow: String, val opens: Any, val ownDp: Int) {
         COLLECTIONS("atlas-collections-list", "atlas-albums-hidden-row", "hidden", 28),
-        ALBUMS("atlas-album-grid", "atlas-albums-trash-row", "trash", 28),
+        ALBUMS("atlas-album-grid", "atlas-album-card", "Pictures/Synthetic 13/", 28),
         PEOPLE("atlas-people-home", "atlas-people-profile-12", 12L, 12),
         PICTURES_TIMELINE("atlas-timeline-grid", "atlas-timeline-media-119", 119L, 0),
         PICTURES_DAYS("atlas-ratio-gallery", "atlas-ratio-media-119-photo", 119L, 0),
@@ -182,7 +180,6 @@ class ResultCardClearanceJvmTest {
                 hiddenCount = 1, onOpenHidden = { opened = "hidden" }, onOpenTrash = { opened = "trash" }
             ) { photo, m -> Still(photo, m) }
             Page.ALBUMS -> Column(modifier) {
-                AtlasCollectionsSections(AtlasCollectionsSection.ALBUMS, {})
                 AtlasAlbumsScreen(
                     albums = List(14) { i ->
                         AlbumSummary("Pictures/Synthetic $i/", "Synthetic $i", 9, 9, 0, null, false, 100L - i,
@@ -190,8 +187,7 @@ class ResultCardClearanceJvmTest {
                     },
                     sort = AlbumSort.RECENT, onSort = {}, onOpenAlbum = { opened = it.relativePath },
                     mediaFilter = AlbumMediaFilter.ALL, onMediaFilterChange = {},
-                    onReorderAlbums = {}, onOpenHidden = { opened = "hidden" }, hiddenCount = 1,
-                    onOpenTrash = { opened = "trash" }, coverRenderer = { photo, m -> Still(photo, m) })
+                    onReorderAlbums = {}, coverRenderer = { photo, m -> Still(photo, m) })
             }
             Page.PEOPLE -> Column(modifier) {
                 PeopleHomeScreen(
@@ -294,6 +290,11 @@ class ResultCardClearanceJvmTest {
     private fun rootHeight() = compose.onRoot().fetchSemanticsNode().size.height
 
     private fun bounds(tag: String): Rect = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+    /** The lowest one, whatever order the page keeps its rows in. */
+    private fun lastRowNode(on: Page = page) = compose.onAllNodesWithTag(on.lastRow).let { rows ->
+        rows[rows.fetchSemanticsNodes().indices.maxBy { rows[it].fetchSemanticsNode().positionInRoot.let { at -> at.y * 10f + at.x } }]
+    }
+    private fun lastRow(on: Page = page): Rect = lastRowNode(on).fetchSemanticsNode().boundsInRoot
     private fun px(dp: Int) = dp * compose.activity.resources.displayMetrics.density
     private fun copied(text: String = "Copied 2 items to Trips") = compose.runOnIdle { messages.show(text) }
     private fun dismiss() = compose.runOnUiThread {
@@ -336,13 +337,13 @@ class ResultCardClearanceJvmTest {
         copied()
         dragToEnd()
         val card = bounds(CARD)
-        val row = bounds(on.lastRow)
+        val row = lastRow(on)
         assertTrue("$on: row $row lies under card $card", row.bottom <= card.top)
         // The page's own margin and one gap, so neither the bar nor an inset is counted twice.
         assertEquals("$on: room above the card", px(on.ownDp) + px(AtlasResultGap.value.toInt()),
             card.top - row.bottom, 2f)
         cards().assertCountEquals(1)
-        compose.onNodeWithTag(on.lastRow).performClick()
+        lastRowNode(on).performClick()
         compose.runOnIdle { assertEquals(on.opens, opened) }
         cards().assertCountEquals(1) // the tap came through while the card was still up
     }
@@ -366,10 +367,10 @@ class ResultCardClearanceJvmTest {
         show(Page.COLLECTIONS)
         copied()
         dragToEnd()
-        val row = bounds(page.lastRow)
+        val row = lastRow()
         val covered = Offset(row.center.x, row.bottom - px(8))
         assertTrue("card ${bounds(CARD)} row $row", bounds(CARD).contains(covered))
-        compose.onNodeWithTag(page.lastRow).performTouchInput { click(covered - row.topLeft) }
+        lastRowNode().performTouchInput { click(covered - row.topLeft) }
         compose.runOnIdle { assertNull(opened) }
     }
 
@@ -381,34 +382,24 @@ class ResultCardClearanceJvmTest {
                 awaitPage()
             }
             dragToEnd()
-            val rest = bounds(on.lastRow).bottom
+            val rest = lastRow(on).bottom
             copied()
             dragToEnd()
-            val lifted = bounds(on.lastRow).bottom
+            val lifted = lastRow(on).bottom
             assertTrue("$on: lifted $lifted rest $rest", lifted < rest - 100f)
             compose.mainClock.autoAdvance = false
             val seen = mutableListOf(lifted)
             dismiss()
             repeat(30) {
                 compose.mainClock.advanceTimeByFrame()
-                seen += bounds(on.lastRow).bottom
-                if (on == Page.ALBUMS) assertRowsKeepTogether(seen)
+                seen += lastRow(on).bottom
             }
             compose.mainClock.autoAdvance = true
             compose.waitForIdle()
             assertEquals("$on: never up again: $seen", seen.sorted(), seen)
             assertTrue("$on: a glide, not a jump: $seen", seen.count { it > lifted + 1f && it < rest - 1f } >= 4)
-            assertEquals("$on: back at rest: $seen", rest, bounds(on.lastRow).bottom, 1f)
+            assertEquals("$on: back at rest: $seen", rest, lastRow(on).bottom, 1f)
         }
-    }
-
-    /** Covers animate their own moves in Albums; the glide must not pull them off the rows below. */
-    private var coverToRow = Float.NaN
-    private fun assertRowsKeepTogether(frames: List<Float>) {
-        val cover = compose.onAllNodesWithTag("atlas-album-card").fetchSemanticsNodes().last()
-        val gap = frames.last() - (cover.positionInRoot.y + cover.size.height)
-        if (coverToRow.isNaN()) coverToRow = gap
-        assertEquals("covers and rows part in frame ${frames.size}: $frames", coverToRow, gap, 2f)
     }
 
     /** Away from the end nothing moves, no tile changes size and no page recomposes its photos. */
@@ -445,24 +436,24 @@ class ResultCardClearanceJvmTest {
         copied("Copied")
         dragToEnd()
         val oneLine = bounds(CARD)
-        assertTrue(bounds(page.lastRow).bottom <= oneLine.top)
+        assertTrue(lastRow().bottom <= oneLine.top)
         copied("Copied 39 of 42 items to Synthetic trips. 3 items could not be copied")
         dragToEnd()
         val wrapped = bounds(CARD)
         assertTrue("wraps: $oneLine $wrapped", wrapped.height > oneLine.height * 1.8f)
-        assertTrue("row ${bounds(page.lastRow)} card $wrapped", bounds(page.lastRow).bottom <= wrapped.top)
+        assertTrue("row ${lastRow()} card $wrapped", lastRow().bottom <= wrapped.top)
         compose.runOnIdle { messages.show("Copied"); hidden.show("1 item unhidden") {} }
         dragToEnd()
         val upper = bounds(CARD)
         val lower = bounds("atlas-hidden-result")
         assertTrue("two cards: $upper $lower", upper.bottom <= lower.top)
-        assertTrue("row ${bounds(page.lastRow)} cards from ${upper.top}", bounds(page.lastRow).bottom <= upper.top)
-        compose.onNodeWithTag(page.lastRow).performClick()
+        assertTrue("row ${lastRow()} cards from ${upper.top}", lastRow().bottom <= upper.top)
+        lastRowNode().performClick()
         compose.runOnIdle { assertEquals(page.opens, opened) }
         // One of the two goes: the page settles onto the other.
         compose.runOnUiThread { hidden.dismiss(hidden.current!!.generation) }
         compose.waitForIdle()
-        assertEquals(px(28) + px(8), bounds(CARD).top - bounds(page.lastRow).bottom, 2f)
+        assertEquals(px(28) + px(8), bounds(CARD).top - lastRow().bottom, 2f)
     }
 
     /** A long-press drag at the end of Pictures survives a card that comes and goes under it. */
@@ -474,7 +465,7 @@ class ResultCardClearanceJvmTest {
                 awaitPage()
             }
             dragToEnd()
-            val rest = bounds(on.lastRow).bottom
+            val rest = lastRow(on).bottom
             copied()
             dragToEnd()
             val list = bounds(on.list)
@@ -669,10 +660,10 @@ class ResultCardClearanceJvmTest {
         show(Page.PEOPLE)
         copied()
         dragToEnd()
-        val row = bounds(page.lastRow)
+        val row = lastRow()
         insets(keyboardPx = 900)
         dragToEnd()
-        assertEquals(row, bounds(page.lastRow))
+        assertEquals(row, lastRow())
     }
 
     /** Sideways at 200 % there is less page than header, card and bar; it must still scroll and settle. */
@@ -712,7 +703,7 @@ class ResultCardClearanceJvmTest {
         assertTrue("card $card pill $pill", card.bottom < pill.top)
         capture("result-card-2200-folder-deleted-dark200-top")
         dragToEnd()
-        assertTrue("row ${bounds(page.lastRow)} card ${bounds(CARD)}", bounds(page.lastRow).bottom <= bounds(CARD).top)
+        assertTrue("row ${lastRow()} card ${bounds(CARD)}", lastRow().bottom <= bounds(CARD).top)
         capture("result-card-2200-folder-deleted-dark200-end")
         println("ATLAS_2200 header=$header card=$card pill=$pill")
     }

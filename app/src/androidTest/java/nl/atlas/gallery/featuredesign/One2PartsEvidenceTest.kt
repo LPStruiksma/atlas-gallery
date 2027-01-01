@@ -310,7 +310,7 @@ private fun fixtureSections(sort: String, size: String, dates: Boolean, realShap
             "Size" -> listOf("Largest first","Smallest first")
             else -> listOf("Newest first","Oldest first")
         }
-        if (sort == "Random") add(AtlasViewSection("Order", listOf(AtlasViewChoice.Command("shuffle","Shuffle again",shuffle))))
+        if (sort == "Random") add(AtlasViewSection("Order", listOf(AtlasViewChoice.Command("shuffle","Shuffle again", onClick = shuffle))))
         else add(AtlasViewSection("Order", order.mapIndexed { i, label ->
             AtlasViewChoice.Radio("order-$label",label,ascending == (i == 1)) { onOrder(i == 1) }
         }))
@@ -323,7 +323,7 @@ private fun fixtureSections(sort: String, size: String, dates: Boolean, realShap
         if (dates && size in listOf("Large", "Medium"))
             add(AtlasViewChoice.Toggle("real-shapes", "Real shapes, no cropping", realShapes, onShapes))
         if (size == "Original proportions")
-            add(AtlasViewChoice.Command("compact", "Return to small tiles", onCompact))
+            add(AtlasViewChoice.Command("compact", "Return to small tiles", onClick = onCompact))
         add(AtlasViewChoice.Toggle("dates",if(sort.startsWith("Date")) "Show dates" else "Timeline layout",dates,onDates))
     }))
 }

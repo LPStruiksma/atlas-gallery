@@ -31,7 +31,8 @@ test('#1649 Undo is the exact durable token, run outside the page scope', () => 
 test('#1649 the pencil on the picture opens Cover photo, only when a chooser exists', () => {
   assert.match(screen, /onPortrait = if \(selecting\) null else onChangePortrait/);
   assert.match(top, /onClickLabel = "Cover photo"/);
-  assert.match(top, /if \(photo != null && onPortrait != null\) Box\(/);
+  assert.match(top, /if \(photo != null && onCover != null\) Box\(/);
+  assert.match(top, /preview, onPicture, onPortrait\)/);
   assert.match(top, /if \(onPortrait != null\) PersonPictureEdit\(/);
   assert.match(top, /testTag\("atlas-person-portrait-edit"\)/);
 });
