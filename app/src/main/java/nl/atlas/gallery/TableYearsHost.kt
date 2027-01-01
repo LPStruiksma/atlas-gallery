@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +30,7 @@ import nl.atlas.gallery.featurestories.TableYears
 import nl.atlas.gallery.featurestories.TableYearsPlan
 import nl.atlas.gallery.featurestories.TableYearsPlanner
 import nl.atlas.gallery.featurestories.YearsCandidate
+import nl.atlas.gallery.featurestories.arrangeStories
 
 /*
  * TABLE-1 (#2413): joins what People knows about the named people to the Stories deck, for the gatherings
@@ -143,7 +145,7 @@ internal class TableYearsStories {
     }
 
     /**
-     * [base] with the gatherings before the people through the years, and with the open page as it may be seen
+     * [base] with the gatherings in the order of [arrangeStories], and with the open page as it may be seen
      * now ([StoryDeck.table]). They are looked for only while Stories is [shown], again when the photo list or
      * People changed, and leaving Stories stops it.
      */
@@ -184,10 +186,9 @@ internal class TableYearsStories {
             }
             if (cards.isEmpty() && seen == null) return@remember base
             val all = base?.takeIf { live }?.cards.orEmpty()
-            val at = all.indexOfFirst { it.kind == StoryKind.PERSON_YEARS || it.kind == StoryKind.MANUAL }
-                .let { if (it < 0) all.size else it }
+            val zone = ZoneId.systemDefault()
             StoryDeck(tokens?.grantEpoch.orEmpty(), tokens?.catalogRevision.orEmpty(),
-                all.take(at) + cards + all.drop(at), table = seen)
+                arrangeStories(all + cards, Instant.now().atZone(zone).toLocalDate(), zone), table = seen)
         }
     }
 
