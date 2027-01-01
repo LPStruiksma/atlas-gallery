@@ -56,6 +56,7 @@ import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.reflect.KProperty
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -1005,10 +1006,10 @@ internal class PeopleDiscoveryHost(
      * the one a staged-behind swap kept for [restagedFrom]. Reads only: a
      * command built on it fails the store's own epoch check.
      */
-    @Volatile private var servedReview: LiveReview? = null
-        set(value) { field = value; notePeopleHeld() }
-    @Volatile private var restagedReview: LiveReview? = null
-        set(value) { field = value; notePeopleHeld() }
+    private val keptServed = KeptReview()
+    private var servedReview: LiveReview? by keptServed
+    private val keptRestaged = KeptReview()
+    private var restagedReview: LiveReview? by keptRestaged
     /** True only while a scan batch is actually publishing groups for this epoch. */
     @Volatile private var groupingEpoch: String? = null
     /** Real granted worker-session window, never inferred from queued rows. */
@@ -1039,18 +1040,6 @@ internal class PeopleDiscoveryHost(
     /** #170: which faces stand for a group where only a few fit. */
     internal val shownFaces = PeopleShownFaces(store, ::scopeCurrent) { hiddenInput.keys }
 
-    /**
-     * The identity-review snapshot last handed out, with the store generation
-     * it was read at. The same object is reused while that generation holds,
-     * so the review screen and its commands compare one reference;
-     * a commit replaces it with the reducer's result, which keeps
-     * the in-memory Undo journal. A new epoch or a cluster publication starts
-     * a fresh snapshot (and drops Undo), as PeopleClusterReviewState requires.
-     */
-    private class LiveReview(
-        val state: PeopleClusterReviewState,
-        val storeGeneration: String
-    )
     private class LiveHome(
         val state: PeopleHomeSummary, val storeGeneration: String,
         val hidden: HiddenInput
@@ -1088,10 +1077,21 @@ internal class PeopleDiscoveryHost(
         changed()
     }
     private val reviewLock = Any()
-    @Volatile private var liveReview: LiveReview? = null
-        set(value) { field = value; notePeopleHeld() }
+    private val keptLive = KeptReview()
+    private var liveReview: LiveReview? by keptLive
+    private val reviews = listOf(keptLive, keptServed, keptRestaged)
+    /** True while this host keeps a review in memory; [reviewUsedAt] is when something last asked for it. */
+    private val reviewHeld = MutableStateFlow(false)
+    @Volatile private var reviewUsedAt = 0L
+    private operator fun KeptReview.getValue(host: Any?, property: KProperty<*>): LiveReview? = review
+    private operator fun KeptReview.setValue(host: Any?, property: KProperty<*>, value: LiveReview?) {
+        review = value
+        if (value != null) reviewUsedAt = clockElapsedMs()
+        notePeopleHeld()
+    }
     /** #2349: for a crash record, after every change of a review this host holds. */
-    private fun notePeopleHeld() = (liveReview ?: servedReview ?: restagedReview)?.state.let {
+    private fun notePeopleHeld() = reviews.firstNotNullOfOrNull { it.held }?.state.let {
+        reviewHeld.value = it != null
         PeopleHeld.note(it?.clusters?.faceCount ?: 0, it?.undoHistory?.size ?: 0)
     }
     /** #447: [changes] when [currentReview] last served [liveReview] as current. Under [reviewLock]. */
@@ -2387,6 +2387,21 @@ internal class PeopleDiscoveryHost(
         }
     }
 
+    /**
+     * #2580: lets go of the review [REVIEW_KEPT_MS] after something last asked for it. A page that still shows it
+     * goes on as it was ([KeptReview]); the next one that needs it reads it again, from its packed copy.
+     */
+    suspend fun letGoOfUnusedReview() = reviewHeld.collectLatest { held ->
+        if (!held) return@collectLatest
+        while (true) {
+            val left = reviewUsedAt + REVIEW_KEPT_MS - clockElapsedMs()
+            if (left <= 0) break
+            delay(left)
+        }
+        if (reviews.count { it.letGo() } > 0) readStats.reviewLetGo()
+        notePeopleHeld()
+    }
+
     /** #1546: persist the start of a long step; returns its start time. */
     private fun stepStarted(step: String): Long {
         val now = System.currentTimeMillis().coerceAtLeast(0L)
@@ -3068,7 +3083,7 @@ internal class PeopleDiscoveryHost(
         val earlier = liveReview?.let { EarlierPeopleReview(it.storeGeneration, it.state.clusters) }
         liveReview?.let { stale ->
             liveReview = null
-            if (live && servedReview === stale && !restageReadGap(epoch)) servedReview = null
+            if (live && servedReview?.state === stale.state && !restageReadGap(epoch)) servedReview = null
             // #447: a page still holds the object dropped here, and each tap on it would be
             // refused. Whoever moved the generation normally signals; if nobody has since the
             // object was last served (a batch still running, say), tell the pages to reload.
@@ -3111,7 +3126,7 @@ internal class PeopleDiscoveryHost(
      */
     fun liveReview(epoch: String?): PeopleClusterReviewState? =
         liveReview?.state?.takeIf { epoch != null && it.permissionEpoch == epoch &&
-            liveEpoch == epoch }
+            liveEpoch == epoch }?.also { reviewUsedAt = clockElapsedMs() }
 
     /**
      * COLL-LOAD-1 (#1798): true while [roster]'s review generation is still the
@@ -3125,7 +3140,7 @@ internal class PeopleDiscoveryHost(
             currentHome(roster.permissionEpoch)?.state?.sourceGeneration == roster.sourceGeneration
 
     /** #2349: how many faces the review in memory holds; 0 without one. A number for diagnostics only. */
-    fun reviewFacesHeld(): Int = (liveReview ?: servedReview)?.state?.clusters?.faceCount ?: 0
+    fun reviewFacesHeld(): Int = reviews.firstNotNullOfOrNull { it.held }?.state?.clusters?.faceCount ?: 0
 
     /** As [liveReview], for the People home snapshot (names with present faces). */
     private fun currentCachedHome(epoch: String?): LiveHome? =
@@ -4084,6 +4099,8 @@ internal fun hostRefusalReason(
 }
 
 private const val REVIEW_COPY_WAIT_MS = 5_000L
+/** Long enough to look at a few photos and come back to a person; reading it again takes about a second. */
+private const val REVIEW_KEPT_MS = 5 * 60_000L
 
 /** Process-owned IO scope so starting or stopping Scan now never dies with a screen composition. */
 private val manualScanCommandScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
@@ -4165,6 +4182,7 @@ internal fun <T> rememberPeopleDiscoveryOf(
     }
     // #2389: not beside the start of the app, and at most this often while a scan or answers go on.
     LaunchedEffect(host) { host.changes.collect { delay(REVIEW_COPY_WAIT_MS); host.keepReviewCopy() } }
+    LaunchedEffect(host) { host.letGoOfUnusedReview() }
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     val appContext = LocalContext.current.applicationContext

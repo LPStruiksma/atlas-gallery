@@ -391,6 +391,8 @@ class FaceIndexStore(
         db.rawQuery("SELECT total_changes()", null).use { c ->
             check(c.moveToFirst()); c.getLong(0)
         }
+    /** [totalChanges] without the row of [FaceCounts], which moves with every photo, also one without a face. */
+    private fun changesBesidesCounts(db: SQLiteDatabase): Long = totalChanges(db) - faceCounts.moves(db)
     /** Rows the last statement itself changed, without what it cascaded to. */
     private fun lastChanges(db: SQLiteDatabase): Long =
         db.rawQuery("SELECT changes()", null).use { c ->
@@ -428,6 +430,7 @@ class FaceIndexStore(
         createPeopleHomeTables(db)
         createPeopleFaceTable(db)
         peopleCounts.create(db)
+        faceCounts.create(db)
         createPeopleCoverTable(db)
         createAutoCoverTable(db)
         createClusterPolicyTable(db)
@@ -1753,7 +1756,7 @@ class FaceIndexStore(
             // #543, #1211: rows the pruning statements below change in any
             // table but the catalogue itself. SQLite counts cascaded rows too,
             // so zero means no face went and membership is exactly as published.
-            val beforePrune = totalChanges(db)
+            val beforePrune = changesBesidesCounts(db)
             var catalogueChanges = 0L
             val modelChanged = FaceEmbeddingVersionFence.changed(priorModel, embedderVersion)
             if (modelChanged) {
@@ -1803,7 +1806,7 @@ class FaceIndexStore(
             db.execSQL("""DELETE FROM people_cover_override WHERE NOT EXISTS
                 (SELECT 1 FROM catalog c WHERE c.media_key=people_cover_override.media_key
                     AND c.revision=people_cover_override.source_revision)""")
-            val pruned = modelChanged || totalChanges(db) - beforePrune != catalogueChanges
+            val pruned = modelChanged || changesBesidesCounts(db) - beforePrune != catalogueChanges
             // Even identical media may have an in-flight old-epoch lease.
             db.execSQL("""UPDATE catalog SET state='queued',
                 attempts=MAX(0, attempts-1),
@@ -1899,7 +1902,7 @@ class FaceIndexStore(
             write { db ->
                 changeRefusal(db, previousEpoch, epoch, detectorVersion, embedderVersion,
                     changed, catalogueRows)?.let { throw ChangesRefused(it) }
-                val beforePrune = totalChanges(db)
+                val beforePrune = changesBesidesCounts(db)
                 var catalogueChanges = 0L
                 // One statement per row, so a trigger that swallows a change is seen here.
                 fun one(sql: String, vararg args: Any?) {
@@ -1957,7 +1960,7 @@ class FaceIndexStore(
                     }
                     if (stored.takenMs != takenAtMillis[index]) redated += index
                 }
-                val pruned = totalChanges(db) - beforePrune != catalogueChanges
+                val pruned = changesBesidesCounts(db) - beforePrune != catalogueChanges
                 // Even identical media may have an in-flight old-epoch lease.
                 db.execSQL("""UPDATE catalog SET state='queued', attempts=MAX(0, attempts-1),
                     lease=NULL, lease_epoch=NULL, lease_deadline=NULL WHERE state='running'""")
@@ -2535,6 +2538,7 @@ class FaceIndexStore(
     private val sharedFaces = SharedClusterFaces()
     private val faceSums = PeopleFaceSums({ meteredStatements++ }, { meteredRowsRead++ })
     private val peopleCounts = PeopleCounts({ meteredStatements++ }, { meteredRowsRead++ })
+    private val faceCounts = FaceCounts({ meteredStatements++ }, { meteredRowsRead++ })
 
     /**
      * #1576: strong only while this helper is actively publishing a split
@@ -4611,51 +4615,19 @@ class FaceIndexStore(
     /** Scope gate and aggregate counts execute as ONE SQLite read statement. */
     fun progress(epoch: String): IndexedFaceProgress? {
         validEpoch(epoch)
-        return readableDatabase.rawQuery("""SELECT
-            (SELECT COUNT(*) FROM catalog WHERE state='queued'),
-            (SELECT COUNT(*) FROM catalog WHERE state='running'),
-            (SELECT COUNT(*) FROM catalog WHERE state='processed'),
-            (SELECT COUNT(*) FROM catalog WHERE state='failed'),
-            (SELECT COUNT(*) FROM faces)
-            FROM control WHERE singleton=1 AND active_epoch=?""", arrayOf(epoch)).use { c ->
-                if (!c.moveToFirst()) null else IndexedFaceProgress(
-                    c.getInt(0),c.getInt(1),c.getInt(2),c.getInt(3),c.getInt(4))
+        return faceCounts.read(readableDatabase, epoch)?.run {
+            IndexedFaceProgress(queued, running, processed, failed, faces)
         }
     }
 
     /**
-     * Accurate current Unknown inbox count without conflating observations
-     * with already-dismissed reviews. All counters derive from the SAME
-     * SQLite read statement and the SAME active permission epoch. An old
-     * epoch returns null, never a cached or stale person's count.
-     *
-     * Run on I's IO worker, not the UI thread, especially for 150k media.
-     * The existing IndexedFaceProgress.observations remains the raw total.
+     * How many faces wait in Unknown, without those that were answered already. An old epoch returns null,
+     * never a cached or stale person's count. [IndexedFaceProgress.observations] remains the raw total.
      */
     fun reviewCounts(epoch: String): IndexedFaceReviewCounts? {
         validEpoch(epoch)
-        // SQLite can count the faces index directly. Probe the usually much smaller
-        // non-processed queue and review table instead of joining every processed face.
-        // Reviews have a cascading FK to (media_key, ordinal), one decision per face.
-        return readableDatabase.rawQuery(
-            """SELECT (SELECT COUNT(*) FROM faces) - (
-                    SELECT COUNT(*) FROM catalog m JOIN faces f ON f.media_key=m.media_key
-                    WHERE m.state IN ('queued','running','failed')),
-                decisions.later, decisions.rejected
-                FROM control c CROSS JOIN (
-                    SELECT COUNT(CASE WHEN r.decision='LATER' THEN 1 END) AS later,
-                        COUNT(CASE WHEN r.decision='NOT_A_FACE' THEN 1 END) AS rejected
-                    FROM face_reviews r CROSS JOIN catalog m
-                    ON m.media_key=r.media_key AND m.state='processed'
-                ) decisions
-                WHERE c.singleton=1 AND c.active_epoch=?""",
-            arrayOf(epoch)
-        ).use { c ->
-            if (!c.moveToFirst()) return null
-            val total = c.getInt(0)
-            val later = c.getInt(1)
-            val rejected = c.getInt(2)
-            IndexedFaceReviewCounts(total, total - later - rejected, later, rejected)
+        return faceCounts.read(readableDatabase, epoch)?.run {
+            IndexedFaceReviewCounts(shown, shown - later - rejected, later, rejected)
         }
     }
 

@@ -104,6 +104,9 @@ internal class DayHeroes(private val file: File) {
 
     fun load(): DayHeroTable = table ?: loaded.also { table = it }
 
+    /** For the main thread: null before [load], which the start of the app asks for ahead of the photos. */
+    val ready: DayHeroTable? get() = table
+
     /** Null for a photo that was not chosen, one without faces, and before [load]. */
     fun focusOf(record: MediaRecord): Float? = table?.of(record)?.focusY
 

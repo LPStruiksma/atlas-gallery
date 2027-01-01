@@ -1,6 +1,7 @@
 package nl.atlas.gallery
 
 import android.content.Context
+import nl.atlas.gallery.featuregrid.DayHeroes
 
 /**
  * #435 (PERF-7b): the first Photos grid reads these app-private preference
@@ -32,5 +33,7 @@ internal object StartupPreferenceWarmup {
             // Any read waits for the background load to finish.
             app.getSharedPreferences(name, Context.MODE_PRIVATE).contains("")
         }
+        // #2028: the photos that open the big days, for the rows of the first screens.
+        DayHeroes.forApp(app).load()
     }
 }
