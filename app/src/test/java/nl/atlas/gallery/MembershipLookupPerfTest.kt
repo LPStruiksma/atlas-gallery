@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import android.Manifest
 import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -7,14 +8,19 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import nl.atlas.gallery.featureaiedit.settings.ProviderProfile
+import nl.atlas.gallery.featureaiedit.settings.ProviderRegistry
+import nl.atlas.gallery.featureaiedit.settings.ProviderSettingsStore
 import nl.atlas.gallery.perf.threadAllocatedBytes
 import nl.atlas.gallery.testkit.ChangingMediaLibrary
 import nl.atlas.gallery.testkit.ChangingPicture
@@ -169,13 +175,19 @@ class EditorMembershipRefreshJvmTest {
 
     @Test fun swapPersonStaysOpen() = checkRefresh("atlas-viewer-swap-person", "swap-person-flow")
 
-    private fun checkRefresh(action: String, screen: String) {
-        val vm = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
+    private val unavailable = hasText("The selected photo is not currently accessible.")
+    private val back = hasText("Back to gallery")
+
+    private fun present(matcher: SemanticsMatcher) = compose.onAllNodes(matcher, useUnmergedTree = true)
+        .fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+
+    private fun shown(tag: String) = compose.onAllNodes(hasTestTag(tag))
+        .fetchSemanticsNodes(atLeastOneRootRequired = false).any { it.boundsInRoot.height > 0f }
+
+    private fun openEditor(action: String, screen: String) {
         val tiles = compose.onAllNodes(SemanticsMatcher("a grid photo") {
             it.config.getOrNull(SemanticsProperties.TestTag).orEmpty().startsWith("atlas-timeline-media-")
         }, useUnmergedTree = true)
-        fun shown(tag: String) = compose.onAllNodes(hasTestTag(tag))
-            .fetchSemanticsNodes(atLeastOneRootRequired = false).any { it.boundsInRoot.height > 0f }
         compose.waitUntil(90_000L) { tiles.fetchSemanticsNodes().isNotEmpty() }
         tiles[0].performTouchInput { click() }
         for (tag in listOf("atlas-viewer-more", action)) {
@@ -184,6 +196,81 @@ class EditorMembershipRefreshJvmTest {
         }
         compose.waitUntil(90_000L) { shown(screen) }
         compose.waitForIdle()
+    }
+
+    @Test fun aiEditRestoresWithoutFlashingUnavailable() {
+        // The prompt field needs a configured service. No credential or generation request.
+        val preset = ProviderRegistry.GEMINI_PRESET
+        ProviderSettingsStore(compose.activity.application).save(ProviderProfile("synthetic", preset.title,
+            preset.baseUrl!!, preset.authType, preset.headerName, preset.kind))
+        val screen = "atlas-ai-edit-screen"
+        openEditor("atlas-viewer-ai-edit", screen)
+        val prompt = "Brighten the sky"
+        val field = hasTestTag("atlas-ai-edit-prompt")
+        compose.waitUntil(90_000L) { present(field) }
+        compose.onNode(field, useUnmergedTree = true).performTextReplacement(prompt)
+        assertTrue(present(field and hasText(prompt)))
+        checkRecreation(screen)
+        assertTrue(present(field and hasText(prompt)))
+    }
+
+    @Test fun swapPersonRestoresWithoutFlashingUnavailable() {
+        val screen = "swap-person-flow"
+        openEditor("atlas-viewer-swap-person", screen)
+        checkRecreation(screen)
+    }
+
+    private fun checkRecreation(screen: String) {
+        compose.mainClock.autoAdvance = false
+        try {
+            repeat(3) { round ->
+                compose.activityRule.scenario.recreate()
+                val deadline = System.nanoTime() + 90_000_000_000L
+                var frame = 0
+                while (true) {
+                    val where = "$screen recreation ${round + 1}, frame $frame"
+                    assertTrue("Unavailable at $where", !present(unavailable))
+                    assertTrue("Back to gallery at $where", !present(back))
+                    if (shown(screen)) break
+                    check(System.nanoTime() < deadline) { "Editor did not return at $where" }
+                    compose.mainClock.advanceTimeByFrame()
+                    shadowOf(Looper.getMainLooper()).idle()
+                    frame++
+                    Thread.sleep(2)
+                }
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test fun aiEditRejectsRemovedPhoto() = checkRemoval("atlas-viewer-ai-edit", "atlas-ai-edit-screen")
+
+    @Test fun swapPersonRejectsRemovedPhoto() = checkRemoval("atlas-viewer-swap-person", "swap-person-flow")
+
+    private fun checkRemoval(action: String, screen: String) {
+        openEditor(action, screen)
+        val vm = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
+        library.pictures = listOf(picture(20_001L))
+        compose.runOnUiThread { vm.refresh() }
+        compose.waitUntil(90_000L) { present(unavailable) && present(back) && !shown(screen) }
+    }
+
+    @Test fun aiEditRejectsLostGrant() = checkLostGrant("atlas-viewer-ai-edit", "atlas-ai-edit-screen")
+
+    @Test fun swapPersonRejectsLostGrant() = checkLostGrant("atlas-viewer-swap-person", "swap-person-flow")
+
+    private fun checkLostGrant(action: String, screen: String) {
+        openEditor(action, screen)
+        shadowOf(compose.activity.application).denyPermissions(Manifest.permission.READ_MEDIA_IMAGES,
+            Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+        compose.activityRule.scenario.recreate()
+        compose.waitUntil(90_000L) { present(unavailable) && present(back) && !shown(screen) }
+    }
+
+    private fun checkRefresh(action: String, screen: String) {
+        val vm = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
+        openEditor(action, screen)
         compose.mainClock.autoAdvance = false
         try {
             repeat(3) { round ->

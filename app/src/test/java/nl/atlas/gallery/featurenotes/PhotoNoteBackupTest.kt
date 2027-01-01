@@ -4,6 +4,9 @@ import nl.atlas.gallery.featurecollections.CollectionsFixtures.FULL
 import nl.atlas.gallery.featurecollections.CollectionsFixtures.fingerprint
 import nl.atlas.gallery.featurecollections.CollectionsFixtures.photo
 import nl.atlas.gallery.featurecollections.MediaByteView
+import nl.atlas.gallery.featurepeople.groups.PersonGroupBackup
+import nl.atlas.gallery.featurepeople.groups.PersonGroupState
+import nl.atlas.gallery.featurepeople.groups.PersonGroups
 import nl.atlas.gallery.featurepersistence.NativePeopleNamesBackupCodec as Codec
 import nl.atlas.gallery.featurepersistence.NativePeopleNamesSnapshot
 import org.junit.Assert.*
@@ -30,7 +33,7 @@ class PhotoNoteBackupTest {
         assertArrayEquals(old, PhotoNoteBackup.include(old, source.notes()))
         source.write(photo(1), "On the pier", 10)
         val bytes = PhotoNoteBackup.include(old, source.notes())
-        PhotoNoteBackup.restore(source, Codec.decodeWithNotes(bytes).second)
+        PhotoNoteBackup.restore(source, Codec.decodeWithExtras(bytes).notes)
         assertEquals(1, source.counts().live)
         assertEquals(1, source.counts().total)
         val legacy = Codec.decodePeopleSections(bytes)
@@ -41,6 +44,19 @@ class PhotoNoteBackupTest {
         assertNotEquals(Codec.checksum(old), Codec.preview(bytes).checksum)
     }
 
+    @Test fun memoriesAndGroupsShareOneDocument() = store().use { source ->
+        source.write(photo(1), "On the pier", 10)
+        val notes = PhotoNoteBackup.include(Codec.encode(people), source.notes())
+        assertArrayEquals(notes, PersonGroupBackup.include(notes, PersonGroupState()))
+        val groups = PersonGroupState(mapOf("native-one" to PersonGroups("Partner")))
+        val bytes = PersonGroupBackup.include(notes, groups)
+        val backup = Codec.decodeWithExtras(bytes)
+        assertEquals(people, backup.people)
+        assertEquals(groups, backup.groups)
+        assertEquals("On the pier", backup.notes.single().text)
+        assertEquals(1, Codec.preview(bytes).reviewDecisions)
+    }
+
     @Test fun roundTripUnknownThenFindsRenamedPhotoByBytes() = store().use { source ->
         val p = photo(1)
         val fp = fingerprint(42, p.sizeBytes)
@@ -49,7 +65,7 @@ class PhotoNoteBackupTest {
         source.change(written.id, text, 20)
         val bytes = PhotoNoteBackup.include(Codec.encode(people), source.notes())
         store().use { target ->
-            PhotoNoteBackup.restore(target, Codec.decodeWithNotes(bytes).second)
+            PhotoNoteBackup.restore(target, Codec.decodeWithExtras(bytes).notes)
             PhotoNoteBackup.relink(target, emptyList(), FULL, { _, _ -> null }, fp.view)
             val note = target.unknownNotes().single()
             assertEquals(written.uid, note.uid)
@@ -74,7 +90,7 @@ class PhotoNoteBackupTest {
         store().use { target ->
             target.write(photo(4), "Unrelated", 3)
             target.write(p, "Local edit", 4, uid = original.uid)
-            repeat(2) { PhotoNoteBackup.restore(target, Codec.decodeWithNotes(bytes).second) }
+            repeat(2) { PhotoNoteBackup.restore(target, Codec.decodeWithExtras(bytes).notes) }
             PhotoNoteBackup.relink(target, listOf(p, photo(4)), FULL, { _, _ -> null }, MediaByteView.REDACTED)
             assertEquals(4, target.notes().size)
             assertEquals(setOf("Original", "Second", "Local edit"),
@@ -87,7 +103,7 @@ class PhotoNoteBackupTest {
         val secret = "Synthetic private memory"
         source.write(photo(1), secret, 10)
         val bytes = PhotoNoteBackup.include(Codec.encode(people), source.notes())
-        assertFalse(Codec.decodeWithNotes(bytes).toString().contains(secret))
+        assertFalse(Codec.decodeWithExtras(bytes).toString().contains(secret))
         val raw = Codec.decodePeopleSections(bytes)
         val chunks = raw.rejected - people.rejected
         val incomplete = Codec.encode(raw.copy(rejected = raw.rejected - chunks.first()))
