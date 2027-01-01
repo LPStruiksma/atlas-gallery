@@ -1,9 +1,11 @@
 package nl.atlas.gallery
 
+import nl.atlas.gallery.featuregrid.GridDensity
 import nl.atlas.gallery.featuregrid.GridTimelineIndex
 import nl.atlas.gallery.featuregrid.TimelineDisplayedSlots
 import nl.atlas.gallery.featuregrid.TimelineHeaderPosition
 import nl.atlas.gallery.featuregrid.TimelineSlot
+import nl.atlas.gallery.featuregrid.TimelineSort
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -32,7 +34,7 @@ class TimelineLayoutSwitchTest {
             slots.add(TimelineSlot.Media("media:${source[i].uri}", i))
         }
         return TimelineDisplayedSlots(source, epoch,
-            GridTimelineIndex(slots, positions, headers, grouped = true))
+            GridTimelineIndex(slots, positions, headers, grouped = true), GridDensity.MEDIUM, TimelineSort.NEWEST)
     }
 
     @Test fun headerAtViewportTopAnchorsFirstRealMedia() {
