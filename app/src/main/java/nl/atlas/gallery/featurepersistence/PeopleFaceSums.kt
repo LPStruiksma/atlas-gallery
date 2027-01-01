@@ -34,6 +34,7 @@ internal class PeopleFaceSums(private val statement: () -> Unit, private val row
             person_key TEXT PRIMARY KEY NOT NULL, $COLUMNS)""")
         db.execSQL("""CREATE TABLE IF NOT EXISTS people_sum_generation(
             singleton INTEGER PRIMARY KEY CHECK(singleton=1), revision INTEGER, rules TEXT)""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS people_group_size ON people_group_sum(faces DESC,anchor_uid)")
         db.execSQL("INSERT OR IGNORE INTO people_sum_generation(singleton) VALUES(1)")
         val unrest = "UPDATE people_sum_generation SET revision=NULL WHERE revision IS NOT NULL;"
         for ((table, owner) in OWNER) {
@@ -74,6 +75,15 @@ internal class PeopleFaceSums(private val statement: () -> Unit, private val row
         val count = db.compileStatement("SELECT COUNT(*) FROM people_group_sum").use { it.simpleQueryForLong() }
         return GroupSums(count.toInt(), SFaceModel.DIMENSION).also { groups ->
             eachGroup(db) { anchor, c -> groups.add(anchor, sum(c, 2)) }
+        }
+    }
+
+    /** Of at least [least] faces, the largest first, then by anchor. Only true at rest. */
+    fun largest(db: SQLiteDatabase, least: Int, limit: Int): List<StoredUnnamedGroup> {
+        statement()
+        return db.rawQuery("""SELECT anchor_uid,faces FROM people_group_sum WHERE faces>=$least
+            ORDER BY faces DESC,anchor_uid LIMIT $limit""", null).use { c ->
+            buildList { while (c.moveToNext()) { row(); add(StoredUnnamedGroup(c.getString(0), c.getInt(1))) } }
         }
     }
 
