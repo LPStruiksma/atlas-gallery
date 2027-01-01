@@ -80,11 +80,12 @@ internal fun mediaSortOptionLabel(key: MediaSortKey): String = when (key) {
     MediaSortKey.FILE_NAME -> "File name"
     MediaSortKey.SIZE -> "Size"
     MediaSortKey.RANDOM -> "Random"
+    MediaSortKey.ALBUM -> "Album"
 }
 
 internal fun mediaSortDirection(key: MediaSortKey): AtlasOrderDirection = when (key) {
     MediaSortKey.DATE_CREATED, MediaSortKey.DATE_MODIFIED -> AtlasOrderDirection.TIME
-    MediaSortKey.FILE_NAME -> AtlasOrderDirection.NAME
+    MediaSortKey.FILE_NAME, MediaSortKey.ALBUM -> AtlasOrderDirection.NAME
     MediaSortKey.SIZE -> AtlasOrderDirection.SIZE
     MediaSortKey.RANDOM -> AtlasOrderDirection.SHUFFLE
 }
@@ -117,13 +118,14 @@ internal fun PhotosOrderLine(
     sort: MediaSort,
     onSort: (MediaSort) -> Unit,
     onShuffle: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    options: List<MediaSortOption> = standardMediaSortOptions
 ) {
     PhotosOrderLine(
         sort = sort.asSelection(),
         onSort = { chosen -> chosen.asStandardSort()?.let(onSort) },
         onShuffle = onShuffle,
-        options = standardMediaSortOptions,
+        options = options,
         modifier = modifier
     )
 }

@@ -18,23 +18,103 @@ data class TimelineScrollTarget(
     val clampedByBounds: Boolean
 )
 
-/** One frozen catalogue, grouping and grid width; does not decode or retain image bytes. */
-class TimelineGridGeometry(
-    val rows: List<TimelineVisualRow>,
-    private val slotToRow: IntArray,
+/**
+ * One frozen catalogue, grouping and grid width; does not decode or retain image bytes.
+ *
+ * PERF-MEM-1 (#2580): only where each group starts is kept. Inside a group every row is as high
+ * as the next and full but the last, so a row follows from its number; no object or number per row.
+ */
+class TimelineGridGeometry internal constructor(
     val timeline: GridTimelineIndex,
     val viewport: GridViewportGeometry,
     val columns: Int,
-    val heightPx: Long
+    private val headerHeightPx: Int
 ) {
+    private val photoHeightPx = viewport.cellSidePx(columns)
+    // Group 0 is what stands above the first header, mostly nothing; group k is header k - 1 and its photos.
+    private val groupSlot = IntArray(timeline.headers.size + 1)
+    private val groupRow = IntArray(timeline.headers.size + 1)
+    private val groupTop = LongArray(timeline.headers.size + 1)
+    private val rowCount: Int
+    val heightPx: Long
+
+    init {
+        var row = 0
+        var top = 0L
+        for (group in groupSlot.indices) {
+            groupSlot[group] = if (group == 0) 0 else timeline.headers[group - 1].entryIndex
+            groupRow[group] = row
+            groupTop[group] = top
+            val header = if (group == 0) 0 else 1
+            val photos = groupEnd(group) - groupSlot[group] - header
+            val photoRows = (photos + columns - 1) / columns
+            row += header + photoRows
+            top += header * (headerHeightPx.toLong() + viewport.gapPx) +
+                photoRows * (photoHeightPx.toLong() + viewport.gapPx)
+        }
+        rowCount = row
+        heightPx = if (row == 0) 0L else top - viewport.gapPx
+    }
+
+    private fun groupEnd(group: Int): Int =
+        if (group < timeline.headers.size) timeline.headers[group].entryIndex else timeline.slotCount
+
+    /** The last group that starts at or before [wanted]: an empty group 0 starts where group 1 does. */
+    private fun IntArray.groupAt(wanted: Int): Int {
+        var low = 0
+        var high = lastIndex
+        while (low < high) {
+            val mid = (low + high + 1) ushr 1
+            if (this[mid] <= wanted) low = mid else high = mid - 1
+        }
+        return low
+    }
+
+    private fun photoRow(group: Int, number: Int): TimelineVisualRow {
+        val header = if (group == 0) 0 else 1
+        val first = groupSlot[group] + header + number * columns
+        return TimelineVisualRow(first, minOf(columns, groupEnd(group) - first),
+            groupTop[group] + header * (headerHeightPx.toLong() + viewport.gapPx) +
+                number * (photoHeightPx.toLong() + viewport.gapPx),
+            photoHeightPx, header = false)
+    }
+
+    private fun headerRow(group: Int): TimelineVisualRow =
+        TimelineVisualRow(groupSlot[group], 1, groupTop[group], headerHeightPx, header = true)
+
+    /** Top to bottom; an entry is made when it is asked for. */
+    val rows: List<TimelineVisualRow> = object : AbstractList<TimelineVisualRow>(), RandomAccess {
+        override val size: Int get() = rowCount
+        override fun get(index: Int): TimelineVisualRow {
+            if (index !in 0 until rowCount) throw IndexOutOfBoundsException("row $index of $rowCount")
+            val group = groupRow.groupAt(index)
+            val inGroup = index - groupRow[group]
+            return when {
+                group == 0 -> photoRow(group, inGroup)
+                inGroup == 0 -> headerRow(group)
+                else -> photoRow(group, inGroup - 1)
+            }
+        }
+    }
+
     /** Column (0-based) of [mediaIndex]'s tile inside its photo row. */
     fun columnOfMedia(mediaIndex: Int): Int {
         val slotIndex = timeline.entryForMedia(mediaIndex)
-        return slotIndex - rows[slotToRow[slotIndex]].firstSlotIndex
+        return slotIndex - rowForSlot(slotIndex).firstSlotIndex
     }
 
     /** The visual row holding [slotIndex] (a header row or a photo row). */
-    fun rowForSlot(slotIndex: Int): TimelineVisualRow = rows[slotToRow[slotIndex]]
+    fun rowForSlot(slotIndex: Int): TimelineVisualRow {
+        if (slotIndex !in 0 until timeline.slotCount)
+            throw IndexOutOfBoundsException("slot $slotIndex of ${timeline.slotCount}")
+        val group = groupSlot.groupAt(slotIndex)
+        val inGroup = slotIndex - groupSlot[group]
+        return when {
+            group == 0 -> photoRow(group, inGroup / columns)
+            inGroup == 0 -> headerRow(group)
+            else -> photoRow(group, (inGroup - 1) / columns)
+        }
+    }
 
     /** The photo row holding [mediaIndex]'s tile. */
     fun rowOfMedia(mediaIndex: Int): TimelineVisualRow = rowForSlot(timeline.entryForMedia(mediaIndex))
@@ -42,8 +122,7 @@ class TimelineGridGeometry(
     /** Target the actual media slot's row, even if preceding headers change row counts. [paddingPx]: the grid's own, above and below. */
     fun targetMedia(mediaIndex: Int, fractionInsidePhotoY: Float, focusYPx: Float, paddingPx: Int = 0): TimelineScrollTarget {
         require(fractionInsidePhotoY.isFinite() && focusYPx.isFinite())
-        val slotIndex = timeline.entryForMedia(mediaIndex)
-        val focusedRow = rows[slotToRow[slotIndex]]
+        val focusedRow = rowOfMedia(mediaIndex)
         check(!focusedRow.header)
         val wanted = focusedRow.topPx.toDouble() +
             focusedRow.heightPx * fractionInsidePhotoY.coerceIn(0f, 1f).toDouble() - focusYPx.toDouble()
@@ -94,25 +173,6 @@ fun planTimelineVisualRows(
 ): TimelineGridGeometry {
     require(columns > 0 && headerHeightPx > 0)
     require(timeline.mediaCount == viewport.itemCount)
-    val rows = ArrayList<TimelineVisualRow>(timeline.slots.size / columns + timeline.headers.size + 1)
-    val slotToRow = IntArray(timeline.slots.size)
-    val photoHeightPx = viewport.cellSidePx(columns)
-    var position = 0
-    var top = 0L
-    while (position < timeline.slots.size) {
-        if ((rows.size and 255) == 0) cancellationCheckpoint?.invoke()
-        val header = timeline.slots[position] is TimelineSlot.Header
-        var span = 1
-        if (!header) while (span < columns && position + span < timeline.slots.size &&
-            timeline.slots[position + span] is TimelineSlot.Media) span++
-        val rowIndex = rows.size
-        val height = if (header) headerHeightPx else photoHeightPx
-        for (i in position until position + span) slotToRow[i] = rowIndex
-        rows.add(TimelineVisualRow(position, span, top, height, header))
-        top += height.toLong() + viewport.gapPx
-        position += span
-    }
     cancellationCheckpoint?.invoke()
-    val totalHeight = if (rows.isEmpty()) 0L else top - viewport.gapPx
-    return TimelineGridGeometry(rows, slotToRow, timeline, viewport, columns, totalHeight)
+    return TimelineGridGeometry(timeline, viewport, columns, headerHeightPx)
 }
