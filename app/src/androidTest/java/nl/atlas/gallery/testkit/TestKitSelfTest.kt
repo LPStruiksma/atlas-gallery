@@ -3,6 +3,7 @@ package nl.atlas.gallery.testkit
 import android.os.SystemClock
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
@@ -26,6 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeTimeoutException
@@ -374,6 +378,31 @@ class TestKitSelfTest {
         assertFalse("2.5 s of real time must not run a 2 s delay()", fired)
         compose.advanceVirtualTime(2_000L)
         assertTrue("advancing the virtual clock runs it", fired)
+    }
+
+    /** #2571: a row that arrived above a photo while its picture was taken gave the pixels below that row. */
+    @Test fun captureWholeShowsTheNodeThatMovesWhileItsPictureIsTaken() {
+        var goal by mutableStateOf(0.dp)
+        var above by mutableStateOf(0.dp)
+        compose.setContent {
+            // Runs in the frames that the capture itself asks for: an idle page does not pass a delay.
+            LaunchedEffect(goal) {
+                delay(16L)
+                above = goal
+            }
+            Column(Modifier.fillMaxSize().background(Color.White).statusBarsPadding()) {
+                Spacer(Modifier.height(above))
+                Box(Modifier.size(80.dp).background(Color.Red).testTag("photo"))
+            }
+        }
+        repeat(20) { turn ->
+            val next = if (turn % 2 == 0) 160.dp else 0.dp
+            compose.runOnIdle { goal = next }
+            val photo = compose.onNodeWithTag("photo").captureWhole().toPixelMap()
+            assertEquals("the middle of the photo, turn $turn", Color.Red, photo[photo.width / 2, photo.height / 2])
+            compose.advanceVirtualTime(100L)
+            assertEquals("the photo did move in turn $turn", next, above)
+        }
     }
 
     // REAL-USE-1 (#1925): motion on means all three scales at 1 inside the
