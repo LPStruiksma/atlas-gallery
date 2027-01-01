@@ -59,11 +59,13 @@ internal class SuggestionsFor(
     override fun hashCode(): Int = super.hashCode()
 }
 
-/** [text], or null beside a suggestion. While those are being read the last answer stays: nothing jumps per letter. */
+/** [text], or null beside a suggestion or an earlier search ([recent], #2400). While those are being read the last answer stays: nothing jumps per letter. */
 @Composable
-internal fun noMatchBesideSuggestions(text: String?, offered: OfferedSuggestions): String? {
+internal fun noMatchBesideSuggestions(
+    text: String?, offered: OfferedSuggestions, recent: Boolean = false
+): String? {
     val last = remember(offered) { arrayOfNulls<String>(1) }
     if (!offered.reading) last[0] = text.takeUnless { offered.any }
     // Words that match again need no waiting.
-    return last[0].takeIf { text != null }
+    return last[0].takeIf { text != null && !recent }
 }

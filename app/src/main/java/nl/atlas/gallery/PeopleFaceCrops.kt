@@ -31,6 +31,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 
 /**
@@ -291,9 +292,11 @@ internal fun FaceCropPreview(
     fallback: (@Composable () -> Unit)? = null
 ) {
     val version by host.changes.collectAsState()
-    val crop by produceState<ImageBitmap?>(null, epoch, nativeFaceUid, version) {
-        value = withContext(Dispatchers.IO) { host.faceCrop(epoch, nativeFaceUid, large) }
-            ?.asImageBitmap()
+    val face = if (LocalPortraitOfGroup.current)
+        rememberGroupFace(host, epoch, NativeFaceObservationId(nativeFaceUid))?.localHex else nativeFaceUid
+    val crop by produceState<ImageBitmap?>(null, epoch, face, version) {
+        value = if (face == null) null
+            else withContext(Dispatchers.IO) { host.faceCrop(epoch, face, large) }?.asImageBitmap()
     }
     val image = crop
     if (image != null) {
