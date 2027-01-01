@@ -48,7 +48,8 @@ internal object GroupStories {
             val picked = pickAcross(years.values.toList(), MAX_ITEMS)
             PeopleStory(StoryCard("${PEOPLE_STORY_KEY}group:${one.group.key.hashCode().toUInt().toString(16)}", one.group.word,
                 yearsLine(years.keys), StoryKind.GROUP, picked, rank = StoryRank(0.3f, 0.7f + 0.25f * one.days.size / most)),
-                picked.flatMapTo(HashSet()) { one.on.getValue(it.uri) }, group = one.group.key)
+                picked.flatMapTo(HashSet()) { one.on.getValue(it.uri) },
+                picked.associate { it.uri to one.on.getValue(it.uri) }, group = one.group.key)
         }.sortedWith(compareByDescending<PeopleStory> { it.card.rank!!.matters + 0.2f * weeklyTurn(it.card.key, today) }.thenBy { it.card.key })
             .filter { story ->
                 // The same people under two words are one story.
