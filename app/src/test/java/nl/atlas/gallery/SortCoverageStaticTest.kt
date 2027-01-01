@@ -11,8 +11,8 @@ class SortCoverageStaticTest {
         "AtlasFeatureGrid.kt:AtlasFeatureGrid", // Shared renderer, checked at its callers.
         "AtlasTimelineGallery.kt:AtlasTimelineGallery", // Shared timeline renderer.
         "MainActivity.kt:GalleryGrid", // Unused legacy tile renderer.
-        "ExternalPickerHost.kt:PickerGrid", // External media picker.
-        "ExternalPickerHost.kt:PickerPersonGrid", // External picker filtered by person.
+        "ExternalPickerHost.kt:PickerTimeline", // External media picker: everything, an album or a person.
+        "ExternalPickerHost.kt:PickerCoverGrid", // Its albums (PickerAlbums gives the order line) and people, by name.
         "AlbumPickerScreen.kt:AlbumPickerScreen", // Destination picker.
         "AtlasAlbumCoverChooser.kt:AtlasAlbumCoverChooser", // Album cover picker.
         "HideAlbumsScreen.kt:HideAlbumsScreen", // Album visibility settings.
