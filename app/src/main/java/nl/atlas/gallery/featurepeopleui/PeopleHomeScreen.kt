@@ -159,8 +159,8 @@ internal fun peopleHelpRows(
  * with neutral fallbacks when unavailable. No invented faces, scans, or import
  * blocks. ⋮ holds actions only (ONE-6A #1806): Hidden and Scan now until their
  * homes land (ONE-5 #1219, ONE-4 #1213); the review queues sit in the card and
- * turning grouping on sits on the scan line. Pause/resume, the Monochrome
- * Studio import, visual index and People numbers live in Settings (#643, #664).
+ * turning grouping on sits on the scan line. Pause/resume, the
+ * visual index and People numbers live in Settings (#643, #664).
  *
  * The screen never scans, imports or queries media itself. The caller owns
  * async work and all grants. A start/pause/resume/review control is offered
@@ -173,9 +173,6 @@ fun PeopleHomeScreen(
     onOpenProfile: (Long) -> Unit,
     /** Supplied by I alongside its current authorized MediaStore inventory. */
     currentPermissionEpoch: String? = null,
-    /** X additive merge must actually be wired before changing this default. */
-    @Suppress("UNUSED_PARAMETER")
-    v4OneTimeImportMode: ReviewedV4ImportMode = ReviewedV4ImportMode.REPLACES,
     modifier: Modifier = Modifier,
     onStartDiscovery: (() -> Unit)? = null,
     onScanNow: (() -> Unit)? = null,
@@ -190,7 +187,7 @@ fun PeopleHomeScreen(
     onOpenUnnamedGroup: ((FaceClusterId) -> Unit)? = null,
     /** #1646: the scroll place, held by the host while a page covers People. */
     gridState: LazyGridState = rememberLazyGridState(),
-    /** Native confirmed People, kept separate from imported V4 numeric IDs. */
+    /** Native confirmed People, kept separate from imported numeric IDs. */
     nativePeopleReview: PeopleHomeSummary? = null,
     nativePeopleSourceGeneration: String? = null,
     onOpenNativePersonAlbum: ((PersonKey) -> Unit)? = null,
@@ -211,7 +208,7 @@ fun PeopleHomeScreen(
     /** ONE-6A (#1806): the queues of the "Help Atlas get people right" card. */
     helpQueues: PeopleHelpQueues = PeopleHelpQueues(),
     portrait: @Composable (PeopleProfileUi) -> Unit = {
-        // NEVER issue an independent Coil request from a URI-only V4 cover.
+        // NEVER issue an independent Coil request from a URI-only imported cover.
         // The hosting lane must supply an authorized MediaRecord and M's
         // permission-epoch/provider-revision-aware MediaPreview. Without it,
         // the safe default is a neutral icon, including during regrant.
@@ -256,7 +253,7 @@ fun PeopleHomeScreen(
     val peopleInChips by producePeoplePresent(photoIndex, chips.takeIf { chipsActive })
     val albumPending = chipsActive && peopleInChips == null
     // The native review snapshot is grant-scoped and never mixed with imported
-    // V4 numeric IDs. Its confirmed names appear in the same People grid.
+    // numeric IDs. Its confirmed names appear in the same People grid.
     val currentNative = nativePeopleReview?.takeIf {
         it.permissionEpoch == currentPermissionEpoch &&
             it.sourceGeneration == nativePeopleSourceGeneration &&
