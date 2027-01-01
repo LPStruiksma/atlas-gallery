@@ -9,6 +9,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.net.Uri
 import android.provider.MediaStore
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import coil3.BitmapImage
@@ -31,7 +33,6 @@ import nl.atlas.gallery.featuremedia.microThumbnailDiskKey
 import nl.atlas.gallery.featuremedia.sharpThumbnailDiskKey
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -39,12 +40,11 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
-import java.io.File
 
 /**
  * #1229 on a device: a tile of the grid and a picture of the film strip come from Atlas's own sharp
  * copy, through the app's image loader, MediaStore and the folders the app really uses, and no copy
- * outlives the access it was made under. Two synthetic photos, deleted afterwards.
+ * outlives the access it was made under or its photo. Synthetic photos only, deleted afterwards.
  */
 @RunWith(AndroidJUnit4::class)
 class SharpThumbnailGrantTest {
@@ -102,7 +102,6 @@ class SharpThumbnailGrantTest {
     @Test fun accessThatIsBackAtOnceBringsNoOldCopyBack() {
         val photo = photos(1).single()
         keepBothCopies(photo)
-        val old = File(sharp.fileFor(checkNotNull(sharpThumbnailDiskKey(photo))).path).lastModified()
         MicroThumbnails.applyGrant(images = false, videos = false, selected = false)
         MicroThumbnails.applyGrant(images = true, videos = true, selected = false)
         val before = SharpThumbnails.stats.read.get()
@@ -111,8 +110,7 @@ class SharpThumbnailGrantTest {
         await("the folders are open again") { !sharp.barred && !micro.barred }
         forgetPictures()
         picture(photo, 544)
-        await("a new copy") { sharp.contains(checkNotNull(sharpThumbnailDiskKey(photo))) }
-        assertTrue(sharp.fileFor(checkNotNull(sharpThumbnailDiskKey(photo))).lastModified() >= old)
+        await("a new copy") { hasSharp(photo) }
     }
 
     @Test fun aPhotoThatIsWrittenAgainIsNeverShownFromItsOldCopy() {
@@ -129,35 +127,48 @@ class SharpThumbnailGrantTest {
         val middle = picture(now, 544).let { it.getPixel(it.width / 2, it.height / 2) }
         assertEquals(before, SharpThumbnails.stats.read.get())
         assertTrue(Integer.toHexString(middle), Color.blue(middle) > 150 && Color.red(middle) < 80)
-        // The library was read since: the copies of the old revision are no one's any more.
-        await("the old copies gone") {
-            !sharp.contains(checkNotNull(sharpThumbnailDiskKey(photo))) && !micro.contains(checkNotNull(microThumbnailDiskKey(photo)))
+    }
+
+    /** With Atlas open, so the library finds out by itself and says what is gone. */
+    @Test fun theCopiesOfADeletedAndOfARewrittenPhotoGoAndTheOthersStay() {
+        val (gone, rewritten, stays) = photos(3)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            lateinit var library: GalleryViewModel
+            scenario.onActivity { library = ViewModelProvider(it)[GalleryViewModel::class.java] }
+            fun shows(photo: MediaRecord) = library.publishedInventory.value.let { now ->
+                !now.fromCache && now.items.any { it.uri == photo.uri && it.generationModified == photo.generationModified }
+            }
+            await("the library on screen") { shows(gone) && shows(rewritten) && shows(stays) }
+            val all = listOf(gone, rewritten, stays)
+            for (photo in all) {
+                forgetPictures()
+                picture(photo, 544)
+                await("a sharp copy of ${photo.name}") { hasSharp(photo) }
+                keepSmall(photo)
+            }
+            context.contentResolver.delete(Uri.parse(gone.uri), null, null)
+            checkNotNull(context.contentResolver.openOutputStream(Uri.parse(rewritten.uri), "wt")).use { it.write(jpeg(Color.BLUE)) }
+            await("the library without them") { !shows(gone) && !shows(rewritten) && shows(stays) }
+            await("their copies gone") { listOf(gone, rewritten).none { hasSharp(it) || hasSmall(it) } }
+            assertTrue(hasSharp(stays) && hasSmall(stays))
         }
     }
 
-    @Test fun theCopiesOfADeletedPhotoGoWithItAndTheOthersStay() {
-        val (gone, stays) = photos(2)
-        keepBothCopies(gone)
-        keepBothCopies(stays)
-        context.contentResolver.delete(Uri.parse(gone.uri), null, null)
-        awaitRecords("the library without the photo") { found ->
-            found.singleOrNull { it.uri == stays.uri }?.takeIf { found.none { it.uri == gone.uri } }
-        }
-        await("its copies gone") {
-            !sharp.contains(checkNotNull(sharpThumbnailDiskKey(gone))) && !micro.contains(checkNotNull(microThumbnailDiskKey(gone)))
-        }
-        assertTrue(sharp.contains(checkNotNull(sharpThumbnailDiskKey(stays))))
-        assertTrue(micro.contains(checkNotNull(microThumbnailDiskKey(stays))))
+    private fun hasSharp(photo: MediaRecord) = sharp.contains(checkNotNull(sharpThumbnailDiskKey(photo)))
+    private fun hasSmall(photo: MediaRecord) = micro.contains(checkNotNull(microThumbnailDiskKey(photo)))
+
+    private fun keepSmall(photo: MediaRecord) {
+        val data = MicroThumbnailData(photo, checkNotNull(microThumbnailDiskKey(photo)))
+        checkNotNull(makeAndStore(context.contentResolver, micro, data)).recycle()
+        assertTrue(hasSmall(photo))
     }
 
     /** Shows the photo, waits for its copies, and sees three and four columns and the film strip come from the sharp one. */
     private fun keepBothCopies(photo: MediaRecord) {
-        val key = checkNotNull(sharpThumbnailDiskKey(photo)) { "the provider does not vouch for the fixture" }
         forgetPictures()
         picture(photo, 544)
-        await("the sharp copy") { sharp.contains(key) }
-        checkNotNull(makeAndStore(context.contentResolver, micro, checkNotNull(MicroThumbnailData.of(photo)))).recycle()
-        assertTrue(micro.contains(checkNotNull(microThumbnailDiskKey(photo))))
+        await("the sharp copy") { hasSharp(photo) }
+        keepSmall(photo)
         for (pixels in listOf(544, 416, 144)) {
             forgetPictures()
             val reads = SharpThumbnails.stats.read.get()
