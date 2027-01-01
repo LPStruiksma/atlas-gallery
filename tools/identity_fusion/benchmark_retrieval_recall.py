@@ -2,7 +2,7 @@
 """Held-out retrieval recall for synthetic or independently reviewed opaque IDs.
 
 Operates ONLY on frozen CSV ID manifests; never reads images, embeddings,
-models, V4 databases or network. A retrieved candidate is NOT an identity
+models, databases or network. A retrieved candidate is NOT an identity
 suggestion, a correct Unknown rejection, or a calibrated probability.
 """
 from __future__ import annotations

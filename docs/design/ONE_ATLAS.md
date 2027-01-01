@@ -21,7 +21,7 @@
 `AtlasSettingsScreen.kt` groups: People, Display, Editing, Advanced, Library, Search, About. Two code comments say Library and Search were put "below Advanced, so existing rows keep their place".
 - People holds six rows, including Visual search index (not a People feature) and People numbers (a diagnostic).
 - Display holds one row, Theme, which is a status, not a setting.
-- Advanced holds eleven rows behind a "Show/Hide" row, mixing a data import (Monochrome Studio), diagnostics, crash text and usage logging.
+- Advanced holds nine rows behind a "Show/Hide" row, mixing diagnostics, crash text and usage logging.
 - Rows give no cue for what a tap does: "Face scanning" pauses the scan when tapped, "Performance" expands inline, "AI Edit" opens a full-screen dialog, "People numbers" opens an alert, "Library insights" changes route, "Version" does nothing.
 - "Photo details" in Settings means missing-metadata statistics; "Details" in the viewer means a photo's facts.
 

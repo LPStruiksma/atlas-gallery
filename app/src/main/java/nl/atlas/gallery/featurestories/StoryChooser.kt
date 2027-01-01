@@ -11,8 +11,11 @@ data class StoryRank(val today: Float, val matters: Float)
 
 /** The kinds that make way when they mostly repeat another story. */
 private val GIVES_WAY = setOf(StoryKind.THIS_WEEK, StoryKind.SEASON, StoryKind.YEAR, StoryKind.BIG_DAY, StoryKind.PLACE,
-    StoryKind.TIME_OF_DAY, StoryKind.VIDEOS)
+    StoryKind.TIME_OF_DAY, StoryKind.VIDEOS, StoryKind.PAIR)
 private const val REPEATS = 0.6
+
+/** Whether most of these photos are in [others] already. */
+internal fun Set<String>.repeats(others: Set<String>): Boolean = count { it in others } >= REPEATS * size
 
 /** A number from 0 to 1 that belongs to [key] for one week, Monday to Sunday: how stories take turns. */
 internal fun weeklyTurn(key: String, today: LocalDate): Float {
@@ -34,6 +37,11 @@ private fun rankOf(card: StoryCard, today: LocalDate, zone: ZoneId): StoryRank =
     StoryKind.LAST_MONTH -> StoryRank(if (today.dayOfMonth <= 7) 0.8f else 0.3f, 0.5f)
     StoryKind.FAVORITES -> StoryRank(0.3f, 0.7f)
     StoryKind.PERSON_YEARS -> StoryRank(0.3f, 0.8f)
+    // A dinner that comes back matters most around its own date.
+    StoryKind.TABLE_YEARS -> {
+        val days = daysFromAnniversary(card.table!!.date.atYear(today.year - 2), today)
+        StoryRank(if (days <= 14) 1f else if (days <= 30) 0.6f else 0.3f, 0.9f)
+    }
     StoryKind.TRIP -> {
         fun day(millis: Long) = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
         val sinceEnd = ChronoUnit.DAYS.between(day(card.items.maxOf { it.takenAtMillis }), today)
@@ -46,7 +54,8 @@ private fun rankOf(card: StoryCard, today: LocalDate, zone: ZoneId): StoryRank =
 /**
  * The order of "Suggested". The best story of today stands first; after it kinds alternate, a kind
  * that already has cards waits longer, and the rest take turns by the week. A new kind of story
- * that mostly repeats another one is left out. The user's own stories close the page, in their
+ * that mostly repeats another one is left out; one person's years are the exception, as everything
+ * with people is part of somebody's years. The user's own stories close the page, in their
  * order. The same cards on the same day always give the same page.
  */
 fun arrangeStories(cards: List<StoryCard>, today: LocalDate, zone: ZoneId): List<StoryCard> {
@@ -57,7 +66,7 @@ fun arrangeStories(cards: List<StoryCard>, today: LocalDate, zone: ZoneId): List
         Candidate(card, 0.5f * rank.today + 0.35f * rank.matters + 0.15f * weeklyTurn(card.key, today),
             card.items.mapTo(HashSet()) { it.uri })
     }.sortedWith(compareByDescending<Candidate> { it.score }.thenBy { it.card.key }).toMutableList()
-    val stays = left.filter { it.card.kind !in GIVES_WAY }
+    val stays = left.filter { it.card.kind !in GIVES_WAY && it.card.kind != StoryKind.PERSON_YEARS }
     val placed = ArrayList<Candidate>()
     val perKind = HashMap<StoryKind, Int>()
     while (left.isNotEmpty()) {
@@ -67,7 +76,7 @@ fun arrangeStories(cards: List<StoryCard>, today: LocalDate, zone: ZoneId): List
         }
         left -= next
         val repeats = next.card.kind in GIVES_WAY && (stays + placed).any { other ->
-            next.uris.count { it in other.uris } >= REPEATS * next.uris.size
+            other.card.kind != StoryKind.PERSON_YEARS && next.uris.repeats(other.uris)
         }
         if (repeats) continue
         placed += next
@@ -79,7 +88,7 @@ fun arrangeStories(cards: List<StoryCard>, today: LocalDate, zone: ZoneId): List
 
 /** Two stories of one day would show the same photo twice; the later one takes another of its own. */
 private fun StoryCard.withCoverNotIn(taken: Set<String>): StoryCard {
-    if (years != null || cover.uri !in taken) return this
+    if (years != null || table != null || cover.uri !in taken) return this
     val free = items.filter { it.uri !in taken }
     val photos = free.filter { !it.isVideo }.ifEmpty { free }
     return copy(otherCover = photos.firstOrNull { it.isFavorite } ?: photos.getOrNull(photos.size / 2) ?: return this)
