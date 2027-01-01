@@ -17,16 +17,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
+import androidx.lifecycle.SavedStateHandle
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
@@ -35,6 +40,7 @@ import java.io.File
 import nl.atlas.gallery.JVM_SCREENSHOT_QUALIFIERS
 import nl.atlas.gallery.featureaiedit.engine.AiEditGate
 import nl.atlas.gallery.featureaiedit.engine.AiEditIssue
+import nl.atlas.gallery.featureaiedit.prompt.PromptImproveResult
 import nl.atlas.gallery.featureaiedit.settings.AiEditSettingsScreen
 import nl.atlas.gallery.featureaiedit.settings.KeyStatus
 import nl.atlas.gallery.featureaiedit.settings.ProviderAuthType
@@ -44,6 +50,7 @@ import nl.atlas.gallery.featureaiedit.settings.ProviderProfile
 import nl.atlas.gallery.featureaiedit.settings.ProviderRegistry
 import nl.atlas.gallery.featureaiedit.settings.ProviderSettingsStore
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -196,6 +203,8 @@ class AiEditLookJvmTest {
         show("editor-cancelled", composing, base.copy(toast = "Cancelled. fal.ai may still charge for work already started."))
         show("editor-improved", composing, base.copy(improveEnabled = true, improveState = PromptImproveUi.Preview(
             "Make the light warmer", "Make the light warmer, as just before sunset, and keep every face and building as it is.")))
+        show("editor-improve-failed", composing, base.copy(improveEnabled = true, improveState = PromptImproveUi.Error(
+            "Make the light warmer", "HTTP 503: the model is overloaded")))
         show("editor-first-use", composing, base.copy(gate = AiEditGate.FIRST_USE))
         show("editor-charge-again", composing, base.copy(gate = AiEditGate.CHARGE_AGAIN))
         show("editor-saved", results.copy(phase = AiEditPhase.Saved), base.copy(canUndo = true))
@@ -210,5 +219,34 @@ class AiEditLookJvmTest {
         tap("atlas-ai-edit-recent"); shot("prompts-light")
         dark = true; shot("prompts-dark"); dark = false
         font = 2f; shot("prompts-large"); font = 1f
+    }
+
+    /** Off is the way back to one's own words; unlike "Use mine" it sends no edit. */
+    @Test fun afterAFailedRewriteTheSwitchGoesOffAndNothingIsSent() {
+        val vm = AiEditViewModel(SavedStateHandle())
+        val words = "Make the light warmer"
+        vm.stagePromptImprovementForTest(words, PromptImproveResult.Failed("HTTP 503"))
+        var sent = 0
+        var busy by mutableStateOf<PromptImproveUi?>(PromptImproveUi.Working)
+        val photo = photos().first
+        compose.setContent {
+            Frame {
+                AiEditScreenContent(state = vm.ui, originalUri = photo, selectedCandidateUri = null,
+                    candidateUri = { null },
+                    extras = AiEditExtras(services = listOf(AiEditServiceChoice("GEMINI", "Google Gemini", "Nano Banana 2")),
+                        showHoldHint = false, improveEnabled = vm.improveEnabled, improveState = busy ?: vm.improveState),
+                    actions = AiEditActions(onImproveToggle = vm::togglePromptImprovement, onUseMine = { sent++ },
+                        onGenerate = { sent++ }, onPromptChanged = vm::promptChanged), viewer = remember { AiEditViewerState() })
+            }
+        }
+        compose.onNodeWithTag("atlas-ai-edit-improve-switch").assertIsOn()
+        compose.runOnIdle { busy = null }
+        compose.onNodeWithTag("atlas-ai-edit-improve-error").assertExists()
+        compose.onNodeWithTag("atlas-ai-edit-improve-switch").assertIsOn()
+        tap("atlas-ai-edit-improve-switch")
+        compose.onNodeWithTag("atlas-ai-edit-improve-switch").assertIsOff()
+        assertTrue(!exists("atlas-ai-edit-improve-error") && !exists("atlas-ai-edit-use-mine"))
+        compose.onNodeWithTag("atlas-ai-edit-prompt").assertTextContains(words)
+        assertEquals(0, sent)
     }
 }

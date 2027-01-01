@@ -470,7 +470,9 @@ internal fun AiEditScreenContent(
                 }
             }
             val improving = extras.improveState
-            if (!noService && composingPhase && !imeOpen && improving is PromptImproveUi.Idle) {
+            // It stays while a suggestion is made, shown or failed: off is the way back to one's own
+            // words without sending an edit, which "Use mine" does.
+            if (!noService && composingPhase && !imeOpen) {
                 Row(Modifier.fillMaxWidth().testTag("atlas-ai-edit-improve-row"),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text("Improve my prompt", style = Secondary, color = AiEditColors.Ink,
@@ -478,7 +480,7 @@ internal fun AiEditScreenContent(
                     Switch(checked = extras.improveEnabled, onCheckedChange = actions.onImproveToggle,
                         modifier = Modifier.testTag("atlas-ai-edit-improve-switch"))
                 }
-                Text("Sends only your prompt text to Gemini for a metered rewrite.",
+                if (improving is PromptImproveUi.Idle) Text("Sends only your prompt text to Gemini for a metered rewrite.",
                     style = Secondary, color = AiEditColors.InkSecondary,
                     modifier = Modifier.fillMaxWidth().testTag("atlas-ai-edit-improve-disclosure"))
             }
