@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featurepeople.cluster
 
+import java.util.stream.IntStream
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import kotlin.math.sqrt
 
@@ -298,7 +299,7 @@ object FaceClusterer {
         val byId = tableOf(modelVersion, dimension, faces)
         val matches = PersonMatcher.stored(matched, byId, reviews, dimension, policy) ?: return null
         val suggestions = Suggestions(byId, reviews, dimension, policy)
-        val clusters = groups.mapTo(ArrayList(groups.size), suggestions::cluster)
+        val clusters = suggestions.clusters(groups)
         clusters.sortWith(LARGEST_FIRST)
         return FaceClusterState(modelVersion, dimension, policy, byId, clusters, reviews, matches, settled = true)
     }
@@ -1090,11 +1091,24 @@ object FaceClusterer {
             }
         }
 
-        private val sum = DoubleArray(dimension)
-        private val unit = FloatArray(dimension)
-
         /** The unnamed group of [faces], with its suggestion. */
-        fun cluster(faces: List<FaceEmbedding>): UnknownFaceCluster {
+        fun cluster(faces: List<FaceEmbedding>): UnknownFaceCluster =
+            cluster(faces, DoubleArray(dimension), FloatArray(dimension))
+
+        /** [cluster] of each of [groups], over all cores (#2389): every group is held against every person. */
+        fun clusters(groups: Collection<List<FaceEmbedding>>): MutableList<UnknownFaceCluster> {
+            val all = groups as? List ?: groups.toList()
+            val made = arrayOfNulls<UnknownFaceCluster>(all.size)
+            IntStream.range(0, (all.size + CLUSTERS_AT_ONCE - 1) / CLUSTERS_AT_ONCE).parallel().forEach { part ->
+                val sum = DoubleArray(dimension)
+                val unit = FloatArray(dimension)
+                for (i in part * CLUSTERS_AT_ONCE until minOf(all.size, (part + 1) * CLUSTERS_AT_ONCE))
+                    made[i] = cluster(all[i], sum, unit)
+            }
+            return made.mapTo(ArrayList(made.size)) { it!! }
+        }
+
+        private fun cluster(faces: List<FaceEmbedding>, sum: DoubleArray, unit: FloatArray): UnknownFaceCluster {
             val sorted = if (faces.size == 1) faces else faces.sortedBy { it.observation.localHex }
             // In this order, as [restore] adds them: the last bits of a sum depend on it.
             sum.fill(0.0)
@@ -1150,6 +1164,7 @@ object FaceClusterer {
     private const val UNSURE_SIDE = 1
     private const val GROUP_SIDE = 2
     private const val PAGE_SIZE = 256
+    private const val CLUSTERS_AT_ONCE = 64
 
     private fun addInto(sum: DoubleArray, unit: FloatArray) {
         for (i in sum.indices) sum[i] += unit[i]

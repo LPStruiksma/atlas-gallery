@@ -62,6 +62,55 @@ class SiglipPreprocessTest {
         }
     }
 
+    /**
+     * #2611: a large photo is read a few rows at a time. Pillow makes the whole image narrow and
+     * then low; the SHA of `large_stripes` above holds the bytes, this holds how it is read.
+     */
+    @Test
+    fun aPictureIsReadOnceFromTopToBottomInSmallStrips() {
+        val w = 1200
+        val h = 903
+        val argb = SiglipSyntheticImages.argb("rings", w, h)
+        var next = 0
+        var most = 0
+        val out = SiglipPreprocess.resizeBilinear(w, h, 224, 224) { y, rows, into ->
+            assertEquals(next, y)
+            next = y + rows
+            most = maxOf(most, into.size)
+            argb.copyInto(into, 0, y * w, (y + rows) * w)
+        }
+        assertEquals(h, next)
+        assert(most <= 16 * w) { "$most pixels at once" }
+        assertArrayEquals(wholeImageFirst(argb, w, h, 224, 224), out)
+    }
+
+    /** Extreme shapes and colours: every size against the two steps over a whole image, as Pillow does them. */
+    @Test
+    fun everyShapeGivesTheBytesOfTheTwoWholeSteps() {
+        val random = java.util.Random(2611)
+        val shapes = listOf(listOf(1, 1, 224, 224), listOf(1, 700, 224, 224), listOf(700, 1, 224, 224), listOf(224, 500, 224, 224),
+            listOf(500, 224, 224, 224), listOf(16, 16, 16, 16), listOf(33, 17, 1, 1)) +
+            List(60) { List(4) { i -> 1 + random.nextInt(if (i < 2) 400 else 240) } }
+        for ((w, h, outW, outH) in shapes) {
+            // Black and white beside random ones: the largest sums and the clipping at both ends.
+            val argb = IntArray(w * h) { when (random.nextInt(4)) { 0 -> -1; 1 -> 0; else -> random.nextInt() } }
+            assertArrayEquals("$w x $h to $outW x $outH", wholeImageFirst(argb, w, h, outW, outH),
+                SiglipPreprocess.resizeBilinear(argb, w, h, outW, outH))
+        }
+    }
+
+    /** Narrow, round to 8 bits, turn a quarter, and the same again: each step is the production resize of one axis. */
+    private fun wholeImageFirst(argb: IntArray, w: Int, h: Int, outW: Int, outH: Int): IntArray {
+        fun turned(px: IntArray, w: Int, h: Int) = IntArray(w * h) { px[it % h * w + it / h] }
+        fun narrowed(px: IntArray, w: Int, h: Int, outW: Int): IntArray {
+            val out = IntArray(outW * h)
+            for (y in 0 until h) SiglipPreprocess.resizeBilinear(px.copyOfRange(y * w, (y + 1) * w), w, 1, outW, 1).copyInto(out, y * outW)
+            return out
+        }
+        val narrow = narrowed(argb, w, h, outW)
+        return turned(narrowed(turned(narrow, outW, h), h, outW, outH), outH, outW)
+    }
+
     @Test
     fun sameSizeIsIdentityAndAlphaIsDropped() {
         val src = small(6, 5)
