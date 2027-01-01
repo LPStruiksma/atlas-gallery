@@ -56,15 +56,14 @@ class ChangingMediaLibrary(start: List<ChangingPicture>) : ExternalResource() {
     @Volatile var pictures: List<ChangingPicture> = start
         set(value) {
             val now = generation + 1
-            // A list that throws stands for a library that cannot be read: it stays as it is.
-            field = runCatching {
-                val known = field.associateBy { it.id }
-                value.map { picture ->
-                    known[picture.id]?.takeIf {
-                        it.generation >= picture.generation && it == picture.copy(generation = it.generation)
-                    } ?: picture.copy(generation = now)
-                }
-            }.getOrDefault(value)
+            // Only a list that holds its photos is looked through. One that a test makes up while it is
+            // read, to let a scan wait or to stand for a library that cannot be read, stays as it is.
+            val known = if (field is RandomAccess) field.associateBy { it.id } else emptyMap()
+            field = if (value !is RandomAccess) value else value.map { picture ->
+                known[picture.id]?.takeIf {
+                    it.generation >= picture.generation && it == picture.copy(generation = it.generation)
+                } ?: picture.copy(generation = now)
+            }
             // After the photos: a scan in between reads them again rather than never.
             generation = now
         }
