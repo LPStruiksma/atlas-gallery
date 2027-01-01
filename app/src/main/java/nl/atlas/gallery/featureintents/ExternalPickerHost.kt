@@ -651,16 +651,16 @@ private fun PickerGrid(
             items.filter { matchesAlbumRoute(it, route) }
         }
     }
-    val list = shown
-    if (list == null) Column(Modifier.fillMaxSize()) {
-        header()
-        AtlasGalleryLoading(bottomInset = 0.dp)
-    } else PickerTimeline(list, "picker", epoch, chosen, allowMultiple, onToggle, onReplace, header)
+    PickerTimeline(shown, "picker", epoch, chosen, allowMultiple, onToggle, onReplace, header)
 }
 
+/**
+ * The photos to choose from; [list] is null while they are read. The [header] is the same one all along:
+ * with another one for the photos, a tap on Cancel or Back at the moment they came was lost.
+ */
 @Composable
-private fun PickerTimeline(
-    list: List<MediaRecord>,
+internal fun PickerTimeline(
+    list: List<MediaRecord>?,
     viewKey: String,
     epoch: Long,
     chosen: List<String>,
@@ -670,9 +670,12 @@ private fun PickerTimeline(
     header: @Composable () -> Unit
 ) {
     val gridState = rememberAtlasGridState()
-    val listUris = remember(list) { list.map { it.uri } }
+    val items = list.orEmpty()
+    val listUris = remember(items) { items.map { it.uri } }
+    if (list == null) AtlasGalleryLoading(bottomInset = 0.dp)
     AtlasTimelineGallery(
-        items = list,
+        items = items,
+        busy = list == null,
         sort = TimelineSort.NEWEST,
         gridState = gridState,
         onOpen = onToggle,
@@ -712,12 +715,11 @@ private fun PickerPersonGrid(
     }
     val current = read
     val list = current?.items
-    if (!list.isNullOrEmpty())
+    if (list == null || list.isNotEmpty())
         PickerTimeline(list, "picker-person", epoch, chosen, allowMultiple, onToggle, onReplace, header)
     else Column(Modifier.fillMaxSize()) {
         header()
-        if (list == null) AtlasGalleryLoading(bottomInset = 0.dp)
-        else AtlasEmptyState(
+        AtlasEmptyState(
             title = if (current?.failure != null) "Couldn't read ${person.name}'s photos"
                 else "Nothing of ${person.name} to choose here",
             explanation = current?.failure.orEmpty(),
