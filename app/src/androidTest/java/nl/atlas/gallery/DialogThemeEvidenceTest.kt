@@ -86,7 +86,8 @@ class DialogThemeEvidenceTest {
         rule.waitForIdle()
         rule.onNode(isDialog()).assertDoesNotExist()
         val pixels = rule.onNodeWithTag("atlas-people-numbers").captureWhole().toPixelMap()
-        val sample = pixels[4, pixels.height - 4]
+        // In the margin halfway down: the lowest pixels lie under the phone's own navigation bar.
+        val sample = pixels[4, pixels.height / 2]
         assertTrue("people numbers ground $sample, theme ground ${darkGalleryColors.background}",
             close(sample, darkGalleryColors.background))
         saveUiEvidence("dialog-657-people-numbers.png")
