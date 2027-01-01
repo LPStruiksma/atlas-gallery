@@ -76,7 +76,9 @@ import nl.atlas.gallery.featurepeople.groups.PersonGroupsEdit
 import nl.atlas.gallery.featurepeople.groups.PersonGroupsRead
 import nl.atlas.gallery.featurepeopleui.PersonGroupsDraft
 import nl.atlas.gallery.featurepeopleui.PersonGroupsSheet
+import nl.atlas.gallery.featurepeopleui.SuggestedAssociation
 import nl.atlas.gallery.featurepeopleui.personGroupsLine
+import nl.atlas.gallery.featurepeopleui.suggestionReason
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
@@ -508,6 +510,20 @@ internal fun NativePersonAlbumRoute(
     LaunchedEffect(host) { withContext(Dispatchers.IO) { host.personGroups.load() } }
     val knownGroups = (groupsRead as? PersonGroupsRead.Ready)?.groups
     val ownGroups = request.person?.let { knownGroups?.members?.get(it.value) } ?: PersonGroups()
+    var declined by remember(request) { mutableStateOf(emptySet<String>()) }
+    // PEOPLE-GROUPS-2 (#2548): what else may fit, by whom they are photographed with. Read again when People or the words change.
+    val offers by produceState(emptyList<SuggestedAssociation>(), request, knownGroups, state?.sourceGeneration, galleryGrant) {
+        val person = request.person
+        val names = state?.names
+        value = if (person == null || names == null || knownGroups == null) emptyList()
+        else withContext(Dispatchers.IO) { host.associationSuggestions(galleryGrant, person) }.mapNotNull { offer ->
+            // The days are those of everybody in the reason. Somebody who just left it: the next read comes with that change.
+            offer.with.map(::PersonKey).filter { it !in state.hidden && it !in state.ignored }.mapNotNull(names::get).takeIf { it.size == offer.with.size }
+                ?.let { SuggestedAssociation(offer.label, suggestionReason(it, offer.days, offer.ofDays)) }
+        }
+    }
+    val suggested = offers.filter { it.label !in declined }
+    LaunchedEffect(request.groups, suggested) { request.groups?.suggested = suggested }
     fun saveGroups(person: PersonKey, draft: PersonGroupsDraft, chosen: PersonGroups) {
         fun refused(code: String) {
             if (request.groups === draft) draft.problem = personRefusalText(code)
@@ -791,7 +807,8 @@ internal fun NativePersonAlbumRoute(
             hasBirthDate = facts?.birthDate != null,
             kind = onScreen?.filter?.kind ?: filter.kind,
             groups = if (request.person == null) "" else if (groupsRead is PersonGroupsRead.Unreadable)
-                "Role and association could not be read" else personGroupsLine(ownGroups)
+                "Role and association could not be read" else personGroupsLine(ownGroups),
+            groupsHint = suggested.firstOrNull()?.takeIf { request.person != null }?.let { "Perhaps ${it.label}?" }.orEmpty()
         ),
         gridState = gridState,
         catalogueEpoch = gridEpoch,
@@ -1008,7 +1025,11 @@ internal fun NativePersonAlbumRoute(
         })
     val groupsDraft = request.groups
     if (groupsDraft != null && bornPerson != null) PersonGroupsSheet(facts?.name ?: request.name, groupsDraft,
-        onDismiss = { request.groups = null }, onSave = { saveGroups(bornPerson, groupsDraft, it) })
+        onDismiss = { request.groups = null }, onSave = { saveGroups(bornPerson, groupsDraft, it) },
+        onDecline = { label ->
+            declined += label
+            personFeedbackScope.launch(Dispatchers.IO) { host.declineAssociation(bornPerson, label) }
+        })
     val coverPerson = request.person
     // Why the last cover was not saved. The page covers the message line, so it says it itself.
     var coverProblem by remember(coverPageOf) { mutableStateOf<String?>(null) }
