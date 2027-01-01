@@ -26,6 +26,7 @@ Goal: [#100](https://github.com/LPStruiksma/atlas-gallery/issues/100). Code: [`f
 | Time of day | 8 days with photos from 4 to 7, or from 0 to 4 | Early mornings; Late nights |
 | Videos | 5 days with a video in one year, another year each week | Videos from 2024 |
 | Through the years | a named person, see `YearsStoryPlanner` | the name |
+| The same table | a gathering with 3 named people that came back in 3 years, see `TableYearsPlanner`; stands high around its own date | Around 25 December |
 
 "Home" is the area with the most days that have a position. Without it there is no trip, no place and no time of day. A photo keeps an instant and not the clock of the country, so early and late count only photos taken within 7.5 degrees of longitude from home: noon in Japan is no night.
 
