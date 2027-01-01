@@ -20,7 +20,6 @@ import nl.atlas.gallery.featuresearch.indexKeyOrNull
 import nl.atlas.gallery.featuresearch.sameContentAs
 import nl.atlas.gallery.featuresearch.screenKeys
 import nl.atlas.gallery.featuresearch.screenPlaces
-import nl.atlas.gallery.featurevisual.search.OnlyTheseMedia
 import nl.atlas.gallery.featurevisual.search.VisualHit
 import nl.atlas.gallery.featurevisual.search.VisualPoseState
 import nl.atlas.gallery.featurevisual.search.VisualQuery
@@ -396,10 +395,6 @@ class FindSimilarSession(
         var attempts = 0
         while (true) {
             val index = port.source(scope) ?: return if (port.scopeCurrent(scope)) indexOff(why) else changedMeanwhile(why)
-            val source = if (keys == null) index else OnlyTheseMedia(index, keys) {
-                worker.ensureActive()
-                port.scopeCurrent(scope)
-            }
             var unreadable = false
             val embed: () -> FloatArray? = {
                 val vector = try { port.embed(reference) }
@@ -411,9 +406,9 @@ class FindSimilarSession(
                 }
                 vector
             }
-            val engine = VisualQueryEngine(source) { port.scopeCurrent(scope) }
+            val engine = VisualQueryEngine(index) { port.scopeCurrent(scope) }
             val result = engine.search(VisualQuery(port.modelVersion,
-                VisualReference(referenceMedia, embed), limit))
+                VisualReference(referenceMedia, embed), limit), keys) { worker.ensureActive() }
             when (result.status) {
                 VisualQueryStatus.OK -> return resolve(scope, access, reference, own, result,
                     inside?.let { screenPlaces(it) { worker.ensureActive() } }) ?: changedMeanwhile(why)

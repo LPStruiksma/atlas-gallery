@@ -79,13 +79,13 @@ class PeopleDiscoveryHostPhaseTest {
         val now = FaceBatchStop.entries.filter { nextBatchAfter(it) == NextBatch.NOW }.toSet()
         val later = FaceBatchStop.entries.filter { nextBatchAfter(it) == NextBatch.LATER }.toSet()
         assertEquals(setOf(FaceBatchStop.PHOTO_LIMIT, FaceBatchStop.TIME_LIMIT,
-            FaceBatchStop.PHOTO_FAILED), now)
+            FaceBatchStop.PHOTO_FAILED, FaceBatchStop.IN_USE), now)
         // A hold must never end the run silently while People says "scanning".
         assertEquals(setOf(FaceBatchStop.HELD, FaceBatchStop.DETECTOR_PENDING,
             FaceBatchStop.DETECTOR_STALLED), later)
         assertEquals(NextBatch.NONE, nextBatchAfter(FaceBatchStop.NO_PENDING))
         assertEquals(NextBatch.NONE, nextBatchAfter(FaceBatchStop.PERMISSION_STALE))
-        assertTrue(FaceBatchStop.entries.size == 8)
+        assertTrue(FaceBatchStop.entries.size == 9)
     }
 
     /** #508: newest capture first, then newest MediaStore id; stable otherwise. */

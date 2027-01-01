@@ -37,7 +37,7 @@ internal class MicroWarmMediaSource(
     context: Context,
     private val grant: GalleryMediaGrant,
     private val store: MicroThumbnailStore
-) : Closeable {
+) : MicroWarmRows, Closeable {
     private val app = context.applicationContext
     private val resolver: ContentResolver = app.contentResolver
     private val dbFile = File(app.cacheDir, "atlas-micro-warm-stage.db")
@@ -45,7 +45,7 @@ internal class MicroWarmMediaSource(
     private var completed = false
     private var acceptedVersions: Map<String, String?> = emptyMap()
     private var acceptedGenerations: Map<String, Long?> = emptyMap()
-    var totalItems: Int = 0
+    override var totalItems: Int = 0
         private set
 
     init {
@@ -215,8 +215,8 @@ internal class MicroWarmMediaSource(
     private fun Cursor.numberOr(index: Int): Long =
         if (index < 0 || isNull(index)) 0L else getLong(index)
 
-    fun openNewest(): MicroWarmPageReader = open("taken DESC, row_id ASC")
-    fun openOldest(): MicroWarmPageReader = open("taken ASC, row_id DESC")
+    override fun openNewest(): MicroWarmPageReader = open("taken DESC, row_id ASC")
+    override fun openOldest(): MicroWarmPageReader = open("taken ASC, row_id DESC")
 
     private fun open(order: String): MicroWarmPageReader {
         check(completed) { "Partial micro warm catalogue" }

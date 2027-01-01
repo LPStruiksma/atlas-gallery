@@ -22,7 +22,7 @@ import kotlin.coroutines.coroutineContext
  * - 256 subfolders keep directories small for a 250k-photo library.
  * - Writes go to a temp file and are renamed, so a reader never sees half a
  *   thumbnail.
- * - A size budget: [bytesUsed] tracks the folder size once [scan] has run.
+ * - A size budget ([room]): [bytesUsed] tracks the folder size once [scan] has run.
  *   What to delete at the budget is the warmer's call: first the copies of
  *   photos that are gone ([retainOnly]), then by capture age ([fillMicroStore]).
  * - A thumbnail made for the screen is kept a little past the budget
@@ -37,7 +37,9 @@ import kotlin.coroutines.coroutineContext
  * ([SharpThumbnailStore]). Every file ends in `.jpg`, whatever is in it.
  */
 internal class MicroThumbnailStore(
-    val root: File, budgetBytes: Long, budgetPending: Boolean = false
+    val root: File, budgetBytes: Long, budgetPending: Boolean = false,
+    /** What the phone has free; null where the budget alone counts. */
+    private val freeBytes: (() -> Long)? = null
 ) {
     @Volatile var budgetBytes: Long = budgetBytes
         private set
@@ -75,6 +77,21 @@ internal class MicroThumbnailStore(
 
     /** Folder size in bytes, or -1 until [scan] has run. */
     val bytesUsed: Long get() = used.get()
+
+    /** How many copies there are; null while only their size is known, or not even that. */
+    val copies: Int? get() = synchronized(this) {
+        if (catalogued && used.get() >= 0L) shards.sumOf { it.copies.count } else null
+    }
+
+    /**
+     * What the folder may hold now. The first 768 MB of [budgetBytes] always; the rest only while
+     * the phone keeps [MICRO_FREE_FLOOR_BYTES] free, so a phone that runs short gets it back (#2649).
+     */
+    fun room(): Long {
+        val bytes = used.get()
+        if (freeBytes == null || bytes < 0L || budgetBytes <= MICRO_SURE_BYTES) return budgetBytes
+        return (bytes + freeBytes() - MICRO_FREE_FLOOR_BYTES).coerceIn(MICRO_SURE_BYTES, budgetBytes)
+    }
 
     /** Optional JVM fixture counters, at the operations rather than the call sites. */
     internal data class Costs(
@@ -117,11 +134,10 @@ internal class MicroThumbnailStore(
         return files
     }
 
+    /** Null when there is no such file. A copy is never empty, so one question to the disk is enough. */
     private fun File.storedLength(): Long? {
         costs?.apply { probes++ }
-        if (!isFile) return null
-        costs?.apply { probes++ }
-        return length()
+        return length().takeIf { it > 0L }
     }
 
     private fun shard(folder: String) = shards[folder.toInt(16)]
@@ -283,21 +299,22 @@ internal class MicroThumbnailStore(
         used.getAndUpdate { if (it < 0L) it else (it - bytes).coerceAtLeast(0L) }
     }
 
-    /** True once the folder is known to be at or over the budget. */
+    /** True once the folder is known to hold all it may. */
     fun full(): Boolean {
         val bytes = used.get()
-        return bytes >= 0L && bytes >= budgetBytes
+        return bytes >= 0L && bytes >= room()
     }
 
     /**
      * Whether a thumbnail made while the user looks at the photo may still be stored:
-     * up to a sixteenth past the budget (#2323). A full store used to drop it, so every
+     * up to a sixteenth past [room] (#2323). A full store used to drop it, so every
      * fling through the same photos made them all again. The warmer leaves that reserve
      * alone and brings the folder back to the budget once it is used ([fillMicroStore]).
      */
     fun keepsBrowsed(): Boolean {
         val bytes = used.get()
-        return bytes < 0L || bytes < budgetBytes + budgetBytes / 16
+        val room = room()
+        return bytes < 0L || bytes < room + room / 16
     }
 
     @Volatile private var lastSweepNs = 0L
@@ -498,11 +515,18 @@ internal class MicroThumbnailStore(
     }
 }
 
+/** What the micro copies may use without asking how much the phone has free. */
+internal const val MICRO_SURE_BYTES = 768L * 1024L * 1024L
+
+/** The phone keeps this much free of them: less than of the sharp copies, which so give way first. */
+internal const val MICRO_FREE_FLOOR_BYTES = SHARP_FREE_FLOOR_BYTES / 2
+
 /** Name prefix to size of the copies in one folder: sorted, 12 bytes each. */
 private class StoredCopies(capacity: Int) {
     private var names = LongArray(capacity)
     private var sizes = IntArray(capacity)
-    private var count = 0
+    var count = 0
+        private set
 
     private fun find(name: Long) = java.util.Arrays.binarySearch(names, 0, count, name)
 

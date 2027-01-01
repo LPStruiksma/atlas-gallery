@@ -22,6 +22,8 @@ import nl.atlas.gallery.featuremedia.SharpThumbnails
 import nl.atlas.gallery.featuremedia.ThumbnailPipeline
 import nl.atlas.gallery.featuremedia.WorkOverlap
 import nl.atlas.gallery.featureorganization.SelectionRotationState
+import nl.atlas.gallery.featureperf.StartStep
+import nl.atlas.gallery.featureperf.startSteps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineStart
@@ -752,9 +754,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     private val _failedInventoryEpoch = MutableStateFlow(0L)
     val failedInventoryEpoch = _failedInventoryEpoch.asStateFlow()
     // #505: cold start opens straight into the last catalogue from disk.
-    private val inventoryCache = GalleryInventoryCacheFile {
-        java.io.File(application.noBackupFilesDir, GALLERY_INVENTORY_CACHE_FILE)
-    }
+    private val inventoryCache = GalleryInventoryCacheFile { application.keptLibraryFile() }
     private var inventoryCacheWrite: Job? = null
     @Volatile private var inventoryDirty = true
     private val mediaChangeVersion = AtomicLong(0L)
@@ -955,7 +955,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         _publishedInventory.value = inventory
         SharpThumbnails.published(before, inventory)
         startupTrace?.inventory(if (inventory.fromCache) StartupPhase.PUBLISHED else StartupPhase.FRESH, inventory)
-        if (!inventory.fromCache) publicationAsked = false
+        if (inventory.fromCache) startSteps.reached(StartStep.HANDED) else publicationAsked = false
     }
 
     private fun cancelIncremental() {
@@ -997,43 +997,21 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
      * flow starts the real scan in parallel, which then replaces it.
      */
     private fun loadCachedInventory() {
+        startupTrace?.mark(StartupPhase.ENQUEUE)
+        val early = EarlyLibrary.take()
+        // There in time, it is published right here, and the very first screen has its photos.
+        early?.waitShortly()
         cachedInventoryLoad = viewModelScope.launch {
-            var hidden: Set<String>? = null
-            var opening: OpeningLists? = null
-            val read = try {
-                startupTrace?.mark(StartupPhase.ENQUEUE)
-                withContext(Dispatchers.IO) {
-                    startupTrace?.mark(StartupPhase.IO)
-                    hidden = try {
-                        nl.atlas.gallery.featurepersistence.HiddenMediaStore(getApplication<Application>())
-                            .use { it.readOrNull() }
-                    } catch (_: Exception) { null }
-                    val readContext = currentCoroutineContext()
-                    startupStage("decode", { it?.items?.size ?: -1 }) {
-                        inventoryCache.read { readContext.ensureActive() }
-                    }.also { cached ->
-                        startupTrace?.mark(StartupPhase.READ)
-                        // The screen is being made meanwhile; what it is going to ask for first is ready then.
-                        val known = hidden
-                        if (cached != null && known != null) opening = getApplication<Application>()
-                            .openingPictures(cached.items, known) { readContext.ensureActive() }
-                    }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                android.util.Log.e("ATLAS_SCAN", "cache read failed", failure)
-                null
-            }
-            hiddenLive.seedFromDisk(hidden)
-            val cached = read ?: return@launch
+            val read = early?.libraryOrNull() ?: getApplication<Application>().readKeptLibrary(inventoryCache)
+            hiddenLive.seedFromDisk(read.hidden)
+            val cached = read.kept ?: return@launch
             val current = _publishedInventory.value
             startupTrace?.mark(StartupPhase.CHECK)
             val liveGrant = readGalleryMediaGrant(getApplication<Application>())
             startupTrace?.mark(StartupPhase.CHECKED)
             if (mayShowCachedGalleryInventory(current, liveGrant, mediaAccessRevoked,
                     cached.grant)) {
-                opening?.let(listsAhead::open)
+                read.opening?.let(listsAhead::open)
                 publish(GalleryPublishedInventory(
                     current.epoch, cached.items, liveGrant, fromCache = true))
                 cachedCheckpoint = cached.checkpoint?.takeIf {

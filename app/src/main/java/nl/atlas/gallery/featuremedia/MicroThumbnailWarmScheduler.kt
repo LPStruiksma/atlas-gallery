@@ -33,6 +33,10 @@ internal object MicroThumbnailWarmScheduler {
     fun cancel(context: Context) {
         WorkManager.getInstance(context.applicationContext).cancelUniqueWork(UNIQUE_NAME)
     }
+
+    /** Every small copy is there. The sharp ones are made while charging only (#2630). */
+    fun smallCopiesDone(context: Context) =
+        SharpThumbnails.askFillDue { due -> if (due) enqueue(context) else cancel(context) }
 }
 
 /** Unknown thermal state is unsafe for optional background thumbnail decoding. */
@@ -86,6 +90,7 @@ internal class MicroThumbnailWarmWorker(context: Context, parameters: WorkerPara
                         MicroThumbnailWarmer.warmPaged(
                             context.contentResolver, source, providerSignal, gate = gate
                         )
+                        SharpThumbnails.fill(source, gate)
                     }
                 }
                 if (pausedForPower) Result.retry() else Result.success()

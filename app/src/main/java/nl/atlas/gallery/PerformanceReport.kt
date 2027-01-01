@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import nl.atlas.gallery.featureperf.StartStep
 import nl.atlas.gallery.featurevisual.nls.ScenePhaseTimings
 import java.util.Locale
 
@@ -73,6 +74,9 @@ internal object PerformanceReport {
         metric(p, "grid_scroll_header_ms", "Grid scroll: date headers per scroll", ::ms),
         metric(p, "grid_scroll_prefetch_ms", "Grid scroll: preparing photos ahead per scroll", ::ms)
     )
+
+    /** #603: when a cold start reached each of its steps, from the moment Android made the process. */
+    fun start(p: PerformanceAggregates): List<Row> = StartStep.entries.map { metric(p, it.key, it.label, ::ms) }
 
     /** SWAP-L1 (#1531): "Swap person: …" rows, in flow order; keys from [PerformanceAggregates.SWAP_KEYS]. */
     val swapLabels = listOf(

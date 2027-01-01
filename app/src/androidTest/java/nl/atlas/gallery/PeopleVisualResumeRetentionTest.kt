@@ -868,9 +868,79 @@ class PeopleVisualResumeRetentionTest {
         val first = tiles.fetchSemanticsNodes(atLeastOneRootRequired = false).firstOrNull() ?: return false
         // Do not let captureWhole scroll a clipped tile into view during timing.
         if (first.visibilityProblem() != null) return false
+        firstPortraitAt = first.boundsInWindow.center
         val bitmap = tiles.onFirst().captureWhole().asAndroidBitmap()
         val pixel = bitmap.getPixel(bitmap.width / 2, bitmap.height / 2)
-        return Color.red(pixel) - Color.blue(pixel) > 40 && Color.blue(pixel) > 80
+        return isPortrait(pixel)
+    }
+
+    private var firstPortraitAt = androidx.compose.ui.geometry.Offset.Unspecified
+
+    private fun isPortrait(pixel: Int) = Color.red(pixel) - Color.blue(pixel) > 40 && Color.blue(pixel) > 80
+
+    /**
+     * #2486: what the window really shows, copied small and over and over by a thread of its own. A look
+     * through Compose first waits until Compose is idle, then has the screen drawn again and reads it
+     * back; that is the test's time and not the app's.
+     */
+    private class WindowWatch(private val window: android.view.Window) {
+        private class Copy(val doneAt: Long, val picture: Bitmap)
+
+        private val thread = android.os.HandlerThread("atlas-window-watch").apply { start() }
+        private val handler = android.os.Handler(thread.looper)
+        private val copies = ArrayList<Copy>()
+        @Volatile private var watching = true
+
+        fun start() { handler.post(::copy) }
+
+        private fun copy() {
+            if (!watching || copies.size >= 100) return
+            val view = window.decorView
+            val picture = Bitmap.createBitmap(view.width / SMALLER, view.height / SMALLER, Bitmap.Config.ARGB_8888)
+            android.view.PixelCopy.request(window, picture, { result ->
+                if (result == android.view.PixelCopy.SUCCESS) copies += Copy(SystemClock.elapsedRealtime(), picture)
+                handler.postDelayed(::copy, 4)
+            }, handler)
+        }
+
+        /** When the first copy was there that shows [shown] at [at], a place in the window; and how many there were. */
+        fun end(at: androidx.compose.ui.geometry.Offset, shown: (Int) -> Boolean): Pair<Long?, Int> {
+            watching = false
+            thread.quitSafely()
+            thread.join(5_000)
+            val first = copies.firstOrNull {
+                shown(it.picture.getPixel((at.x / SMALLER).toInt(), (at.y / SMALLER).toInt()))
+            }
+            return first?.doneAt to copies.size
+        }
+
+        private companion object { const val SMALLER = 8 }
+    }
+
+    /** What the main thread did in one go for 4 ms or more, from a tap on. */
+    private class MainWork {
+        private val done = java.util.Collections.synchronizedList(ArrayList<String>())
+        private var from = 0L
+        private var since = 0L
+        private var what = ""
+
+        /** On the main thread. */
+        fun begin(start: Long) {
+            from = start
+            since = start
+            what = "the tap"
+            android.os.Looper.getMainLooper().setMessageLogging { line ->
+                val now = SystemClock.elapsedRealtime()
+                if (line.startsWith(">")) { since = now; what = line.substringAfter("Dispatching to ").take(160) }
+                else if (now - since >= 4) done += "${since - from}+${now - since} $what"
+            }
+        }
+
+        fun end() = InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            android.os.Looper.getMainLooper().setMessageLogging(null)
+        }
+
+        fun lines(): List<String> = synchronized(done) { done.take(40) }
     }
 
     // Saved as declared evidence files, not logcat lines: logd dropped the end
@@ -906,17 +976,37 @@ class PeopleVisualResumeRetentionTest {
             val budget = if (visit == "first") 1_000L else 100L
             // Time the navigation callback itself, excluding entry lookup and scrolling.
             var start = 0L
+            val looks = ArrayList<String>()
+            val work = MainWork()
+            val watch = WindowWatch(compose.activity.window).apply { start() }
             compose.onNode(entry).performSemanticsAction(SemanticsActions.OnClick) { click ->
                 start = SystemClock.elapsedRealtime()
+                work.begin(start)
                 check(click())
             }
             // Wall-clock upper bound including Compose synchronization and
             // pixel readback. A page tag or a loading arc cannot end the wait.
-            compose.awaitThat("$label first drawn portrait", 60_000L) { firstPortrait(unknown) }
+            compose.awaitThat("$label first drawn portrait", 60_000L) {
+                val began = SystemClock.elapsedRealtime()
+                firstPortrait(unknown).also { found ->
+                    looks += "${began - start}+${SystemClock.elapsedRealtime() - began}${if (found) ":found" else ""}"
+                }
+            }
             val elapsed = SystemClock.elapsedRealtime() - start
+            work.end()
+            val (drawnAt, copies) = watch.end(firstPortraitAt, ::isPortrait)
             times[label] = elapsed
             Log.i(TAG, "event=first_photo step=$label elapsedMs=$elapsed budgetMs=$budget " +
                 "withinBudget=${elapsed <= budget}")
+            // #2486: where that time went, as "began+took" in ms after the tap: each look at the screen
+            // (waiting for Compose and reading the pixels back), and what kept the main thread busy.
+            Log.i(TAG, "event=looks step=$label count=${looks.size} ${looks.takeLast(12).joinToString(" ")}")
+            work.lines().forEach { Log.i(TAG, "event=main step=$label $it") }
+            // The same look at the same screen once more: what looking costs when nothing is left to draw.
+            val again = SystemClock.elapsedRealtime()
+            assertTrue("$label lost its portrait at once", firstPortrait(unknown))
+            Log.i(TAG, "event=drawn step=$label elapsedMs=${drawnAt?.minus(start)} copies=$copies " +
+                "lookAgainMs=${SystemClock.elapsedRealtime() - again}")
             if (visit == "scanning") {
                 val version = scanner.changes.value
                 val before = batches.get()
