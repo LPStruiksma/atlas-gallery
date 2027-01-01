@@ -129,7 +129,7 @@ class GridSortTest {
             SortScreensRule.photo(1 + random.nextInt(12_000), video = i % 9 == 0)
                 .copy(takenAtMillis = random.nextInt(500) * 1_000L, sizeBytes = random.nextInt(50).toLong())
         }
-        for (key in MediaSortKey.entries) for (direction in SortDirection.entries) {
+        for (key in MediaSort.standardOptions) for (direction in SortDirection.entries) {
             val sort = MediaSort(key, direction)
             val one = records.sortedWith(mediaComparator(sort, 5L))
             val all = sortMedia(records, sort, 5L) { }

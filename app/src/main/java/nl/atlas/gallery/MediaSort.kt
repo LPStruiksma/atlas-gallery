@@ -80,7 +80,6 @@ fun mediaComparator(sort: MediaSort, seed: Long, locale: Locale = Locale.getDefa
         MediaSortKey.RANDOM -> by(direction) { a, b ->
             shuffleSortKey(a.randomShuffleDiscriminator(), seed)
                 .compareTo(shuffleSortKey(b.randomShuffleDiscriminator(), seed))
-            MediaSortKey.ALBUM -> error("sortMedia puts albums in order as a whole")
         }
         MediaSortKey.FILE_NAME -> {
             val collators = ThreadLocal.withInitial {
@@ -88,6 +87,7 @@ fun mediaComparator(sort: MediaSort, seed: Long, locale: Locale = Locale.getDefa
             }
             by(direction) { a, b -> naturalNameCompare(a.name, b.name, collators.get()!!) }
         }
+        MediaSortKey.ALBUM -> error("sortMedia puts albums in order as a whole")
     }
 }
 
