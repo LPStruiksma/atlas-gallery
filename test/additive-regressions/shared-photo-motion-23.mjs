@@ -50,7 +50,9 @@ test("square, dated and ratio grids measure only the requested return tile", () 
   assert.match(ratio, /\.measureViewerReturn\(media, publicationEpoch\)/);
   assert.match(motion, /target\.request\.uri != media\.uri \|\| target\.request\.accessEpoch != epoch \|\| media\.isVideo/);
   assert.match(motion, /target\.offer\(media, epoch, coordinates\.boundsInWindow\(\)/);
-  assert.match(motion, /onDispose \{ target\.clear\(\) \}/);
+  // A tile that leaves, or stops being the way back, takes its measured place with it.
+  assert.match(motion, /override fun onDetach\(\) \{\s*tiles\.remove\(this\)\s*way\?\.target\?\.clear\(\)/);
+  assert.match(motion, /if \(now\.target !== mine\) now\.target\.clear\(\)/);
   assert.match(motion, /timeoutMillis: Long = 1500L/);
 });
 
@@ -248,7 +250,7 @@ test("one moving photo owns drawing while the viewer and matching destination ar
   const viewer = readFileSync(new URL("../../app/src/main/java/nl/atlas/gallery/GalleryViewer.kt", import.meta.url), "utf8");
   assert.match(motion, /LocalSharedPhotoViewerAlpha provides sharedPhotoViewerImageAlpha\(cropFrame\)/);
   assert.match(viewer, /alpha = sharedPhotoViewerAlpha/);
-  assert.match(motion, /\.graphicsLayer \{ alpha = 0f \}/);
+  assert.match(motion, /ContentDrawScope\.draw\(\) = clipRect\(0f, 0f, 0f, 0f\) \{ this@draw\.drawContent\(\) \}/);
   assert.doesNotMatch(motion, /\.alpha\(1f - progress.value\)/);
 });
 test("animation-off Back closes directly before any committed wait and keeps only the authorized anchor", () => {
