@@ -90,6 +90,8 @@ class ExternalPickerPeopleJourneyTest(private val dark: Boolean) {
         }
         compose.capture("picker-1477-people-$theme")
 
+        compose.tap(hasTestTag("atlas-search-expand"))
+        compose.awaitThat("the search field") { compose.exists(hasTestTag("atlas-scoped-search-field")) }
         compose.typeText(hasTestTag("atlas-scoped-search-field"), "ada")
         compose.awaitThat("only Ada left") {
             compose.exists(hasTestTag(ExternalPickerPeopleTags.row("ada"))) &&
@@ -98,8 +100,8 @@ class ExternalPickerPeopleJourneyTest(private val dark: Boolean) {
         compose.capture("picker-1477-people-search-$theme")
 
         compose.tap(hasTestTag(ExternalPickerPeopleTags.row("ada")))
-        compose.awaitThat("Ada's photos") { compose.exists(hasTestTag(ExternalPickerPeopleTags.PERSON_TITLE)) }
-        compose.onNodeWithTag(ExternalPickerPeopleTags.PERSON_TITLE).assertTextEquals("Ada Lovelace")
+        compose.awaitThat("Ada's photos") { compose.exists(hasTestTag(ExternalPickerPeopleTags.PERSON_BACK)) }
+        compose.onNodeWithTag(ExternalPickerTags.TITLE).assertTextEquals("Ada Lovelace")
         compose.tapTile(media.second)
         assertFalse("Grace's photo must not be in Ada's grid",
             compose.exists(hasTestTag(media.tileTag(media.first))))
