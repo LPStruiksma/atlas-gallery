@@ -1,0 +1,89 @@
+name: proof 599 face footprint (throwaway, never merged)
+on:
+  push:
+    branches: [claude/proof-599-footprint]
+permissions:
+  contents: read
+jobs:
+  footprint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      CANDIDATE: 5fab0c4fd92999fdca9d3ab9de6140683bf5d2d9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE }}
+          persist-credentials: false
+      - name: Exact head
+        run: |
+          mkdir -p "$RUNNER_TEMP/footprint"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          git rev-parse HEAD | tee "$RUNNER_TEMP/footprint/checked-out.txt"
+          cat > "$RUNNER_TEMP/footprint/run.sh" <<'SH'
+          #!/usr/bin/env bash
+          # Six cases, each in its own instrumentation process.
+          set -uo pipefail
+          out="$RUNNER_TEMP/footprint"
+          adb install -r -t app/build/outputs/apk/debug/app-debug.apk
+          adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          runner=nl.atlas.gallery.test/androidx.test.runner.AndroidJUnitRunner
+          adb shell getprop dalvik.vm.heapgrowthlimit | tee "$out/heap.txt"
+          adb shell getprop dalvik.vm.heapsize | tee -a "$out/heap.txt"
+          failed=0
+          for round in 1 2; do
+            for seed in 25000 100000; do
+              for pending in 1 1000 16384; do
+                name="$round-$seed-$pending"
+                adb shell am force-stop nl.atlas.gallery
+                adb logcat -c
+                timeout 40m adb shell am instrument -w -r -e atlasFaceFootprint true \
+                  -e atlasFaceSeed "$seed" -e atlasFacePending "$pending" \
+                  -e class nl.atlas.gallery.FaceIndexStoreScaleAndroidTest#faceReviewPublicationFootprint \
+                  "$runner" > "$out/$name.instrument.txt" 2>&1
+                echo "case $name exit $?"
+                adb logcat -d > "$out/$name.logcat.txt"
+                grep -h "phase=face_review_footprint" "$out/$name.logcat.txt" | sed "s/.*phase=/round=$round phase=/" | tee -a "$out/results.txt"
+                grep -q "^OK (1 test)" "$out/$name.instrument.txt" || { failed=1; tail -40 "$out/$name.instrument.txt"; }
+              done
+            done
+          done
+          exit "$failed"
+          SH
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+          cache-disabled: true
+      - name: Build
+        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --console=plain -q
+      - name: Enable KVM
+        run: bash scripts/ci_enable_kvm.sh
+      - name: Install API35 emulator image
+        env:
+          ATLAS_EMULATOR_API: '35'
+        run: bash scripts/ci_install_emulator_image.sh
+      - name: Six cases, two rounds
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: '35'
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash "$RUNNER_TEMP/footprint/run.sh"
+      - name: Results
+        if: always()
+        run: cat "$RUNNER_TEMP/footprint/results.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ATLAS-FOOTPRINT-599-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/footprint/**
+          if-no-files-found: error
+          retention-days: 14
