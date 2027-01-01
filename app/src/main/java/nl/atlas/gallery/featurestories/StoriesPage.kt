@@ -2,7 +2,6 @@ package nl.atlas.gallery.featurestories
 
 import android.net.Uri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -191,9 +190,22 @@ internal fun StoriesPageState.ready(cards: List<StoryCard>, arranged: Boolean): 
     return !missing || waited || !empty && !comingBack
 }
 
+/** STORY-4 (#2555): how a story is left out, and the way to what already is. */
+internal class StoriesPageChoices(val leftOut: Int, val onList: () -> Unit, private val onChoose: (StoryCard) -> Unit) {
+    /** Null for a story that cannot be left out: the owner's own. */
+    fun of(story: StoryCard): (() -> Unit)? = if (story.kind == StoryKind.MANUAL) null else ({ onChoose(story) })
+}
+
+private fun LazyGridScope.leftOutLine(choices: StoriesPageChoices?) {
+    if (choices != null && choices.leftOut > 0) item(key = "left out", span = { GridItemSpan(maxLineSpan) }) {
+        LeftOutLine(choices.leftOut, Modifier.fillMaxWidth(), choices.onList)
+    }
+}
+
 /** The page of "Suggested". */
 @Composable
-internal fun SuggestedStories(cards: List<StoryCard>, state: StoriesPageState, grid: LazyGridState, onOpen: (StoryCard) -> Unit) {
+internal fun SuggestedStories(cards: List<StoryCard>, state: StoriesPageState, grid: LazyGridState,
+                              choices: StoriesPageChoices? = null, onOpen: (StoryCard) -> Unit) {
     val shown = remember(cards, state.kept) { inKeptOrder(cards, state.kept) }
     val page = remember(shown) { storiesPageLayout(shown) }
     if (state.kept.isNotEmpty()) SideEffect { state.keep(shown) }
@@ -206,21 +218,27 @@ internal fun SuggestedStories(cards: List<StoryCard>, state: StoriesPageState, g
         onOpen(story)
     }
     StoriesGrid(grid) {
-        item(key = page.first.key, span = { GridItemSpan(maxLineSpan) }) { FirstStory(page.first) { open(page.first) } }
-        if (page.rows.isEmpty()) items(page.others, key = { it.key }) { story ->
-            StoryTile(story, null, Modifier.fillMaxWidth(), GRID_TILE_HEIGHT) { open(story) }
-        } else items(page.rows, key = { it.kind.name }, span = { GridItemSpan(maxLineSpan) }) { row ->
-            StoriesRowOfTiles(row, state.row(row.kind), open)
+        item(key = page.first.key, span = { GridItemSpan(maxLineSpan) }) {
+            FirstStory(page.first, choices?.of(page.first)) { open(page.first) }
         }
+        if (page.rows.isEmpty()) items(page.others, key = { it.key }) { story ->
+            StoryTile(story, null, Modifier.fillMaxWidth(), GRID_TILE_HEIGHT, choices?.of(story)) { open(story) }
+        } else items(page.rows, key = { it.kind.name }, span = { GridItemSpan(maxLineSpan) }) { row ->
+            StoriesRowOfTiles(row, state.row(row.kind), choices, open)
+        }
+        leftOutLine(choices)
     }
 }
 
 /** Every story in two columns: another order, or what a search found. */
 @Composable
-internal fun StoriesInColumns(matches: List<StoryMatch>, grid: LazyGridState, onOpen: (StoryMatch) -> Unit) = StoriesGrid(grid) {
+internal fun StoriesInColumns(matches: List<StoryMatch>, grid: LazyGridState, choices: StoriesPageChoices? = null,
+                              onOpen: (StoryMatch) -> Unit) = StoriesGrid(grid) {
     items(matches, key = { it.story.key }) { match ->
-        StoryTile(match.story, match.momentUri, Modifier.fillMaxWidth(), GRID_TILE_HEIGHT) { onOpen(match) }
+        StoryTile(match.story, match.momentUri, Modifier.fillMaxWidth(), GRID_TILE_HEIGHT,
+            choices?.of(match.story)) { onOpen(match) }
     }
+    leftOutLine(choices)
 }
 
 /** The gutter of the shared header, so that the photos line up with the headline and its rule. */
@@ -244,9 +262,9 @@ private fun StoriesGrid(state: LazyGridState, content: LazyGridScope.() -> Unit)
 
 /** Today's story: the photo as wide as the page, or beside its title when the window is short. */
 @Composable
-private fun FirstStory(story: StoryCard, onClick: () -> Unit) {
+private fun FirstStory(story: StoryCard, onChoose: (() -> Unit)?, onClick: () -> Unit) {
     val short = atlasShortWindow(LocalConfiguration.current.screenHeightDp)
-    val card = Modifier.fillMaxWidth().clickable(onClick = onClick).testTag(story.tag)
+    val card = Modifier.fillMaxWidth().storyPress(onClick, onChoose).testTag(story.tag)
     val words = @Composable {
         Text(story.title, style = MaterialTheme.typography.headlineLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
         StoryLine(story, MaterialTheme.typography.labelMedium)
@@ -262,7 +280,7 @@ private fun FirstStory(story: StoryCard, onClick: () -> Unit) {
 }
 
 @Composable
-private fun StoriesRowOfTiles(row: StoriesRow, state: LazyListState, onOpen: (StoryCard) -> Unit) {
+private fun StoriesRowOfTiles(row: StoriesRow, state: LazyListState, choices: StoriesPageChoices?, onOpen: (StoryCard) -> Unit) {
     // With large text a tile grows, so that a name still fits on a line.
     val growth = (LocalDensity.current.fontScale - 1f).coerceIn(0f, 1f)
     val width = lerp(144.dp, 240.dp, growth)
@@ -273,7 +291,7 @@ private fun StoriesRowOfTiles(row: StoriesRow, state: LazyListState, onOpen: (St
         LazyRow(state = state, modifier = Modifier.pastTheMargins(PAGE_MARGIN),
             contentPadding = PaddingValues(horizontal = PAGE_MARGIN), horizontalArrangement = Arrangement.spacedBy(TILE_GAP)) {
             items(row.stories, key = { it.key }) { story ->
-                StoryTile(story, null, Modifier.width(width), height) { onOpen(story) }
+                StoryTile(story, null, Modifier.width(width), height, choices?.of(story)) { onOpen(story) }
             }
         }
     }
@@ -282,8 +300,8 @@ private fun StoriesRowOfTiles(row: StoriesRow, state: LazyListState, onOpen: (St
 private val StoryCard.tag get() = "atlas-story-" + kind.name.lowercase()
 
 @Composable
-private fun StoryTile(story: StoryCard, momentUri: String?, modifier: Modifier, height: Dp, onClick: () -> Unit) {
-    Column(modifier.clickable(onClick = onClick).testTag(story.tag)) {
+private fun StoryTile(story: StoryCard, momentUri: String?, modifier: Modifier, height: Dp, onChoose: (() -> Unit)?, onClick: () -> Unit) {
+    Column(modifier.storyPress(onClick, onChoose).testTag(story.tag)) {
         StoryPhoto(momentUri ?: story.cover.uri, Modifier.fillMaxWidth().height(height))
         Spacer(Modifier.height(8.dp))
         // The date is all a gathering is called by: whole, also on a narrow phone or in large text.

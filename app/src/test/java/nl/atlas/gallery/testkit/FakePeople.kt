@@ -37,6 +37,8 @@ import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featurepersistence.StoredPeopleHome
+import nl.atlas.gallery.featurestories.StoryChoicesFile
+import nl.atlas.gallery.featurestories.StoryChoicesHolder
 import nl.atlas.gallery.featurevisual.tags.store.VisualTagHook
 import org.junit.rules.ExternalResource
 import org.robolectric.RuntimeEnvironment
@@ -247,12 +249,16 @@ internal class FakePeople(
                 override fun later() = Unit
                 override fun cancel() = Unit
             },
-            personGroups = PersonGroupHolder(groupsFile()))
+            personGroups = PersonGroupHolder(groupsFile()),
+            storyChoices = StoryChoicesHolder(choicesFile()))
         PeopleDiscoveryHost.replaceAppForTest(host)
     }
 
     /** #1756: the app's own file of roles and associations. */
     fun groupsFile() = PersonGroupFileStore.inFilesDir(RuntimeEnvironment.getApplication().filesDir)
+
+    /** #2555: the app's own file of what is left out of Stories. */
+    fun choicesFile() = StoryChoicesFile.inFilesDir(RuntimeEnvironment.getApplication().filesDir)
 
     override fun after() {
         follow()
