@@ -761,7 +761,7 @@ fun AtlasTimelineGallery(
             // instance (null while replanning), never once per frame.
             LaunchedEffect(ready) {
                 displayedSlotsSink?.invoke(ready?.let {
-                    TimelineDisplayedSlots(it.source, catalogueEpoch, it.geometry.timeline)
+                    TimelineDisplayedSlots(it.source, catalogueEpoch, it.geometry.timeline, it.density, it.sort)
                 })
             }
             // A Slider drag is a single navigation command. An effect scoped to
@@ -1459,7 +1459,7 @@ fun AtlasTimelineGallery(
                             it.bounds.matchesMeasuredViewport(info.viewportSize.width, info.viewportSize.height)
                     }
                     val displayed = plan?.let {
-                        TimelineDisplayedSlots(items, catalogueEpoch, it.geometry.timeline)
+                        TimelineDisplayedSlots(items, catalogueEpoch, it.geometry.timeline, it.density, it.sort)
                     }
                     val authorized = atlasAccess?.invoke() == true
                     val slot = resolveAtlasTimelineSlot(target, displayed, items,

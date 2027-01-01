@@ -28,6 +28,9 @@ class AtlasLut(val size: Int, private val samples: DoubleArray) {
         return DoubleArray(3) { input[it] + (filtered[it] - input[it]) * strength }
     }
 
+    /** The table itself, R fastest: the same values [sample] gives on the points of the table. */
+    fun table(): FloatArray = FloatArray(samples.size) { samples[it].toFloat() }
+
     fun samplePercent(red: Double, green: Double, blue: Double, strength: Int): DoubleArray {
         require(strength in 0..100) { "strength must be 0..100" }
         return sample(red, green, blue, strength / 100.0)
