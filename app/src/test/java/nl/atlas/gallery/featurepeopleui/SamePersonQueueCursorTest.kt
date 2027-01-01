@@ -1,5 +1,9 @@
 package nl.atlas.gallery.featurepeopleui
 
+import androidx.compose.runtime.derivedStateOf
+import kotlinx.coroutines.runBlocking
+import nl.atlas.gallery.SamePersonCount
+import nl.atlas.gallery.samePersonCount
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeople.cluster.ClusterPolicy
 import nl.atlas.gallery.featurepeople.cluster.ClusterReviewFacts
@@ -130,6 +134,31 @@ class SamePersonQueueCursorTest {
         assertEquals(reference(s, unnamedLimit = 7, namedLimit = 5), limited)
         assertEquals(7, limited.count { it.subject is PersonPageTarget.Unnamed })
         assertEquals(5, limited.count { it.subject is PersonPageTarget.Named })
+    }
+
+    /** #1221: the number on People. A page that asked before it was known hears of it. */
+    @Test fun whoAskedForTheNumberTooEarlyStillHearsIt() {
+        val s = state()
+        val open = SamePersonQueueCursor(s).readAll().items.size
+        val count = SamePersonCount()
+        val page = derivedStateOf { count.of(s) }
+        assertEquals(0, page.value)
+        runBlocking { count.follow(s) }
+        assertEquals(open, page.value)
+        assertEquals("nothing is read twice", true, s.questions?.done)
+    }
+
+    /** While the people change the last number stays; the first question of all shows without one. */
+    @Test fun theNumberIsNeverAGuess() {
+        val s = state()
+        val reading = SamePersonQueueCursor(s)
+        assertEquals("nothing found yet", 0, samePersonCount(reading, before = 0))
+        while (reading.items.isEmpty()) reading.step()
+        assertFalse(reading.done)
+        assertEquals("there is one, how many is not known", null, samePersonCount(reading, before = 0))
+        assertEquals("the number of a moment ago", 3, samePersonCount(reading, before = 3))
+        reading.readAll()
+        assertEquals(reading.items.size, samePersonCount(reading, before = 3))
     }
 
     @Test fun hiddenPeopleAskNothing() {

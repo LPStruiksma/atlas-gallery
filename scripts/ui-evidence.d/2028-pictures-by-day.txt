@@ -1,0 +1,7 @@
+# EDITORIAL-1 #2028 the large photo a big day opens with (DayRowsEvidenceTest), both sizes in
+# both themes, and chosen. The lede and rows of smaller days are the brand-l8 frames of #661.
+day-2028-large-light
+day-2028-large-dark
+day-2028-medium-light
+day-2028-medium-dark
+day-2028-hero-selected

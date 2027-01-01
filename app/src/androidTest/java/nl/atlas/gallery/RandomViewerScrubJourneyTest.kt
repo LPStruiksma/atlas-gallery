@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
@@ -80,7 +81,7 @@ class RandomViewerScrubJourneyTest {
         // Open the photo at Random position 21 (index 20).
         val startIndex = 20
         val startId = records.first { it.name == expected[startIndex] }.id
-        compose.onNode(tileOf(startId)).performClick()
+        openTile(startId)
         waitFor(hasTestTag("atlas-photo-counter"))
         compose.showViewerFullScreen()
         compose.waitForIdle()
@@ -117,7 +118,7 @@ class RandomViewerScrubJourneyTest {
         waitFor(hasTestTag("atlas-header-title") and hasText(FOLDER))
         assertGridOrder("album after viewer", records, expected)
         saveUiEvidence("random-400-album-after-viewer.png")
-        compose.onNode(tileOf(startId)).performClick()
+        openTile(startId)
         waitFor(hasTestTag("atlas-photo-counter"))
         compose.showViewerFullScreen()
         compose.waitForIdle()
@@ -160,6 +161,14 @@ class RandomViewerScrubJourneyTest {
             }
         }
         return out
+    }
+
+    /** #1227: the album's large photo leaves room for its first rows only. */
+    private fun openTile(id: Long) {
+        val grid = listOf("atlas-timeline-grid", "atlas-feature-grid").first { compose.exists(hasTestTag(it)) }
+        compose.onNodeWithTag(grid).performScrollToNode(tileOf(id))
+        compose.liftAboveNavPill(tileOf(id), grid)
+        compose.tap(tileOf(id))
     }
 
     private fun tileOf(id: Long) = SemanticsMatcher("album tile $id") { node ->

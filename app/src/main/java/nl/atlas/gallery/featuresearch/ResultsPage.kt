@@ -209,7 +209,7 @@ internal fun ResultTile(
     selection: ResultsSelection?, record: MediaRecord?, description: String, modifier: Modifier, onOpen: () -> Unit,
     badges: @Composable BoxScope.() -> Unit = {}, picture: @Composable (Modifier) -> Unit
 ) = Box(modifier.clip(ResultCorner).background(MaterialTheme.colorScheme.surfaceVariant)
-    .resultTile(selection, record, onOpen).semantics { contentDescription = description }) {
+    .resultTile(selection, record, onOpen = onOpen).semantics { contentDescription = description }) {
     picture(Modifier.fillMaxSize().clearAndSetSemantics {})
     badges()
     if (selection?.selecting == true) SelectionCheckCircle(record?.uri in selection.uris.orEmpty(),

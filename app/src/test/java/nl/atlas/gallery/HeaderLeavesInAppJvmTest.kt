@@ -109,7 +109,8 @@ internal abstract class HeaderLeavesDriver(startStop: String?) :
         } finally { PicturesScanTestSeam.hook = null; scan.complete(Unit) }
         waitFor("the end of the scan") { !model.busy.value }
         look("after the scan")
-        compose.onNode(tile(9), useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+        // One that stands whole above the bar at the bottom: another would be scrolled into view.
+        compose.onNode(tile(5), useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
         waitFor("the photo") { exists(hasTestTag("atlas-viewer")) }
         frames(40)
         back()

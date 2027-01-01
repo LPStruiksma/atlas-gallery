@@ -11,7 +11,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -44,23 +43,16 @@ private fun folderTrashRunner(
     return FolderTrashRunner(store::scope, store::members) { Log.i(FOLDER_TRASH_LOG, it) }
 }
 
-/** True when the folder page More may offer Delete folder. Never below Android 11. */
-@Composable
-fun rememberFolderTrashOffer(folder: AlbumBucketKey?, hiddenKeys: Set<String>?, refreshKey: Any?): Boolean {
-    val context = LocalContext.current
-    val state = produceState<AlbumBucketKey?>(null, folder, hiddenKeys, refreshKey) {
-        value = null
-        if (folder == null || Build.VERSION.SDK_INT < 30) return@produceState
-        value = withContext(Dispatchers.IO) {
-            try {
-                folder.takeIf { folderTrashRunner(context, hiddenKeys).plan(it) is FolderTrashPlan.Accepted }
-            } catch (failure: Exception) {
-                Log.w(FOLDER_TRASH_LOG, "availability failed", failure)
-                null
-            }
-        }
+/** True when Delete folder may be offered for [folder], on its page and on its card. Never below Android 11. */
+internal suspend fun readFolderTrashOffer(
+    context: android.content.Context, folder: AlbumBucketKey, hiddenKeys: Set<String>?
+): Boolean = Build.VERSION.SDK_INT >= 30 && withContext(Dispatchers.IO) {
+    try {
+        folderTrashRunner(context, hiddenKeys).plan(folder) is FolderTrashPlan.Accepted
+    } catch (failure: Exception) {
+        Log.w(FOLDER_TRASH_LOG, "availability failed", failure)
+        false
     }
-    return folder != null && state.value == folder
 }
 
 /**

@@ -32,7 +32,10 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -92,7 +95,7 @@ abstract class ResultCardClearanceJourney(dark: Boolean, fontScale: Float) {
         .around(DisplayPrefsRule(dark, fontScale)).around(fixtures).around(compose)
 
     @Test fun lastRowsStayReachableWhileTheResultIsUp() {
-        // 1. Albums, where the delete lands: header and pill stay free, the Trash row opens.
+        // 1. Albums, where the delete lands: header and pill stay free, the last folder opens.
         deleteEmptyFolder(FOLDERS[0])
         val card = compose.boundsOf(CARD)
         compose.onAllNodes(hasTestTag("atlas-scrolling-header")).fetchSemanticsNodes().firstOrNull()?.let {
@@ -100,9 +103,10 @@ abstract class ResultCardClearanceJourney(dark: Boolean, fontScale: Float) {
         }
         assertTrue(card.bottom <= compose.boundsOf("atlas-nav-pill").top)
         compose.swipeToEnd("atlas-album-grid")
-        compose.assertClearOfTheCard("atlas-albums-trash-row", "result-card-2200-$look-albums.png")
+        compose.assertClearOfTheCard("atlas-album-card", "result-card-2200-$look-albums.png")
         compose.assertCardIsUp()
-        compose.tap(hasTestTag("atlas-albums-trash-row")) { compose.exists(hasTestTag("atlas-trash")) }
+        compose.onAllNodesWithTag("atlas-album-card").onLast().performClick()
+        compose.awaitThat("the last folder's page") { !compose.exists(hasTestTag("atlas-album-grid")) }
         back()
         compose.awaitThat("Albums again") { compose.exists(hasTestTag("atlas-album-grid")) }
 
@@ -323,7 +327,7 @@ private fun ComposeTestRule.assertClearOfTheCard(row: String, shot: String) {
     assertTrue("the result left before $row was checked", exists(hasTestTag(CARD)))
     awaitScreenStill(shot)
     val card = boundsOf(CARD)
-    val last = boundsOf(row)
+    val last = onAllNodesWithTag(row).onLast().fetchSemanticsNode("$row is not on screen").boundsInRoot
     assertTrue("$row $last lies under the card $card", last.bottom <= card.top)
     saveUiEvidence(shot)
 }

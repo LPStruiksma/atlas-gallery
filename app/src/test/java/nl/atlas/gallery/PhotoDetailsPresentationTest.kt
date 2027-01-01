@@ -16,7 +16,7 @@ class PhotoDetailsPresentationTest {
                 "sizeBytes" to 76, "widthPixels" to 106
             ), locale = Locale.US
         )
-        assertEquals("Photos checked: 248,812 · missing some details: 219,098 · skipped: 0",
+        assertEquals("Photos checked: 248,812\nMissing some details: 219,098\nSkipped: 0",
             output.summary)
         assertEquals(listOf("Rotation not recorded", "File size unknown",
             "Width/height unknown"), output.rows.map { it.label })
@@ -46,7 +46,7 @@ class PhotoDetailsPresentationTest {
         assertTrue(output.rows.any { it.label == "Other detail unavailable" })
         assertFalse(output.toString().contains("vendorUnsafeFieldPath"))
         assertFalse(output.toString().contains("generationModified"))
-        assertTrue(output.summary.endsWith("skipped: 2"))
+        assertTrue(output.summary.endsWith("Skipped: 2"))
     }
 
     @Test fun zeroAndLocaleVariationDoNotDivideByZeroOrExposeRawNames() {
@@ -56,7 +56,7 @@ class PhotoDetailsPresentationTest {
             locale = Locale.GERMANY
         )
         assertEquals("1 (0,00%)", output.rows.single().countText)
-        assertEquals("Photos checked: 0 · missing some details: 0 · skipped: 0",
+        assertEquals("Photos checked: 0\nMissing some details: 0\nSkipped: 0",
             output.summary)
         val german = photoDetailsContent(12_345, 4_000, 0,
             mapOf("orientationDegrees" to 2_000), Locale.GERMANY)

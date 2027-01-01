@@ -77,11 +77,13 @@ class ResultsSelectionTest {
     /** What covers the page counts, and only a list with results is a place to select. */
     @Test fun thePlaceIsTheResultListOnTop() {
         fun place(faceOpen: Boolean = false, face: Boolean = false, similarOpen: Boolean = false,
-            similar: Boolean = false, person: Long? = null, searching: Boolean = false) =
-            ResultsPlace.of(faceOpen, face, similarOpen, similar, person, searching)
+            similar: Boolean = false, person: Long? = null, searching: Boolean = false, hidden: Boolean = false) =
+            ResultsPlace.of(faceOpen, face, similarOpen, similar, person, searching, hidden)
         assertNull("Pictures and albums have their own way", place())
         assertEquals(ResultsPlace.SEARCH, place(searching = true))
         assertEquals(ResultsPlace.person(7), place(person = 7L, searching = true))
+        assertEquals(ResultsPlace.HIDDEN, place(hidden = true))
+        assertEquals("similar photos of a hidden one", ResultsPlace.SIMILAR, place(similarOpen = true, similar = true, hidden = true))
         assertEquals(ResultsPlace.FACE, place(faceOpen = true, face = true, person = 7L, searching = true))
         assertNull("still searching: nothing under it can be selected", place(faceOpen = true, searching = true))
         assertEquals(ResultsPlace.SIMILAR, place(faceOpen = true, face = true, similarOpen = true, similar = true))
@@ -93,12 +95,13 @@ class ResultsSelectionTest {
         val folder = AlbumRoute("Pictures/Invented/", AlbumMediaFilter.ALL, "external_primary")
         val homes = listOf(SelectionHome(), SelectionHome(folder), SelectionHome(personOpening = 7L),
             SelectionHome(results = ResultsPlace.person(7)), SelectionHome(results = ResultsPlace.SEARCH),
-            SelectionHome(results = ResultsPlace.FACE), SelectionHome(results = ResultsPlace.SIMILAR))
+            SelectionHome(results = ResultsPlace.FACE), SelectionHome(results = ResultsPlace.SIMILAR),
+            SelectionHome(results = ResultsPlace.HIDDEN))
         assertEquals(homes.size, homes.mapTo(HashSet()) { it.scopePath }.size)
         assertEquals("the results cover the album they were searched from",
             SelectionHome(results = ResultsPlace.FACE).scopePath,
             SelectionHome(folder, results = ResultsPlace.FACE).scopePath)
         assertNotEquals(SelectionHome(folder), SelectionHome(folder, results = ResultsPlace.FACE))
-        assertEquals(listOf(false, false, true, true, true, true, true), homes.map { it.hosted })
+        assertEquals(listOf(false, false, true, true, true, true, true, true), homes.map { it.hosted })
     }
 }

@@ -75,7 +75,7 @@ class AiEditProvenanceJourneyTest {
 
         val family = hasTestTag("photo-dna-provenance-group") and
             hasAnyDescendant(hasText("Original + AI versions (2)"))
-        waitFor("lineage loaded", hasText("AI edits (1)"))
+        compose.awaitInList("photo-dna-list", hasText("AI edits (1)"))
         compose.onNodeWithTag("photo-dna-list").performScrollToNode(family)
         compose.onNode(family).assertIsDisplayed()
         compose.onNodeWithText("Saved edit history. Not a visual similarity match.")
@@ -102,7 +102,7 @@ class AiEditProvenanceJourneyTest {
 
         // Return to the same route and scroll the horizontal family to edit #2.
         compose.runOnIdle { opened = null }
-        waitFor("return to Photo DNA", hasText("AI edits (1)"))
+        compose.awaitInList("photo-dna-list", hasText("AI edits (1)"))
         compose.onNodeWithTag("photo-dna-list").performScrollToNode(family)
         compose.onNodeWithTag("photo-dna-provenance-tiles").performScrollToIndex(2)
         val secondEditTag = "photo-dna-provenance-edit-${records[2].id}"

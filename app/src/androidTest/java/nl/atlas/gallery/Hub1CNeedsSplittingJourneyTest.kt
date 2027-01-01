@@ -236,9 +236,7 @@ class Hub1CNeedsSplittingJourneyTest {
         compose.awaitThat("People help card has no Mixed-up groups row") {
             !compose.exists(hasTestTag("atlas-people-needs-splitting-open"), useUnmergedTree = true)
         }
-        compose.tap(hasTestTag("atlas-header-more"))
-        compose.waitForNode(hasTestTag("atlas-people-hidden-open"), WAIT_MS, useUnmergedTree = true)
-        compose.tap(hasTestTag("atlas-people-hidden-open"))
+        compose.openLeftOutPeople()
         compose.waitForNode(hasTestTag("atlas-people-hidden"), WAIT_MS, useUnmergedTree = true)
         compose.waitForNode(hasText("Needs splitting (1)"), WAIT_MS, useUnmergedTree = true)
         saveUiEvidence("hub1c-journey-hidden-filter.png")
@@ -264,8 +262,7 @@ class Hub1CNeedsSplittingJourneyTest {
         }
         dismissWithBack(compose, hasTestTag("atlas-hidden-needs-splitting"))
         compose.waitForNode(hasTestTag("atlas-people-hidden"), WAIT_MS, useUnmergedTree = true)
-        dismissWithBack(compose, hasTestTag("atlas-people-hidden"))
-        compose.waitForNode(hasTestTag("atlas-people-home"), WAIT_MS, useUnmergedTree = true)
+        openPeople()
         openPeopleMenuItem("Mixed-up groups")
         compose.waitForNode(hasTestTag("atlas-needs-splitting"), WAIT_MS, useUnmergedTree = true)
         compose.waitForNode(hasText(NAME), WAIT_MS, useUnmergedTree = true)

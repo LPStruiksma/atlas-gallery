@@ -12,9 +12,9 @@
 
 ### 1.1 Three generations of navigation live side by side
 - The slab (Pictures, Collections, search) from BRAND-L4.
-- A chip row under Collections (Albums, People, Stories), a stopgap until BRAND-L5 (`AtlasCollectionsSections`).
-- Overflow menus that hold **places**: Albums ⋮ has Stories, Photo DNA and Hide albums (`AtlasAlbumsScreen.kt:340-348`); People ⋮ has Hidden, Same person?, Needs splitting (N), Show skipped, Scan now, Discover faces, Review unknown faces (`MainActivity.kt:4805-4830`, `PeopleHomeScreen.kt:211-224`); Stories is reachable from a chip and from a menu.
-- **Settings is an item in four menus** (Pictures, Albums, People, Search), appended by `AtlasGalleryHeader` and `LocalSearchControls.kt:177`. It has no fixed home.
+- A chip row under Collections (Albums, People, Stories), a stopgap until BRAND-L5 (`AtlasCollectionsSections`). **Gone:** from People with #1221 and from Albums with #1227.
+- Overflow menus that hold **places**: Albums ⋮ has Stories, Photo DNA and Hide albums (`AtlasAlbumsScreen.kt:340-348`); People ⋮ has Hidden, Same person?, Needs splitting (N), Show skipped, Scan now, Discover faces, Review unknown faces (`MainActivity.kt:4805-4830`, `PeopleHomeScreen.kt:211-224`); Stories is reachable from a chip and from a menu. **Gone:** People has no ⋮ since #1221, and Albums ⋮ holds only New album, New folder and Reorder folders since #1227.
+- **Settings is an item in four menus** (Pictures, Albums, People, Search), appended by `AtlasGalleryHeader` and `LocalSearchControls.kt:177`. It has no fixed home. **Since #1227** it is out of the menus of Albums and People, with the gear in Collections (#1219).
 - Cleanup has three unrelated homes and names: Declutter (Pictures ⋮, only inside an album folder), Photo DNA (Albums ⋮), Library insights (Settings → Library).
 
 ### 1.2 Settings is ordered by merge date
@@ -30,7 +30,7 @@
 |---|---|
 | Sort sheet | Three separate builds in three files: `MediaSortSheet` in `PhotosHeader.kt` (two overloads; the older `SortOrder` one is kept for tests and older callers), `AtlasAlbumSortMenu` in `AtlasAlbumsScreen.kt`, `PeopleSortSheet` in `PeopleHomeScreen.kt`, with different containers, titles ("Sort by", "Sort people") and direction models (separate Direction section, none, or baked into the label "Media count · most first") **Done by SORT-UI #1797:** all three replaced by the shared `AtlasOrderLine`; `test/additive-regressions/sort-order-line-1797.mjs` fails if a screen builds its own sort sheet or menu again. |
 | View controls | "Timeline & dates" checkbox in ⋮, "View as" chips on some grids, pinch-only on others, "Original proportions" only by pinching past the largest size |
-| Selection bar | Two (`SamsungSelectionChrome.kt`, `AtlasBatchSelectionBar.kt`): "Delete" vs "Trash", "Favourite" vs "Favorite" |
+| Selection bar | Two (`SamsungSelectionChrome.kt`, `AtlasBatchSelectionBar.kt`): "Delete" vs "Trash", "Favourite" vs "Favorite" **Done by ONE-9 #1226:** the second one, which no screen used any more, is gone; `test/additive-regressions/quick-1-action-set-1799.mjs` fails if it returns. |
 | Feedback | 26 `Toast` call sites, 5 snackbar hosts, and one mint text line at the top of the screen (the #1183 bug) |
 | Confirm | 22 `AlertDialog`s plus 6 custom `Dialog`s; buttons include "Stay", "Start again", "Replace once", "Cancel · keep People", "Continue to Android confirmation" |
 | Empty or error | `AtlasEmptyState` in about ten files; raw `Text` elsewhere ("Album access changed", "The selected photo is not currently accessible." + "Back to gallery") |
@@ -42,19 +42,22 @@
 |---|---|---|
 | Viewer, photo | Share, Edit, Add to album, Delete | Favourite, file operations, details and other supported actions |
 | Viewer, video | Share, Save frame, Add to album, Delete | Favourite, file operations and other supported actions |
-| Pictures, Search, Hidden | Share, Add to album, Delete, Favourite | Copy to folder, Move to folder and other supported actions |
-| Album selection | Share, Add to album, Remove from album, Delete | Other supported actions |
-| Person selection | Share, Add to album, Not this person, Delete | Other supported actions |
+| Pictures, Search | Share, Add to album, Delete, Favourite | Copy to folder, Move to folder and other supported actions |
+| Hidden | Share, Unhide, Delete, Favourite | Add to album first, then other supported actions; not Create, AI Edit or Swap person, which would show a hidden picture again |
+| Album selection | Share, Remove from album, Delete, Favourite | Copy to folder, Move to folder and other supported actions |
+| Person selection | Share, Add to album, Delete, Favourite | Remove from this person first, then other supported actions |
 | Trash | Restore, Delete forever | None |
 
-**QUICK-1 (#1799):** `MediaActionSet` is the pure Kotlin ordering policy, not a file-operation engine. UI hosts offer only actions with real callbacks and independently revalidate access and Android consent. The selection chrome and viewer use the same policy; the latter retains existing standalone video-frame controls and Add-to-album requires its host callback from ORG-2 (#1568); until ONE-8 places it in the slab, the viewer shows it first in More. The shared order is a target, never a placeholder control that cannot run. At 200% font and in either theme, labels and More must retain accessible targets. ONE-8 (#1224) owns the viewer placement and ONE-9 (#1226) unifies the selection bars.
+**QUICK-1 (#1799):** `MediaActionSet` is the pure Kotlin ordering policy, not a file-operation engine. UI hosts offer only actions with real callbacks and independently revalidate access and Android consent. The selection chrome and viewer use the same policy; the latter retains existing standalone video-frame controls and Add-to-album requires its host callback from ORG-2 (#1568); until ONE-8 places it in the slab, the viewer shows it first in More. The shared order is a target, never a placeholder control that cannot run. At 200% font and in either theme, labels and More must retain accessible targets. ONE-8 (#1224) owns the viewer placement.
+
+**ONE-9 (#1226), the selection bar:** it has room for these actions and More at normal text. Where the words of their names do not fit, the last ones go to More; Delete never does. "Remove from this person" is there for some selections only, so it stays in More: a button may not move under the finger when one more photo is chosen. On Hidden, Unhide is what a visit is for, so it has the place of Add to album.
 
 ### 1.4 One thing, several names
 See the vocabulary table in section 3. Worst cases: five names for the face scan; "Pictures / Photos / Gallery / library / media / items" for the same things; "ATLAS" and "Atlas" both in user text; middle-dot status strings throughout although Quiet Frame bans them; "No photo was changed." and "Nothing was trashed." repeated in more than twenty messages, against `OWNER_INTENT.md` rule 4.
 
 ### 1.5 Things you can only find by accident
 - Select: long-press only. No menu item.
-- Album cover: long-press an album card. Reorder albums: long-press and drag.
+- Album cover: long-press an album card. Reorder albums: long-press and drag. **Both visible since #1227:** the pencil on the large cover, Cover photo in ⋮ and in the sheet of a held card, and Reorder folders in the ⋮ of Albums.
 - Real-shape rows: pinch out past the largest tile size.
 - Details: swipe up is the quick way, and the only named entry is an unlabelled icon.
 - Viewer actions are icons without names; the ⋮ there appears only for some photos and holds only AI Edit and Swap person.
@@ -145,6 +148,6 @@ Sources: Claude project thread `cmsg_019fpwdUqfs3YPXgjhfPFHReSGBoFas6HA1f1hGnbQC
 - **Overlay census:** [`FOLD_INVENTORY.md`](FOLD_INVENTORY.md) records ONE-14's source-wide callsite inventory, function-preserving verdicts and follow-up briefs.
 - **Actions:** what shows in the selection bar and in the viewer comes from one context-aware action set (QUICK-1 #1799), never from a per-screen list.
 - **Filmstrip:** the white outline alone marks the current item; the sphere above it goes (#961 rev 5). Quiet Frame items 6, the signature list and Editorial §5 now say the same.
-- **People and pets page** (ONE-6, first slice ONE-6A #1806): Editorial §6 rows (name, plain count, three real photos). While photos load, a row keeps the photos it last showed, or shows quiet placeholder tiles; the words "No photo previews" never appear for a person who has photos. The scan state is one short line: "Finding faces, 7.140 of 12.305", "Paused until charging", "Up to date", "Grouping is off" with a separate Turn on button. More holds actions only.
+- **People and pets page** (ONE-6, first slice ONE-6A #1806): Editorial §6 rows (name, plain count, three real photos). While photos load, a row keeps the photos it last showed, or shows quiet placeholder tiles; the words "No photo previews" never appear for a person who has photos. The scan state is one short line: "Finding faces, 7.140 of 12.305", "Paused until charging", "Up to date", "Grouping is off" with a separate Turn on button. There is no More (#1221): who is hidden or ignored is a row of Collections, Hidden, and Scan now is in Settings.
 - **No explainer paragraphs on consumer screens.** How detection, grouping and privacy work lives in About → Help and diagnostics, not at the top of a screen. This removes the Unknown faces note restored by #357 (Lukas: "a weirdly verbose warning ... Like in a consumer app, you wouldn't include this").
 - **Loading and returning:** a screen shown once in a session reappears at once when you come back, with what it showed before, and refreshes in place (People, Collections, Unknown faces; incident autodev#2281).

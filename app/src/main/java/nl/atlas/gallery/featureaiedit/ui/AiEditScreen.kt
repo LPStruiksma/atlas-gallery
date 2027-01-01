@@ -1,10 +1,5 @@
 package nl.atlas.gallery.featureaiedit.ui
 
-import nl.atlas.gallery.featuredesign.AtlasBarIconsWhile
-import nl.atlas.gallery.featuredesign.AtlasConfirm
-import nl.atlas.gallery.featuredesign.AtlasTokens
-import nl.atlas.gallery.featuredesign.LocalAtlasDark
-import nl.atlas.gallery.featuredesign.restoreSoftInputMode
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -14,26 +9,24 @@ import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -42,18 +35,17 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.History
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Text
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -68,24 +60,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,8 +81,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
+import java.io.File
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featureaiedit.engine.AiEditGate
-import nl.atlas.gallery.featureaiedit.engine.AiEditIssue
 import nl.atlas.gallery.featureaiedit.engine.AiEditServices
 import nl.atlas.gallery.featureaiedit.engine.AiEditStateCopy
 import nl.atlas.gallery.featureaiedit.engine.IssueAction
@@ -102,11 +94,15 @@ import nl.atlas.gallery.featureaiedit.settings.AiEditSettingsPage
 import nl.atlas.gallery.featureaiedit.settings.LocalProviderRegistry
 import nl.atlas.gallery.featureaiedit.settings.ProviderCredentialVault
 import nl.atlas.gallery.featureaiedit.settings.ProviderSettingsStore
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.io.File
-import kotlin.math.cos
-import kotlin.math.sin
+import nl.atlas.gallery.featuredesign.AtlasBarIconsWhile
+import nl.atlas.gallery.featuredesign.AtlasConfirm
+import nl.atlas.gallery.featuredesign.AtlasTokens
+import nl.atlas.gallery.featuredesign.AtlasViewChoice
+import nl.atlas.gallery.featuredesign.AtlasViewSection
+import nl.atlas.gallery.featuredesign.AtlasViewSheet
+import nl.atlas.gallery.featuredesign.LocalAtlasDark
+import nl.atlas.gallery.featuredesign.funnelSans
+import nl.atlas.gallery.featuredesign.restoreSoftInputMode
 
 private const val PREFERENCES = "atlas-ai-edit"
 private val AiEditSuggestions = listOf("Remove object", "Clean background", "Fix lighting", "Change sky", "Restore photo")
@@ -117,11 +113,11 @@ private val AiEditSuggestions = listOf("Remove object", "Clean background", "Fix
  */
 internal val AiEditColors = AtlasTokens.Colors.AiEdit
 
-private val Body = TextStyle(fontSize = 15.sp, lineHeight = 22.sp)
-private val Secondary = TextStyle(fontSize = 14.sp, lineHeight = 20.sp)
-private val Nav = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+private val Body = TextStyle(fontFamily = funnelSans, fontSize = 15.sp, lineHeight = 22.sp)
+private val Secondary = TextStyle(fontFamily = funnelSans, fontSize = 14.sp, lineHeight = 20.sp)
+private val Nav = Secondary.copy(fontWeight = FontWeight.SemiBold)
 /** Section title size in the top row (preflight note: the 38 sp screen title doesn't fit at 1.3). */
-private val Title = TextStyle(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold)
+private val Title = TextStyle(fontFamily = funnelSans, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold)
 
 /** Everything the stateless body shows besides [AiEditUiState]. */
 internal data class AiEditExtras(
@@ -292,18 +288,14 @@ internal fun AiEditScreen(
     )
     AiEditPageOver(settingsOpen) { AiEditSettingsPage(onClose = { settingsOpen = false }) }
     }
-    if (confirmDiscard) AlertDialog(
-        onDismissRequest = { confirmDiscard = false },
-        title = { Text("Discard AI edits?") },
-        text = { Text("Your original photo will stay unchanged. Unsaved results from this session will be removed.") },
-        confirmButton = {
-            TextButton(onClick = { confirmDiscard = false; vm.discard(store, onExit) },
-                modifier = Modifier.testTag("atlas-ai-edit-discard")) { Text("Discard") }
-        },
-        dismissButton = {
-            TextButton(onClick = { confirmDiscard = false }) { Text("Keep editing") }
-        },
-        modifier = Modifier.testTag("atlas-ai-edit-discard-confirm")
+    if (confirmDiscard) AtlasConfirm(
+        question = "Discard AI edits?",
+        consequence = "Your original photo will stay unchanged. Unsaved results from this session will be removed.",
+        actionLabel = "Discard",
+        onConfirm = { confirmDiscard = false; vm.discard(store, onExit) },
+        onDismiss = { confirmDiscard = false },
+        modifier = Modifier.testTag("atlas-ai-edit-discard-confirm"),
+        confirmTag = "atlas-ai-edit-discard", cancelLabel = "Keep editing"
     )
 }
 
@@ -383,26 +375,8 @@ internal fun AiEditScreenContent(
                     modifier = Modifier.padding(start = 4.dp).semantics { heading() }
                         .testTag("atlas-ai-edit-title"))
                 Spacer(Modifier.weight(1f))
-                if (!noService) Box {
-                    ServiceChip(state, enabled = !busy && state.phase != AiEditPhase.Saved,
-                        onClick = { menuOpen = true })
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        for (choice in extras.services) {
-                            val tag = "atlas-ai-edit-service-${choice.profileId}" +
-                                (choice.modelId?.let { "-$it" } ?: "")
-                            DropdownMenuItem(
-                                text = { Text(listOfNotNull(choice.serviceName, choice.modelName).joinToString(", ")) },
-                                onClick = {
-                                    menuOpen = false
-                                    val pickModel = actions.onChooseServiceModel
-                                    if (pickModel != null) pickModel(choice.profileId, choice.modelId)
-                                    else actions.onChooseService(choice.profileId)
-                                },
-                                modifier = Modifier.heightIn(min = 48.dp).testTag(tag)
-                            )
-                        }
-                    }
-                }
+                if (!noService) ServiceChip(state, enabled = !busy && state.phase != AiEditPhase.Saved,
+                    onClick = { menuOpen = true })
             }
         }
 
@@ -453,22 +427,19 @@ internal fun AiEditScreenContent(
                         modifier = Modifier.fillMaxWidth().padding(top = 2.dp).testTag("atlas-ai-edit-size-notice"))
                 }
             }
-            // A card for a decline, error or outcome unknown, right above the slab.
+            // A decline, error or outcome unknown, right above the slab.
             val card = state.issue?.let { AiEditStateCopy.card(it, service, state.issueDetail) }
             if (card != null && state.phase in setOf(AiEditPhase.Failed, AiEditPhase.Refused)) {
-                Column(Modifier.fillMaxWidth().padding(top = 8.dp)
-                    .background(AiEditColors.Surface, RoundedCornerShape(22.dp))
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite }
                     .testTag("atlas-ai-edit-issue-${state.issue!!.name}")) {
-                    Text(card.title, style = Nav, color = AiEditColors.Ink)
-                    Text(card.detail, style = Secondary, color = AiEditColors.InkSecondary)
+                    Text(card.title, style = Title, color = AiEditColors.Ink)
+                    Text(card.detail, style = Secondary, color = AiEditColors.InkSecondary,
+                        modifier = Modifier.padding(top = 2.dp))
                 }
             } else if (state.phase in setOf(AiEditPhase.Failed, AiEditPhase.Result) && state.error != null) {
                 Text(state.error, style = Secondary, color = AiEditColors.Ink,
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                        .background(AiEditColors.Surface, RoundedCornerShape(22.dp))
-                        .padding(horizontal = 16.dp, vertical = 12.dp).testTag("atlas-ai-edit-failed"))
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("atlas-ai-edit-failed"))
             }
             // Static text only: a chip changes the editable prompt but never triggers Generate.
             // Hidden while the IME is open to keep the photo and action row unobstructed.
@@ -477,17 +448,19 @@ internal fun AiEditScreenContent(
                 // slab, so it is never scrolled out of reach.
                 LazyRow(
                     modifier = Modifier.fillMaxWidth().testTag("atlas-ai-edit-suggestions"),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
                     items(AiEditSuggestions) { suggestion ->
                         TextButton(
                             onClick = { actions.onPromptChanged(suggestion) },
+                            contentPadding = PaddingValues(0.dp),
                             modifier = Modifier.heightIn(min = 48.dp)
                                 .testTag("atlas-ai-edit-suggestion-${AiEditSuggestions.indexOf(suggestion)}")
                         ) { Text(suggestion, style = Secondary, color = AiEditColors.Ink) }
                     }
                     item {
                         TextButton(onClick = { openPrompts(atSuggestions = true) },
+                            contentPadding = PaddingValues(0.dp),
                             modifier = Modifier.heightIn(min = 48.dp)
                                 .semantics { contentDescription = "More suggestions" }
                                 .testTag("atlas-ai-edit-more-suggestions")) {
@@ -496,68 +469,62 @@ internal fun AiEditScreenContent(
                     }
                 }
             }
-            Spacer(Modifier.size(8.dp))
+            val improving = extras.improveState
+            // It stays while a suggestion is made, shown or failed: off is the way back to one's own
+            // words without sending an edit, which "Use mine" does.
             if (!noService && composingPhase && !imeOpen) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)
-                    .testTag("atlas-ai-edit-improve-row"),
+                Row(Modifier.fillMaxWidth().testTag("atlas-ai-edit-improve-row"),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text("Improve my prompt", style = Secondary, color = AiEditColors.Ink,
                         modifier = Modifier.weight(1f))
                     Switch(checked = extras.improveEnabled, onCheckedChange = actions.onImproveToggle,
                         modifier = Modifier.testTag("atlas-ai-edit-improve-switch"))
                 }
-                Text("Sends only your prompt text to Gemini for a metered rewrite.",
+                if (improving is PromptImproveUi.Idle) Text("Sends only your prompt text to Gemini for a metered rewrite.",
                     style = Secondary, color = AiEditColors.InkSecondary,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
-                        .testTag("atlas-ai-edit-improve-disclosure"))
+                    modifier = Modifier.fillMaxWidth().testTag("atlas-ai-edit-improve-disclosure"))
             }
-            if (!noService && extras.improveState !is PromptImproveUi.Idle) {
-                val improving = extras.improveState
-                Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)
-                    .clip(RoundedCornerShape(24.dp)).background(AiEditColors.Slab)
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            // The words above the slab, the choice in it.
+            if (noService) Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("atlas-ai-edit-no-service")) {
+                Text(AiEditStateCopy.NO_SERVICE_TITLE, style = Title, color = AiEditColors.Ink)
+                Text(AiEditStateCopy.NO_SERVICE_DETAIL, style = Secondary, color = AiEditColors.InkSecondary,
+                    modifier = Modifier.padding(top = 2.dp))
+            }
+            if (!noService && (improving is PromptImproveUi.Preview || improving is PromptImproveUi.Error)) Column(
+                Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }
                     .testTag("atlas-ai-edit-improve-preview")) {
-                    when (improving) {
-                        PromptImproveUi.Working -> Text("Improving prompt…", style = Body,
-                            color = AiEditColors.OnBrand,
-                            modifier = Modifier.testTag("atlas-ai-edit-improve-working"))
-                        is PromptImproveUi.Preview -> {
-                            Text("Suggested prompt", style = Nav, color = AiEditColors.OnBrand)
-                            Text(improving.rewritten, style = Body, color = AiEditColors.OnBrand,
-                                modifier = Modifier.testTag("atlas-ai-edit-rewritten"))
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                SecondaryPill("Use mine", "atlas-ai-edit-use-mine", onClick = actions.onUseMine)
-                                SecondaryPill("Edit", "atlas-ai-edit-edit-improved", onClick = actions.onEditImproved)
-                                PrimaryPill("Use", "atlas-ai-edit-use-improved", onClick = actions.onUseImproved)
-                            }
-                        }
-                        is PromptImproveUi.Error -> {
-                            Text("Couldn't improve prompt", style = Nav, color = AiEditColors.OnBrand)
-                            Text(improving.rawReason, style = Secondary, color = AiEditColors.OnBrandSecondary,
-                                modifier = Modifier.testTag("atlas-ai-edit-improve-error"))
-                            PrimaryPill("Use mine", "atlas-ai-edit-use-mine", onClick = actions.onUseMine)
-                        }
-                        PromptImproveUi.Idle -> Unit
-                    }
+                if (improving is PromptImproveUi.Preview) {
+                    Text("Suggested prompt", style = Secondary, color = AiEditColors.InkSecondary)
+                    Text(improving.rewritten, style = Body, color = AiEditColors.Ink,
+                        modifier = Modifier.padding(top = 2.dp).testTag("atlas-ai-edit-rewritten"))
+                } else if (improving is PromptImproveUi.Error) {
+                    Text("Couldn't improve prompt", style = Title, color = AiEditColors.Ink)
+                    Text(improving.rawReason, style = Secondary, color = AiEditColors.InkSecondary,
+                        modifier = Modifier.padding(top = 2.dp).testTag("atlas-ai-edit-improve-error"))
                 }
             }
+            Spacer(Modifier.size(8.dp))
             Slab {
                 when {
-                    noService -> {
-                        Column(Modifier.weight(1f).testTag("atlas-ai-edit-no-service")) {
-                            Text(AiEditStateCopy.NO_SERVICE_TITLE, style = Nav, color = AiEditColors.OnBrand)
-                            Text(AiEditStateCopy.NO_SERVICE_DETAIL, style = Secondary, color = AiEditColors.OnBrandSecondary)
-                        }
+                    noService -> Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
                         PrimaryPill("Connect a service", "atlas-ai-edit-connect", onClick = actions.onConnect)
                     }
                     extras.improveState is PromptImproveUi.Working -> {
                         HeldSphereArc(null, false, Modifier.size(48.dp))
                         Text("Improving prompt…", style = Body, color = AiEditColors.OnBrand,
-                            modifier = Modifier.weight(1f))
+                            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }
+                                .testTag("atlas-ai-edit-improve-working"))
                     }
-                    extras.improveState is PromptImproveUi.Preview || extras.improveState is PromptImproveUi.Error -> {
-                        Text("Choose a prompt above", style = Body, color = AiEditColors.OnBrand,
-                            modifier = Modifier.weight(1f))
+                    improving is PromptImproveUi.Preview -> FlowRow(Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        SecondaryPill("Use mine", "atlas-ai-edit-use-mine", onClick = actions.onUseMine)
+                        SecondaryPill("Edit", "atlas-ai-edit-edit-improved", onClick = actions.onEditImproved)
+                        PrimaryPill("Use", "atlas-ai-edit-use-improved", onClick = actions.onUseImproved)
+                    }
+                    improving is PromptImproveUi.Error -> Row(Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.End) {
+                        PrimaryPill("Use mine", "atlas-ai-edit-use-mine", onClick = actions.onUseMine)
                     }
                     state.phase == AiEditPhase.Generating -> {
                         HeldSphereArc(state.progress, state.determinate, Modifier.size(48.dp))
@@ -700,6 +667,7 @@ internal fun AiEditScreenContent(
         )
     }
     }
+    if (menuOpen) ServiceSheet(state, extras.services, actions) { menuOpen = false }
     extras.gate?.let { GateDialog(it, service, actions) }
     if (confirmClearHistory) AtlasConfirm(
         question = "Clear recent prompts?",
@@ -738,6 +706,24 @@ private fun AiEditResizeWindowForIme() {
     }
 }
 
+/** The services, one line each with its model; the one in use carries the sphere. */
+@Composable
+private fun ServiceSheet(state: AiEditUiState, services: List<AiEditServiceChoice>, actions: AiEditActions,
+                         onDismiss: () -> Unit) = AtlasViewSheet(
+    listOf(AtlasViewSection(null, services.map { choice ->
+        AtlasViewChoice.Radio(
+            id = "atlas-ai-edit-service-${choice.profileId}" + (choice.modelId?.let { "-$it" } ?: ""),
+            label = choice.serviceName,
+            selected = choice.profileId == state.providerId && choice.modelName == state.modelName,
+            hint = choice.modelName
+        ) {
+            onDismiss()
+            val pickModel = actions.onChooseServiceModel
+            if (pickModel != null) pickModel(choice.profileId, choice.modelId)
+            else actions.onChooseService(choice.profileId)
+        }
+    })), onDismiss, title = "Service")
+
 @Composable
 private fun ServiceChip(state: AiEditUiState, enabled: Boolean, onClick: () -> Unit) {
     val name = state.serviceName ?: "Service"
@@ -754,7 +740,7 @@ private fun ServiceChip(state: AiEditUiState, enabled: Boolean, onClick: () -> U
         Text(name, style = Nav, color = if (enabled) AiEditColors.Ink else AiEditColors.InkSecondary,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         state.modelName?.let {
-            Text(it, style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp), color = AiEditColors.InkSecondary,
+            Text(it, style = Secondary.copy(fontSize = 12.sp, lineHeight = 16.sp), color = AiEditColors.InkSecondary,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -816,8 +802,8 @@ private fun Filmstrip(state: AiEditUiState, uri: (AiEditWorkingCandidate) -> Uri
                     if (selected) drawCircle(AiEditColors.BrandText, radius = 4.dp.toPx())
                 }
                 Box(
-                    Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
-                        .then(if (selected) Modifier.border(2.dp, AiEditColors.OnBrand, RoundedCornerShape(10.dp))
+                    Modifier.size(48.dp).clip(RoundedCornerShape(AtlasTokens.Radii.PhotoTile))
+                        .then(if (selected) Modifier.border(2.dp, AiEditColors.OnBrand, RoundedCornerShape(AtlasTokens.Radii.PhotoTile))
                             else Modifier)
                         .clickable { onSelect(c.id) }
                         .testTag("atlas-ai-edit-candidate-${c.id}"),
@@ -825,7 +811,7 @@ private fun Filmstrip(state: AiEditUiState, uri: (AiEditWorkingCandidate) -> Uri
                 ) {
                     AsyncImage(model = uri(c), contentDescription = null, contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize().padding(if (selected) 3.dp else 0.dp)
-                            .clip(RoundedCornerShape(8.dp)))
+                            .clip(RoundedCornerShape(if (selected) 1.dp else AtlasTokens.Radii.PhotoTile)))
                 }
             }
         }
@@ -937,27 +923,16 @@ private fun GateDialog(gate: AiEditGate, service: String, actions: AiEditActions
         AiEditGate.CHARGE_AGAIN -> "Try again"
     }
     val dismiss = if (gate == AiEditGate.FIRST_USE) "Not now" else "Cancel"
-    AlertDialog(
-        onDismissRequest = actions.onGateDismiss,
-        title = { Text(title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(text)
-                if (gate != AiEditGate.CHARGE_AGAIN) TextButton(onClick = actions.onGateOpenService,
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-ai-edit-gate-open-service")) {
-                    Text("Open $service")
-                }
+    AtlasConfirm(
+        question = title, consequence = text, actionLabel = confirm,
+        onConfirm = actions.onGateConfirm, onDismiss = actions.onGateDismiss,
+        modifier = Modifier.testTag("atlas-ai-edit-gate-${gate.name}"),
+        confirmTag = "atlas-ai-edit-gate-confirm", cancelTag = "atlas-ai-edit-gate-dismiss", cancelLabel = dismiss,
+        more = if (gate == AiEditGate.CHARGE_AGAIN) null else ({
+            TextButton(onClick = actions.onGateOpenService, contentPadding = PaddingValues(0.dp),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-ai-edit-gate-open-service")) {
+                Text("Open $service")
             }
-        },
-        confirmButton = {
-            TextButton(onClick = actions.onGateConfirm,
-                modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-ai-edit-gate-confirm")) { Text(confirm) }
-        },
-        dismissButton = {
-            TextButton(onClick = actions.onGateDismiss,
-                modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-ai-edit-gate-dismiss")) { Text(dismiss) }
-        },
-        modifier = Modifier.testTag("atlas-ai-edit-gate-${gate.name}")
+        })
     )
 }
-

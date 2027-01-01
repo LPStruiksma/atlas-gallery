@@ -47,18 +47,19 @@ internal class MediaTypesInTheAppJvmTest : TypePagesDriver() {
         openCollections()
         val rows = UtilityType.entries.mapNotNull { type -> rowText(type)?.let { type to it } }
         assertEquals(listOf(
-            UtilityType.VIDEO to "Videos, 4 videos, latest ${date(1)}",
-            UtilityType.SCREENSHOT to "Screenshots, 12 photos, latest ${date(SHOTS.minOf(::days))}",
-            UtilityType.RECENTLY_ADDED to "Recently added, 4 photos and 1 video, latest ${date(0, NOW - DAY_MILLIS)}",
-            UtilityType.SELFIE to "Selfies, 8 photos, latest ${date(SELFIES.minOf(::days))}",
-            UtilityType.PANORAMA to "Panoramas, 3 photos, latest ${date(PANORAMAS.minOf(::days))}",
-            UtilityType.SLOW_MOTION to "Slow motion, 1 video, latest ${date(1)}",
-            UtilityType.LARGE_FILE to "Large files, 4 photos and 1 video, latest ${date(4)}"), rows)
-        // Under the rows with names, above Hidden and Trash.
-        compose.onNodeWithTag(LANDING).performScrollToNode(hasTestTag("atlas-albums-hidden-row"))
-        assertTrue(top("atlas-collections-type-large_file") < top("atlas-albums-hidden-row"))
-        compose.onNodeWithTag(LANDING).performScrollToNode(hasTestTag("atlas-collections-types"))
-        assertTrue(top("atlas-collections-category-stories") < top("atlas-collections-types"))
+            UtilityType.VIDEO to "Videos, 4 videos",
+            UtilityType.SCREENSHOT to "Screenshots, 12 photos",
+            UtilityType.RECENTLY_ADDED to "Recently added, 4 photos and 1 video",
+            UtilityType.SELFIE to "Selfies, 8 photos",
+            UtilityType.PANORAMA to "Panoramas, 3 photos",
+            UtilityType.SLOW_MOTION to "Slow motion, 1 video",
+            UtilityType.LARGE_FILE to "Large files, 4 photos and 1 video"), rows)
+        // Under the rows with names, above what looks after the library.
+        compose.onNodeWithTag(LANDING).performScrollToNode(hasTestTag("atlas-collections-care"))
+        assertTrue(top("atlas-collections-type-large_file") < top("atlas-collections-care"))
+        compose.onNodeWithTag(LANDING).performScrollToNode(hasTestTag("atlas-collections-recent"))
+            .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 500f) }
+        assertTrue(top("atlas-collections-recent") < top("atlas-collections-types"))
     }
 
     @Test fun eachPageShowsWhatItsRowCountsAndBackIsTheRow() {
@@ -204,7 +205,7 @@ internal class MediaTypesInTheAppJvmTest : TypePagesDriver() {
         assertTrue("the page stays, with its title", exists(title(UtilityType.SCREENSHOT)))
         back()
         waitFor("Collections without that row") { rowText(UtilityType.VIDEO) != null && rowText(UtilityType.SCREENSHOT) == null }
-        assertEquals("the video in that album is hidden too", "Videos, 3 videos, latest ${date(1)}", rowText(UtilityType.VIDEO))
+        assertEquals("the video in that album is hidden too", "Videos, 3 videos", rowText(UtilityType.VIDEO))
     }
 
     /** The full list waits for the count, or the place of a type's row is clamped to a shorter list. */

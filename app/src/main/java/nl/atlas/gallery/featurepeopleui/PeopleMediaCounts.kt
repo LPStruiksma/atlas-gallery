@@ -23,13 +23,13 @@ fun peopleMediaCountLabel(photos: Int, videos: Int, locale: Locale): String {
     if (videos > 0) {
         parts += "${number.format(videos)} ${if (videos == 1) "video" else "videos"}"
     }
-    return parts.joinToString(" · ")
+    return parts.joinToString(" and ")
 }
 
-/** TalkBack gets both media types as separate clauses, not a spoken middle dot. */
+/** TalkBack gets both media types as separate clauses, not one long sentence. */
 fun peopleMediaCountContentDescription(
     name: String, photos: Int, videos: Int, locale: Locale
 ): String {
     require(name.isNotBlank())
-    return "${name}, ${peopleMediaCountLabel(photos, videos, locale).replace(" · ", ", ")}"
+    return "${name}, ${peopleMediaCountLabel(photos, videos, locale).replace(" and ", ", ")}"
 }

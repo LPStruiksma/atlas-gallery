@@ -33,6 +33,7 @@ import nl.atlas.gallery.testkit.KeyboardAfter
 import nl.atlas.gallery.testkit.KeyboardRule
 import nl.atlas.gallery.testkit.TestKeyboard
 import nl.atlas.gallery.testkit.assertAboveKeyboard
+import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.typeText
 import nl.atlas.gallery.waitForNode
@@ -131,7 +132,7 @@ abstract class LivingAlbumsJourneyBase(private val theme: String) {
         saveUiEvidence("orglive-1788-added-this-week-$theme.png")
 
         // Remove a matching photo: it stays out although it matches; Undo puts it back.
-        compose.onNodeWithTag("atlas-timeline-media-${ids[0]}").performTouchInput { longClick() }
+        hold(ids[0])
         compose.waitForNode(hasTestTag("atlas-selection-count") and hasText("1 selected"))
         compose.waitForNode(hasTestTag("atlas-selection-transfer") and hasText("Remove"))
         compose.onNodeWithTag("atlas-selection-transfer").performClick()
@@ -143,7 +144,7 @@ abstract class LivingAlbumsJourneyBase(private val theme: String) {
         compose.onNodeWithTag("atlas-album-undo").performClick()
         compose.waitForNode(hasTestTag("atlas-timeline-media-${ids[0]}"))
         assertStorage(storage, "after undo remove")
-        compose.onNodeWithTag("atlas-timeline-media-${ids[0]}").performTouchInput { longClick() }
+        hold(ids[0])
         compose.waitForNode(hasTestTag("atlas-selection-transfer") and hasText("Remove"))
         compose.onNodeWithTag("atlas-selection-transfer").performClick()
         compose.waitUntil(60_000L) { !compose.exists(hasTestTag("atlas-timeline-media-${ids[0]}")) }
@@ -168,7 +169,7 @@ abstract class LivingAlbumsJourneyBase(private val theme: String) {
         compose.onNodeWithTag("atlas-nav-photos").performClick()
         compose.waitForNode(hasTestTag("atlas-timeline-grid"))
         compose.onNodeWithTag("atlas-timeline-grid").performScrollToNode(hasTestTag("atlas-timeline-media-${ids[3]}"))
-        compose.onNodeWithTag("atlas-timeline-media-${ids[3]}").performTouchInput { longClick() }
+        hold(ids[3])
         compose.waitForNode(hasTestTag("atlas-selection-count") and hasText("1 selected"))
         compose.onNodeWithTag("atlas-selection-transfer").performClick()
         compose.waitForNode(hasTestTag("atlas-add-sheet-album") and hasText(ALBUM, substring = true))
@@ -176,7 +177,7 @@ abstract class LivingAlbumsJourneyBase(private val theme: String) {
         compose.waitForNode(hasTestTag("atlas-selection-result-text") and hasText("Added 1 to $ALBUM"))
         assertStorage(storage, "after pin")
         openLivingAlbum()
-        compose.waitForNode(hasTestTag("atlas-timeline-media-${ids[3]}"))
+        scrollTo(ids[3])
         compose.waitForIdle()
         saveUiEvidence("orglive-1788-pinned-$theme.png")
 
@@ -192,8 +193,8 @@ abstract class LivingAlbumsJourneyBase(private val theme: String) {
         // Recreate the Activity: the removal and the pin come back from the ledger on disk.
         compose.activityRule.scenario.recreate()
         openLivingAlbum()
-        compose.waitForNode(hasTestTag("atlas-timeline-media-${ids[3]}"))
-        compose.waitForNode(hasTestTag("atlas-timeline-media-${ids[1]}"))
+        scrollTo(ids[3])
+        scrollTo(ids[1])
         assertFalse("the removed photo stays out after recreate",
             compose.exists(hasTestTag("atlas-timeline-media-${ids[0]}")))
         fixtures.ledgerRows().let { (pins, exclusions) ->
@@ -202,6 +203,22 @@ abstract class LivingAlbumsJourneyBase(private val theme: String) {
             assertEquals(listOf(ids[0]), exclusions)
         }
         assertStorage(storage, "after recreate")
+    }
+
+    /**
+     * Hold a photo. The album's large cover stands above the photos, so the first row lies where the
+     * message about the last change stands: wait until that is gone, or the finger lands on it.
+     */
+    private fun hold(id: Long) {
+        compose.waitUntil(30_000L) { !compose.exists(hasTestTag("atlas-selection-result-text")) }
+        compose.onNodeWithTag("atlas-timeline-media-$id").performTouchInput { longClick() }
+    }
+
+    /** Under the large cover a photo of an earlier day can lie below the screen. */
+    private fun scrollTo(id: Long) = compose.awaitThat("the photo $id in the album", 60_000L) {
+        runCatching {
+            compose.onNodeWithTag("atlas-timeline-grid").performScrollToNode(hasTestTag("atlas-timeline-media-$id"))
+        }.isSuccess
     }
 
     private fun openLivingAlbum() {

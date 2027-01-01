@@ -118,7 +118,6 @@ abstract class PeopleNamesResultJourney(dark: Boolean, fontScale: Float, private
         if (compose.exists(hasText("Discover faces"))) {
             compose.tap(hasText("Discover faces"))
         } else {
-            compose.tap(hasTestTag("atlas-header-more"))
             compose.waitForNode(hasTestTag("atlas-people-start"))
             compose.tap(hasTestTag("atlas-people-start"))
         }
@@ -137,7 +136,7 @@ abstract class PeopleNamesResultJourney(dark: Boolean, fontScale: Float, private
         }
         check(done) { "Synthetic People scan did not publish an exportable snapshot" }
 
-        openSettings()
+        openBackUpNames()
         val document = requireNotNull(target.contentResolver.insert(
             MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, "msg1-${UUID.randomUUID()}.atlasnames")
@@ -155,6 +154,8 @@ abstract class PeopleNamesResultJourney(dark: Boolean, fontScale: Float, private
             assertEquals(0, NativePeopleNamesBackupCodec.preview(bytes).names)
             compose.onNodeWithTag("atlas-nav-pill").assertDoesNotExist()
             capture("settings-success")
+            compose.tap(hasTestTag("atlas-header-back"))
+            compose.waitForNode(hasTestTag("atlas-settings-screen"))
             compose.tap(hasTestTag("atlas-header-back"))
             compose.waitForNode(hasTestTag("atlas-nav-pill"))
             awaitMessage("Exported 0 People names and 0 reviews")
@@ -180,7 +181,7 @@ abstract class PeopleNamesResultJourney(dark: Boolean, fontScale: Float, private
             assertGone("Exported 0 People names and 0 reviews")
 
             compose.openPeopleSection()
-            openSettings()
+            openBackUpNames()
             // Valid preview + explicit consent exercises the third native producer.
             withDocumentResult(Intent.ACTION_OPEN_DOCUMENT, document) {
                 compose.tap(hasTestTag("atlas-people-names-import"))
@@ -208,11 +209,9 @@ abstract class PeopleNamesResultJourney(dark: Boolean, fontScale: Float, private
 
     private fun liveEpoch(): String? = PeopleScanWorkRuntime.acquire(target)?.use { it.epoch }
 
-    private fun openSettings() {
-        compose.tap(hasTestTag("atlas-header-more"))
-        compose.waitForNode(hasTestTag("atlas-library-status"))
-        compose.tap(hasTestTag("atlas-library-status"))
-        compose.waitForNode(hasTestTag("atlas-settings-screen"))
+    private fun openBackUpNames() {
+        compose.openSettingsFromCollections()
+        compose.openSettingsPages("atlas-settings-backup-names")
     }
 
     private fun awaitMessage(text: String) {

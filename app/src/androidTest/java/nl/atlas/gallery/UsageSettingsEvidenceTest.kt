@@ -58,6 +58,8 @@ class UsageSettingsEvidenceTest {
     private var exports = 0
     private var switchCalls = mutableListOf<Boolean>()
 
+    private val place = AtlasSettingsState(SettingsPlace.HELP)
+
     private fun show(waitForRows: Boolean = true) {
         compose.setContent {
             val base = LocalDensity.current
@@ -67,10 +69,10 @@ class UsageSettingsEvidenceTest {
                         contentColor = MaterialTheme.colorScheme.onBackground) {
                         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                             AtlasSettingsScreen(
-                                scanPhase = null, onPauseScan = null, onResumeScan = null,
-                                visualIndexOn = null, showPhotoDetails = false,
+                                state = place,
+                                scan = null, onPauseScan = null, onResumeScan = null,
+                                visualIndexOn = null,
                                 versionName = "0.0.0-test", onVisualIndex = {},
-                                onPeopleNumbers = {}, onPhotoDetails = {},
                                 onDiagnostics = {},
                                 usageEnabled = if (ready) enabled else null, usageHasData = hasData,
                                 onUsageEnabled = { switchCalls += it; enabled = it },
@@ -81,8 +83,6 @@ class UsageSettingsEvidenceTest {
                 }
             }
         }
-        compose.waitForNode(hasTestTag("atlas-settings-advanced"))
-        compose.onNodeWithTag("atlas-settings-advanced").performScrollTo().performClick()
         if (waitForRows) compose.waitForNode(hasTestTag("atlas-settings-usage-record"))
     }
 
@@ -94,7 +94,7 @@ class UsageSettingsEvidenceTest {
     }
 
     private fun assertRowsWithinScreen() {
-        val root = compose.onNodeWithTag("atlas-settings-screen").fetchSemanticsNode().boundsInRoot
+        val root = compose.onNodeWithTag("atlas-settings-help-screen").fetchSemanticsNode().boundsInRoot
         listOf("record", "export", "clear").forEach { name ->
             val b = compose.onNodeWithTag("atlas-settings-usage-$name").fetchSemanticsNode().boundsInRoot
             assertTrue("$name clipped: $b in $root", b.left >= root.left - 1f && b.right <= root.right + 1f)
@@ -107,7 +107,8 @@ class UsageSettingsEvidenceTest {
         // Off + nothing recorded: Export and Clear are inert.
         scrollToRows()
         compose.onNodeWithTag("atlas-settings-usage-record").assertIsOff()
-        compose.onNodeWithTag("atlas-settings-usage-export-value").assertTextContains("Nothing recorded yet")
+        compose.onNodeWithTag("atlas-settings-usage-export-value", useUnmergedTree = true)
+            .assertTextContains("Nothing recorded yet")
         compose.onNodeWithTag("atlas-settings-usage-export").assertHasNoClick()
         compose.onNodeWithTag("atlas-settings-usage-clear").assertHasNoClick()
         assertRowsWithinScreen()
@@ -154,7 +155,8 @@ class UsageSettingsEvidenceTest {
         // Clear: immediate, snackbar, Export goes back to "Nothing recorded yet".
         compose.onNodeWithTag("atlas-settings-usage-clear").performClick()
         compose.waitForNode(hasText("Usage cleared"))
-        compose.onNodeWithTag("atlas-settings-usage-export-value").assertTextContains("Nothing recorded yet")
+        compose.onNodeWithTag("atlas-settings-usage-export-value", useUnmergedTree = true)
+            .assertTextContains("Nothing recorded yet")
         compose.onNodeWithTag("atlas-settings-usage-clear").assertHasNoClick()
         saveUiEvidence("usage-0-cleared-light.png")
     }
@@ -167,7 +169,7 @@ class UsageSettingsEvidenceTest {
     @Test fun rowsAppearOnceTheRecorderIsReady() {
         ready = false
         show(waitForRows = false)
-        compose.onNodeWithTag("atlas-settings-export-diagnostics").performScrollTo()
+        compose.onNodeWithTag("atlas-settings-how-people-works").performScrollTo()
         compose.waitForIdle()
         listOf("record", "export", "clear").forEach {
             compose.onNodeWithTag("atlas-settings-usage-$it").assertDoesNotExist()
