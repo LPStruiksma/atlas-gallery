@@ -62,14 +62,10 @@ abstract class Editorial0bEvidence(private val dark: Boolean, private val fontSc
         awaitHeadline("Search")
         capture("search-start")
 
-        // Stories, from the Collections menu.
+        // Stories, from its row in Collections.
         compose.tap(hasTestTag("atlas-nav-albums"))
         await(hasTestTag("atlas-collections-landing"))
-        compose.tap(hasTestTag("atlas-header-more"))
-        compose.awaitThat("Stories in the Collections menu") {
-            compose.exists(hasTestTag("atlas-albums-menu-stories"))
-        }
-        compose.tap(hasTestTag("atlas-albums-menu-stories"))
+        compose.openStories()
         awaitHeadline("Stories")
         capture("stories")
         compose.tap(hasTestTag("atlas-stories-back"))

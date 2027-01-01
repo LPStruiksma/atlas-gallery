@@ -3,6 +3,7 @@ package nl.atlas.gallery.testkit
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.swipeUp
@@ -63,6 +65,13 @@ internal class AppDriver(private val compose: AndroidComposeTestRule<ActivitySce
     fun exists(matcher: SemanticsMatcher) = compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
     fun exists(tag: String) = exists(hasTestTag(tag))
     fun node(tag: String): SemanticsNodeInteraction = compose.onNodeWithTag(tag)
+
+    /** Collections is open: to the end of the page, where the nav pill covers no row, then its row Trash. */
+    fun openTrashFromCollections() {
+        node("atlas-collections-list").performScrollToNode(hasTestTag("atlas-albums-hidden-row"))
+            .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 3_000f) }
+        node("atlas-collections-trash-row").performClick()
+    }
 
     /** Taps once it is there and active: the pill is grey while a batch still checks what Android changed. */
     fun tap(tag: String) {

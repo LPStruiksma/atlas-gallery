@@ -12,11 +12,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import nl.atlas.gallery.featuredesign.AtlasDestination
 import nl.atlas.gallery.featuredesign.AtlasGalleryNavigation
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
@@ -75,12 +79,12 @@ class TrashRowAfterMoveJvmTest {
                             if (givesWay) ResultsGiveWayToTheirRows(messages, hidden)
                             CollectionsLanding(
                                 members = List(2) {
-                                    CollectionLandingMember("Synthetic album $it", "Album", "5 items",
+                                    CollectionLandingMember("Synthetic album $it", "5 items",
                                         "Dec 22, 2026", emptyList()) {}
                                 },
                                 access = CollectionAccess.FULL, load = CollectionLoad.READY,
                                 listState = rememberLazyListState(),
-                                onCategory = {}, onSettings = {}, onPhotoDna = {}, onHideAlbums = {},
+                                onCategory = {}, onSettings = {}, onPhotoDna = {},
                                 onRetry = {}, hiddenCount = 1, onOpenHidden = { openedHidden++ },
                                 onOpenTrash = { opened++ }
                             ) { _, _ -> }
@@ -128,6 +132,9 @@ class TrashRowAfterMoveJvmTest {
         compose.onAllNodesWithTag("atlas-hidden-result").assertCountEquals(1)
         compose.runOnIdle { onCollections = true }
         compose.onAllNodesWithTag("atlas-hidden-result").assertCountEquals(0)
+        // Hidden is the last row; the page is brought to its end first, as a hand would.
+        compose.onNodeWithTag("atlas-collections-list").performScrollToNode(hasTestTag("atlas-albums-hidden-row"))
+            .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 2_000f) }
         compose.onNodeWithTag("atlas-albums-hidden-row").performClick()
         compose.runOnIdle { assertEquals(1, openedHidden) }
     }

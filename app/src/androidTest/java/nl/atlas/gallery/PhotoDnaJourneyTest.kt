@@ -46,10 +46,7 @@ class PhotoDnaJourneyTest {
     @Test fun albumsPhotoDnaEntryShowsIdenticalCopiesOpensViewerAndBackReturnsToAlbums() {
         // The gallery shell is hidden until the first scan for the grant publishes.
         waitFor(hasTestTag("atlas-nav-albums"))
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
-        compose.onNodeWithTag("atlas-header-more").performClick()
-        waitFor(hasTestTag("atlas-albums-menu-photo-dna"))
-        compose.onNodeWithTag("atlas-albums-menu-photo-dna").performClick()
+        compose.openPhotoDna()
 
         waitFor(hasTestTag("photo-dna-exact-group"))
         waitFor(hasTestTag("atlas-photo-dna-title") and hasText("Photo DNA"))
@@ -85,9 +82,8 @@ class PhotoDnaJourneyTest {
 
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         waitFor(hasTestTag("atlas-collections-landing"))
-        waitFor(hasTestTag("atlas-header-more"))
         compose.onNodeWithTag("atlas-photo-dna").assertDoesNotExist()
-        compose.onNodeWithTag("atlas-header-more").assertExists()
+        compose.onNodeWithTag("atlas-collections-settings").assertExists()
     }
 
     private fun waitFor(matcher: SemanticsMatcher) = compose.waitForNode(matcher)

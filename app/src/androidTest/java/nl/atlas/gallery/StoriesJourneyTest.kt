@@ -51,10 +51,7 @@ class StoriesJourneyTest {
         // With no cached catalogue (cleared by the fixture rule) the shell
         // appears once the first MediaStore scan publishes; wait for it.
         waitFor(hasTestTag("atlas-nav-albums"))
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
-        compose.onNodeWithTag("atlas-header-more").performClick()
-        waitFor(hasTestTag("atlas-albums-menu-stories"))
-        compose.onNodeWithTag("atlas-albums-menu-stories").performClick()
+        compose.openStories()
 
         waitFor(hasTestTag("atlas-stories-grid"))
         compose.onNodeWithTag("atlas-story-on_this_day").performClick()
@@ -95,9 +92,8 @@ class StoriesJourneyTest {
         // System Back closes Stories and restores its Collections landing origin.
         pressBack()
         waitFor(hasTestTag("atlas-collections-landing"))
-        waitFor(hasTestTag("atlas-header-more"))
         compose.onNodeWithTag("atlas-stories-grid").assertDoesNotExist()
-        compose.onNodeWithTag("atlas-header-more").assertExists()
+        compose.onNodeWithTag("atlas-collections-settings").assertExists()
     }
 
     private fun pressBack() {
@@ -106,7 +102,7 @@ class StoriesJourneyTest {
 
     @Test fun hiddenAlbumMomentsDisappearAndRemainingMomentsOpen() {
         waitFor(hasTestTag("atlas-nav-albums"))
-        compose.tap(hasTestTag("atlas-nav-albums"))
+        compose.openAlbumsSection()
         compose.tap(hasTestTag("atlas-header-more"))
         waitFor(hasTestTag("atlas-albums-menu-hide"))
         compose.tap(hasTestTag("atlas-albums-menu-hide"))
@@ -117,10 +113,9 @@ class StoriesJourneyTest {
         waitFor(shown)
         compose.tap(shown) { compose.exists(hidden) }
         pressBack()
-        waitFor(hasTestTag("atlas-header-more"))
-        compose.tap(hasTestTag("atlas-header-more"))
-        waitFor(hasTestTag("atlas-albums-menu-stories"))
-        compose.tap(hasTestTag("atlas-albums-menu-stories"))
+        waitFor(hasTestTag("atlas-album-grid"))
+        pressBack()
+        compose.openStories()
         waitFor(hasTestTag("atlas-story-on_this_day"))
         compose.tap(hasTestTag("atlas-story-on_this_day"))
         waitFor(hasTestTag("atlas-story-player"))
@@ -140,7 +135,7 @@ class StoriesJourneyTest {
         pressBack()
         waitFor(hasTestTag("atlas-stories-grid"))
         pressBack()
-        waitFor(hasTestTag("atlas-header-more"))
+        compose.openAlbumsSection()
         compose.tap(hasTestTag("atlas-header-more"))
         waitFor(hasTestTag("atlas-albums-menu-hide"))
         compose.tap(hasTestTag("atlas-albums-menu-hide"))
@@ -148,10 +143,9 @@ class StoriesJourneyTest {
         waitFor(hidden)
         compose.tap(hidden) { compose.exists(shown) }
         pressBack()
-        waitFor(hasTestTag("atlas-header-more"))
-        compose.tap(hasTestTag("atlas-header-more"))
-        waitFor(hasTestTag("atlas-albums-menu-stories"))
-        compose.tap(hasTestTag("atlas-albums-menu-stories"))
+        waitFor(hasTestTag("atlas-album-grid"))
+        pressBack()
+        compose.openStories()
         waitFor(hasTestTag("atlas-story-on_this_day"))
         compose.tap(hasTestTag("atlas-story-on_this_day"))
         waitFor(hasContentDescription("Moment 1 of 4", substring = true))

@@ -36,7 +36,7 @@ class CollectionsLandingTouchHoldJvmTest {
     private val opened = mutableListOf<String>()
 
     private fun member(i: Int) = CollectionLandingMember(
-        name = "Synthetic member $i", kindLabel = "Album", countLabel = "$i photos",
+        name = "Synthetic member $i", countLabel = "$i photos",
         latestDateLabel = null, photos = emptyList(), onOpen = { opened += "member $i" })
 
     private fun show() = compose.setContent {
@@ -45,7 +45,7 @@ class CollectionsLandingTouchHoldJvmTest {
                 members = members, access = CollectionAccess.FULL, load = load,
                 listState = rememberLazyListState(),
                 onCategory = { opened += it.name },
-                onSettings = {}, onPhotoDna = {}, onHideAlbums = {}, onRetry = {}
+                onSettings = {}, onPhotoDna = {}, onRetry = {}
             ) { _, modifier -> Box(modifier) }
         }
     }
@@ -72,7 +72,7 @@ class CollectionsLandingTouchHoldJvmTest {
         compose.waitForIdle()
         compose.runOnIdle { assertEquals(listOf("PEOPLE"), opened) }
         compose.onNodeWithText("Synthetic member 1").assertExists()
-        assertTrue("the refreshed rows show after the finger lifts", peopleTop() > before)
+        assertTrue("the place kept for a large photo goes when nobody has one, after the finger lifts", peopleTop() < before)
     }
 
     @Test fun withoutAPressTheRefreshShowsAtOnce() {
@@ -85,6 +85,6 @@ class CollectionsLandingTouchHoldJvmTest {
         }
         compose.waitForIdle()
         compose.onNodeWithText("Synthetic member 1").assertExists()
-        assertTrue(peopleTop() > before)
+        assertTrue(peopleTop() < before)
     }
 }

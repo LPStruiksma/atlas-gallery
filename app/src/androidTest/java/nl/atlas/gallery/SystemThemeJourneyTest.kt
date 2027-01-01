@@ -105,7 +105,7 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
 
         compose.onNodeWithTag("atlas-nav-albums").performClick()
         waitFor(hasTestTag("atlas-nav-albums"))
-        openMenuItem("atlas-header-more", "atlas-albums-menu-photo-dna")
+        compose.openPhotoDna()
         waitFor(hasTestTag("photo-dna-exact-group"))
         compose.onAllNodes(hasTestTag("atlas-photo-dna-thumb")).onFirst().performClick()
         waitFor(hasTestTag("atlas-photo-counter"))
@@ -161,7 +161,7 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
         compose.awaitThat("the Albums tab selected") {
             compose.exists(hasTestTag("atlas-nav-albums") and isSelected())
         }
-        openMenuItem("atlas-header-more", "atlas-albums-menu-photo-dna")
+        compose.openPhotoDna()
         waitFor(hasTestTag("photo-dna-exact-group"))
         settle()
         compose.onNodeWithTag("atlas-photo-dna-title").assertTextEquals("Photo DNA")
@@ -320,26 +320,33 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
         saveUiEvidence("selection-679-page-$mode.png")
     }
 
-    /** #664: Settings is reached from all three Samsung-style ⋮ menus. */
+    /** Settings is reached from the gear of Collections (ONE-5, #1219) and, until its part 2, two ⋮ menus. */
     @Test fun settingsFromPhotosAlbumsPeopleFollowSystemTheme() {
         waitFor(hasTestTag("atlas-nav-photos"))
         listOf("photos", "albums", "people").forEach { tab ->
             openPlace(tab)
-            waitFor(hasTestTag("atlas-header-more"))
+            val opener = if (tab == "albums") "atlas-collections-settings" else "atlas-header-more"
+            waitFor(hasTestTag(opener))
             if (tab == "photos") {
                 // The Photos sort icon remains available on the Photos route.
                 compose.onNodeWithTag("atlas-photos-sort").assertExists()
             }
-            compose.tap(hasTestTag("atlas-header-more"))
-            compose.awaitThat("the $tab overflow menu open") {
-                compose.exists(hasTestTag("atlas-library-status"))
+            if (tab == "albums") {
+                settle()
+                saveUiEvidence("settings-664-menu-$tab-$mode.png")
+                compose.tap(hasTestTag(opener))
+            } else {
+                compose.tap(hasTestTag(opener))
+                compose.awaitThat("the $tab overflow menu open") {
+                    compose.exists(hasTestTag("atlas-library-status"))
+                }
+                settle()
+                saveUiEvidence("settings-664-menu-$tab-$mode.png")
+                // Assert the Settings menu entry is still visible before tapping,
+                // then observe the destination header before inspecting its content.
+                compose.onNodeWithTag("atlas-library-status").assertIsDisplayed()
+                compose.tap(hasTestTag("atlas-library-status"))
             }
-            settle()
-            saveUiEvidence("settings-664-menu-$tab-$mode.png")
-            // Assert the Settings menu entry is still visible before tapping,
-            // then observe the destination header before inspecting its content.
-            compose.onNodeWithTag("atlas-library-status").assertIsDisplayed()
-            compose.tap(hasTestTag("atlas-library-status"))
             waitFor(hasTestTag("atlas-header-title") and hasText("Settings"))
             waitFor(hasTestTag("atlas-settings-screen"))
             if (tab == "photos") {

@@ -29,7 +29,7 @@ This map gives each component its owning unit for each part. A component without
 | Pictures, day zoom | BRAND-L8 #661, done | EDITORIAL-1 [#2028](https://github.com/LPStruiksma/atlas-gallery/issues/2028), next:dev |
 | Pictures, month and year zoom | BRAND-L8 #661, done | EDITORIAL-0 #2027 |
 | Atlas overlay (pull down) | BRAND-L6 [#659](https://github.com/LPStruiksma/atlas-gallery/issues/659), next:dev | BRAND-L6 #659 (amended) |
-| Collections home, Trash, Hidden, Favourites, Settings gear | ONE-5 [#1219](https://github.com/LPStruiksma/atlas-gallery/issues/1219), hold | ONE-5 #1219 (amended) |
+| Collections home, Trash, Hidden, Favourites, Settings gear | ONE-5 [#1219](https://github.com/LPStruiksma/atlas-gallery/issues/1219): gear in the header, no ⋮, every place a row, bands "By type" and "Look after your library"; still to do with ONE-6 and ONE-10: the chip row goes and Settings leaves the other menus | ONE-5 #1219: one large photo of the person or album pictured last, rows with name, count and three photos (page grammar 6) |
 | Albums list and album detail | ONE-10 [#1227](https://github.com/LPStruiksma/atlas-gallery/issues/1227), hold | ONE-10 #1227 (amended); BRAND-V16 #802, Lapis done |
 | Album picker, hidden and cover utilities | ONE-10 #1227 | BRAND-V09 [#793](https://github.com/LPStruiksma/atlas-gallery/issues/793), hold |
 | Living albums | ORG-LIVE [#1788](https://github.com/LPStruiksma/atlas-gallery/issues/1788), PR #1964 | ORG-LIVE, frames passed on C (#1917) |

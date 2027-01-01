@@ -176,8 +176,7 @@ class SelectionMoreJourneyTest {
         compose.waitForIdle()
         saveUiEvidence("hide-568-photos.png")
 
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
-        waitFor(hasTestTag("atlas-header-more"))
+        compose.openAlbumsSection()
         compose.onNodeWithTag("atlas-header-more").performClick()
         waitFor(hasTestTag("atlas-albums-menu-hide"))
         compose.onNodeWithTag("atlas-albums-menu-hide").performClick()

@@ -44,11 +44,7 @@ class PhotoDnaVisualJourneyTest {
 
     @Test fun nearIdenticalImagesShowAsOneVisualPair() {
         waitFor("gallery shown", hasTestTag("atlas-nav-albums"))
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
-        waitFor("Albums tab", hasTestTag("atlas-header-more"))
-        compose.onNodeWithTag("atlas-header-more").performClick()
-        waitFor("Photo DNA menu", hasTestTag("atlas-albums-menu-photo-dna"))
-        compose.onNodeWithTag("atlas-albums-menu-photo-dna").performClick()
+        compose.openPhotoDna()
         waitFor("byte plan shown", hasTestTag("atlas-photo-dna-title") and
             hasText("Photo DNA"))
 

@@ -72,16 +72,15 @@ class CollectionsGrantEvidenceTest {
             AtlasEvidenceHarness(dark = false) {
                 CollectionsLanding(
                     members = current.orEmpty().map { row ->
-                        CollectionLandingMember(row.name, "Person",
+                        CollectionLandingMember(row.name,
                             "${row.accessiblePhotos} photo" +
                                 if (row.accessiblePhotos == 1) "" else "s",
-                            null, row.photos, onOpen = {})
+                            "1 Jan 2001", row.photos, onOpen = {})
                     },
                     access = access, load = load,
                     listState = scroll.forContent(access != CollectionAccess.OFF &&
                         load == CollectionLoad.READY),
-                    onCategory = {}, onSettings = {}, onPhotoDna = {},
-                    onHideAlbums = {}, onRetry = {}
+                    onCategory = {}, onSettings = {}, onPhotoDna = {}, onRetry = {}
                 ) { record, modifier ->
                     Box(modifier.testTag("grant-preview-${record.id}")
                         .background(if (record.id == 1L) Color.Cyan else Color.Magenta))

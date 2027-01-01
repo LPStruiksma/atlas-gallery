@@ -1,0 +1,185 @@
+package nl.atlas.gallery.featuredesign
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.displayAspectRatioOrNull
+
+/** What stands beside Albums or People and pets: how many there are, and up to three photos from them. */
+internal data class CollectionCategoryFacts(val countLabel: String?, val photos: List<MediaRecord>)
+
+/** Photos at the end of a row (EDITORIAL.md, page grammar 6). */
+internal const val COLLECTION_ROW_PHOTOS = 3
+private val RowPhoto = 48.dp
+private val RowPhotoGap = 4.dp
+
+/** From this text size on, the photos stand under the words: beside them no name would fit. */
+internal const val COLLECTION_ROW_STACKS_AT = 1.5f
+
+/**
+ * ONE-5 (#1219): one row of Collections: a rule, the name, a plain count, and at the end up to
+ * three real photos, or an arrow where there is nothing to picture. The whole row is one button;
+ * the photos are decoration.
+ */
+@Composable
+internal fun CollectionPageRow(
+    name: String,
+    countLabel: String?,
+    photos: List<MediaRecord>,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** Quiet tiles while the photos are still being looked up (#1806). */
+    placeholders: Int = 0,
+    onClickLabel: String? = null,
+    preview: @Composable (MediaRecord, Modifier) -> Unit
+) {
+    val shown = photos.take(COLLECTION_ROW_PHOTOS)
+    val pictured = shown.isNotEmpty() || placeholders > 0
+    val stacked = pictured && LocalDensity.current.fontScale >= COLLECTION_ROW_STACKS_AT
+    Column(modifier.fillMaxWidth()
+        .clickable(role = Role.Button, onClickLabel = onClickLabel, onClick = onOpen)) {
+        HorizontalDivider(thickness = 1.dp, color = atlasRuleColor())
+        Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(name, style = atlasGroupTitleStyle(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (!countLabel.isNullOrBlank()) Text(countLabel, Modifier.padding(top = 2.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (stacked) RowPhotos(shown, placeholders, Modifier.padding(top = 10.dp), preview)
+            }
+            when {
+                stacked -> Unit
+                pictured -> RowPhotos(shown, placeholders, Modifier, preview)
+                else -> Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
+                    Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowPhotos(
+    photos: List<MediaRecord>, placeholders: Int, modifier: Modifier,
+    preview: @Composable (MediaRecord, Modifier) -> Unit
+) {
+    val tile = Modifier.size(RowPhoto).clip(RoundedCornerShape(AtlasTokens.Radii.CollectionStrip))
+    if (photos.isEmpty()) Row(
+        // The tag is set inside the cleared semantics: after them it would be cleared too.
+        modifier.clearAndSetSemantics { testTag = "atlas-collection-strip-placeholder" },
+        horizontalArrangement = Arrangement.spacedBy(RowPhotoGap)
+    ) {
+        repeat(placeholders) { Box(tile.background(MaterialTheme.colorScheme.surfaceContainerHigh)) }
+    } else Row(modifier, horizontalArrangement = Arrangement.spacedBy(RowPhotoGap)) {
+        photos.forEach { photo -> preview(photo, tile) }
+    }
+}
+
+/** The name above a group of rows. */
+@Composable
+internal fun CollectionGroupTitle(title: String, tag: String) = Text(title,
+    Modifier.padding(top = 28.dp, bottom = 8.dp).semantics { heading() }.testTag(tag),
+    style = atlasGroupTitleStyle())
+
+/** EDITORIAL.md, page grammar 3: up to 228 dp, and never more than half of a phone on its side. */
+@Composable
+private fun heroHeight(): Dp = minOf(228.dp, (LocalConfiguration.current.screenHeightDp / 2).dp)
+
+/**
+ * The person or album pictured last, as one photo over the full width with the name on it. A tall
+ * photo keeps its upper part, where faces are.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun CollectionHero(
+    member: CollectionLandingMember,
+    photo: MediaRecord,
+    preview: @Composable (MediaRecord, Modifier) -> Unit
+) {
+    val height = heroHeight()
+    BoxWithConstraints(Modifier.padding(top = 12.dp, bottom = 16.dp).fillMaxWidth().heightIn(min = height)
+        .clip(RoundedCornerShape(AtlasTokens.Radii.PhotoTile))
+        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        .clickable(role = Role.Button, onClick = member.onOpen)
+        .testTag("atlas-collections-hero"),
+        contentAlignment = Alignment.BottomStart) {
+        val ratio = photo.displayAspectRatioOrNull() ?: 1f
+        val whole = maxWidth / ratio
+        Box(Modifier.matchParentSize(), contentAlignment = Alignment.TopStart) {
+            if (whole > height) preview(photo, Modifier.fillMaxWidth()
+                .wrapContentHeight(Alignment.Top, unbounded = true)
+                .offset(y = (whole - height) * -.25f).height(whole))
+            else preview(photo, Modifier.fillMaxSize())
+        }
+        // The dark under the words grows with them, so a bright sky never lies behind large text.
+        FlowRow(Modifier.fillMaxWidth().drawBehind {
+            val words = (HERO_FADE.toPx() / size.height).coerceAtMost(1f)
+            fun dark(alpha: Float) = Color.Black.copy(alpha = alpha)
+            // Slow at both ends: a straight fade shows its edge on a plain sky.
+            drawRect(Brush.verticalGradient(0f to Color.Transparent, words * .25f to dark(.06f),
+                words * .5f to dark(.22f), words * .75f to dark(.42f), words to dark(.54f), 1f to dark(.72f)))
+        }.padding(start = 16.dp, top = HERO_FADE, end = 16.dp, bottom = 16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.Bottom) {
+            Column(Modifier.padding(end = 12.dp)) {
+                member.latestDateLabel?.let {
+                    Text("Latest photo $it", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                }
+                Text(member.name, style = MaterialTheme.typography.headlineLarge.copy(color = Color.White),
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Text(member.countLabel, Modifier.padding(bottom = 4.dp),
+                style = MaterialTheme.typography.bodySmall, color = Color.White)
+        }
+    }
+}
+
+/** From clear photo to the dark that white words need. */
+private val HERO_FADE = 80.dp
+
+/** The hero's place while the library is still being read, so the rows do not move down when it comes. */
+@Composable
+internal fun CollectionHeroPlace() = Box(Modifier.padding(top = 12.dp, bottom = 16.dp).fillMaxWidth()
+    .height(heroHeight()).clip(RoundedCornerShape(AtlasTokens.Radii.PhotoTile))
+    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+    .clearAndSetSemantics { testTag = "atlas-collections-hero-place" })
