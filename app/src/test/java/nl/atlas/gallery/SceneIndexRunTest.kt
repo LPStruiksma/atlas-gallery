@@ -8,7 +8,10 @@ import nl.atlas.gallery.featureface.FaceMediaKey
 import nl.atlas.gallery.featureface.MediaRecordFaceView
 import nl.atlas.gallery.featureface.OnDeviceFaceLocator
 import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
+import nl.atlas.gallery.featureface.work.PeopleScanWorkScheduler
+import nl.atlas.gallery.featureface.work.ScanRunLog
 import nl.atlas.gallery.featureface.work.runPeopleScanBatch
+import nl.atlas.gallery.featureface.work.runPeopleScanRun
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurevisual.ImageEmbedder
 import nl.atlas.gallery.featurevisual.VisualKeyframe
@@ -16,12 +19,14 @@ import nl.atlas.gallery.featurevisual.VisualVideoFrames
 import nl.atlas.gallery.featurevisual.store.VisualIndexStore
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.File
 
 /**
  * #2608: a whole run of the scene index, with the real host, stores and worker
@@ -38,6 +43,8 @@ class SceneIndexRunTest {
     private val decoded = ArrayList<Long>()
     private var refused = -1L
     private var nextBatches = 0
+    /** A whole worker execution, which answers the host's "next" itself. */
+    private var inRun = false
 
     private fun record(id: Long): MediaRecord {
         val video = id % 10 == 3L
@@ -75,7 +82,10 @@ class SceneIndexRunTest {
         power = { PeoplePowerState(true, batteryNotLow = true, storageNotLow = true) },
         scheduler = object : PeopleScanScheduling {
             override fun start() = Unit
-            override fun next() { nextBatches++ }
+            override fun next() {
+                nextBatches++
+                if (inRun) PeopleScanWorkScheduler.enqueueNextBatch(context)
+            }
             override fun later() = Unit
             override fun cancel() = Unit
         })
@@ -116,6 +126,27 @@ class SceneIndexRunTest {
         for (video in videos) assertEquals(listOf(video), batch())
         assertEquals(0, queued())
         assertEquals(emptyList<Long>(), batch())
+    }
+
+    /** #2610: the record the diagnostics print. */
+    @Test fun theRunSaysWhatItDid() {
+        start(60)
+        val log = ScanRunLog(File(context.cacheDir, "scan_log"))
+        inRun = true
+        runBlocking { runPeopleScanRun(context, thermalAllowed = { true }, log = log) { false } }
+        assertEquals(0, queued())
+        val line = log.lines().single().second
+        assertTrue(line, line.contains("in 1 run and 14 batches · scenes 60 in "))
+        assertTrue(line, line.contains("ended: nothing left to do"))
+        runBlocking { runPeopleScanRun(context, thermalAllowed = { true }, log = log, stopCode = { 6 }) { true } }
+        val after = log.lines().single().second
+        assertTrue(after, after.contains("in 2 runs") && after.contains("went on after nothing left to do 1x"))
+        assertTrue(after, after.contains("ended: stopped by Android (code 6)"))
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking { runPeopleScanRun(context, thermalAllowed = { error("synthetic") }, log = log) { false } }
+        }
+        val failed = log.lines().single().second
+        assertTrue(failed, failed.contains("ended: an error (java.lang.IllegalStateException)"))
     }
 
     @Test fun aRefusedPhotoDoesNotHoldTheOthers() {

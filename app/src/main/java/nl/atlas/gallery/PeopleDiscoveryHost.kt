@@ -2516,19 +2516,36 @@ internal class PeopleDiscoveryHost(
             val isVideo = owned.directory.isVideoAt(places.first())
             val tried = ArrayList<Int>()
             val embedder = embedderForRun() ?: return null
-            val decode = visualDecoderFor(owned.directory)
-            val sample = visualVideoFramesFor?.invoke(owned.directory)
+            // #2610: how much of an item is the picture, and how much the model.
+            var pictureMs = 0L
+            var modelMs = 0L
+            val decoder = visualDecoderFor(owned.directory)
+            val sampler = visualVideoFramesFor?.invoke(owned.directory)
+            val decode = { media: VisualMedia ->
+                val from = clockElapsedMs()
+                try { decoder(media) } finally { pictureMs += clockElapsedMs() - from }
+            }
+            val sample = sampler?.let { sampled ->
+                { media: VisualMedia ->
+                    val from = clockElapsedMs()
+                    try { sampled(media) } finally { pictureMs += clockElapsedMs() - from }
+                }
+            }
+            val embed = { picture: Bitmap ->
+                val from = clockElapsedMs()
+                try { embedder.embed(picture) } finally { modelMs += clockElapsedMs() - from }
+            }
             val stage = VisualScanStage(visualTags?.wrap(store) ?: store,
                 embedder.modelVersion, embedder.dimension,
                 { media ->
                     tried += places[offered.indexOf(media)]
                     if (!isVideo) {
-                        VisualScanStage.decodeAndEmbedWith(media, decode, embedder::embed,
+                        VisualScanStage.decodeAndEmbedWith(media, decode, embed,
                             Bitmap::recycle)
                     } else if (sample == null) {
                         VisualEmbedOutcome.Unreadable("VIDEO_UNSUPPORTED")
                     } else {
-                        VisualScanStage.embedVideoWith(media, sample, embedder::embed,
+                        VisualScanStage.embedVideoWith(media, sample, embed,
                             Bitmap::recycle, visualVideoBudget, clockElapsedMs, canContinue)
                     }
                 }, clockElapsedMs)
@@ -2545,7 +2562,8 @@ internal class PeopleDiscoveryHost(
                 VisualScanResult(0, 0, held = true, stop = VisualScanStop.HELD)
             }
             val batchEndMs = clockElapsedMs()
-            visualThroughput.recordBatch(embedder.modelVersion, result, batchStartMs, batchEndMs)
+            visualThroughput.recordBatch(embedder.modelVersion, result, batchStartMs, batchEndMs,
+                pictureMs, modelMs)
             visual.queue.remove(when (result.stop) {
                 // None of them is queued any more: look past them next time.
                 VisualScanStop.NOTHING_CLAIMED -> places
