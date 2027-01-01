@@ -204,12 +204,14 @@ internal fun thumbnailMemoryCacheBytes(context: Context): Long {
 
 /**
  * Disk budget for micro thumbnails: 3% of the data partition, between 64 MB
- * and 768 MB. At ~3-4 KB each, 768 MB holds about 200k photos (Samsung T2:
- * one file per thumbnail, a size budget per tier).
+ * and 3 GB. At ~5.4 KB each 3 GB holds 590,000 photos, so the library decides how
+ * much is used: 272,000 photos take 1.5 GB. Until #2649 the most was 768 MB, which
+ * the newest 150,000 photos filled; a scroll through older ones showed grey tiles.
+ * Past those 768 MB the phone's free space counts too ([MicroThumbnailStore.room]).
  */
 internal fun microThumbnailDiskBudgetBytes(totalStorageBytes: Long): Long {
     if (totalStorageBytes <= 0L) return 64 * MB
-    return (totalStorageBytes / 33).coerceIn(64 * MB, 768 * MB)
+    return (totalStorageBytes / 33).coerceIn(64 * MB, 3_072 * MB)
 }
 
 /**
