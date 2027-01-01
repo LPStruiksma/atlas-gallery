@@ -378,15 +378,17 @@ fun LocalSearchControls(
                 }
             }
         }
+        // #182: nor beside a date, where they stood between a month you tapped and its photos.
+        val offersRecents = filters.text.isBlank() && !picked && filters.dateWindow == null
         if (recentSearches != null) {
-            if (filters.text.isBlank() && !picked) RecentSearchPills(
+            if (offersRecents) RecentSearchPills(
                 entries = recentSearches,
                 labelOf = { entry -> recentPillLabel(namedPeople, entry, searchPeople) },
                 onPick = searchAgain,
                 onRemove = onRemoveRecent,
                 onClear = onClearHistory
             )
-        } else if (filters.text.isBlank() && !picked && currentRecents.terms.isNotEmpty()) {
+        } else if (offersRecents && currentRecents.terms.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().padding(end = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {

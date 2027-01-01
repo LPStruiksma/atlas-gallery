@@ -150,6 +150,12 @@ class SearchTabRowsJvmTest {
         compose.waitForIdle()
         assertEquals("", filters.text)
         assertEquals("June 2019", describeSearchDateWindow(checkNotNull(filters.dateWindow)))
+        // The photos of the month come right under it: the earlier searches are back once the date is gone.
+        compose.onNode(hasTestTag("atlas-search-recents")).assertDoesNotExist()
+        val chosen = filters
+        compose.runOnIdle { filters = filters.clearDateFilter() }
+        compose.onNode(hasTestTag("atlas-search-recents")).assertExists()
+        compose.runOnIdle { filters = chosen }
         // One date at a time.
         type("jun")
         compose.waitUntil(10_000L) { "File name June_2019, search for this" in rows() }
