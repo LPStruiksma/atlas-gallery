@@ -50,7 +50,16 @@ import org.robolectric.shadows.ShadowLog
 internal class FakePeople : ExternalResource() {
     /** One face on a photo: whose it is, where, and how good the picture of it is. */
     class FakeFace(val identity: Int, val box: IndexedFaceBox = IndexedFaceBox(0.2f, 0.2f, 0.8f, 0.8f),
-                   val quality: FaceQuality? = null)
+                   val quality: FaceQuality? = null,
+                   /**
+                    * Somebody this face looks like enough to ask "Same person?", and not enough to be joined.
+                    * What the store makes of the numbers differs per identity; those from 64 up are right for it.
+                    */
+                   val alike: Int? = null) {
+        fun vector() = FloatArray(SFaceModel.DIMENSION) { axis ->
+            when (axis) { identity -> if (alike == null) 1f else 0.957f; alike -> 0.29f; else -> 0f }
+        }
+    }
 
     private lateinit var store: FaceIndexStore
     lateinit var host: PeopleDiscoveryHost
@@ -106,10 +115,10 @@ internal class FakePeople : ExternalResource() {
         host.resume()
     }
 
-    /** Scans what People has not read yet and groups it: [identityOf] a position (0 is the newest) is who is on it. */
-    fun scan(identityOf: (Int) -> Int?) {
+    /** Scans what People has not read yet and groups it: [identityOf] a position (0 is the newest) is who is on it. [alike]: see [FakeFace]. */
+    fun scan(alike: Map<Int, Int> = emptyMap(), identityOf: (Int) -> Int?) {
         var position = 0
-        scanKeys { listOfNotNull(identityOf(position++)?.let { FakeFace(it) }) }
+        scanKeys { listOfNotNull(identityOf(position++)?.let { FakeFace(it, alike = alike[it]) }) }
     }
 
     /** Scans what is not scanned yet: who is on the photos with these MediaStore ids, and where. */
@@ -130,7 +139,7 @@ internal class FakePeople : ExternalResource() {
             scanned += lease.media.key
             val shown = facesOf(lease.media.key)
             check(store.completeEmbeddings(lease, shown.map { it.box },
-                shown.map { face -> FloatArray(SFaceModel.DIMENSION) { axis -> if (axis == face.identity) 1f else 0f } },
+                shown.map { it.vector() },
                 SFaceModel.EMBEDDER_VERSION, qualityScores = shown.map { it.quality })) {
                 "${lease.media.key} refused; ${following(epoch)}"
             }

@@ -25,5 +25,5 @@ This is not a hostile OS/mount-namespace sandbox, cannot stop in-place
 writes to an already opened inode, and cannot authenticate a camera
 source or prove image lineage. The SQLite indexer's before/after
 metadata checks remain separate. No user photos, live caches, native
-Android, release/signing, People DB, V4/V5, network, credentials or
+Android, release/signing, People DB, V5, network, credentials or
 automatic merges/deletions are touched.

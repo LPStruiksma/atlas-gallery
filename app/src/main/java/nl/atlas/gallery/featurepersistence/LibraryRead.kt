@@ -7,6 +7,7 @@ import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featureface.onnx.SFaceModel
 import nl.atlas.gallery.featurepeople.cluster.ClusterPolicy
 import nl.atlas.gallery.featurepeople.cluster.FaceEmbedding
+import nl.atlas.gallery.featurepeople.cluster.FaceVectors
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepersistence.ReviewCopy.Companion.FACE_BYTES
 import nl.atlas.gallery.featurepersistence.ReviewCopy.Kind
@@ -26,7 +27,7 @@ internal class LibraryRead(
     private val statement: () -> Unit, private val row: () -> Unit,
     /** Rows per page: of two face numbers, of a picture's key, of a vector. */
     private val short: Int = 8_192, private val long: Int = 4_096, private val wide: Int = 2_048,
-    private val copy: ReviewCopy = ReviewCopy(statement)
+    private val copy: ReviewCopy = ReviewCopy(statement), private val shelves: FaceShelves = FaceShelves()
 ) {
 
     /** Whether the last [read] had its faces from [ReviewCopy]. */
@@ -114,8 +115,10 @@ internal class LibraryRead(
         val stored = rows.numbers.size
 
         copied = usable && !copy.mostlyMissing(db, Kind.FACES)
-        if (copied) packedFaces(db, version, all, known, policy, rows)
-        else storedFaces(db, version, all, known, policy, rows)
+        val unseen = ArrayList<FaceEmbedding>()
+        if (copied) packedFaces(db, version, all, known, policy, rows, unseen)
+        else storedFaces(db, version, all, known, policy, rows, unseen)
+        if (known != null) tidy(rows, unseen)
 
         val found = rows.found
         val here = rows.here
@@ -141,39 +144,71 @@ internal class LibraryRead(
         return Faces(faces, members.filterNotNull(), matched, plain)
     }
 
+    /**
+     * #599: gives up the shelves of known faces that were not read now, as they may be erased. [known] are those that
+     * no row was found for at first. (A face that only waits to be placed is not read without `all` either. That
+     * makes some faces move for nothing, but such faces are not in what was read before in the first place.)
+     */
+    private fun tidy(rows: Row, known: List<FaceEmbedding>) {
+        val uid = CharArrayBuffer(32)
+        val gone = HashSet<FaceVectors>()
+        // A face that waits to be placed only has its row by now.
+        for (face in known) {
+            val n = rows.numbers[face.observation.localHex.toBuffer(uid)]
+            if (n == NONE || !rows.here[n]) gone += face.vectors
+        }
+        for (n in 0 until rows.numbers.size) if (!rows.here[n]) {
+            rows.found[n]?.let { gone += it.vectors }
+            rows.found[n] = null
+        }
+        shelves.tidy(rows.found, rows.numbers.size, gone)
+    }
+
     /** The faces of [rows], and with [all] every other one, as [ReviewCopy] has them. */
     private fun packedFaces(
-        db: SQLiteDatabase, version: String, all: Boolean, known: Collection<FaceEmbedding>?, policy: ClusterPolicy, rows: Row
+        db: SQLiteDatabase, version: String, all: Boolean, known: Collection<FaceEmbedding>?, policy: ClusterPolicy, rows: Row,
+        unseen: MutableList<FaceEmbedding>
     ) {
         val uid = CharArrayBuffer(32)
         val text = CharArrayBuffer(128)
         if (known != null) for (face in known) {
             val n = rows.numbers[face.observation.localHex.toBuffer(uid)]
-            if (n != NONE) rows.found[n] = face
+            if (n != NONE) rows.found[n] = face else unseen += face
         }
+        val alone = ArrayList<Int>()
+        fun shelve() { shelves.move(rows.found, alone); alone.clear() }
         copy.each(db, Kind.FACES, true, { parts ->
-            val numbers = parts.map { part ->
+            // Per part the first place on the shelf: only what is not known yet gets one.
+            val first = IntArray(parts.size + 1)
+            val numbers = parts.mapIndexed { p, part ->
+                var places = first[p]
                 IntArray(part.remaining() / FACE_BYTES) {
                     val at = it * FACE_BYTES
                     val high = part.getLong(at)
                     val low = part.getLong(at + 8)
                     val n = if (all) rows.add(high, low) else rows.numbers[high, low]
-                    if (n != NONE) rows.here.set(n)
-                    n
-                }
+                    if (n == NONE) return@IntArray NONE
+                    rows.here.set(n)
+                    if (rows.found[n]?.frame == policy.frameOf(part.getLong(at + 16))) NONE else { places++; n }
+                }.also { first[p + 1] = places }
             }
+            val shelf = shelves.shelf(first.last(), SFaceModel.DIMENSION)
             IntStream.range(0, parts.size).parallel().forEach { p ->
                 val part = parts[p]
-                for (n in numbers[p]) {
-                    if (n == NONE) { part.position(part.position() + FACE_BYTES); continue }
-                    val high = part.long
-                    val low = part.long
+                var place = first[p]
+                for ((i, n) in numbers[p].withIndex()) {
+                    if (n == NONE) continue
+                    part.position(i * FACE_BYTES)
+                    val id = NativeFaceObservationId(FaceRowNumbers.hex(part.long, part.long))
                     val frame = policy.frameOf(part.long)
                     val crowd = part.float
                     val scale = part.float
-                    if (rows.found[n]?.frame == frame) { part.position(part.position() + SFaceModel.DIMENSION); continue }
-                    rows.found[n] = FaceEmbedding(NativeFaceObservationId(FaceRowNumbers.hex(high, low)), version,
+                    rows.found[n] = if (shelf == null) FaceEmbedding(id, version,
                         ByteArray(SFaceModel.DIMENSION).also(part::get), scale, crowd, frame)
+                    else {
+                        shelf.put(place, part.array(), part.arrayOffset() + part.position())
+                        FaceEmbedding(id, version, shelf, place++, scale, crowd, frame)
+                    }
                 }
             }
         }) { from, until ->
@@ -184,16 +219,22 @@ internal class LibraryRead(
                     rows.here.set(n)
                     c.copyStringToBuffer(2, text)
                     val frame = ClusterFrameKey.of(text.data, text.sizeCopied, if (c.isNull(3)) null else c.getLong(3))
-                    if (rows.found[n]?.frame != policy.frameOf(frame)) rows.found[n] = policy.embedding(
-                        NativeFaceObservationId(c.getString(1)), version, FaceEmbeddingVectorCodec.decode(c.getBlob(4)), frame)
+                    if (rows.found[n]?.frame != policy.frameOf(frame)) {
+                        rows.found[n] = policy.embedding(NativeFaceObservationId(c.getString(1)), version,
+                            FaceEmbeddingVectorCodec.decode(c.getBlob(4)), frame)
+                        alone += n
+                        if (alone.size == wide) shelve()
+                    }
                 }
             }
         }
+        shelve()
     }
 
     /** The same, from the tables themselves. */
     private fun storedFaces(
-        db: SQLiteDatabase, version: String, all: Boolean, known: Collection<FaceEmbedding>?, policy: ClusterPolicy, rows: Row
+        db: SQLiteDatabase, version: String, all: Boolean, known: Collection<FaceEmbedding>?, policy: ClusterPolicy, rows: Row,
+        unseen: MutableList<FaceEmbedding>
     ) {
         val uid = CharArrayBuffer(32)
         val text = CharArrayBuffer(128)
@@ -219,7 +260,7 @@ internal class LibraryRead(
             if (n != NONE && face.frame == policy.frameOf(rows.frame[n])) {
                 found[n] = face
                 reused++
-            }
+            } else unseen += face
         }
         val here = rows.here
         fun face(c: Cursor): Int {
@@ -256,6 +297,7 @@ internal class LibraryRead(
             var waiting = 0
             fun decode() {
                 IntStream.range(0, waiting).parallel().forEach { decode(at[it], ids[it]!!, vectors[it]!!) }
+                shelves.move(found, at.take(waiting))
                 waiting = 0
             }
             pages(db, """SELECT rowid,face_uid,source_revision,vector FROM embeddings
