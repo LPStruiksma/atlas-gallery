@@ -87,6 +87,7 @@ import nl.atlas.gallery.featureperf.LocalPerfA1DebugWitness
 import nl.atlas.gallery.featureperf.LocalPerfA1PhotoDraw
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.MediaSort
+import nl.atlas.gallery.startupStage
 import nl.atlas.gallery.timelineSort
 import nl.atlas.gallery.featuremedia.AnimatedImageBadge
 import nl.atlas.gallery.featuremedia.isAnimatedMedia
@@ -257,7 +258,7 @@ fun AtlasRatioGallery(
     // same page at every zoom stop. The rows keep the open header's height as
     // their top padding, so folding the headline never moves a photo.
     val openHeader = rememberRowsHeaderHeight(state, if (allowFirstViewportPrefix) "pictures" else "album")
-    remember(landing) { landing?.let { openHeader.landOn(it.topPaddingPx) } }
+    remember(landing) { landing?.let { openHeader.landOn(it.topPaddingPx, it.plan.atTop) } }
     val shellHeaderPx = if (header == null) 0 else openHeader.px
     // PINCH-FLOW-1 (#1912): the FLOW-1 two-layer pinch from these rows. While
     // it runs, the live rows and the stop(s) it passes, rows or squares, are
@@ -456,8 +457,9 @@ fun AtlasRatioGallery(
                                 capturedDate?.let { epochDayOrNull(it(media), planZone) })
                         }
                     }
-                    planDayRowsFirstViewport(projection, dayOptions) { parentContext.ensureActive() }
-                        .also { work?.mark(PathStage.FINISHED) }
+                    startupStage("first_rows", { items.size }) {
+                        planDayRowsFirstViewport(projection, dayOptions) { parentContext.ensureActive() }
+                    }.also { work?.mark(PathStage.FINISHED) }
                 }
                 val returned = work?.mark(PathStage.RETURNED)
                 plan = prefix
@@ -472,8 +474,9 @@ fun AtlasRatioGallery(
                     { items[it].uriHashCodeWithoutAllocation() }, { items[it].uri }) {
                     parentContext.ensureActive()
                 }
-                planRows(items, dayOptions, options, capturedAspect, learnedNow, capturedDate, planZone)
-                    .also { work?.mark(PathStage.FINISHED) }
+                startupStage("all_rows", { items.size }) {
+                    planRows(items, dayOptions, options, capturedAspect, learnedNow, capturedDate, planZone)
+                }.also { work?.mark(PathStage.FINISHED) }
             }
             val returned = work?.mark(PathStage.RETURNED)
             if (plan?.beginsLike(computed) == true) {

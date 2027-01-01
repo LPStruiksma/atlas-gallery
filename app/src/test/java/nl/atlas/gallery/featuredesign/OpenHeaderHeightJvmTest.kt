@@ -71,6 +71,19 @@ class OpenHeaderHeightJvmTest {
         assertEquals(before, after)
     }
 
+    /** #2529: photos laid out before the header lost a row, and shown after it. */
+    @Test fun photosThatOpenAtTheTopFollowAHeaderThatHasBecomeLower() {
+        val header = OpenHeaderHeight(0, 0, false) {}
+        header.landOn(700, atTop = true)
+        assertEquals("nothing is measured yet", 700, header.px)
+        header.shownPx = 500
+        header.px = 500
+        header.landOn(700, atTop = true)
+        assertEquals("no gap where the row was", 500, header.px)
+        header.landOn(700, atTop = false)
+        assertEquals("scrolled photos keep their place", 700, header.px)
+    }
+
     /** A rotation there and back restores the position in a new state object. */
     @Test fun aRecreatedScreenKnowsTheHeightToo() {
         val (before, after) = leaveScrolledAndReturn {

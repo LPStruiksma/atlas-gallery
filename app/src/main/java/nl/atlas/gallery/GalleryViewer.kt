@@ -1983,7 +1983,7 @@ private fun GalleryViewerSnapshot(
                 typing = memories?.draft?.takeIf { it.isOf(shown, memoryPlace) }
                     ?.let { typed -> { PhotoMemoryField(memories, typed, it) } },
                 actions = if (sheetBar.isEmpty) null else { { ViewerSheetActions(sheetBar) } },
-                sameTime = sameTime?.let { near -> { ViewerSameTimeRow(items, near) { requestViewerSelection(it) } } },
+                sameTime = sameTime?.let { near -> { ViewerSameTimeRow(items, near, shown.uri) { requestViewerSelection(it) } } },
                 onHide = { settleDetails(false) },
                 handleModifier = sheetHandleDrag,
                 beside = landscapeChrome
