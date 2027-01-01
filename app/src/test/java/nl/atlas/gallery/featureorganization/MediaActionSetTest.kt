@@ -28,7 +28,7 @@ class MediaActionSetTest {
                 MediaAction.NOT_THIS_PERSON, MediaAction.DELETE),
             MediaActionPlace.SEARCH to listOf(MediaAction.SHARE, MediaAction.ADD_TO_ALBUM,
                 MediaAction.DELETE, MediaAction.FAVOURITE),
-            MediaActionPlace.HIDDEN to listOf(MediaAction.SHARE, MediaAction.ADD_TO_ALBUM,
+            MediaActionPlace.HIDDEN to listOf(MediaAction.SHARE, MediaAction.UNHIDE,
                 MediaAction.DELETE, MediaAction.FAVOURITE)
         )
         expected.forEach { (place, actions) ->
@@ -66,6 +66,9 @@ class MediaActionSetTest {
             MediaActionKind.MIXED), all)
         assertFalse(MediaAction.REMOVE_FROM_ALBUM in elsewhere.visible + elsewhere.more)
         assertFalse(MediaAction.NOT_THIS_PERSON in elsewhere.visible + elsewhere.more)
+        assertFalse(MediaAction.UNHIDE in elsewhere.visible + elsewhere.more)
+        assertEquals("Add to album comes first in More of Hidden", MediaAction.ADD_TO_ALBUM,
+            mediaActionSet(MediaActionContext(MediaActionPlace.HIDDEN, MediaActionKind.MIXED), all).more.first())
         val foreignAlbum = mediaActionSet(MediaActionContext(MediaActionPlace.ALBUM,
             MediaActionKind.PHOTO, ownAlbum = false), all)
         assertFalse(MediaAction.REMOVE_FROM_ALBUM in foreignAlbum.visible + foreignAlbum.more)

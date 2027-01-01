@@ -40,9 +40,13 @@ test("Hide and Unhide are reachable from selection More, viewer More and the Hid
   assert.match(read("featuredesign/CollectionsLanding.kt"), /atlas-albums-hidden-row/);
 });
 
-test("the Hidden screen has the specified empty copy, direct Unhide and no auth or warning", () => {
+test("the Hidden screen has the specified empty copy, Unhide in the one selection bar and no auth or warning", () => {
   assert.match(screen, /No hidden photos or videos\./);
-  assert.match(screen, /atlas-hidden-unhide/);
+  // ONE-9 (#1226): no bar of its own; the app's selection, whose bar has Unhide in Hidden.
+  assert.doesNotMatch(screen, /TextButton\([\s\S]{0,200}Unhide/);
+  assert.match(main, /HiddenMediaScreen\([\s\S]{0,900}selection = resultsSelection\(ResultsPlace\.HIDDEN\)/);
+  assert.match(main, /SelectionMoreAction\("Unhide", SELECTION_UNHIDE_TAG\) \{ hideBatch\(hide = false\) \}/);
+  assert.match(read("featureorganization/SamsungSelectionChrome.kt"), /SELECTION_UNHIDE_TAG = "atlas-hidden-unhide"/);
   assert.doesNotMatch(screen + main.slice(main.indexOf("hiddenOpen ->")), /BiometricPrompt|KeyguardManager/);
 });
 

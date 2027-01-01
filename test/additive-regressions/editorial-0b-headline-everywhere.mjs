@@ -84,8 +84,9 @@ test('the headline folds above the original-proportion rows while they scroll', 
 test('a selection bar in the headline\'s place never shrinks the rows\' top padding', () => {
   // One place since #2353: Pictures and every page with a scroll-away header draw it this way.
   assert.match(read('featuredesign/AtlasHeaderMotion.kt'),
-    /if \(!photos\.scrolledFromTop\(\) && !pinned \|\| size\.height > open\.px\) open\.px = size\.height/);
-  assert.match(read('featuregrid/AtlasTimelineGallery.kt'), /AtlasHeaderOverGrid\(rememberAtlasHeaderMotion\(gridState, openHeader\), pinHeader\)/);
-  assert.match(read('featuregrid/AtlasRatioGallery.kt'), /AtlasHeaderOverGrid\(rememberAtlasHeaderMotion\(state, openHeader\), pinHeader, Modifier\.zIndex\(2f\), header\)/);
+    /if \(!photos\.scrolledFromTop\(\) && !keepsRoom \|\| size\.height > open\.px\) open\.px = size\.height/);
+  assert.match(read('featuregrid/AtlasTimelineGallery.kt'), /AtlasHeaderOverGrid\(rememberAtlasHeaderMotion\(gridState, openHeader\), pinned = false, keepsRoom = pinHeader\)/);
+  assert.match(read('featuregrid/AtlasRatioGallery.kt'), /AtlasHeaderOverGrid\(rememberAtlasHeaderMotion\(state, openHeader\), pinned = false, Modifier\.zIndex\(2f\),\s+keepsRoom = pinHeader, header\)/);
   assert.match(read('featuredesign/AtlasGalleryDesign.kt'), /AtlasHeaderOverGrid\(rememberAtlasHeaderMotion\(gridState, openHeader\), pinned, header = header\)/);
+  assert.match(read('featuredesign/AtlasHeaderMotion.kt'), /motion\.sizeChanged\(it, pinned \|\| keepsRoom\)/);
 });

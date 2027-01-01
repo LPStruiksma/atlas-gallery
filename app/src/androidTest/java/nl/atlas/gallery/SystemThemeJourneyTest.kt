@@ -299,8 +299,8 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
 
     /**
      * #679: enter the actual Photos selection route under both phone themes.
-     * A single selected synthetic tile leaves "All" and its date group
-     * unchecked. Their rendered icon pixels must use the page's contrasting
+     * A single selected synthetic tile leaves its date group
+     * unchecked. Its rendered icon pixels must use the page's contrasting
      * colour; the photo-overlay circles are covered by existing selection tests.
      */
     @Test fun uncheckedSelectionPageRingsContrastWithBackground() {
@@ -329,11 +329,10 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
         compose.waitForIdle()
 
         // The icon test tag is on the unchecked PAGE icon, not the row, so the
-        // assertions inspect actual pixels of the All and date-header rings.
+        // assertions inspect actual pixels of the date-header rings.
         val icons = compose.onAllNodesWithTag("atlas-selection-page-ring", useUnmergedTree = true)
         val count = icons.fetchSemanticsNodes().size
-        assertTrue("Expected unchecked All and date-header circles in $mode; got $count",
-            count >= 2)
+        assertTrue("Expected an unchecked date-header circle in $mode; got $count", count >= 1)
         val ink = if (dark) darkGalleryColors.onSurfaceVariant else lightGalleryColors.onSurfaceVariant
         for (index in 0 until count) {
             val map = icons[index].captureToImage().toPixelMap()

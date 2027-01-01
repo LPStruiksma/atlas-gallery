@@ -195,8 +195,7 @@ class SearchSelectionJvmTest {
         // Cancelled: the photos and the selection are as they were.
         app.answerDialog(Activity.RESULT_CANCELED)
         assertChosen(4, 8)
-        app.tap("atlas-selection-more")
-        app.tap("atlas-selection-more-favourite")
+        app.tap("atlas-selection-favourite")
         app.waitFor("Android's favourite dialog") { library.requests.size == 2 }
         assertEquals(FakeChangeRequest("create_favorite_request", listOf(4, 8)), library.requests.last())
     }

@@ -73,7 +73,7 @@ Verdicts use **keep** for an overlay whose modality matches the job, **fold** fo
 | `featuredesign/AtlasGalleryDesign.kt:772` | Reusable gallery header More | Render caller-provided actions | **Keep**, but ONE-3 audits callers so it contains actions, never places/Settings. |
 | `featureidentity/ui/CandidateStudioScreen.kt:214` | Swap studio → More | Change face/person; open photos used | **Keep**: actions on the current edit, consolidated with QUICK-1 conventions. A sheet with rows since #796. |
 | `featureidentity/ui/ReferencePhotosSheet.kt:253` | Choose reference photos → order | Sort candidate photos | **Fold** into #1797 anchored order line inside the chooser. Done by #796. |
-| `featureorganization/SamsungSelectionChrome.kt:227` | Selection bar → More | Favourite and transfer overflow actions | **Keep/merge** into QUICK-1's single context-aware action set. |
+| `featureorganization/SamsungSelectionChrome.kt:227` | Selection bar → More | Favourite and transfer overflow actions | **Done by ONE-9 #1226**: a sheet with icon and name, in the order of QUICK-1's single action set. |
 | `featuresearch/AtlasSearch.kt:429` | Search icon/field scope affordance | Anchored search-scope/results controls | **Keep**: this is an anchored control, not a destination menu; preserve query on dismiss. |
 | `featuresearch/LocalSearchControls.kt:178` | Search → More | Filters and Settings | **Fold** Filters visibly into Search (ONE-11); move Settings only after Collections gear exists (ONE-5). |
 | `featureaiedit/ui/AiEditScreen.kt:343` | AI Edit service selector | Choose editing service | **Keep** as an anchored bounded choice; use the common choice styling. #795: the common sheet with one line per service and model. |

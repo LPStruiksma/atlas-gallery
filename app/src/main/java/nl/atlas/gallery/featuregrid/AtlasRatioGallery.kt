@@ -1186,7 +1186,8 @@ fun AtlasRatioGallery(
         if (header != null) {
             // Above the pinch layers, which are raised while they cross.
             // #2353: its bar stays, the rest leaves with the rows.
-            AtlasHeaderOverGrid(rememberAtlasHeaderMotion(state, openHeader), pinHeader, Modifier.zIndex(2f), header)
+            AtlasHeaderOverGrid(rememberAtlasHeaderMotion(state, openHeader), pinned = false, Modifier.zIndex(2f),
+                keepsRoom = pinHeader, header)
         }
         // Last line of this subcomposition body: same keys as the effect, observed on apply.
         val entryAfter = if (inputs == null) null else remember(catalogEpoch, planInputs, learnedGeneration, planZone) {

@@ -514,7 +514,8 @@ class BatchPanelJvmTest {
     @Composable private fun Pill(count: Int, enabled: Boolean) {
         SamsungSelectionBottomBar(count = count, enabled = enabled, allFavourite = false,
             onShare = {}, onTrash = {}, onFavourite = {},
-            moreActions = listOf(SelectionMoreAction("Copy to folder", "atlas-selection-copy-to-album") {}),
+            moreActions = listOf(SelectionMoreAction("Copy to folder", "atlas-selection-copy-to-album") {},
+                SelectionMoreAction("Hide", "atlas-selection-hide") {}),
             shareLimit = batchShareLimitText(if (count > MAX_BATCH_SHARE_ITEMS) BatchShareLimit.COUNT
                 else BatchShareLimit.NONE))
     }
@@ -557,7 +558,7 @@ class BatchPanelJvmTest {
         compose.onNodeWithTag("atlas-selection-pill").assertHeightIsEqualTo(AtlasTabPillHeight)
         compose.runOnIdle { scale = 2f }
         compose.waitForIdle()
-        for (label in listOf("Share", "Delete", "Copy", "More")) {
+        for (label in listOf("Share", "Delete", "More")) {
             val layouts = ArrayList<TextLayoutResult>()
             compose.onNodeWithText(label, useUnmergedTree = true)
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }

@@ -83,7 +83,9 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -779,6 +781,9 @@ fun AtlasGalleryHeader(
     hero: (@Composable () -> Unit)? = null,
     /** A selection bar in the place of the bar; the headline and the [hero] stay, so that no photo moves. */
     bar: (@Composable () -> Unit)? = null,
+    titleTag: String = "atlas-header-title",
+    /** The title is a count that changes while the page is open (ONE-9 #1226): TalkBack then says the new one. */
+    titleIsLive: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     val overflow = buildList {
@@ -825,7 +830,7 @@ fun AtlasGalleryHeader(
         }
         if (slim && passedTitle == title) AtlasSlimTitle(title, subtitle, wrapTitle, Modifier.weight(1f))
         else Box(Modifier.weight(1f)) {
-            if (passedTitle.isNotBlank()) AtlasPassedTitle(passedTitle, inBar && hasTitle)
+            if (passedTitle.isNotBlank()) AtlasPassedTitle(passedTitle, inBar && hasTitle, titleTag, titleIsLive)
         }
         actions()
         if (overflow.isNotEmpty()) AtlasHeaderOverflow(overflow, menuOpen)
@@ -841,7 +846,8 @@ fun AtlasGalleryHeader(
             subtitle = subtitle,
             headline = headline,
             maxLines = if (wrapTitle) 3 else 2,
-            titleTag = if (atlasHeadlinePassed()) "atlas-header-title-leaving" else "atlas-header-title",
+            titleTag = if (atlasHeadlinePassed()) "$titleTag-leaving" else titleTag,
+            titleIsLive = titleIsLive && !atlasHeadlinePassed(),
             modifier = Modifier.leavesWithAtlasHeader().fadesUnderAtlasBar()
         )
     }
@@ -859,13 +865,13 @@ fun AtlasGalleryHeader(
  * room on this page now. Only the title on screen carries the "atlas-header-title" tag.
  */
 @Composable
-private fun AtlasPassedTitle(title: String, always: Boolean) {
+private fun AtlasPassedTitle(title: String, always: Boolean, tag: String, live: Boolean) {
     val shown = always || atlasHeadlinePassed()
     AnimatedVisibility(shown, enter = fadeIn(AtlasMotion.quickIn()), exit = fadeOut(AtlasMotion.quickOut())) {
         Text(
             title,
-            modifier = Modifier.semantics { heading() }
-                .testTag(if (shown) "atlas-header-title" else "atlas-header-title-leaving"),
+            modifier = Modifier.semantics { heading(); if (live && shown) liveRegion = LiveRegionMode.Polite }
+                .testTag(if (shown) tag else "$tag-leaving"),
             style = atlasCompactTitleStyle(),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -998,7 +1004,7 @@ fun atlasRuleColor(): Color =
 /** The title in the slim bar while the headline is folded away: Funnel Display 700, 20 sp ink. */
 @Composable
 @ReadOnlyComposable
-private fun atlasCompactTitleStyle(): TextStyle = TextStyle(
+internal fun atlasCompactTitleStyle(): TextStyle = TextStyle(
     fontFamily = funnelDisplay, fontWeight = FontWeight.Bold,
     fontSize = AtlasTokens.Type.CompactTitleSize, lineHeight = AtlasTokens.Type.CompactTitleLineHeight,
     letterSpacing = AtlasTokens.Type.DisplayTracking, color = MaterialTheme.colorScheme.onBackground)
@@ -1043,7 +1049,8 @@ private fun AtlasHeadlineBlock(
     maxLines: Int,
     titleTag: String,
     modifier: Modifier = Modifier,
-    twoLinePage: Boolean = false
+    twoLinePage: Boolean = false,
+    titleIsLive: Boolean = false
 ) {
     val ink = MaterialTheme.colorScheme.onBackground
     val page = MaterialTheme.typography.displayMedium.copy(color = ink)
@@ -1075,7 +1082,7 @@ private fun AtlasHeadlineBlock(
                     modifier = Modifier.weight(1f)
                         .alignBy(LastBaseline)
                         .atlasHeadlineTitle()
-                        .semantics { heading() }
+                        .semantics { heading(); if (titleIsLive) liveRegion = LiveRegionMode.Polite }
                         .testTag(titleTag),
                     style = style,
                     maxLines = maxLines,

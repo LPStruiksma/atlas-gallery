@@ -574,7 +574,7 @@ class ResultCardClearanceJvmTest {
         fontScale = scale
         mount {
             App {
-                HiddenMediaScreen(photos.take(30), onOpen = { opened = it.id }, onUnhide = { _, _ -> opened = "unhide" },
+                HiddenMediaScreen(photos.take(30), onOpen = { opened = it.id },
                     onClose = {}, modifier = it) { photo, m -> Still(photo, m) }
             }
         }
@@ -591,19 +591,9 @@ class ResultCardClearanceJvmTest {
         val last = tiles.fetchSemanticsNodes().let { all -> all.indexOf(all.maxBy { it.boundsInRoot.bottom }) }
         tiles[last].performClick()
         compose.runOnIdle { assertTrue("opened $opened", opened is Long) }
-        tiles[0].performTouchInput { longClick() }
-        compose.waitForIdle()
-        assertTrue("Unhide under the card", bounds("atlas-hidden-unhide").bottom <= bounds(CARD).top)
-        dismiss()
-        compose.waitForIdle()
-        assertTrue("Unhide ${bounds("atlas-hidden-unhide")} under the bar $pill",
-            bounds("atlas-hidden-unhide").bottom <= pill.top)
-        capture("result-card-2200-hidden-selecting-light${(scale * 100).toInt()}")
-        compose.onNodeWithTag("atlas-hidden-unhide").performClick()
-        compose.runOnIdle { assertEquals("unhide", opened) }
     }
 
-    /** Hidden draws under the bar too: its last photos and its Unhide row were covered by it. */
+    /** Hidden draws under the bar too: its last photos were covered by it. Selecting there: HiddenSelectionJvmTest. */
     @Test fun hiddenPageStaysFreeAt100() = hiddenPageStaysFree(1f)
     @Test fun hiddenPageStaysFreeAt200() = hiddenPageStaysFree(2f)
 

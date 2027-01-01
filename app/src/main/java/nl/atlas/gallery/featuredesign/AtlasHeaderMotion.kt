@@ -99,7 +99,7 @@ class AtlasHeaderMotion internal constructor(private val photos: HeaderScroll, p
         if (top >= 0f) open.barPx = (top + bar.size.height).toInt()
     }
 
-    internal fun sizeChanged(size: IntSize, pinned: Boolean) = Snapshot.withoutReadObservation {
+    internal fun sizeChanged(size: IntSize, keepsRoom: Boolean) = Snapshot.withoutReadObservation {
         open.shownPx = size.height
         // #1797, #2241: the photos keep the room they had. A header that gets lower while they are
         // scrolled, or while a selection bar stands in its place, may not pull them up.
@@ -107,7 +107,7 @@ class AtlasHeaderMotion internal constructor(private val photos: HeaderScroll, p
         // photos are whole at the top, and the page is scrolled as much further. Before the header
         // was ever measured a saved place counts from the room it had then: that grows nothing.
         if (photos.scrolledFromTop() && open.px in 1 until size.height) grownPx += size.height - open.px
-        if (!photos.scrolledFromTop() && !pinned || size.height > open.px) open.px = size.height
+        if (!photos.scrolledFromTop() && !keepsRoom || size.height > open.px) open.px = size.height
     }
 
     /** How much [open] has grown over scrolled photos since they were last [kept][keepPhotosInPlace]. */
@@ -208,20 +208,22 @@ private object BarTakesTouches : ModifierNodeElement<BarTakesTouches.Node>() {
 
 /**
  * Draws [header] over the top of a grid whose content starts [OpenHeaderHeight.px] lower. [pinned]:
- * a selection bar stands in the header's place and nothing moves. Put it right beside the grid, in
- * the same parent.
+ * the photos are on their way and nothing moves. [keepsRoom]: a selection bar stands in the header's
+ * place (ONE-9 #1226). It is lower, and the photos stay where they were; its count leaves with them.
+ * Put it right beside the grid, in the same parent.
  */
 @Composable
 internal fun AtlasHeaderOverGrid(
-    motion: AtlasHeaderMotion, pinned: Boolean, modifier: Modifier = Modifier, header: @Composable () -> Unit
+    motion: AtlasHeaderMotion, pinned: Boolean, modifier: Modifier = Modifier, keepsRoom: Boolean = false,
+    header: @Composable () -> Unit
 ) {
     val passed by remember(motion) { derivedStateOf { motion.passed } }
     // Composed again with the photos when their room grows, and so in time for their layout.
     val roomPx = motion.roomPx
     SideEffect { if (roomPx > 0) motion.keepPhotosInPlace() }
     Box(modifier.fillMaxWidth()
-        .then(if (passed || pinned) Modifier else TouchesReachPhotos)
-        .onSizeChanged { motion.sizeChanged(it, pinned) }
+        .then(if (passed || pinned || keepsRoom) Modifier else TouchesReachPhotos)
+        .onSizeChanged { motion.sizeChanged(it, pinned || keepsRoom) }
         .testTag("atlas-scrolling-header")) {
         CompositionLocalProvider(
             LocalAtlasHeaderCollapsed provides (passed && !pinned),
