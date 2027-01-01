@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featurestories
 
 import java.time.LocalDate
+import java.time.MonthDay
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -122,5 +123,20 @@ class StoryChooserTest {
         }
         println("STORY-1 rows=150000 before=%.0f ms whole=%.0f ms".format(planner, all))
         assertTrue("before=$planner whole=$all", all <= planner * 2)
+    }
+
+    @Test fun aGatheringLeadsAroundItsOwnDateAndKeepsItsCover() {
+        val dinner = card(StoryKind.TABLE_YEARS, "table:05-20").copy(table =
+            TableYears(MonthDay.of(5, 20), emptyList(), emptyList()))
+        val others = listOf(card(StoryKind.LAST_MONTH, items = dinner.items.takeLast(1) + items(4)), card(StoryKind.FAVORITES),
+            card(StoryKind.PERSON_YEARS, "years:1"))
+        val near = arrange(others + dinner)
+        assertEquals(dinner.key, near.first().key)
+        assertEquals("the latest year", dinner.items.last(), near.first().cover)
+        val far = arrange(others + dinner, LocalDate.of(2026, 9, 3))
+        assertTrue("$far", dinner.key in far.map { it.key })
+        assertEquals("the latest year", dinner.items.last(), far.first { it.key == dinner.key }.cover)
+        val leap = dinner.copy(table = dinner.table!!.copy(date = MonthDay.of(2, 29)))
+        assertEquals(leap.key, arrange(others + leap, LocalDate.of(2027, 2, 27)).first().key)
     }
 }

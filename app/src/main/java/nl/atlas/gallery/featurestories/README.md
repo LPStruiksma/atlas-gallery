@@ -13,6 +13,7 @@
 
 - **A person through the years** (YEARS-1, #586): `YearsStoryPlanner` picks a named person's best photos of each year, `YearsFaceAlignment` lays every photo so that the face stays in one place, and `YearsPlayer` draws them for the player above. `YearsStoryHost.kt` in the host package reads the faces and joins the card to the deck; nothing is stored. An age shows only from a birth date the owner typed, which stays on the phone.
 - **More kinds and one order** (STORY-1, #2531): `StoryLibrary` is what every source reads, a `StorySource` offers cards with a `StoryRank`, `LibraryStories.kt` holds the sources for dates and positions, and `arrangeStories` puts everything in order. The rules, and how to add a source, are in [docs/product/STORIES.md](../../../../../../../../docs/product/STORIES.md).
+- **The same table, every year** (TABLE-1, #2413): `TableYearsPlanner` finds a gathering that comes back around one date, with three named people or more in three years or more, and `TableYearsPage` draws it: years down, people across, everybody always in one column. `TableYearsHost.kt` in the host package hands the planner the photos on screen of the named people, joins the cards to the deck and says what of the open page may still be seen. It works only while Stories is open, runs no model, stores nothing and gives the occasion no name.
 
 ## Lane I/D/X integration contract
 
