@@ -14,10 +14,22 @@ import android.os.Build
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Log
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onRoot
@@ -69,6 +81,7 @@ import nl.atlas.gallery.testkit.BusyLibrary
 import nl.atlas.gallery.testkit.Recreate
 import nl.atlas.gallery.testkit.awaitSteady
 import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.captureTimeoutViewport
 import nl.atlas.gallery.testkit.captureWhole
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.visibilityProblem
@@ -79,6 +92,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
@@ -827,23 +842,147 @@ class PeopleVisualResumeRetentionTest {
         return epoch
     }
 
-    private fun firstPortrait(unknown: Boolean): Boolean {
-        // Only a decoded face has the crop node; its placeholder does not. The
-        // crop bleeds 3 dp past its tile on every side to hide its own corners,
-        // so it always counts as cut off: check and capture the tile instead.
-        if (unknown && !compose.exists(hasTestTag("atlas-face-crop") and
-                hasAnyAncestor(hasTestTag("atlas-group-face-1")) and
-                hasAnyAncestor(hasTestTag("atlas-unknown-faces-page")), useUnmergedTree = true)) return false
-        val matcher = if (unknown) hasTestTag("atlas-group-face-1") and
+    @Test fun secondAlbumCannotMaskAMissingFirstCover() {
+        assumeTrue(phase == null)
+        val portrait = SyntheticFace.bitmap(spec(1)).asImageBitmap()
+        val showFirst = androidx.compose.runtime.mutableStateOf(true)
+        compose.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                Row {
+                    repeat(2) { index ->
+                        Box(Modifier.size(80.dp).testTag("atlas-native-person-album")) {
+                            if (index == 1 || showFirst.value) Image(portrait, "IMG_RESUME620_$index.png")
+                        }
+                    }
+                }
+            }
+        }
+        assertNull(firstPortrait(false))
+        compose.runOnIdle { showFirst.value = false }
+        val failure = assertThrows(AssertionError::class.java) {
+            requirePortrait("people_scanning", 1, probe = { firstPortrait(false, this) }, diagnose = { _, _ -> })
+        }
+        assertTrue(failure.message.orEmpty().contains("sample=1 reason=missing_fixture"))
+    }
+
+    @Test fun scanSampleFailsOnBlankCaptureOrCaptureTimeout() {
+        assumeTrue(phase == null)
+        val blank = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        val timeout = AssertionError("Failed waiting for PixelCopy: injected")
+        val diagnostic = IllegalStateException("diagnostic capture failed")
+        for (cause in listOf(null, timeout)) {
+            var polls = 0
+            val failure = assertThrows(AssertionError::class.java) {
+                compose.awaitThat("one retention sample") {
+                    polls++
+                    requirePortrait("people_scanning", 3, probe = {
+                        if (cause != null) {
+                            stage = "capture"
+                            throw cause
+                        }
+                        inspect(blank)
+                    }, diagnose = { _, _ -> throw diagnostic })
+                    true
+                }
+            }
+            assertEquals(1, polls)
+            assertTrue(failure.message.orEmpty().contains("step=people_scanning sample=3"))
+            assertTrue(failure.message.orEmpty().contains(
+                if (cause == null) "blank_capture" else "capture_exception"))
+            assertSame(cause, failure.cause)
+            assertSame(diagnostic, failure.suppressed.single())
+        }
+    }
+
+    private class PortraitSample {
+        var geometry = "no tile"
+        var capture: Bitmap? = null
+        var pixel = "unavailable"
+        var stage = "semantics"
+
+        fun inspect(bitmap: Bitmap): String? {
+            capture = bitmap
+            stage = "pixels"
+            val x = bitmap.width / 2
+            val y = bitmap.height / 2
+            val centre = bitmap.getPixel(x, y)
+            pixel = "${bitmap.width}x${bitmap.height} centre=($x,$y) argb=${Integer.toHexString(centre)}"
+            if (bitmap.getPixel(0, 0) == centre) {
+                val pixels = IntArray(bitmap.width * bitmap.height)
+                bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                if (pixels.all { it == centre }) return "blank_capture"
+            }
+            return if (Color.red(centre) - Color.blue(centre) > 40 && Color.blue(centre) > 80) null
+                else "unexpected_pixel"
+        }
+    }
+
+    private fun firstPortrait(unknown: Boolean, sample: PortraitSample = PortraitSample()): String? {
+        // Select the row before looking for a fixture. A later album's photo
+        // must never stand in for the first album's missing cover.
+        val row = if (unknown) hasTestTag("atlas-group-face-1") and
             hasAnyAncestor(hasTestTag("atlas-unknown-faces-page"))
-        else fixturePreview and hasAnyAncestor(hasTestTag("atlas-native-person-album"))
-        val tiles = compose.onAllNodes(matcher, useUnmergedTree = true)
-        val first = tiles.fetchSemanticsNodes(atLeastOneRootRequired = false).firstOrNull() ?: return false
-        // Do not let captureWhole scroll a clipped tile into view during timing.
-        if (first.visibilityProblem() != null) return false
-        val bitmap = tiles.onFirst().captureWhole().asAndroidBitmap()
-        val pixel = bitmap.getPixel(bitmap.width / 2, bitmap.height / 2)
-        return Color.red(pixel) - Color.blue(pixel) > 40 && Color.blue(pixel) > 80
+        else hasTestTag("atlas-native-person-album")
+        val first = compose.onAllNodes(row, useUnmergedTree = true)
+            .fetchSemanticsNodes(atLeastOneRootRequired = false).firstOrNull()
+            ?: return "missing_row"
+        fun geometry(node: SemanticsNode) =
+            "id=${node.id} placed=${node.layoutInfo.isPlaced} size=${node.size} bounds=${node.boundsInRoot}"
+        sample.geometry = "row=${geometry(first)}"
+        val fixture = if (unknown) hasTestTag("atlas-face-crop") else fixturePreview
+        fun find(node: SemanticsNode): SemanticsNode? =
+            if (fixture.matches(node)) node else node.children.firstNotNullOfOrNull { find(it) }
+        val image = compose.runOnUiThread { find(first) } ?: run {
+            val crop = compose.runOnUiThread {
+                hasAnyDescendant(hasTestTag("atlas-face-crop")).matches(first)
+            }
+            return "missing_fixture crop=$crop"
+        }
+        // The decoded Unknown crop bleeds 3 dp beyond its tile. Check the tile.
+        val tile = if (unknown) first else image
+        sample.geometry += " image=${geometry(image)}"
+        if (!tile.layoutInfo.isPlaced) return "unplaced"
+        tile.visibilityProblem()?.let { return "clipped $it" }
+        sample.stage = "capture"
+        val targetTile = SemanticsMatcher("same portrait tile") { it.id == tile.id }
+        return sample.inspect(compose.onNode(targetTile, useUnmergedTree = true)
+            .captureWhole().asAndroidBitmap())
+    }
+
+    // awaitThat treats a slow PixelCopy as another poll. Once drawn, every
+    // sample is mandatory, including a capture that timed out.
+    private fun requirePortrait(
+        step: String, index: Int, probe: PortraitSample.() -> String?,
+        diagnose: (PortraitSample, AssertionError) -> Unit
+    ) {
+        val sample = PortraitSample()
+        val result = runCatching { sample.probe() }
+        val cause = result.exceptionOrNull()
+        val reason = result.getOrElse { "${sample.stage}_exception" } ?: return
+        val failure = AssertionError("event=portrait_failure step=$step sample=$index reason=$reason " +
+            "${sample.geometry} pixel=${sample.pixel}", cause)
+        try {
+            diagnose(sample, failure)
+        } catch (secondary: Throwable) {
+            failure.addSuppressed(secondary)
+        }
+        throw failure
+    }
+
+    // The shard retains per-test logcat. Keep failed samples out of the
+    // declared return PNGs and identify a later viewport as context only.
+    private fun logPortraitCapture(key: String, sample: PortraitSample) {
+        val source = if (sample.capture == null) "followup_viewport" else "sample_tile"
+        val bitmap = sample.capture ?: compose.onRoot().captureTimeoutViewport().asAndroidBitmap()
+        val png = ByteArrayOutputStream()
+        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, png)) { "PNG compression failed for $source" }
+        val bytes = png.toByteArray()
+        val parts = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP).chunked(3000)
+        parts.forEachIndexed { index, part ->
+            val written = Log.i(TAG, "event=portrait_png $key source=$source bytes=${bytes.size} " +
+                "part=${index + 1}/${parts.size} $part")
+            check(written > 0) { "logcat write failed: $written at part ${index + 1}/${parts.size}" }
+        }
     }
 
     // Saved as declared evidence files, not logcat lines: logd dropped the end
@@ -885,7 +1024,7 @@ class PeopleVisualResumeRetentionTest {
             }
             // Wall-clock upper bound including Compose synchronization and
             // pixel readback. A page tag or a loading arc cannot end the wait.
-            compose.awaitThat("$label first drawn portrait", 60_000L) { firstPortrait(unknown) }
+            compose.awaitThat("$label first drawn portrait", 60_000L) { firstPortrait(unknown) == null }
             val elapsed = SystemClock.elapsedRealtime() - start
             times[label] = elapsed
             Log.i(TAG, "event=first_photo step=$label elapsedMs=$elapsed budgetMs=$budget " +
@@ -895,9 +1034,26 @@ class PeopleVisualResumeRetentionTest {
                 val before = batches.get()
                 var samples = 0
                 compose.awaitThat("$label remains drawn across a scan refresh", 60_000L) {
-                    assertTrue("$label lost its portrait at sample $samples", firstPortrait(unknown))
                     val loading = if (unknown) "atlas-review-scope-pending" else "atlas-people-restoring"
-                    assertTrue("$label returned to loading", !has(loading))
+                    requirePortrait(label, samples, probe = {
+                        firstPortrait(unknown, this) ?: run {
+                            stage = "loading"
+                            if (has(loading)) "returned_to_loading $loading" else null
+                        }
+                    }, diagnose = { sample, failure ->
+                        val key = "step=$label sample=$samples"
+                        Log.e(TAG, "event=scan_state $key version=$version->${scanner.changes.value} " +
+                            "batches=$before->${batches.get()} epoch=$epoch")
+                        runCatching { logPortraitCapture(key, sample) }.onFailure(failure::addSuppressed)
+                        runCatching {
+                            val held = compose.runOnUiThread {
+                                ViewModelProvider(compose.activity)[PeopleDisplayModel::class.java].frame
+                            }
+                            Log.e(TAG, "event=scan_snapshot $key held_people=${held?.roster?.people?.size} " +
+                                "held_strips=${held?.strips?.size} ${snapshot()}")
+                        }.onFailure(failure::addSuppressed)
+                        failure.stackTraceToString().chunked(900).forEach { Log.e(TAG, it) }
+                    })
                     samples++
                     samples >= 3 && scanner.changes.value > version && batches.get() > before
                 }
