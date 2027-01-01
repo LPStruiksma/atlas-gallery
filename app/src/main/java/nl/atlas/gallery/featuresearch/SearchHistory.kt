@@ -19,7 +19,8 @@ import kotlinx.coroutines.flow.asStateFlow
  * file replaces the earlier ephemeral-by-design recents for the Search tab and
  * the scoped search bars. What is stored, where and when it is cleared:
  *
- * - Only submitted query words and opaque person keys, per [SearchHistoryScope].
+ * - Only submitted query words, opaque person keys and the words that mean several people
+ *   (#2519), per [SearchHistoryScope].
  *   Never media, thumbnails, face or image data, URIs or album ids.
  * - One app-private file under `filesDir` (manifest `allowBackup="false"`), so
  *   it never leaves the phone. It is never logged, never put in the usage log
@@ -63,11 +64,13 @@ data class SearchHistoryEntry(
      * #1931: how the picked people combined when the search ran. Only
      * meaningful with two or more people; below that it is always Together.
      */
-    val peopleMode: SearchPeopleMode = SearchPeopleMode.TOGETHER
+    val peopleMode: SearchPeopleMode = SearchPeopleMode.TOGETHER,
+    /** #2519: the words for several people that were chosen ([PeopleGroup.id]): the word, never who it meant. */
+    val groupIds: List<String> = emptyList()
 ) {
     /** The mode this entry really replays: Either needs two or more people. */
     val effectivePeopleMode: SearchPeopleMode
-        get() = if (personKeys.size >= 2) peopleMode else SearchPeopleMode.TOGETHER
+        get() = if (personKeys.size + groupIds.size >= 2) peopleMode else SearchPeopleMode.TOGETHER
 
     /**
      * One entry per query: same people (any order), same words ignoring case,
@@ -77,14 +80,17 @@ data class SearchHistoryEntry(
     val identity: String
         get() = personKeys.sorted().joinToString("\u0001") + "\u0000" +
             text.trim().lowercase(Locale.ROOT) +
-            (if (effectivePeopleMode == SearchPeopleMode.EITHER) "\u0000either" else "")
+            (if (effectivePeopleMode == SearchPeopleMode.EITHER) "\u0000either" else "") +
+            (if (groupIds.isEmpty()) "" else "\u0000" + groupIds.sorted().joinToString("\u0001"))
 
     /** Admitted by the same rule as the search engine; never truncated. */
     val admissible: Boolean
         get() = personKeys.size <= MAX_PERSON_KEYS &&
             personKeys.all { it.isNotBlank() && it.length <= MAX_PERSON_KEY_CHARS } &&
             personKeys.toSet().size == personKeys.size &&
-            (text.isNotBlank() || personKeys.isNotEmpty()) &&
+            groupIds.size <= MAX_PERSON_KEYS && groupIds.toSet().size == groupIds.size &&
+            groupIds.all { isPeopleGroupId(it) && it.length <= MAX_PERSON_KEY_CHARS } &&
+            (text.isNotBlank() || personKeys.isNotEmpty() || groupIds.isNotEmpty()) &&
             (text.isBlank() || admittedSearchQueryWordsOrNull(text) != null)
 
     companion object {
@@ -186,7 +192,11 @@ fun encodeSearchHistory(state: SearchHistoryState): String = buildString {
             append("e\t").append(scope.key).append('\t').append(enc(entry.text)).append('\t')
                 .append(entry.personKeys.joinToString(",") { enc(it) })
             // #1931: a fifth field only for Either, so Together lines stay byte-identical.
-            if (entry.effectivePeopleMode == SearchPeopleMode.EITHER) append("\teither")
+            val either = entry.effectivePeopleMode == SearchPeopleMode.EITHER
+            if (either) append("\teither")
+            // #2519: a sixth only with groups; the fifth then says together, which is no other search to anybody.
+            if (entry.groupIds.isNotEmpty()) append(if (either) "\t" else "\ttogether\t")
+                .append(entry.groupIds.joinToString(",") { enc(it) })
             append('\n')
         }
     }
@@ -211,15 +221,18 @@ fun decodeSearchHistory(text: String): SearchHistoryState? = try {
                     ?.let { name -> SearchGrantLevel.entries.firstOrNull { it.name == name } }
                 "e" -> {
                     // 4 fields: written before #1931 or Together; 5th "either" = Either.
-                    if (parts.size != 4 && parts.size != 5) continue
+                    // 6 fields: with the groups that were chosen.
+                    if (parts.size !in 4..6) continue
                     val scope = SearchHistoryScope.fromKey(parts[1]) ?: continue
                     val keys = if (parts[3].isEmpty()) emptyList() else parts[3].split(',').map(::dec)
                     val mode = when (parts.getOrNull(4)) {
                         null -> SearchPeopleMode.TOGETHER
                         "either" -> SearchPeopleMode.EITHER
+                        "together" -> SearchPeopleMode.TOGETHER
                         else -> continue // an unknown mode is not silently read as Together
                     }
-                    val entry = SearchHistoryEntry(dec(parts[2]).trim(), keys, mode)
+                    val groups = parts.getOrNull(5)?.split(',')?.map(::dec).orEmpty()
+                    val entry = SearchHistoryEntry(dec(parts[2]).trim(), keys, mode, groups)
                     val list = scopes.getOrPut(scope) { ArrayList() }
                     if (entry.admissible && list.size < SearchHistoryState.KEPT &&
                         list.none { it.identity == entry.identity }) list += entry

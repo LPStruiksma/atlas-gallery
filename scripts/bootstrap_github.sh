@@ -23,7 +23,7 @@ if git remote get-url origin >/dev/null 2>&1; then
   exit 0
 fi
 echo 'This will create a NEW PRIVATE GitHub repository and push the ATLAS source code.'
-echo 'No personal photos, V4 database, or V5 index are part of this project.'
+echo 'No personal photos or V5 index are part of this project.'
 read -r -p "Type CREATE to proceed: " approval
 if [[ "$approval" != 'CREATE' ]]; then
   echo 'Cancelled.'

@@ -63,6 +63,6 @@ separately captured same-camera shutter hard negatives.
 Four synthetic-only tests execute real temporary SQLite preflights
 at exact budget boundaries, reject invalid sizes and verify
 zero persistent/camera files, no media copies or uploads, and
-false-exposure calibration flags. No Android, V4/V5, release workflow,
+false-exposure calibration flags. No Android, V5, release workflow,
 production index, private People/Gallery/Settings data, signing
 secrets, model or threshold changed.

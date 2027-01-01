@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featurestories
 
 import java.time.LocalDate
+import java.time.MonthDay
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -38,6 +39,17 @@ class StoryChooserTest {
         val same = card(StoryKind.YEAR, items = trip.items.take(6) + items(3), rank = StoryRank(1f, 1f))
         val other = card(StoryKind.YEAR, items = trip.items.take(3) + items(6), rank = StoryRank(0f, 0f))
         assertEquals(setOf(trip.key, month.key, other.key), arrange(listOf(trip, month, same, other)).map { it.key }.toSet())
+    }
+
+    @Test fun aStoryAboutTwoPeopleStaysBesideTheYearsOfOneOfThem() {
+        val years = card(StoryKind.PERSON_YEARS, items = items(10))
+        val pair = card(StoryKind.PAIR, items = years.items.take(6), rank = StoryRank(0f, 0f))
+        assertEquals(2, arrange(listOf(years, pair)).size)
+        val group = card(StoryKind.TOGETHER, items = pair.items.take(4), rank = StoryRank(0f, 0f))
+        assertEquals("a group stands first in line for its photos", setOf(years.key, group.key),
+            arrange(listOf(years, pair.copy(items = pair.items.take(5)), group)).map { it.key }.toSet())
+        assertEquals("also when a pair has all of them and more", 3,
+            arrange(listOf(years, pair.copy(items = pair.items.take(4) + items(9)), group)).size)
     }
 
     @Test fun noTwoStoriesShowTheSameCoverWhileOneHasAnother() {
@@ -122,5 +134,20 @@ class StoryChooserTest {
         }
         println("STORY-1 rows=150000 before=%.0f ms whole=%.0f ms".format(planner, all))
         assertTrue("before=$planner whole=$all", all <= planner * 2)
+    }
+
+    @Test fun aGatheringLeadsAroundItsOwnDateAndKeepsItsCover() {
+        val dinner = card(StoryKind.TABLE_YEARS, "table:05-20").copy(table =
+            TableYears(MonthDay.of(5, 20), emptyList(), emptyList()))
+        val others = listOf(card(StoryKind.LAST_MONTH, items = dinner.items.takeLast(1) + items(4)), card(StoryKind.FAVORITES),
+            card(StoryKind.PERSON_YEARS, "years:1"))
+        val near = arrange(others + dinner)
+        assertEquals(dinner.key, near.first().key)
+        assertEquals("the latest year", dinner.items.last(), near.first().cover)
+        val far = arrange(others + dinner, LocalDate.of(2026, 9, 3))
+        assertTrue("$far", dinner.key in far.map { it.key })
+        assertEquals("the latest year", dinner.items.last(), far.first { it.key == dinner.key }.cover)
+        val leap = dinner.copy(table = dinner.table!!.copy(date = MonthDay.of(2, 29)))
+        assertEquals(leap.key, arrange(others + leap, LocalDate.of(2027, 2, 27)).first().key)
     }
 }
