@@ -3,6 +3,7 @@ package nl.atlas.gallery
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -28,6 +29,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -105,7 +107,9 @@ class SearchTabRowsEvidenceTest {
                     }) { padding ->
                         val active = filters != LocalSearchFacets()
                         val results = remember(filters) { if (active) found() else emptyList() }
-                        LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxSize().padding(padding).imePadding(),
+                        LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxSize().padding(padding)
+                            // As in the app: the keyboard covers the bar, so its height counts once.
+                            .consumeWindowInsets(padding).imePadding(),
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -141,7 +145,10 @@ class SearchTabRowsEvidenceTest {
         save("rows-dark")
         compose.runOnIdle { fontScale = 2f }
         save("rows-200")
+        compose.onNode(MONTH).performScrollTo()
+        save("rows-200-months")
         compose.runOnIdle { dark = false; fontScale = 1f }
+        compose.onNode(EARLIER).performScrollTo()
 
         // An earlier search, by its words: its photos again.
         compose.tap(EARLIER)
@@ -166,8 +173,9 @@ class SearchTabRowsEvidenceTest {
         save("file-name")
         compose.hideKeyboard()
         compose.tap(NAME)
-        compose.awaitThat("its words are searched") { !compose.exists(NAME) }
-        assertEquals(june2021.toSet(), compose.runOnIdle { found() }.toSet())
+        // The row offers the start that the photos of one day share, so it finds that day.
+        compose.awaitThat("its words are searched") { compose.runOnIdle { filters.text } == "IMG_20210601" }
+        assertEquals(june2021.take(1).toSet(), compose.runOnIdle { found() }.toSet())
 
         type("zzz")
         compose.awaitThat("nothing matches") { compose.exists(hasText("No results for “zzz”")) }
