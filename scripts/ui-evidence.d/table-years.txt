@@ -1,0 +1,13 @@
+# TABLE-1 (#2413): a gathering that comes back: the Stories card, eight years with five people, scrolled both ways, a photo and back, a deleted photo's empty place, three years; light, dark, 200% text.
+table-years-light-stories
+table-years-light-eight
+table-years-light-scrolled
+table-years-light-photo
+table-years-light-back
+table-years-light-empty
+table-years-three-stories
+table-years-three-light
+table-years-dark-stories
+table-years-dark-eight
+table-years-font200-stories
+table-years-font200-eight
