@@ -605,7 +605,7 @@ internal fun android.content.res.Configuration.isNightMode(): Boolean =
         android.content.res.Configuration.UI_MODE_NIGHT_YES
 
 /**
- * PERF-A1A debug-only witness. A drawWithContent after drawContent marks a
+ * PERF-A1A witness for a marked emulator. A drawWithContent after drawContent marks a
  * decoded photo layer in the grant-correct Pictures grid in the Choreographer frame; Window
  * FrameMetrics confirms that *same vsync* completed on the renderer. Neither
  * composition, withFrameNanos nor an Activity launch is treated as a frame.
@@ -1206,8 +1206,10 @@ internal fun rememberAsyncSortedCatalog(
         if (ready == null) value = withContext(Dispatchers.Default) {
             val worker = currentCoroutineContext()
             MediaSortSnapshot(media, sort, seed,
-                sortMedia(media, sort, seed,
-                    cancellationCheckpoint = { worker.ensureActive() }))
+                startupStage("sort", { it.size }) {
+                    sortMedia(media, sort, seed,
+                        cancellationCheckpoint = { worker.ensureActive() })
+                })
         }
     }
     val shown = ready ?: result
