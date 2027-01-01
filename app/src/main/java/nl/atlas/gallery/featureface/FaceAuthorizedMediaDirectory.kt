@@ -365,6 +365,31 @@ class FaceAuthorizedMediaDirectory<T> private constructor(
         return out
     }
 
+    /**
+     * #2608: where [canonicalKey] stands in the inventory (0 is its first row),
+     * or -1. Told by the 44 bits in the index, so a whole queue costs no
+     * digests. No authority: [keysAt] checks the scope.
+     */
+    internal fun placeOf(canonicalKey: String): Int {
+        val prefix = try { fingerprint(canonicalKey) } catch (_: IllegalArgumentException) { return -1 }
+        var at = firstAt(prefix)
+        if (at >= packedIndex.size || packedIndex[at] ushr OFFSET_BITS != prefix) return -1
+        // Two items with the same 44 bits: only the whole key tells them apart.
+        if (at + 1 < packedIndex.size && packedIndex[at + 1] ushr OFFSET_BITS == prefix)
+            at = find(canonicalKey)?.position ?: return -1
+        return (packedIndex[at] and OFFSET_MASK).toInt()
+    }
+
+    /** #2608: whether the item at a place from [placeOf] is a video. */
+    internal fun isVideoAt(place: Int): Boolean = rowAt(place).isVideo
+
+    /** #2608: the keys of the items at [places], under one grant window as [authorizedUris]. */
+    internal fun keysAt(places: List<Int>): List<FaceMediaKey> {
+        require(places.size <= CHECK_EVERY)
+        validScope()
+        return places.map { rowAt(it).toDurableFaceKey() }.also { validScope() }
+    }
+
     /** The row for [media] in this index, without a scope check; null when absent or stale. */
     private fun lookup(media: FaceMediaKey): FaceVisibleMedia? =
         find(media.canonicalMediaKey)?.takeIf { it.key.sourceRevision == media.sourceRevision }?.source
@@ -409,10 +434,11 @@ class FaceAuthorizedMediaDirectory<T> private constructor(
             stored.holds(sourceAt(at))) at else -1
     }
 
-    private fun sourceAt(position: Int): FaceVisibleMedia {
-        val offset = (packedIndex[position] and OFFSET_MASK).toInt()
-        return projection(sources[sourceOffsets?.get(offset) ?: offset])
-    }
+    private fun sourceAt(position: Int): FaceVisibleMedia =
+        rowAt((packedIndex[position] and OFFSET_MASK).toInt())
+
+    private fun rowAt(offset: Int): FaceVisibleMedia =
+        projection(sources[sourceOffsets?.get(offset) ?: offset])
 
     /**
      * #2375: what differs between the catalogue a store holds and the media of
