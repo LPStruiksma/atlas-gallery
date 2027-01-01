@@ -5066,12 +5066,16 @@
       </component>
       <component group="org.jetbrains.kotlin.android" name="org.jetbrains.kotlin.android.gradle.plugin" version="2.4.10">
          <artifact name="org.jetbrains.kotlin.android.gradle.plugin-2.4.10.pom">
-            <sha256 value="19e2ce55f9c684289eb7e08b99f5635920b0a760bdc528d76aee14fed1c54a4d" origin="Checked at its repository, evidence in docs/testing/PRIV5_BOOTSTRAP_EVIDENCE.md"/>
+            <sha256 value="19e2ce55f9c684289eb7e08b99f5635920b0a760bdc528d76aee14fed1c54a4d" origin="Checked at its repository, evidence in docs/testing/PRIV5_BOOTSTRAP_EVIDENCE.md; also-trust is the Gradle Plugin Portal's own text, same library">
+               <also-trust value="b6ead389155f0c81058da5e235b5d5ecebc1f92da371f674ed53e926d7fc4d95"/>
+            </sha256>
          </artifact>
       </component>
       <component group="org.jetbrains.kotlin.plugin.compose" name="org.jetbrains.kotlin.plugin.compose.gradle.plugin" version="2.4.10">
          <artifact name="org.jetbrains.kotlin.plugin.compose.gradle.plugin-2.4.10.pom">
-            <sha256 value="a34cd5d78df696fd0f9c29a37c2ff700df7c2095117afdfe0c47c41b215a2f4c" origin="Checked at its repository, evidence in docs/testing/PRIV5_BOOTSTRAP_EVIDENCE.md"/>
+            <sha256 value="a34cd5d78df696fd0f9c29a37c2ff700df7c2095117afdfe0c47c41b215a2f4c" origin="Checked at its repository, evidence in docs/testing/PRIV5_BOOTSTRAP_EVIDENCE.md; also-trust is the Gradle Plugin Portal's own text, same library">
+               <also-trust value="0c101ab316081659050fe9c0144b1b4bf725ebf9aa9943113bc221e923473d04"/>
+            </sha256>
          </artifact>
       </component>
       <component group="org.jetbrains.kotlinx" name="atomicfu" version="0.22.0">

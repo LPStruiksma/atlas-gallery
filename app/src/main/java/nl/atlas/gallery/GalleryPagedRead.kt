@@ -102,13 +102,25 @@ internal class NewestAddedOrder(expectedRows: Int = 0) {
         size++
     }
 
+    /** Sorts what was announced; false when it came in the right order already. */
+    private fun sort(): Boolean {
+        for (i in 1 until size) if (keys[i - 1] > keys[i]) {
+            java.util.Arrays.sort(keys, 0, size)
+            return true
+        }
+        return false
+    }
+
+    /** For each place in the order, which of the rows announced with [add] stands there. */
+    fun positions(): IntArray {
+        sort()
+        return IntArray(size) { (keys[it] and MAX_INDEX).toInt() }
+    }
+
     /** Reorders [rows] from index [from] on; exactly the rows announced with [add], in that order. */
     fun <T> applyTo(rows: MutableList<T>, from: Int) {
         check(rows.size - from == size) { "Row count changed while ordering the catalogue" }
-        var sorted = true
-        for (i in 1 until size) if (keys[i - 1] > keys[i]) { sorted = false; break }
-        if (sorted) return
-        java.util.Arrays.sort(keys, 0, size)
+        if (!sort()) return
         val read = ArrayList(rows.subList(from, rows.size))
         for (i in 0 until size) rows[from + i] = read[(keys[i] and MAX_INDEX).toInt()]
     }
