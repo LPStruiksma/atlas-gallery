@@ -1,12 +1,15 @@
 package nl.atlas.gallery
 
 import android.content.ContentValues
+import android.database.ContentObserver
 import android.os.Build
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -72,18 +75,22 @@ class PerfScan1bMediaStoreBenchmarkTest {
      * that write half-way ends. Waits until Android's generation has stood still for a while.
      */
     private fun awaitQuietProvider() {
-        fun generation() = MediaStore.getGeneration(context, MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        val until = SystemClock.elapsedRealtime() + 120_000
-        var last = generation()
-        var since = SystemClock.elapsedRealtime()
-        while (SystemClock.elapsedRealtime() - since < 5_000) {
-            assertTrue("The provider kept writing for two minutes", SystemClock.elapsedRealtime() < until)
-            SystemClock.sleep(250)
-            val now = generation()
-            if (now != last) {
-                last = now
-                since = SystemClock.elapsedRealtime()
-            }
+        val writes = LinkedBlockingQueue<Unit>()
+        val observer = object : ContentObserver(null) {
+            override fun onChange(selfChange: Boolean) { writes.offer(Unit) }
+        }
+        context.contentResolver.registerContentObserver(MediaStore.Files.getContentUri("external"), true, observer)
+        try {
+            fun generation() = MediaStore.getGeneration(context, MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val until = SystemClock.elapsedRealtime() + 120_000
+            do {
+                assertTrue("The provider kept writing for two minutes", SystemClock.elapsedRealtime() < until)
+                val before = generation()
+                // Not every write is announced, so the generation has the last word.
+                val announced = writes.poll(5, TimeUnit.SECONDS) != null
+            } while (announced || generation() != before)
+        } finally {
+            context.contentResolver.unregisterContentObserver(observer)
         }
     }
 
