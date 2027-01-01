@@ -159,4 +159,35 @@ class ListsAheadTest {
         assertFalse("not scanned yet", of(before).heldFor(GalleryPublishedInventory(2L, next, full, fromCache = true)))
         assertFalse(null.heldFor(before))
     }
+
+    private fun opened(hidden: Set<String> = emptySet(), sort: MediaSort = MediaSort.default) =
+        openingLists(now, hidden, sort, seed = 1L) {}
+
+    @Test fun theFirstListsGoToTheirOwnStepsAndToNoOther() {
+        val photos = ListAhead { it.visible }.also(lists::enter)
+        val pictures = ListAhead { it.pictures }.also(lists::enter)
+        val first = requireNotNull(opened(hidden = setOf(HiddenMedia.keyOf(now[1]))))
+        lists.open(first)
+        val visible = photos.visibleOrNull(CatalogSourceKey(now), setOf(HiddenMedia.keyOf(now[1])))
+        assertEquals(listOf(1L, 3L, 4L), visible?.ids())
+        val sorted = pictures.ready() as MediaSortSnapshot
+        assertSame("sorted from the very list that is shown", visible, sorted.source)
+        assertEquals(listOf(4L, 3L, 1L), sorted.sorted.ids())
+        assertNull("a step that did not ask for one", page.ready())
+    }
+
+    @Test fun aStepThatComesOnScreenAfterTheFirstListsStillFindsItsOwn() {
+        lists.open(requireNotNull(opened()))
+        val late = ListAhead { it.pictures }.also(lists::open)
+        assertSame(now, (late.ready() as MediaSortSnapshot).source)
+    }
+
+    @Test fun theFirstListsAreGoneOnceTheNextLibraryComes() = runBlocking {
+        lists.open(requireNotNull(opened()))
+        lists.prepare(now, next)
+        assertNull(ListAhead { it.pictures }.also(lists::open).ready())
+    }
+
+    @Test fun namesTakeLongToOrderSoTheLibraryDoesNotWaitForThem() =
+        assertNull(opened(sort = MediaSort(MediaSortKey.FILE_NAME, SortDirection.ASCENDING)))
 }

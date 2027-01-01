@@ -1,0 +1,11 @@
+# GROUPS-1C (#2519): what Search opens with, a role beside a person, the chip of a family, who that is, and the same word in the bar of Pictures; light and dark, invented people.
+1756-group-search-start-light
+1756-group-search-start-dark
+1756-group-search-group-beside-a-person-light
+1756-group-search-group-beside-a-person-dark
+1756-group-search-chip-light
+1756-group-search-chip-dark
+1756-group-search-who-that-is-light
+1756-group-search-who-that-is-dark
+1756-group-search-in-pictures-light
+1756-group-search-in-pictures-dark

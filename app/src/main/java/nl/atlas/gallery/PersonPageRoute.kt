@@ -810,7 +810,7 @@ internal fun NativePersonAlbumRoute(
                 PersonFaceImage(host, cropEpoch, stripCover(people, person))
             }
         }),
-        place = listOf(place, onScreen?.filter),
+        place = personPagePlace(place, onScreen?.filter, filter),
         scene = if (scenes == null || sceneState == SceneSearchState.Idle) null else PersonPageScene(
             panel = { scenes.Panel(host, galleryGrant, catalogueEpoch, openLibraryStatus) },
             ranked = onScreen != null && onScreen.sort == null,
@@ -1111,6 +1111,13 @@ internal class PersonPageMedia(
         return if (left === items) this else PersonPageMedia(left, facesByUri)
     }
 }
+
+/**
+ * What the shown photos belong to: the [search] with its order, and the faces and the kind they were narrowed to.
+ * While a changed library is looked through the page shows none ([shown] is null), but it is still the page of
+ * what was [asked]: the photos that come back stand where they were.
+ */
+internal fun personPagePlace(search: Any, shown: PageFilter?, asked: PageFilter): Any = listOf(search, shown ?: asked)
 
 /** What the page draws, all of one moment. */
 private class PersonPageList(
