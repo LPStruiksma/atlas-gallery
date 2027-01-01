@@ -11,8 +11,11 @@ data class StoryRank(val today: Float, val matters: Float)
 
 /** The kinds that make way when they mostly repeat another story. */
 private val GIVES_WAY = setOf(StoryKind.THIS_WEEK, StoryKind.SEASON, StoryKind.YEAR, StoryKind.BIG_DAY, StoryKind.PLACE,
-    StoryKind.TIME_OF_DAY, StoryKind.VIDEOS)
+    StoryKind.TIME_OF_DAY, StoryKind.VIDEOS, StoryKind.PAIR)
 private const val REPEATS = 0.6
+
+/** Whether most of these photos are in [others] already. */
+internal fun Set<String>.repeats(others: Set<String>): Boolean = count { it in others } >= REPEATS * size
 
 /** A number from 0 to 1 that belongs to [key] for one week, Monday to Sunday: how stories take turns. */
 internal fun weeklyTurn(key: String, today: LocalDate): Float {
@@ -51,7 +54,8 @@ private fun rankOf(card: StoryCard, today: LocalDate, zone: ZoneId): StoryRank =
 /**
  * The order of "Suggested". The best story of today stands first; after it kinds alternate, a kind
  * that already has cards waits longer, and the rest take turns by the week. A new kind of story
- * that mostly repeats another one is left out. The user's own stories close the page, in their
+ * that mostly repeats another one is left out; one person's years are the exception, as everything
+ * with people is part of somebody's years. The user's own stories close the page, in their
  * order. The same cards on the same day always give the same page.
  */
 fun arrangeStories(cards: List<StoryCard>, today: LocalDate, zone: ZoneId): List<StoryCard> {
@@ -62,7 +66,7 @@ fun arrangeStories(cards: List<StoryCard>, today: LocalDate, zone: ZoneId): List
         Candidate(card, 0.5f * rank.today + 0.35f * rank.matters + 0.15f * weeklyTurn(card.key, today),
             card.items.mapTo(HashSet()) { it.uri })
     }.sortedWith(compareByDescending<Candidate> { it.score }.thenBy { it.card.key }).toMutableList()
-    val stays = left.filter { it.card.kind !in GIVES_WAY }
+    val stays = left.filter { it.card.kind !in GIVES_WAY && it.card.kind != StoryKind.PERSON_YEARS }
     val placed = ArrayList<Candidate>()
     val perKind = HashMap<StoryKind, Int>()
     while (left.isNotEmpty()) {
@@ -72,7 +76,7 @@ fun arrangeStories(cards: List<StoryCard>, today: LocalDate, zone: ZoneId): List
         }
         left -= next
         val repeats = next.card.kind in GIVES_WAY && (stays + placed).any { other ->
-            next.uris.count { it in other.uris } >= REPEATS * next.uris.size
+            other.card.kind != StoryKind.PERSON_YEARS && next.uris.repeats(other.uris)
         }
         if (repeats) continue
         placed += next
