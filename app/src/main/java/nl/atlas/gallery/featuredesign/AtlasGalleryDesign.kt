@@ -1383,7 +1383,8 @@ fun AtlasDayLede(
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(weekdayLine, fontFamily = funnelSans, fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp, lineHeight = 20.sp, style = ledeLine, color = MaterialTheme.colorScheme.onBackground)
+                fontSize = 14.sp, lineHeight = 20.sp, style = ledeLine, color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(countLine, style = MaterialTheme.typography.bodyMedium.merge(ledeLine),
                 maxLines = countLines, overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
