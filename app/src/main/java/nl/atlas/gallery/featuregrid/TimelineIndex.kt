@@ -217,24 +217,18 @@ class TimelineSection(val key: String, val label: String, val detail: String?, v
 fun buildSectionTimelineIndex(
     count: Int, keyAt: (Int) -> String, sections: List<TimelineSection>, cancellationCheckpoint: (() -> Unit)? = null
 ): GridTimelineIndex {
-    val positions = IntArray(count)
-    val slots = ArrayList<TimelineSlot>(count + sections.size)
     val headers = ArrayList<TimelineHeaderPosition>(sections.size)
     var next = 0
     for (section in sections) {
+        if ((headers.size and 255) == 0) cancellationCheckpoint?.invoke()
         require(section.first == next && section.count > 0) { "sections leave out or repeat photos at $next" }
         val header = TimelineSlot.Header("header:" + section.key, section.label, next, section.count, section.detail)
-        headers.add(TimelineHeaderPosition(slots.size, header))
-        slots.add(header)
-        repeat(section.count) {
-            if ((next and 1023) == 0) cancellationCheckpoint?.invoke()
-            positions[next] = slots.size
-            slots.add(TimelineSlot.Media.fromKeySource(keyAt, next))
-            next++
-        }
+        // Above it: the media before [next] and the headers so far.
+        headers.add(TimelineHeaderPosition(next + headers.size, header))
+        next += section.count
     }
     require(next == count) { "sections hold $next of $count photos" }
-    return GridTimelineIndex(slots, positions, headers, grouped = true)
+    return GridTimelineIndex(count, headers, grouped = true) { TimelineSlot.Media.fromKeySource(keyAt, it) }
 }
 
 private fun buildGridTimelineIndexCore(
