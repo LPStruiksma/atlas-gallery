@@ -982,6 +982,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     private fun loadCachedInventory() {
         cachedInventoryLoad = viewModelScope.launch {
             var hidden: Set<String>? = null
+            var opening: OpeningLists? = null
             val read = try {
                 startupTrace?.mark(StartupPhase.ENQUEUE)
                 withContext(Dispatchers.IO) {
@@ -993,8 +994,12 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                     val readContext = currentCoroutineContext()
                     startupStage("decode", { it?.items?.size ?: -1 }) {
                         inventoryCache.read { readContext.ensureActive() }
-                    }.also {
+                    }.also { cached ->
                         startupTrace?.mark(StartupPhase.READ)
+                        // The screen is being made meanwhile; what it is going to ask for first is ready then.
+                        val known = hidden
+                        if (cached != null && known != null) opening = getApplication<Application>()
+                            .openingPictures(cached.items, known) { readContext.ensureActive() }
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -1011,6 +1016,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             startupTrace?.mark(StartupPhase.CHECKED)
             if (mayShowCachedGalleryInventory(current, liveGrant, mediaAccessRevoked,
                     cached.grant)) {
+                opening?.let(listsAhead::open)
                 publish(GalleryPublishedInventory(
                     current.epoch, cached.items, liveGrant, fromCache = true))
                 cachedCheckpoint = cached.checkpoint?.takeIf {

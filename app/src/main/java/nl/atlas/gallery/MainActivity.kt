@@ -1194,9 +1194,10 @@ internal fun rememberAsyncSortedCatalog(
 /** The common sort pipeline is keyed by source identity, sort and shuffle seed. */
 @Composable
 internal fun rememberAsyncSortedCatalog(
-    media: List<MediaRecord>, sort: MediaSort, seed: Long
+    media: List<MediaRecord>, sort: MediaSort, seed: Long,
+    opens: ((OpeningLists) -> ListsAhead.Outcome)? = null
 ): MediaSortSnapshot? {
-    val ahead = rememberListAhead()
+    val ahead = rememberListAhead(opens)
     val ready = (ahead.ready() as? MediaSortSnapshot)
         ?.takeIf { currentSortedCatalogOrNull(it, media, sort, seed) != null }
     val result by produceState<MediaSortSnapshot?>(
@@ -2303,7 +2304,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     // albums, all search, People covers, Stories, Photo DNA, Declutter), so the
     // one shared filter is applied exactly here. Identity is preserved when
     // nothing is hidden (callers compare catalogue references).
-    val ahead = rememberListAhead()
+    val ahead = rememberListAhead { it.visible }
     val library = CatalogSourceKey(allMedia)
     val media = remember(library, hiddenKeys, prefetchedHidden) {
         val hidden = hiddenKeys ?: prefetchedHidden
@@ -2663,7 +2664,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         publishedGallery.showable(grants) &&
         publishedGallery.epoch >= 0L
     ) publishedGallery.epoch.toString() else null
-    val catalogSort = rememberAsyncSortedCatalog(media, pageSorts.pictures, pageSorts.seed)
+    val catalogSort = rememberAsyncSortedCatalog(media, pageSorts.pictures, pageSorts.seed) { it.pictures }
     val matchingSort = currentSortedCatalogOrNull(catalogSort, media, pageSorts.pictures, pageSorts.seed)
     val sortPending = media.isNotEmpty() && matchingSort == null
     val sorted = matchingSort.orEmpty()
