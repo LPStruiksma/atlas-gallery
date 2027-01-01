@@ -26,6 +26,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import nl.atlas.gallery.featuremedia.MicroThumbnailData
 import nl.atlas.gallery.featuremedia.MicroThumbnailStore
 import nl.atlas.gallery.featuremedia.MicroThumbnails
+import nl.atlas.gallery.featuremedia.SharpThumbnailInterceptor
 import nl.atlas.gallery.featuremedia.SharpThumbnails
 import nl.atlas.gallery.featuremedia.ThumbnailPipeline
 import nl.atlas.gallery.featuremedia.makeAndStore
@@ -60,6 +61,9 @@ class SharpThumbnailGrantTest {
         listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO).forEach {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, it)
         }
+        // With any other loader no copy is ever made, and each wait below would only time out.
+        assertTrue("an earlier test left its own image loader in this process: ${loader.components.interceptors}",
+            SharpThumbnailInterceptor in loader.components.interceptors)
         SharpThumbnails.making = true
         fullAccess()
     }
