@@ -66,10 +66,13 @@ internal object SpeedTestSession {
      * A leftover running marker means the previous process died mid-run (not a
      * normal finish or Stop). Say so truthfully; never auto-restart the benchmark.
      */
-    internal fun reportInterruptedRun(store: SpeedTestReportStore) {
+    internal fun reportInterruptedRun(
+        store: SpeedTestReportStore, heapDump: java.io.File? = appContext?.let(::heapDumpFile)
+    ) {
         if (isRunActive()) return
         try {
             val startedAt = store.readInterrupted() ?: return
+            heapDump?.delete() // Of a run that ended while it read its own memory.
             Log.w("ATLAS_SPEED", "Previous speed test did not finish (started at $startedAt); process ended mid-run")
             _state.value = _state.value.copy(
                 progress = "Speed test was interrupted when Atlas closed. Run it again."

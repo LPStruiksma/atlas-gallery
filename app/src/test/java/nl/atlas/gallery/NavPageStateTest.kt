@@ -93,7 +93,17 @@ class NavPageStateTest {
         val failure = restoredNavigation(listOf("garbage")).exceptionOrNull()
         assertEquals(true, failure?.message?.isNotBlank())
         val tooShort = runCatching { NavPageState.decode(listOf("0")) }.exceptionOrNull()
-        assertEquals("saved page state has 1 fields, this version writes 21", tooShort?.message)
+        assertEquals("saved page state has 1 fields, this version writes 22", tooShort?.message)
+    }
+
+    /** ONE-14A (#1898): a page of its own, so Back gives People back and a new process still has it. */
+    @Test fun samePersonIsAPageOverPeople() {
+        val home = NavPageState(tab = 2)
+        val nav = navRootOf(home).commit(home.copy(samePersonOpen = true))
+        assertEquals(GalleryPage.SamePerson, nav.current.page)
+        assertEquals(home, nav.popped()?.state)
+        val restored = restoredNavigation(GalleryNavigationCodec.encode(nav)).getOrThrow()
+        assertEquals(nav.pages.map { it.pageState }, restored.pages.map { it.pageState })
     }
 
     @Test fun rosterChangeClearsPersonFiltersAndCollapsesEqualEntries() {

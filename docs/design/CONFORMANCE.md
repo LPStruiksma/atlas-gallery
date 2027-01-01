@@ -35,7 +35,7 @@ This map gives each component its owning unit for each part. A component without
 | Living albums | ORG-LIVE [#1788](https://github.com/LPStruiksma/atlas-gallery/issues/1788), PR #1964 | ORG-LIVE, frames passed on C (#1917) |
 | People home | ONE-6 [#1221](https://github.com/LPStruiksma/atlas-gallery/issues/1221), hold | ONE-6 #1221 (amended) |
 | Person page | ONE-6 #1221 | BRAND-V04 [#788](https://github.com/LPStruiksma/atlas-gallery/issues/788), draft PR #2019 |
-| Identity task pages (Same person?, cover, all faces, rename) | ONE-14A [#1898](https://github.com/LPStruiksma/atlas-gallery/issues/1898), slice 1 PR #2009 in review | ONE-14A (Editorial task pages); BRAND-V05 [#789](https://github.com/LPStruiksma/atlas-gallery/issues/789), hold |
+| Identity task pages (Same person?, cover, all faces, rename) | ONE-14A [#1898](https://github.com/LPStruiksma/atlas-gallery/issues/1898), slice 1 (cover, all faces) done by PR #2009; slice 2 makes Same person? a page; rename and the merge question remain | ONE-14A (Editorial task pages); BRAND-V05 [#789](https://github.com/LPStruiksma/atlas-gallery/issues/789), hold |
 | People groups | PEOPLE-GROUPS [#1756](https://github.com/LPStruiksma/atlas-gallery/issues/1756) | #1756 (amended from "Quiet gallery" to Editorial) |
 | Stories and trip route | n/a | BRAND-V08 [#792](https://github.com/LPStruiksma/atlas-gallery/issues/792), hold; TRIP-ROUTE #1786, done on C |
 | Clean up (copies, similar, largest, keep or delete, Photo DNA) | ONE-7 [#1222](https://github.com/LPStruiksma/atlas-gallery/issues/1222), hold | ONE-7 #1222 (amended); BRAND-V06 #790, Lapis done |

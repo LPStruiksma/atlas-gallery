@@ -17,7 +17,7 @@ class GallerySemanticNavigationTest {
             GalleryPage.SettingsDetail("privacy"), GalleryPage.Stories, GalleryPage.PhotoDna,
             GalleryPage.Declutter, GalleryPage.HideAlbums, GalleryPage.CollectionsLanding,
             GalleryPage.PeopleReview, GalleryPage.HiddenPeople, GalleryPage.IgnoredPeople,
-            GalleryPage.NeedsSplitting, GalleryPage.HiddenNeedsSplitting,
+            GalleryPage.NeedsSplitting, GalleryPage.HiddenNeedsSplitting, GalleryPage.SamePerson,
             GalleryPage.SearchResults("query-snapshot"))
         for (page in pages) {
             val root = GalleryNavigation(listOf(photos))
