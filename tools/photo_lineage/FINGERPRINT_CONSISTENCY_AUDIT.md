@@ -44,5 +44,5 @@ Large-gallery full-byte/descriptor scans need explicit owner resource
 budgets and, ultimately, pinned hashes with an immutable manifest.
 
 Only `tools/photo_lineage/**` research files are changed. No native
-Android, V4/V5, private gallery, People DB, Termux, source writes,
+Android, V5, private gallery, People DB, Termux, source writes,
 release signing, secrets, network, model or automatic media operations.

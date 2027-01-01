@@ -124,7 +124,7 @@ class AlbumPickerDesign10bEvidenceTest {
         // (seen on #707's run: 3 px while the pointer was down). Rule 6: settle first.
         compose.awaitWindowSettled()
         compose.tap(hasTestTag("atlas-album-picker-create"))
-        compose.typeText(hasTestTag("atlas-create-album-name"), "Fixture trip", KeyboardAfter.Shown)
+        compose.typeText(hasTestTag("atlas-album-name-field"), "Fixture trip", KeyboardAfter.Shown)
         for (next in listOf(false, true)) {
             dark = next
             // The evidence is specifically a create dialog with its keyboard visible.

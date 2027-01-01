@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-from ci_suite_partition import ISOLATED_1040, MEMORY_HEAVY, PREFIX, SHARD_COUNT, inventory, load_weights, measure, partition, verify
+from ci_suite_partition import ISOLATED_1040, ISOLATED_START_MS, MEMORY_HEAVY, PREFIX, SHARD_COUNT, inventory, load_weights, measure, partition, verify
 
 
 def raw(items):
@@ -19,7 +19,8 @@ def raw(items):
 
 
 ITEMS = [("nl.test.A", "test[0]"), ("nl.test.A", "test[1]"),
-         ("nl.test.B", "test"), ("nl.test.C", "test"), ("nl.test.D", "test")]
+         ("nl.test.B", "test"), ("nl.test.C", "test"), ("nl.test.D", "test"),
+         ("nl.test.E", "test")]
 
 
 class SuitePartitionTest(unittest.TestCase):
@@ -29,7 +30,7 @@ class SuitePartitionTest(unittest.TestCase):
         bins = partition(found)
         self.assertEqual(bins, partition(inventory(raw(list(reversed(ITEMS))))))
         self.assertEqual(set.union(*bins), {cls for cls, _ in ITEMS})
-        self.assertEqual(sum(map(len, bins)), 4)
+        self.assertEqual(sum(map(len, bins)), 5)
         self.assertEqual(len(bins), SHARD_COUNT)
         self.assertTrue(all(bins))
 
@@ -76,7 +77,7 @@ class SuitePartitionTest(unittest.TestCase):
     def test_discovery_errors(self):
         valid = raw(ITEMS)
         for malformed in ("", valid.replace("CODE: -1", "CODE: 0"),
-                          valid.replace("numtests=5", "numtests=6"),
+                          valid.replace("numtests=6", "numtests=7"),
                           valid.replace("STATUS_CODE: 0", "STATUS_CODE: -2"),
                           raw(ITEMS + [ITEMS[0]]),
                           valid.replace("test=test[0]", "test=", 1)):
@@ -135,6 +136,19 @@ class SuitePartitionTest(unittest.TestCase):
             (isolated / "TEST-isolated.xml").unlink()
             with self.assertRaises(ValueError):
                 verify(root)
+
+    def test_last_shard_gets_less_because_it_also_runs_the_isolated_classes(self):
+        # #986: until 2027-01-01 the last shard got as much as the others and then ran these on top.
+        rest = {(f"nl.test.R{i}", "t") for i in range(SHARD_COUNT * 6)}
+        iso = {(cls, "heavy") for cls in ISOLATED_1040}
+        weights = (1000, {**{cls: 30_000 for cls, _ in rest}, **{cls: 20_000 for cls in ISOLATED_1040}})
+        self.assertEqual([len(b) for b in partition(rest, weights)], [6] * SHARD_COUNT)
+        counts = [len(b) for b in partition(rest | iso, weights)]
+        self.assertLess(counts[-1], min(counts[:-1]))
+        own = ISOLATED_START_MS + 20_000 * len(ISOLATED_1040)
+        loads = [n * 30_000 for n in counts]
+        loads[-1] += own
+        self.assertLessEqual(max(loads) - min(loads), 30_000)
 
     def test_isolated_1040_matches_emulator_script(self):
         script = (Path(__file__).parent / "ci_android_upgrade_emulator.sh").read_text()

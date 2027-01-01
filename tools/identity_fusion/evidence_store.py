@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """ATLAS V5: local, versioned, review-only identity evidence (prototype).
 
-No face/body model, biometric inference, photo access, private V4 DB access,
+No face/body model, biometric inference, photo access, private DB access,
 confirmed People writes, automatic merges or network calls are performed.
-Use only a *dedicated* local SQLite database; a live V4 or native DB is refused.
+Use only a *dedicated* local SQLite database; a live native DB is refused.
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ ALLOWED_PATH = "/storage/emulated/0/"
 def initialize(connection: sqlite3.Connection) -> None:
     """Create or reopen ONLY the dedicated ATLAS V5 evidence schema, fail closed.
 
-    Never attach another SQLite DB or modify an existing V4/native database.
+    Never attach another SQLite DB or modify an existing native database.
     """
     connection.execute("PRAGMA foreign_keys=ON")
     names = {r[0] for r in connection.execute(
