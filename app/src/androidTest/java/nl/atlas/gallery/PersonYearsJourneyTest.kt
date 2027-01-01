@@ -37,6 +37,8 @@ import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeople.groups.PersonGroupFileStore
 import nl.atlas.gallery.featurepeople.groups.PersonGroupHolder
+import nl.atlas.gallery.featurepeople.groups.PersonGroups
+import nl.atlas.gallery.featurepeople.groups.PersonGroupsEdit
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
@@ -219,6 +221,13 @@ abstract class PersonYearsSetup(dark: Boolean, private val shots: String) {
     }
 
     protected fun review() = requireNotNull(host.reviewState(requireNotNull(store.activeEpoch())))
+
+    /** #2519: a role and associations given to somebody before the page under test opens. */
+    protected fun give(name: String, groups: PersonGroups) {
+        val person = review().names.entries.single { it.value == name }.key
+        val outcome = host.setPersonGroups(person, PersonGroups(), groups)
+        check(outcome is PersonGroupsEdit.Saved) { "$name has no groups: $outcome" }
+    }
 
     // ---- Fixture --------------------------------------------------------------
 

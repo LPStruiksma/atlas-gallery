@@ -62,8 +62,12 @@ data class LocalSearchFacets(
     val anyConfirmedPersonIds: Set<Long> = emptySet(),
     /** Native reviewed people as alternatives; resolved only from the current grant. */
     val anyNativePersonKeys: Set<String> = emptySet(),
-    /** Reserved extension slots, empty until real group/category sources land. */
+    /**
+     * GROUPS-1C (#2519): words that each stand for several people ([PeopleGroup.id]: a shared first
+     * name, a role, an association). A photo with one of them will do; two words are two conditions.
+     */
     val groupIds: Set<String> = emptySet(),
+    /** Reserved extension slot, empty until a real category source lands. */
     val categoryIds: Set<String> = emptySet(),
     /** One mutually exclusive quick destination; never emulate it with filename words. */
     val quickFacet: SearchQuickFacet? = null,
@@ -83,7 +87,7 @@ data class LocalSearchFacets(
 
 /** Every picked person, both catalogs, both modes. */
 fun LocalSearchFacets.pickedPeopleCount(): Int =
-    confirmedPersonIds.size + nativePersonKeys.size +
+    confirmedPersonIds.size + nativePersonKeys.size + groupIds.size +
         anyConfirmedPersonIds.size + anyNativePersonKeys.size
 
 /** The switch only means something with two or more people. */
@@ -111,8 +115,9 @@ internal fun LocalSearchFacets.resolvedPeopleMode(): LocalSearchFacets =
     if (peopleMode != SearchPeopleMode.EITHER) this else copy(
         confirmedPersonIds = emptySet(),
         nativePersonKeys = emptySet(),
+        groupIds = emptySet(),
         anyConfirmedPersonIds = anyConfirmedPersonIds + confirmedPersonIds,
-        anyNativePersonKeys = anyNativePersonKeys + nativePersonKeys,
+        anyNativePersonKeys = anyNativePersonKeys + nativePersonKeys + groupIds,
         peopleMode = SearchPeopleMode.TOGETHER
     )
 
@@ -164,7 +169,8 @@ fun searchWithFacets(
     /**
      * #554: authorized photo URIs per picked native person, resolved by the
      * caller under the current grant. A picked key without an entry fails
-     * closed (no results) rather than ignoring that person.
+     * closed (no results) rather than ignoring that person. #2519: a chosen group's
+     * entry is under its id, the photos of everybody in it.
      */
     nativePersonUris: Map<String, Set<String>> = emptyMap(),
     /** Calendar zone for year/month words ("2019", "june"). */
@@ -174,10 +180,10 @@ fun searchWithFacets(
 ): List<MediaRecord> {
     @Suppress("NAME_SHADOWING")
     val filters = filters.resolvedPeopleMode()
-    // Until the group/category catalogues are connected, an opaque selection
-    // must not be interpreted as All photos.
-    if (filters.groupIds.isNotEmpty() || filters.categoryIds.isNotEmpty()) return emptyList()
-    val pickedPersonUris = filters.nativePersonKeys.map {
+    // Until a category catalogue is connected, an opaque selection must not be
+    // interpreted as All photos.
+    if (filters.categoryIds.isNotEmpty()) return emptyList()
+    val pickedPersonUris = (filters.nativePersonKeys + filters.groupIds).map {
         nativePersonUris[it] ?: return emptyList()
     }.sortedBy { it.size }
     // Build the Either-People native union once, not once for every row in

@@ -32,6 +32,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featuregrid.PinchWorkLog
 import nl.atlas.gallery.featuremedia.MicroThumbnails
+import nl.atlas.gallery.featuremedia.SharpThumbnails
 import nl.atlas.gallery.featuremedia.ThumbnailPipeline
 import nl.atlas.gallery.featuremedia.WorkOverlap
 
@@ -431,12 +432,14 @@ internal class FrameBudgetJourneys(
         // Start from a still screen: thumbnails that are still loading would count otherwise.
         awaitQuiet(rec, SETTLE_MS, 5_000L)
         val thumbnails = ThumbnailPipeline.stats.snapshot()
+        val sharp = SharpThumbnails.stats.snapshot()
         rec.begin()
         gesture()
         // Flings and settles are part of the journey: done when no frame has been drawn for SETTLE_MS.
         awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
         val (totals, deadlines) = rec.end()
-        thumbnailNote(thumbnails)?.let { rec.lastDetail = listOfNotNull(rec.lastDetail, it).joinToString(" · ") }
+        for (note in listOfNotNull(thumbnailNote(thumbnails), sharpNote(sharp)))
+            rec.lastDetail = listOfNotNull(rec.lastDetail, note).joinToString(" · ")
         return FrameStats.of(totals, deadlines) ?: throw Skip("no frames drawn")
     }
 
@@ -497,6 +500,16 @@ internal class FrameBudgetJourneys(
         if (stats.snapshot().contentEquals(before)) return null
         val store = MicroThumbnails.store ?: return stats.describeSince(before)
         val used = if (store.bytesUsed < 0L) "size not read yet" else "${store.bytesUsed / 1_000_000} MB"
+        return "${stats.describeSince(before)}; store $used of ${store.budgetBytes / 1_000_000} MB"
+    }
+
+    /** The same for the sharp pictures (#1229): from a copy or from the photo, and how long each took. */
+    private fun sharpNote(before: LongArray): String? {
+        val stats = SharpThumbnails.stats
+        if (stats.snapshot().contentEquals(before)) return null
+        val store = SharpThumbnails.store ?: return stats.describeSince(before)
+        // Its size is read with the first copy a process makes.
+        val used = store.files.bytesUsed.let { if (it < 0L) "size not read yet" else "${it / 1_000_000} MB" }
         return "${stats.describeSince(before)}; store $used of ${store.budgetBytes / 1_000_000} MB"
     }
 
