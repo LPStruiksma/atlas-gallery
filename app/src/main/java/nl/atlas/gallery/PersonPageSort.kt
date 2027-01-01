@@ -38,7 +38,24 @@ internal fun MediaSort.timelineSort(): TimelineSort = when (key) {
         if (direction == SortDirection.DESCENDING) TimelineSort.NEWEST else TimelineSort.OLDEST
     MediaSortKey.SIZE ->
         if (direction == SortDirection.DESCENDING) TimelineSort.LARGEST else TimelineSort.SMALLEST
-    MediaSortKey.FILE_NAME, MediaSortKey.RANDOM -> TimelineSort.RANDOM
+    MediaSortKey.FILE_NAME, MediaSortKey.RANDOM, MediaSortKey.ALBUM -> TimelineSort.RANDOM
+}
+
+/** #2530: Pictures' keys and Album, after the dates. */
+internal val personSortOptions: List<MediaSortOption> = standardMediaSortOptions.toMutableList().apply {
+    add(indexOfFirst { it.key == MediaSortKey.FILE_NAME.name.lowercase() },
+        MediaSortOption(MediaSortKey.ALBUM, mediaSortOptionLabel(MediaSortKey.ALBUM)))
+}
+
+/**
+ * What the page sorts by once [chosen] is picked over [now]. Another key keeps the direction, but newest first is
+ * no reason to start at the last album, nor A to Z one to start at the oldest photo.
+ */
+internal fun personSortAfter(now: MediaSort, chosen: MediaSort): MediaSort = when {
+    chosen.key == now.key -> chosen
+    chosen.key == MediaSortKey.ALBUM -> chosen.copy(direction = SortDirection.ASCENDING)
+    now.key == MediaSortKey.ALBUM && chosen.key != MediaSortKey.FILE_NAME -> chosen.copy(direction = SortDirection.DESCENDING)
+    else -> chosen
 }
 
 /**
