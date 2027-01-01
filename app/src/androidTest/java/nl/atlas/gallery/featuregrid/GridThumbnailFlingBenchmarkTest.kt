@@ -3,11 +3,14 @@ package nl.atlas.gallery.featuregrid
 import android.Manifest
 import android.content.ContentValues
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Shader
 import android.os.Build
 import android.os.SystemClock
+import android.os.Trace
 import android.provider.MediaStore
 import android.util.Log
 import android.view.Choreographer
@@ -81,7 +84,9 @@ import kotlin.random.Random
  * `-e atlas_thumbnail_fling_opt_in true` on an emulator, on the Galaxy S24+
  * screen (1080x2340 px, 450 dpi, [S24DisplayRule]). Inserts N synthetic
  * 1280x960 JPEGs (default 8,000, as many as have room for a sharp copy on an
- * emulator; 20,000 before #1229) into a throwaway MediaStore folder, shows
+ * emulator; 20,000 before #1229) into a throwaway MediaStore folder, or with
+ * `-e atlas_thumbnail_fling_photo 12mp` 1,200 of 4000x3000 and some 1.6 MB,
+ * which cost the original path what a phone's photo costs it (#1229). It shows
  * the real Photos timeline in a plain activity (real frame clock, not the
  * Compose test clock), and measures in the same run:
  *
@@ -200,7 +205,8 @@ class GridThumbnailFlingBenchmarkTest {
         assumeTrue("Synthetic MediaStore fixtures are emulator-only",
             (Build.HARDWARE.contains("ranchu", true) || Build.HARDWARE.contains("goldfish", true)) &&
                 (Build.FINGERPRINT.contains("generic", true) || Build.PRODUCT.contains("sdk", true)))
-        val count = args.getString("atlas_thumbnail_fling_count")?.toIntOrNull() ?: 8_000
+        val large = args.getString("atlas_thumbnail_fling_photo") == "12mp"
+        val count = args.getString("atlas_thumbnail_fling_count")?.toIntOrNull() ?: if (large) 1_200 else 8_000
         val reps = args.getString("atlas_thumbnail_fling_reps")?.toIntOrNull()?.coerceIn(1, 5) ?: 3
         listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO).forEach {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, it)
@@ -208,9 +214,10 @@ class GridThumbnailFlingBenchmarkTest {
         val folder = "Pictures/ATLAS-Fling-Bench-${System.nanoTime()}/"
         val inserted = java.util.Collections.synchronizedList(ArrayList<android.net.Uri>(count))
         try {
-            val insertMs = measure { insertFixtures(folder, count, inserted) }
+            val insertMs = measure { insertFixtures(folder, count, inserted, large) }
             Log.i(TAG, JSONObject().put("bench", "thumbnail_fling_setup")
-                .put("photos", inserted.size).put("insert_ms", insertMs).toString())
+                .put("photos", inserted.size).put("photo", if (large) "4000x3000" else "1280x960")
+                .put("insert_ms", insertMs).toString())
             val items = loadFixtures(folder)
             assertTrue("expected $count fixtures, got ${items.size}", items.size == count)
             MicroThumbnails.applyGrant(images = true, videos = true, selected = false)
@@ -695,6 +702,7 @@ class GridThumbnailFlingBenchmarkTest {
         body()
         val endAt = System.nanoTime()
         gestureEndNanos.set(endAt)
+        Trace.beginAsyncSection("atlas.fling.settle", endAt.toInt())
         SystemClock.sleep(1_000)
         // Freeze the existing frame/placeholder/grey-tile metrics at the end of
         // the original 1 s settlement window; keep sampling only sharp layers up
@@ -705,6 +713,7 @@ class GridThumbnailFlingBenchmarkTest {
             sharpDone.await(remainingMs, TimeUnit.MILLISECONDS)
         }
         sharpSamplingOpen.set(false)
+        Trace.endAsyncSection("atlas.fling.settle", endAt.toInt())
         running.set(false)
         stopped.await(5, TimeUnit.SECONDS)
         val sorted = intervals.sorted()
@@ -730,9 +739,9 @@ class GridThumbnailFlingBenchmarkTest {
             }).also { if (settleSamples != null && settledNanos >= 0L) settleSamples.add(settledNanos) }
     }
 
-    private fun insertFixtures(folder: String, count: Int, inserted: MutableList<android.net.Uri>) {
+    private fun insertFixtures(folder: String, count: Int, inserted: MutableList<android.net.Uri>, large: Boolean) {
         // 16 distinct synthetic photos, re-used across rows (decode cost is per row).
-        val variants = (0 until 16).map { syntheticJpeg(it) }
+        val variants = (0 until 16).map { if (large) syntheticPhonePhoto(it) else syntheticJpeg(it) }
         val now = System.currentTimeMillis()
         val pool = Executors.newFixedThreadPool(4)
         val failures = AtomicInteger()
@@ -782,6 +791,28 @@ class GridThumbnailFlingBenchmarkTest {
         return ByteArrayOutputStream().use {
             check(bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it))
             bitmap.recycle()
+            it.toByteArray()
+        }
+    }
+
+    /** As [syntheticJpeg] at 12 MP, with a fine grain: a flat picture decodes several times faster than a photo. */
+    private fun syntheticPhonePhoto(seed: Int): ByteArray {
+        val random = Random(seed)
+        val grain = Bitmap.createBitmap(
+            IntArray(256 * 256) { Color.rgb(random.nextInt(256), random.nextInt(256), random.nextInt(256)) },
+            256, 256, Bitmap.Config.ARGB_8888)
+        val small = syntheticJpeg(seed).let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
+        val bitmap = Bitmap.createBitmap(4000, 3000, Bitmap.Config.ARGB_8888)
+        Canvas(bitmap).apply {
+            drawBitmap(small, null, android.graphics.Rect(0, 0, 4000, 3000), Paint(Paint.FILTER_BITMAP_FLAG))
+            drawPaint(Paint().apply {
+                shader = BitmapShader(grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+                alpha = 20
+            })
+        }
+        return ByteArrayOutputStream().use {
+            check(bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it))
+            listOf(small, grain, bitmap).forEach(Bitmap::recycle)
             it.toByteArray()
         }
     }
