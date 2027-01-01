@@ -14,6 +14,7 @@ import nl.atlas.gallery.featurecreate.GifPage
 import nl.atlas.gallery.featurepersistence.PeopleSafBackupIO
 import nl.atlas.gallery.featurepersistence.HiddenMedia
 import nl.atlas.gallery.featurepersistence.HiddenMediaStore
+import nl.atlas.gallery.featurepersistence.HiddenLiveSet
 import nl.atlas.gallery.featurepersistence.NativePeopleNamesPreview
 
 import android.Manifest
@@ -1193,9 +1194,10 @@ internal fun rememberAsyncSortedCatalog(
 /** The common sort pipeline is keyed by source identity, sort and shuffle seed. */
 @Composable
 internal fun rememberAsyncSortedCatalog(
-    media: List<MediaRecord>, sort: MediaSort, seed: Long
+    media: List<MediaRecord>, sort: MediaSort, seed: Long,
+    opens: ((OpeningLists) -> ListsAhead.Outcome)? = null
 ): MediaSortSnapshot? {
-    val ahead = rememberListAhead()
+    val ahead = rememberListAhead(opens)
     val ready = (ahead.ready() as? MediaSortSnapshot)
         ?.takeIf { currentSortedCatalogOrNull(it, media, sort, seed) != null }
     val result by produceState<MediaSortSnapshot?>(
@@ -2226,6 +2228,30 @@ private fun rememberMemberships(library: List<MediaRecord>, selection: List<Medi
     return indexes
 }
 
+/** HIDE-1 (#585): brings the Hidden set to [keys], from the early read or from disk, until it is known. */
+@Composable
+private fun ReadHiddenKeys(
+    keys: MutableState<Set<String>?>, prefetched: Set<String>?, store: HiddenMediaStore, live: HiddenLiveSet
+) {
+    val context = LocalContext.current
+    LaunchedEffect(prefetched) {
+        if (keys.value == null && prefetched != null) keys.value = prefetched
+    }
+    LaunchedEffect(store) {
+        var attempt = 0
+        while (keys.value == null) {
+            val read = withContext(Dispatchers.IO) { store.readOrNull() }
+            live.seedFromDisk(read)
+            if (keys.value == null) keys.value = live.keys.value
+            if (keys.value == null) {
+                if (attempt++ == 0) Toast.makeText(context,
+                    "Couldn't load hidden items. Try again.", Toast.LENGTH_SHORT).show()
+                delay(2_000L)
+            }
+        }
+    }
+}
+
 @Composable
 private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     SideEffect { AtlasRecompositionProbe.onAppBody?.invoke() }
@@ -2277,32 +2303,17 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     val hiddenStore = remember { HiddenMediaStore(context.applicationContext) }
     // Starts from the ViewModel's live set, so recreation (rotation, theme) keeps
     // every committed hide/unhide instead of re-reading a stale snapshot.
-    var hiddenKeys by remember { mutableStateOf<Set<String>?>(vm.hiddenLive.keys.value) }
+    val hiddenHeld = remember { mutableStateOf(vm.hiddenLive.keys.value) }
+    var hiddenKeys by hiddenHeld
     // Read alongside the cached catalogue (GalleryViewModel), so a cold start's
     // cached first frame is not held back by a separate Hidden read.
     val prefetchedHidden by vm.hiddenPrefetch.collectAsState()
-    LaunchedEffect(prefetchedHidden) {
-        val prefetched = prefetchedHidden
-        if (hiddenKeys == null && prefetched != null) hiddenKeys = prefetched
-    }
-    LaunchedEffect(hiddenStore) {
-        var attempt = 0
-        while (hiddenKeys == null) {
-            val read = withContext(Dispatchers.IO) { hiddenStore.readOrNull() }
-            vm.hiddenLive.seedFromDisk(read)
-            if (hiddenKeys == null) hiddenKeys = vm.hiddenLive.keys.value
-            if (hiddenKeys == null) {
-                if (attempt++ == 0) Toast.makeText(context,
-                    "Couldn't load hidden items. Try again.", Toast.LENGTH_SHORT).show()
-                delay(2_000L)
-            }
-        }
-    }
+    ReadHiddenKeys(hiddenHeld, prefetchedHidden, hiddenStore, vm.hiddenLive)
     // This is the ONLY catalogue every ordinary surface derives from (timeline,
     // albums, all search, People covers, Stories, Photo DNA, Declutter), so the
     // one shared filter is applied exactly here. Identity is preserved when
     // nothing is hidden (callers compare catalogue references).
-    val ahead = rememberListAhead()
+    val ahead = rememberListAhead { it.visible }
     val library = CatalogSourceKey(allMedia)
     val media = remember(library, hiddenKeys, prefetchedHidden) {
         val hidden = hiddenKeys ?: prefetchedHidden
@@ -2662,7 +2673,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         publishedGallery.showable(grants) &&
         publishedGallery.epoch >= 0L
     ) publishedGallery.epoch.toString() else null
-    val catalogSort = rememberAsyncSortedCatalog(media, pageSorts.pictures, pageSorts.seed)
+    val catalogSort = rememberAsyncSortedCatalog(media, pageSorts.pictures, pageSorts.seed) { it.pictures }
     val matchingSort = currentSortedCatalogOrNull(catalogSort, media, pageSorts.pictures, pageSorts.seed)
     val sortPending = media.isNotEmpty() && matchingSort == null
     val sorted = matchingSort.orEmpty()
