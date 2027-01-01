@@ -49,8 +49,24 @@ data class ChangingPicture(val id: Long, val name: String, val folder: String, v
  * system windows, so consent dialogs, bars and pixels still belong to the emulator journeys.
  */
 class ChangingMediaLibrary(start: List<ChangingPicture>) : ExternalResource() {
-    /** What a scan finds from now on. */
+    /**
+     * What a scan finds from now on. As Android does it, every change moves the library's
+     * generation, also a removal, and a new or changed photo carries the new one.
+     */
     @Volatile var pictures: List<ChangingPicture> = start
+        set(value) {
+            val now = generation + 1
+            // Only a list that holds its photos is looked through. One that a test makes up while it is
+            // read, to let a scan wait or to stand for a library that cannot be read, stays as it is.
+            val known = if (field is RandomAccess) field.associateBy { it.id } else emptyMap()
+            field = if (value !is RandomAccess) value else value.map { picture ->
+                known[picture.id]?.takeIf {
+                    it.generation >= picture.generation && it == picture.copy(generation = it.generation)
+                } ?: picture.copy(generation = now)
+            }
+            // After the photos: a scan in between reads them again rather than never.
+            generation = now
+        }
 
     /** While true, whoever reads a picture waits: a slow phone, or a very large photo. */
     @Volatile var holdImages: Boolean = false
@@ -59,8 +75,7 @@ class ChangingMediaLibrary(start: List<ChangingPicture>) : ExternalResource() {
     private var clock: Thread? = null
 
     fun arrive(picture: ChangingPicture) {
-        generation++
-        pictures = listOf(picture.copy(generation = generation)) + pictures
+        pictures = listOf(picture) + pictures
         RuntimeEnvironment.getApplication().contentResolver.notifyChange(ContentUris.withAppendedId(
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI, picture.id), null, ContentResolver.NOTIFY_INSERT)
     }

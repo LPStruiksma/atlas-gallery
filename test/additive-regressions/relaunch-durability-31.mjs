@@ -38,7 +38,10 @@ assert.match(micro, /microStore\.updateBudget\(microThumbnailDiskBudgetBytes\(to
 assert.match(micro, /if \(store\.budgetReady && store\.keepsBrowsed\(\)\)/);
 const warmer = read('app/src/main/java/nl/atlas/gallery/featuremedia/MicroThumbnailWarmer.kt');
 assert.equal((warmer.match(/store\.awaitBudget\(\)/g) || []).length, 2);
-assert.match(micro, /if \(!now && \(wasAllowed \|\| first\)\)/);
+// A relaunch with the access of before keeps the copies; narrower access empties them, also when it
+// narrowed while Atlas was not running. SharpThumbnailStoreTest runs KeptCopiesAccess itself (#1229).
+assert.match(micro, /val lost = access\?\.observe\(kinds\) \?: 0/);
+assert.match(micro, /if \(lost != 0\) Thread\(\{\s*for \(kept in stores\) kept\.clear\(\)\s*access\?\.emptied\(lost\)/);
 // connectedDebugAndroidTest can uninstall/reinstall both test and target APKs;
 // the separate-process phase must reinstall them before granting photo access.
 const ciScript = read('scripts/ci_android_upgrade_emulator.sh');

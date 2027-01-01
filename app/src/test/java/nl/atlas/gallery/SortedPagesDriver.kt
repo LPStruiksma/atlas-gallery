@@ -135,6 +135,10 @@ internal abstract class SortedPagesDriver(pictures: List<FakePicture> = SIXTY, v
         // A photo opens above its details (#142); the button is there only for a photo that fills the screen.
         if (!opened && !exists(hasTestTag(link))) compose.onNodeWithTag("atlas-viewer-details-open").performClick()
         waitFor("Details with $link") { exists(hasTestTag(link)) }
+        // The people line comes last and moves the rows under it: a tap aimed before it lands beside the link.
+        waitFor("the people line") {
+            exists(hasTestTag("atlas-details-people")) || exists(hasTestTag("atlas-details-people-not-checked"))
+        }
         compose.onNodeWithTag(link).performScrollTo().performClick()
         waitFor(page) { exists(hasTestTag(page)) }
     }

@@ -31,7 +31,7 @@ test('FIND-1 only the Search key asks', () => {
   assert.match(page, /if \(search\.submits == 0\) return null/);
   assert.match(state, /var submitted: SubmittedSearch\? by mutableStateOf\(null\)\n\s*private set/);
   for (const [name, source] of Object.entries({ main, person, storiesPage })) {
-    const submit = source.match(/onSubmitted = \{[\s\S]{0,80}?\.submit\(\)/);
+    const submit = source.match(/onSubmitted = \{[\s\S]{0,80}?\.submit\([\w.]*\)/);
     assert.ok(submit, `${name} submits on the Search key`);
   }
 });
