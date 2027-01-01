@@ -312,9 +312,10 @@ class PeopleReadLatencyTest {
         stats.homeBuilt(1_200); stats.homeBuilt(300)
         stats.visualCounts(40)
         stats.reviewRead(3_100, followed = false); stats.reviewRead(20, followed = true); stats.reviewRead(9, followed = true)
+        stats.reviewRead(700, followed = false, copied = true); stats.copyKept(30); stats.copyKept(12)
         stats.answered(300); stats.answered(400)
         assertEquals("home served 2, rebuilt 2 (max 1200 ms, total 1500 ms); " +
             "visual counts 1 (max 40 ms, total 40 ms); " +
-            "review read 1 (max 3100 ms), followed 2 (max 20 ms); answers 2 (max 400 ms, total 700 ms)", stats.snapshot().line())
+            "review read 2 (max 3100 ms), 1 from its copy (max 700 ms, 42 ms to keep it), followed 2 (max 20 ms); answers 2 (max 400 ms, total 700 ms)", stats.snapshot().line())
     }
 }
