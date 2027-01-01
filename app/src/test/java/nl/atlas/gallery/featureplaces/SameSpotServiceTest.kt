@@ -4,10 +4,12 @@ import java.io.File
 import java.nio.file.Files
 import java.time.LocalDateTime
 import java.time.ZoneId
+import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.perf.threadAllocatedBytes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -153,5 +155,70 @@ class SameSpotServiceTest {
         while (spot.knownLocation(added) == null && System.currentTimeMillis() < deadline) Thread.sleep(10)
         assertEquals(oia, spot.knownLocation(added))
         assertEquals(1, reads.count { it == 1L })
+    }
+
+    /** #2592: leaving out the photos taken elsewhere first changes no answer. */
+    @Test fun anyLibraryGetsTheAnswerOfEveryPhotoLookedAt() = runBlocking {
+        val random = Random(2592)
+        repeat(300) {
+            val spots = List(3) { SameSpotCoordinate.of(36.46 + random.nextDouble() * 0.004, 25.37 + random.nextDouble() * 0.004)!! }
+            val photos = List(40) { record(1L + it, at(2015 + random.nextInt(11), 1 + random.nextInt(12), 1 + random.nextInt(28)),
+                video = random.nextInt(8) == 0, size = 100L + random.nextInt(30)) }
+            val places = photos.associate { photo -> photo.id to when (random.nextInt(5)) {
+                0 -> PhotoLocationRead.NoLocation
+                1 -> PhotoLocationRead.Located(SameSpotCoordinate.of(-36.46, 25.37)!!)
+                else -> PhotoLocationRead.Located(spots.random(random))
+            } }
+            val spot = service(FakeReader(places.toMutableMap()), tempFile())
+            spot.prepare(photos)
+            // Edited since it was read: not known any more.
+            val library = photos.map { if (random.nextInt(9) == 0) it.copy(generationModified = 5L) else it }
+            for (current in photos.take(8)) {
+                val here = (places.getValue(current.id) as? PhotoLocationRead.Located)?.coordinate
+                val expected = if (current.isVideo) null else SameSpotFinder.find(current.id, current.takenAtMillis, here,
+                    library.filter { !it.isVideo && it.generationModified == 1L }.map {
+                        SameSpotCandidate(it.id, it.takenAtMillis, (places.getValue(it.id) as? PhotoLocationRead.Located)?.coordinate,
+                            identity = SameSpotService.identityOf(it))
+                    }, zone, currentIdentity = SameSpotService.identityOf(current))
+                val answer = spot.find(current, library)
+                assertEquals(expected?.all?.map { it.id }, answer?.visits?.map { it.id })
+                assertEquals(expected?.shown?.map { it.id }, answer?.shown?.map { it.id })
+            }
+        }
+    }
+
+    /** #2592: asked after every swipe, so a library far from here costs no object per photo. */
+    @Test fun photosTakenElsewhereCostNoObjectEach() {
+        val index = PhotoLocationIndex(null)
+        val far = List(60_000) { record(it + 1L, at(2020, 1, 1)) }
+        far.forEachIndexed { i, photo -> index.store(photo, if (i % 3 == 0) PhotoLocationRead.NoLocation
+            else PhotoLocationRead.Located(SameSpotCoordinate.of(52.0 + i % 100 * 0.01, 4.90)!!)) }
+        assertEquals(0, index.near(oia).size)
+        val before = threadAllocatedBytes() ?: return
+        assertEquals(0, index.near(oia).size)
+        val used = threadAllocatedBytes()!! - before
+        assertTrue("$used bytes", used < 10_000)
+    }
+
+    /** #2592: every save writes the whole file, so a first fill of a large library may not save every 400 photos. */
+    @Test fun aLongFillSavesWhenTheFileIsASixteenthBehind() {
+        val file = tempFile()
+        val index = PhotoLocationIndex(file)
+        val place = PhotoLocationRead.Located(oia)
+        fun read(ids: LongRange, generation: Long) = ids.forEach {
+            index.store(record(it, at(2020, 1, 1)).copy(generationModified = generation), place)
+        }
+        fun known(generation: Long) = PhotoLocationIndex(file).run {
+            load(); (1L..1_700L).count { knows(record(it, at(2020, 1, 1)).copy(generationModified = generation)) }
+        }
+        read(1L..1_600L, 1L); index.saveWhenBehind()
+        assertEquals(1_600, known(1L))
+        read(1_601L..1_650L, 1L); index.saveWhenBehind()
+        assertEquals("fifty are not worth a whole file", 1_600, known(1L))
+        // Photos read again after they changed add no entry, and are saved as well.
+        read(1L..200L, 2L); index.saveWhenBehind()
+        assertEquals(200, known(2L)); assertEquals(1_450, known(1L))
+        read(201L..210L, 2L); index.save()
+        assertEquals("the end of a fill saves everything", 210, known(2L))
     }
 }

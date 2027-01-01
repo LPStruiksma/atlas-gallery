@@ -56,6 +56,7 @@ fun SemanticsNodeInteractionsProvider.screenDump(what: String): String {
         onAllNodes(isRoot(), useUnmergedTree = true).printToString(maxDepth = 40)
     }.getOrElse { "tree unavailable: $it" }
     Log.e("AtlasUiWait", "timed out waiting for $what\n$tree")
+    logThreads()
     val compact = runCatching {
         onAllNodes(SemanticsMatcher("any") { true }, useUnmergedTree = true)
             .fetchSemanticsNodes(atLeastOneRootRequired = false)
@@ -63,6 +64,12 @@ fun SemanticsNodeInteractionsProvider.screenDump(what: String): String {
             .joinToString(" | ")
     }.getOrElse { "compact dump unavailable: $it" }
     return compact.take(6000)
+}
+
+/** A list that never comes is mostly one thread waiting for another: what each was doing (#2621). */
+private fun logThreads() = Thread.getAllStackTraces().forEach { (thread, stack) ->
+    if (stack.isNotEmpty()) Log.e("AtlasUiWait", "thread ${thread.name} ${thread.state}\n" +
+        stack.take(30).joinToString("\n") { "  at $it" })
 }
 
 private fun SemanticsNode.summary(): String? {

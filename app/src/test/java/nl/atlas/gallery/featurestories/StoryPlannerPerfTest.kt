@@ -146,6 +146,9 @@ private fun baselineBalanced(buckets: Map<LocalDate, List<StoryMedia>>, limit: I
 }
 
 
+/** The frozen planner knows days and no moments, so it is compared without them. */
+private val byDay = StorySuggestionPolicy(onePerMoment = false)
+
 class StoryPlannerPerfTest {
     private val zone = ZoneId.of("Europe/Amsterdam")
     private fun time(d: LocalDate, zone: ZoneId = this.zone) =
@@ -155,7 +158,7 @@ class StoryPlannerPerfTest {
 
     private fun compare(name: String, media: List<StoryMedia>, now: Long,
         zone: ZoneId = this.zone, manual: List<ManualStory> = emptyList(),
-        policy: StorySuggestionPolicy = StorySuggestionPolicy(),
+        policy: StorySuggestionPolicy = byDay,
         grant: String? = "g", epoch: String = "g", revision: String = "r") {
         val catalog = StoryCatalog(epoch, revision, media)
         val before = baselinePlanStories(catalog, grant, now, zone, manual, suggestionPolicy = policy)
@@ -196,9 +199,9 @@ class StoryPlannerPerfTest {
         compare("dense-veto", messy, now, manual = manual)
         compare("reverse-veto", messy.reversed(), now, manual = manual)
         compare("manual-only", messy, now, manual = manual,
-            policy = StorySuggestionPolicy(enabled = false))
+            policy = byDay.copy(enabled = false))
         compare("excluded", messy, now, manual = manual,
-            policy = StorySuggestionPolicy(excludedDates = setOf(LocalDate.of(2026, 10, 2)),
+            policy = byDay.copy(excludedDates = setOf(LocalDate.of(2026, 10, 2)),
                 excludedUris = setOf(dense[5].uri)))
         compare("grant-revoked", messy, now, manual = manual, grant = "revoked")
         compare("grant-blank", messy, now, manual = manual, epoch = "")
@@ -235,7 +238,7 @@ class StoryPlannerPerfTest {
                     })
             } catch (_: InterruptedException) { null }
             val after = try {
-                planStories(catalog, "g", time(LocalDate.of(2026, 11, 3)), zone,
+                planStories(catalog, "g", time(LocalDate.of(2026, 11, 3)), zone, suggestionPolicy = byDay,
                     cancellationCheckpoint = {
                         if (++newCalls == stop) throw InterruptedException("cancel")
                     })
@@ -313,16 +316,16 @@ class StoryPlannerPerfTest {
             val catalog = StoryCatalog("g", "r", items)
             repeat(2) {
                 assertEquals(baselinePlanStories(catalog, "g", now, zone),
-                    planStories(catalog, "g", now, zone))
+                    planStories(catalog, "g", now, zone, suggestionPolicy = byDay))
             }
             val before = mutableListOf<Measure>()
             val after = mutableListOf<Measure>()
             repeat(9) { iteration ->
                 val pair = if (iteration % 2 == 0)
                     measure { baselinePlanStories(catalog, "g", now, zone) } to
-                        measure { planStories(catalog, "g", now, zone) }
+                        measure { planStories(catalog, "g", now, zone, suggestionPolicy = byDay) }
                 else {
-                    val optimized = measure { planStories(catalog, "g", now, zone) }
+                    val optimized = measure { planStories(catalog, "g", now, zone, suggestionPolicy = byDay) }
                     measure { baselinePlanStories(catalog, "g", now, zone) } to optimized
                 }
                 assertEquals(name + " iteration=" + iteration, pair.first.deck, pair.second.deck)
