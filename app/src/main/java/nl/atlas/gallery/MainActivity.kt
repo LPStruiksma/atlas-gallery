@@ -7634,6 +7634,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         }
                                     },
                                     keepPlaceFor = keepPlaceFor,
+                                    openOn = pendingRatioAnchor,
                                     onLayoutReady = { ready ->
                                         // No I/O or scrolling in G's callback.
                                         // The separate effect matches both the

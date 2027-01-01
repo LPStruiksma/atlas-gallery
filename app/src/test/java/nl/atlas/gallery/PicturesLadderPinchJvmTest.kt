@@ -66,6 +66,7 @@ class PicturesLadderPinchJvmTest {
         object : Statement() {
             override fun evaluate() {
                 prefs.edit().clear().commit()
+                if ("openedOnSquares" in description.methodName) prefs.edit().putString("photos.zoom.v1", "SMALL").commit()
                 if ("Animated" in description.methodName) Settings.Global.putFloat(
                     RuntimeEnvironment.getApplication().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
                 if ("Dark" in description.methodName) RuntimeEnvironment.setQualifiers("+night")
@@ -182,6 +183,48 @@ class PicturesLadderPinchJvmTest {
                     exists(hasTestTag("atlas-selection-count") and hasText("1 selected")))
             }
         }
+    }
+
+    /**
+     * Pinched to the rows before they are planned: the squares stay until the rows can open on the photo
+     * under the fingers. The rows opened on the newest photos, or where they were left, and jumped (#2673).
+     */
+    @Test fun openedOnSquaresAQuickPinchNeverShowsOtherPhotosAnimated() {
+        waitFor("the squares") { stop("7 columns") && exists(TILE) }
+        PlansHeld().use { quickPinchToTheRows(it) }
+    }
+    @Test fun aQuickPinchElsewhereNeverShowsTheRowsThatWereLeftAnimated() {
+        openAt(rows = true).let { photo ->
+            PlansHeld().use { held ->
+                pinch(photo, inwards = true, name = null)
+                waitFor("the squares") { stop("7 columns") && !exists(LAYER) && !exists(hasTestTag(ROWS)) }
+                quickPinchToTheRows(held)
+            }
+        }
+    }
+
+    private fun quickPinchToTheRows(held: PlansHeld) {
+        compose.onNodeWithTag(SQUARES).performScrollToIndex(250)
+        frames(20)
+        val photo = tileNear(Offset(screen().width * .4f, screen().height * .6f))
+        val at = tile(photo).center
+        fingers(at, 380f, down = true)
+        for (step in 1..9) { fingers(at, 380f * STOP.pow(step / 10f)); frames(1) }
+        assertTrue("the rows are not planned when the fingers leave", !planned())
+        lift()
+        val others = mutableListOf<String>()
+        fun look(): Boolean {
+            assertTrue("photos in every frame", exists(TILE) || exists(LAYER))
+            val shown = tiles(ROWS).map { id(it.config[SemanticsProperties.TestTag]) }
+            if (shown.isNotEmpty() && photo !in shown) others += shown.toString()
+            return shown.isNotEmpty()
+        }
+        repeat(40) { frames(1); look() }
+        held.letThroughWhatWaits()
+        waitFor("the rows") { look() && stop("Medium rows, real shape") && !exists(hasTestTag(SQUARES)) }
+        repeat(40) { frames(1); look() }
+        assertTrue("photo $photo is in the rows", held(photo, ROWS))
+        assertEquals("rows without photo $photo", emptyList<String>(), others.distinct())
     }
 
     /**
