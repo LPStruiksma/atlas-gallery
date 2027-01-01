@@ -3697,7 +3697,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     // BRAND-L7 (#660): above every early return below, so the open bar outlives them.
     val bottomSearch = rememberBottomSearch(vm.rotation,
-        "$overviewRoute:${navigation.depth}:${navigation.current.page}:$trashOpen:${storyPlayback.route?.storyKey}",
+        "$overviewRoute:${navigation.depth}:${navigation.current.page}:$trashOpen:${storyPlayback.openPage}",
         grants, photoOpen = viewerUri != null)
     // SELECT-2 (#1187): the result list on screen, and none while a page covers it.
     val resultsPlace = ResultsPlace.of(faceStep != null, faceResults != null,
