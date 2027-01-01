@@ -84,8 +84,10 @@ abstract class Habit1RetapJourney(private val dark: Boolean, fontScale: Float) {
         .around(DisplayPrefsRule(dark, fontScale = fontScale)).around(PicturesTestStopRule("MEDIUM")).around(restoreSort)
         .around(fixtures).around(compose)
 
-    private val headingToday = hasText("Today", substring = false)
-    private val headingYesterday = hasText("Yesterday", substring = false)
+    // A day's lede is one stop that reads the day and its count (#2028).
+    private fun lede(day: String) = hasTestTag("atlas-day-heading") and hasContentDescription("$day, ", substring = true)
+    private val headingToday = lede("Today")
+    private val headingYesterday = lede("Yesterday")
     /** Pictures shows its day rows, an album its square timeline (or the plain grid). */
     private fun gridTag(): String {
         val tags = listOf("atlas-ratio-gallery", "atlas-timeline-grid", "atlas-feature-grid")
@@ -166,7 +168,8 @@ abstract class Habit1RetapJourney(private val dark: Boolean, fontScale: Float) {
             !compose.exists(hasTestTag("atlas-header-title") and hasText(folder))
         }
         compose.awaitThat("Pictures root after leaving a Collections album", timeoutMs = 15_000L) {
-            compose.exists(hasTestTag("atlas-header-title") and hasText("Pictures")) &&
+            // Its headline is the month on screen (#2028): no Back arrow, and the count of Pictures.
+            compose.exists(headlineCount) && !compose.exists(hasTestTag("atlas-header-back")) &&
                 !compose.exists(hasTestTag("atlas-header-title") and hasText(folder))
         }
         compose.tap(hasTestTag("atlas-nav-albums")) {
