@@ -1060,7 +1060,7 @@ internal fun atlasFigureStyle(): TextStyle = atlasHeadlineSecondaryStyle().copy(
 /** EDITORIAL.md §1: the year or count on the headline's baseline. */
 @Composable
 @ReadOnlyComposable
-private fun atlasHeadlineSecondaryStyle(): TextStyle = TextStyle(
+internal fun atlasHeadlineSecondaryStyle(): TextStyle = TextStyle(
     fontFamily = funnelDisplay, fontWeight = FontWeight.Medium,
     fontSize = AtlasTokens.Type.HeadlineSecondarySize, lineHeight = 28.sp,
     color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -6,6 +6,7 @@ const read = path => readFileSync(new URL('../../app/src/main/java/nl/atlas/gall
     import.meta.url), 'utf8');
 const route = read('PersonPageRoute.kt');
 const screen = read('PersonPageScreen.kt');
+const top = read('PersonPageTop.kt');
 const main = read('MainActivity.kt');
 
 test('#1649 person-page writes use typed outcomes and never fail silently', () => {
@@ -27,9 +28,10 @@ test('#1649 Undo is the exact durable token, run outside the page scope', () => 
   assert.match(main, /SelectionResultSnackbarHost\(detailsPersonResults,/);
 });
 
-test('#1649 the face is the Change profile picture target, only when a chooser exists', () => {
+test('#1649 the pencil on the picture opens Cover photo, only when a chooser exists', () => {
   assert.match(screen, /onPortrait = if \(selecting\) null else onChangePortrait/);
-  assert.match(screen, /onClickLabel = "Change profile picture"/);
-  assert.match(screen, /if \(onPortrait != null\) \{\s*Surface\(/);
-  assert.match(screen, /testTag\("atlas-person-portrait-edit"\)/);
+  assert.match(top, /onClickLabel = "Cover photo"/);
+  assert.match(top, /if \(photo != null && onPortrait != null\) Box\(/);
+  assert.match(top, /if \(onPortrait != null\) PersonPictureEdit\(/);
+  assert.match(top, /testTag\("atlas-person-portrait-edit"\)/);
 });

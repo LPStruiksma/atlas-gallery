@@ -143,7 +143,7 @@ internal fun CollectionGroupTitle(title: String, tag: String) = Text(title,
 
 /** EDITORIAL.md, page grammar 3: up to 228 dp, and never more than half of a phone on its side. */
 @Composable
-private fun heroHeight(): Dp = minOf(228.dp, (LocalConfiguration.current.screenHeightDp / 2).dp)
+internal fun heroHeight(): Dp = minOf(228.dp, (LocalConfiguration.current.screenHeightDp / 2).dp)
 
 /** The person or album pictured last, as one photo over the full width with the name on it. */
 @Composable

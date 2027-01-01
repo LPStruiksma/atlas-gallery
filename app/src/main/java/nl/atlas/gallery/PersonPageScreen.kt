@@ -8,10 +8,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.ScrollableDefaults
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.ripple
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,7 +16,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,7 +34,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -74,12 +69,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -87,26 +82,22 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import nl.atlas.gallery.featuredesign.AtlasHeadlineRule
 import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featuredesign.HeroShape
 import nl.atlas.gallery.featuredesign.CollectionPageRow
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.atlasHeaderBar
-import nl.atlas.gallery.featuredesign.atlasHeadlineTitle
 import nl.atlas.gallery.featuredesign.fadesUnderAtlasBar
 import nl.atlas.gallery.featuredesign.leavesWithAtlasHeader
 import nl.atlas.gallery.featuredesign.AtlasHeadline
@@ -183,10 +174,10 @@ internal class PersonPageScene(
 )
 
 /**
- * Samsung Gallery's person page (#551): a large round face and the name (or
- * "Add name", which opens naming), the count, then the person's photos in the
+ * Samsung Gallery's person page (#551): the name (or "Add name", which opens naming),
+ * the count and one large photo of the person ([PersonHeader]), then their photos in the
  * same timeline grid as Photos (newest first, same pinch levels). ⋮ holds
- * Edit name, Merge with…, Remove from this person and Hide this person.
+ * Edit name, Cover photo, Merge with…, Remove from this person and Hide this person.
  * "Remove from this person" turns the grid into a selection with one Remove
  * action at the bottom. Stateless apart from transient UI state: the route
  * owns every read and write.
@@ -200,6 +191,13 @@ internal fun PersonPageScreen(
     /** #584: a new opening of the page starts at the grid; a retarget keeps the stop. */
     opening: Long = 0L,
     portrait: @Composable () -> Unit,
+    /** #788: the large photo under the name, or the face alone. */
+    picture: PersonPicture = PersonPicture.Face,
+    picturePreview: @Composable (MediaRecord, Modifier) -> Unit = { photo, modifier ->
+        MediaPreview(photo, modifier, ContentScale.Crop, 1600)
+    },
+    /** A tap on the large photo; null while it only shows. */
+    onPicture: ((MediaRecord) -> Unit)? = null,
     onBack: () -> Unit,
     onOpen: (MediaRecord) -> Unit,
     dialog: PersonPageDialog? = null,
@@ -258,7 +256,7 @@ internal fun PersonPageScreen(
 ) {
     val items = ui.items
     val selecting = selectedUris != null
-    // The full face header leaves only a few pixels of grid on an S24+
+    // The full header leaves only a few pixels of grid on an S24+
     // landscape selection (and on short split-screen windows). Keep the
     // person identity and count, but make room for checked thumbnails and the
     // bottom action while selecting; non-selection views remain unchanged.
@@ -269,7 +267,7 @@ internal fun PersonPageScreen(
         add(AtlasHeaderMenuItem(if (ui.name == null) "Add name" else "Edit name",
             "atlas-person-edit-name", onClick = { onDialog(PersonPageDialog.EditName) }))
         if (onChangePortrait != null) add(AtlasHeaderMenuItem(
-            "Change profile picture", "atlas-person-change-picture", onClick = onChangePortrait))
+            "Cover photo", "atlas-person-change-picture", onClick = onChangePortrait))
         add(AtlasHeaderMenuItem("Merge with…", "atlas-person-merge",
             onClick = { onDialog(PersonPageDialog.MergePicker) }))
         add(AtlasHeaderMenuItem("Remove from this person", "atlas-person-remove",
@@ -335,9 +333,12 @@ internal fun PersonPageScreen(
                         })
                 }
                 Column(Modifier.leavesWithAtlasHeader()) {
-                Box(Modifier.fadesUnderAtlasBar()) { PersonHeader(ui, title, items, portrait,
+                Box(Modifier.fadesUnderAtlasBar()) { PersonHeader(ui, title, items,
+                    // Words or a scene to look for need the room for what they find.
+                    if (narrowed || scene != null) PersonPicture.Undecided else picture, portrait, picturePreview,
+                    onPicture = if (selecting) null else onPicture,
                     onName = if (selecting) null else ({ onDialog(PersonPageDialog.EditName) }),
-                    // #1649: the face opens the picture chooser, except while
+                    // #1649: the picture opens the chooser, except while
                     // selecting, when the selected photos stay the focus.
                     onPortrait = if (selecting) null else onChangePortrait,
                     onGroups = if (selecting) null else onGroups,
@@ -564,111 +565,6 @@ private fun SelectionBar(count: Int, modifier: Modifier = Modifier, onClose: () 
     }
 }
 
-@Composable
-private fun PersonHeader(
-    ui: PersonPageUi,
-    title: String,
-    items: List<MediaRecord>?,
-    portrait: @Composable () -> Unit,
-    onName: (() -> Unit)?,
-    onPortrait: (() -> Unit)? = null,
-    onGroups: (() -> Unit)? = null,
-    compact: Boolean = false
-) {
-    if (compact) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(title, style = MaterialTheme.typography.titleMedium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).atlasHeadlineTitle().semantics { heading() }
-                    .testTag("atlas-person-name"))
-            if (items != null) {
-                val videos = items.count { it.isVideo }
-                Text(personPageCountLine(items.size - videos, videos, ui.kind),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 12.dp)
-                        .testTag("atlas-person-album-count"))
-            }
-        }
-        return
-    }
-    Column(
-        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        // PERSON-FEEDBACK (#1649): the whole face is one target for Change
-        // profile picture, marked by a small pencil on its lower edge. No
-        // chooser (an unnamed group, no faces yet): no mark and no dead tap.
-        // One interaction source: the whole 132 dp square (pencil included)
-        // takes the tap, the ripple stays inside the round face.
-        val press = remember { MutableInteractionSource() }
-        Box(
-            Modifier.size(132.dp)
-                .then(if (onPortrait != null) Modifier
-                    .clickable(press, indication = null, onClickLabel = "Change profile picture",
-                        role = Role.Button, onClick = onPortrait)
-                    .semantics { contentDescription = "Change profile picture" }
-                    else Modifier)
-                .testTag("atlas-person-portrait-target")
-        ) {
-            Box(
-                Modifier.fillMaxSize().clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                    .then(if (onPortrait != null) Modifier.indication(press, ripple()) else Modifier)
-                    .testTag("atlas-person-portrait"),
-                contentAlignment = Alignment.Center
-            ) { portrait() }
-            if (onPortrait != null) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.primary,
-                    border = androidx.compose.foundation.BorderStroke(2.dp, DeepBg),
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 4.dp)
-                        .size(36.dp).testTag("atlas-person-portrait-edit")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Edit, contentDescription = null,
-                            modifier = Modifier.size(18.dp))
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        Text(
-            title,
-            style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp),
-            fontWeight = if (ui.name == null) FontWeight.Normal else FontWeight.SemiBold,
-            color = if (ui.name == null) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onBackground,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 24.dp).atlasHeadlineTitle()
-                .then(if (onName != null) Modifier.clickable(onClickLabel =
-                    if (ui.name == null) "Add name" else "Edit name") { onName() } else Modifier)
-                .semantics { heading() }
-                .testTag("atlas-person-name")
-        )
-        if (ui.groups.isNotEmpty()) Text(ui.groups,
-            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp)
-                .then(if (onGroups != null) Modifier.clickable(onClickLabel = "Role and association", onClick = onGroups)
-                    else Modifier)
-                .testTag("atlas-person-groups"))
-        if (items != null) {
-            val videos = items.count { it.isVideo }
-            Text(personPageCountLine(items.size - videos, videos, ui.kind),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp).testTag("atlas-person-album-count"))
-        }
-    }
-}
-
 /**
  * #580 "Same person?": an unnamed group that may be this person, with its
  * face and size. Only a question: Yes adds the group to this person, No keeps
@@ -680,16 +576,11 @@ internal fun SamePersonCard(
     otherPortrait: @Composable () -> Unit,
     onAnswer: (Boolean) -> Unit
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = MaterialTheme.shapes.extraLarge,
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
-            .testTag("atlas-person-same")
-    ) {
-        Row(Modifier.padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = 12.dp),
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("atlas-person-same")) {
+        Row(Modifier.padding(start = AtlasSpace.Gutter, top = 8.dp, end = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(56.dp).clip(CircleShape)
+                Modifier.size(56.dp).clip(HeroShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                     .testTag("atlas-person-same-portrait"),
                 contentAlignment = Alignment.Center
@@ -708,6 +599,7 @@ internal fun SamePersonCard(
             TextButton(onClick = { onAnswer(true) },
                 modifier = Modifier.testTag("atlas-person-same-yes")) { Text("Yes") }
         }
+        AtlasHeadlineRule()
     }
 }
 
@@ -834,7 +726,7 @@ internal fun PersonNameDialog(
                                         }.testTag("atlas-person-name-suggestion"),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        Box(Modifier.size(36.dp).clip(CircleShape)
+                                        Box(Modifier.size(36.dp).clip(HeroShape)
                                             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                                             contentAlignment = Alignment.Center) { suggestionPortrait(person) }
                                         Text(person.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -891,7 +783,7 @@ internal fun PersonNameDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Box(Modifier.size(36.dp).clip(CircleShape)
+                        Box(Modifier.size(36.dp).clip(HeroShape)
                             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                             contentAlignment = Alignment.Center) { suggestionPortrait(person) }
                         Text(person.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -970,7 +862,7 @@ internal fun PersonMergePicker(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(CircleShape)
+                                Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(HeroShape)
                                     .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                                     contentAlignment = Alignment.Center) { portrait(person) }
                                 Text(person.name, style = MaterialTheme.typography.bodyMedium,

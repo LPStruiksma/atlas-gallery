@@ -772,6 +772,21 @@ internal fun NativePersonAlbumRoute(
                 }
             }
         })
+    val groupAnchor = (request.target as? PersonPageTarget.Unnamed)?.cluster?.anchor
+    val coverFace = if (groupAnchor != null) rememberGroupFace(host, cropEpoch, groupAnchor)
+        else personPagePortraitFace(faces, chosenCover, displayCover, summaryCover)
+    val picture = rememberPersonPicture(host, galleryGrant, cropEpoch, request.opening, coverFace,
+        ownCover = chosenCover != null && coverFace?.localHex == chosenCover,
+        photos = media?.items ?: quick, expected = quickPerson?.let { people?.people?.get(it)?.photoCount })
+    // Back from the large photo leads to the top of the page, not to the same photo far down in the grid.
+    var pictureOpened by rememberSaveable(request.opening) { mutableStateOf<String?>(null) }
+    val returnsToPicture = returnTarget?.takeIf { it.uri == pictureOpened }
+    LaunchedEffect(returnsToPicture) {
+        if (returnsToPicture != null) {
+            pictureOpened = null
+            onReturnApplied(returnsToPicture)
+        }
+    }
     val portrait: @Composable (NativeFaceObservationId?) -> Unit = { face ->
         PersonFaceImage(host, cropEpoch, face)
     }
@@ -820,16 +835,22 @@ internal fun NativePersonAlbumRoute(
             noResultsFor = onScreen?.noResultsFor
         ),
         opening = request.opening,
-        portrait = {
-            val group = (request.target as? PersonPageTarget.Unnamed)?.cluster?.anchor
-            if (group != null) GroupFaceImage(host, cropEpoch, group)
-            else portrait(personPagePortraitFace(faces, chosenCover, displayCover, summaryCover))
+        portrait = { portrait(coverFace) },
+        picture = picture,
+        onPicture = { photo ->
+            // Among the photos in view when it is one of them, else among all of this person.
+            (orderedMedia?.takeIf { shown -> shown.any { it.uri == photo.uri } } ?: media?.items ?: quick)?.let {
+                pictureOpened = photo.uri
+                onOpen(it, photo)
+            }
         },
         onBack = onBack,
         onOpen = { record ->
             // The viewer pages through the photos in the order shown.
-            orderedMedia?.takeIf { shown -> shown.any { it.uri == record.uri } }
-                ?.let { onOpen(it, record) }
+            orderedMedia?.takeIf { shown -> shown.any { it.uri == record.uri } }?.let {
+                pictureOpened = null
+                onOpen(it, record)
+            }
         },
         sort = onScreen?.sort ?: personSort,
         onSort = { picked ->
@@ -844,7 +865,7 @@ internal fun NativePersonAlbumRoute(
             gridState.requestScrollToItem(0)
         },
         // VIEW-R1: restore only against the projection of the current publication.
-        returnTarget = returnTarget?.takeIf {
+        returnTarget = returnTarget.takeIf { returnsToPicture == null }?.takeIf {
             media != null && resolvedFrom === sorted && orderedMedia != null &&
                 // The photo may be one that only its scene found: those are being looked for again.
                 (scenes?.answers != true ||
@@ -1125,7 +1146,54 @@ private class PersonPageList(
     val filter: PageFilter = PageFilter()
 )
 
-/** A face crop filling its round frame; the neutral icon while none is available. */
+/**
+ * #788: the large photo of a person: the one that [cover] was seen on, cut around that face. While
+ * People still follows a changed library, and while another cover is looked up, the last one stays.
+ */
+@Composable
+private fun rememberPersonPicture(
+    host: PeopleDiscoveryHost,
+    galleryGrant: String?,
+    epoch: String?,
+    opening: Long,
+    cover: NativeFaceObservationId?,
+    /** [cover] was chosen by the user: no other photo takes its place. */
+    ownCover: Boolean,
+    /** All photos and videos of this person, newest first; null while they are read. */
+    photos: List<MediaRecord>?,
+    /** How many photos People counted, before [photos] are there. */
+    expected: Int?
+): PersonPicture {
+    val version by host.changes.collectAsState()
+    return key(opening) {
+        produceState<PersonPicture>(PersonPicture.Undecided, photos?.let { CatalogSourceKey(it) }, cover, ownCover,
+            epoch, version, expected) {
+            val before = value as? PersonPicture.Photo
+            if (photos == null) {
+                if (value == PersonPicture.Undecided && expected != null)
+                    value = if (expected >= PERSON_HERO_PHOTOS) PersonPicture.Photo(null) else PersonPicture.Face
+                return@produceState
+            }
+            value = withContext(Dispatchers.IO) {
+                if (photos.asSequence().filter { !it.isVideo }.take(PERSON_HERO_PHOTOS).count() < PERSON_HERO_PHOTOS)
+                    return@withContext PersonPicture.Face
+                val seen = cover?.let { host.identityFaceSource(epoch, it.localHex) }
+                seen?.let { (uri, face) ->
+                    photos.firstOrNull { it.uri == uri }?.let { return@withContext PersonPicture.Photo(it, face) }
+                }
+                val kept = before?.takeIf { it.photo != null && photos.any { photo -> photo.uri == it.photo.uri } }
+                when {
+                    kept != null && (cover == null || host.publishedAvatarEpoch(galleryGrant) == null) -> kept
+                    // No photo belongs to this face: it comes from a video.
+                    ownCover && seen == null -> PersonPicture.Face
+                    else -> PersonPicture.Photo(photos.first { !it.isVideo })
+                }
+            }
+        }.value
+    }
+}
+
+/** A face crop filling its frame; the neutral icon while none is available. */
 @Composable
 internal fun PersonFaceImage(host: PeopleDiscoveryHost, epoch: String?, face: NativeFaceObservationId?) {
     val version by host.changes.collectAsState()
