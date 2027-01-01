@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Process
@@ -25,6 +26,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import nl.atlas.gallery.GalleryPublishedInventory
 import nl.atlas.gallery.MediaRecord
 import okio.Buffer
@@ -44,7 +46,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * #1229: sharp copies of photos on disk, so a tile that comes back is read from a file of some
+ * #1229: sharp copies of photos and videos on disk, so a tile that comes back is read from a file of some
  * 50 KB instead of decoding the camera's original again (70 to 450 times the time in
  * `docs/perf/BASELINE.md`).
  *
@@ -57,6 +59,7 @@ import kotlin.math.roundToInt
  * - A miss shows the original first. The copy is then made on one background-priority thread from
  *   pixels decoded in software, never from the picture on screen: newest wish first, waiting while
  *   the grid moves, and all of it dropped once the grid flings fast ([SharpCopyQueue]).
+ * - While the phone charges [fill] makes them ahead, newest photos first (#2630).
  * - It only works while the small copies do ([MicroThumbnails.active]), and goes with them when
  *   access narrows ([MicroThumbnails.applyGrant]).
  */
@@ -75,7 +78,7 @@ internal object SharpThumbnails {
 
     @Volatile var store: SharpThumbnailStore? = null
         private set
-    @Volatile private var resolver: ContentResolver? = null
+    @Volatile private var app: Context? = null
     val stats = SharpThumbnailStats()
 
     /** Marks a request that a copy may serve; see [copyFor]. */
@@ -88,8 +91,8 @@ internal object SharpThumbnails {
     /** Revisions whose photo was handed to an editor: the key may stay while the picture changes. */
     private val edited: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
-    /** Revisions no copy can be made of; only used on [worker]. */
-    private val unmakeable = HashSet<String>()
+    /** Revisions no copy can be made of. */
+    private val unmakeable: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     private val worker = ThreadPoolExecutor(1, 1, 30L, TimeUnit.SECONDS, LinkedBlockingQueue()) { runnable ->
         Thread({
@@ -102,8 +105,9 @@ internal object SharpThumbnails {
     /** The folder of the store. Called once, by [MicroThumbnails.install]. */
     fun install(context: Context): MicroThumbnailStore {
         val folder = context.noBackupFilesDir
-        resolver = context.applicationContext.contentResolver
+        app = context.applicationContext
         swept = File(folder, "atlas-copies-swept")
+        filled = SharpFillLog(File(folder, "atlas-sharp-filled"))
         val total = runCatching { android.os.StatFs(folder.absolutePath).totalBytes }.getOrDefault(0L)
         return SharpThumbnailStore(File(folder, "atlas-sharp-v1"), sharpThumbnailDiskBudgetBytes(total)) {
             freeBytesAt(folder)
@@ -116,7 +120,7 @@ internal object SharpThumbnails {
      * from an editor, another URI than its own and a revision the provider does not vouch for.
      */
     fun copyFor(media: MediaRecord, pixels: Int): SharpCopy? =
-        if (pixels > PIXELS || media.isVideo || !worthACopy(media.widthPixels, media.heightPixels)) null
+        if (pixels > PIXELS || !media.worthACopy()) null
         else SharpCopy(media, keeps = pixels >= MAKES_FROM_PIXELS)
 
     /** The bytes of the copy, on a reading thread; null sends the request to the original. */
@@ -217,7 +221,6 @@ internal object SharpThumbnails {
     /** Makes and keeps one copy, unless it is there, its photo is out of reach or there is no room. */
     internal suspend fun make(copy: SharpCopy) {
         val store = store ?: return
-        val from = resolver ?: return
         val key = copy.key ?: return
         if (!active || key in edited || key in unmakeable) return
         // The size of the store is unknown until its first copy of this process.
@@ -227,18 +230,73 @@ internal object SharpThumbnails {
             tidy(TIDY_AFTER_MS)
             return
         }
+        makeAndKeep(store, copy.media, key)
+        if (store.overfull()) tidy(TIDY_AFTER_MS)
+    }
+
+    /** False when there is no copy afterwards. */
+    private fun makeAndKeep(store: SharpThumbnailStore, media: MediaRecord, key: String): Boolean {
+        val from = app ?: return false
         val since = store.files.epoch
         val started = System.nanoTime()
-        val bytes = makeSharpCopy(from, Uri.parse(copy.media.uri))
+        val bytes = if (media.isVideo) makeSharpVideoCopy(from, Uri.parse(media.uri))
+            else makeSharpCopy(from.contentResolver, Uri.parse(media.uri))
         if (bytes == null) {
             if (unmakeable.size < MAX_UNMAKEABLE) unmakeable += key
-            return
+            return false
         }
-        if (active && key !in edited && store.write(key, bytes, since)) {
-            // [forget] notes the edit first and then deletes: one of the two sees the other.
-            if (key in edited) store.files.remove(key) else stats.made(System.nanoTime() - started, bytes.size)
+        if (!active || key in edited || !store.write(key, bytes, since)) return false
+        // [forget] notes the edit first and then deletes: one of the two sees the other.
+        if (key in edited) {
+            store.files.remove(key)
+            return false
         }
-        if (store.overfull()) tidy(TIDY_AFTER_MS)
+        stats.made(System.nanoTime() - started, bytes.size)
+        return true
+    }
+
+    /** What the last [fill] did, for the diagnostics. */
+    @Volatile var filled: SharpFillLog? = null
+        private set
+
+    /** Whether [fill] has anything to do: at most once a day once it came to its end. Reads a file. */
+    internal fun fillDue(): Boolean = active && making && filled?.due() == true
+
+    /** [fillDue] for who may not wait; [then] runs on the background thread. */
+    fun askFillDue(then: (Boolean) -> Unit) { scope.launch { then(fillDue()) } }
+
+    /**
+     * #2630: makes the copies of [source] that are not there yet, newest photos and videos first, until the
+     * store has what [SharpThumbnailStore.evict] leaves in it or the phone would have less than its free
+     * space left. A newer photo takes the place of the oldest one that has a copy, never the other way round.
+     * On the thread that makes what the user looks at; those go first. Ends when [gate] says no, and
+     * goes on from there the next time.
+     */
+    suspend fun fill(
+        source: MicroWarmMediaSource, gate: () -> Boolean,
+        yieldWhile: () -> Boolean = { ThumbnailPipeline.gridScrolling }
+    ): SharpFillLog.Fill? = withContext(worker) {
+        val store = store ?: return@withContext null
+        val log = filled ?: return@withContext null
+        if (!fillDue() || !gate()) return@withContext null
+        log.began()
+        source.openNewest().use { newest ->
+            fillSharpStore(store, newest, source.totalItems, source::openOldest, log,
+                active = { active && making }, yieldWhile = yieldWhile, gate = gate) { media, key ->
+                key !in edited && key !in unmakeable && try {
+                    makeAndKeep(store, media, key)
+                } catch (e: SecurityException) {
+                    throw e // access ended
+                } catch (e: Exception) {
+                    failed(SharpCopy(media, keeps = true), e)
+                    false
+                } catch (e: OutOfMemoryError) {
+                    failed(SharpCopy(media, keeps = true), e)
+                    false
+                }
+            }
+        }
+        log.read().also { Log.i(TAG, "event=sharp_filled ${it?.encode()}") }
     }
 
     /**
@@ -457,6 +515,9 @@ internal class SharpThumbnailStats {
     }
 }
 
+/** Finding a frame in a video costs more than reading a copy, however small the video is. */
+internal fun MediaRecord.worthACopy(): Boolean = isVideo || worthACopy(widthPixels, heightPixels)
+
 /**
  * A photo not much larger than its copy is quick to decode as it is, and the copy of a long panorama
  * would be as heavy as a photo. Unknown sizes are looked at when the copy is made.
@@ -493,8 +554,42 @@ internal fun makeSharpCopy(resolver: ContentResolver, uri: Uri): ByteArray? {
     } catch (_: NotWorthACopy) {
         return null
     }
+    return encodeAndRecycle(decoded)
+}
+
+/**
+ * The copy of a video: the frame Coil shows of it, its first one, as large as a tile asks for and never
+ * blown up. Android's own thumbnail is another frame, from the middle, and too small (`docs/perf/BASELINE.md`).
+ */
+internal fun makeSharpVideoCopy(context: Context, uri: Uri): ByteArray? {
+    val video = MediaMetadataRetriever()
+    val frame = try {
+        video.setDataSource(context, uri)
+        fun number(key: Int) = video.extractMetadata(key)?.toIntOrNull() ?: 0
+        val turned = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION) % 180 != 0
+        val across = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+        val down = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+        val (width, height) = sharpFrameSize(if (turned) down else across, if (turned) across else down) ?: return null
+        val option = MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+        if (Build.VERSION.SDK_INT >= 30) video.getScaledFrameAtTime(0L, option, width, height,
+            MediaMetadataRetriever.BitmapParams().apply { preferredConfig = Bitmap.Config.ARGB_8888 })
+        else video.getScaledFrameAtTime(0L, option, width, height)
+    } finally {
+        video.release()
+    } ?: return null
+    return encodeAndRecycle(frame)
+}
+
+/** As [sharpCopySize], but a small video keeps its own size. */
+internal fun sharpFrameSize(width: Int, height: Int): Pair<Int, Int>? {
+    if (width <= 0 || height <= 0) return null
+    val scale = min(1.0, SharpThumbnails.PIXELS.toDouble() / min(width, height))
+    return max(1, (width * scale).roundToInt()) to max(1, (height * scale).roundToInt())
+}
+
+private fun encodeAndRecycle(decoded: Bitmap): ByteArray? {
     try {
-        // A photo with more than eight bits a colour is decoded to a type the encoders may not take.
+        // A picture with more than eight bits a colour is decoded to a type the encoders may not take.
         val plain = if (decoded.config == Bitmap.Config.ARGB_8888) decoded
             else decoded.copy(Bitmap.Config.ARGB_8888, false) ?: return null
         try {

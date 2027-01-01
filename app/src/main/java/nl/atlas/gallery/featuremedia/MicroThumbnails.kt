@@ -130,6 +130,7 @@ internal object MicroThumbnails {
         }
         if (lost != 0) Thread({
             for (kept in stores) kept.clear()
+            SharpThumbnails.filled?.forget()
             access?.emptied(lost)
         }, "atlas-micro-clear").start()
     }

@@ -8,6 +8,8 @@ import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.graphics.Paint
 import android.media.ExifInterface
+import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.os.Looper
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
@@ -52,7 +54,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowMediaMetadataRetriever
 import org.robolectric.shadows.ShadowStatFs
+import org.robolectric.shadows.util.DataSource
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -354,12 +360,13 @@ class SharpThumbnailsTest {
         copied(photo(8))
     }
 
-    @Test fun aRevisionNobodyVouchesForAVideoAndAFreshEditGoToTheOriginal() {
+    @Test fun aRevisionNobodyVouchesForAndAFreshEditGoToTheOriginal() {
         fun served(media: MediaRecord, pixels: Int = 400, fresh: Boolean = false, revision: Long = 0L, uri: String = media.uri) =
             mediaPreviewRequest(context, media, pixels, EPOCH, fresh, revision, uri).extras[SharpThumbnails.extra] != null
         assertTrue(served(photo(11)))
         assertFalse("unknown revision", served(photo(11, generation = 0L)))
-        assertFalse("video", served(photo(11, video = true)))
+        assertTrue("video", served(photo(11, video = true)))
+        assertFalse("large frame of a video", served(photo(11, video = true), pixels = 545))
         assertFalse("back from an editor", served(photo(11), fresh = true, revision = 1L))
         assertFalse("another address", served(photo(11), uri = "content://elsewhere/11"))
         assertFalse("larger", served(photo(11), pixels = 545))
@@ -483,6 +490,32 @@ class SharpThumbnailsTest {
         assertEquals("the photo was opened", before, opened.get())
     }
 
+    /** #2630: the frame Coil shows of a video, the first one, and not the one from its middle as the small copy has. */
+    @Config(shadows = [ScaledFrames::class])
+    @Test fun aVideoIsSearchedForItsFrameOnceAndThenReadFromTheCopy() {
+        val video = photo(24, width = 1920, height = 1080, video = true)
+        val from = DataSource.toDataSource(context, Uri.parse(video.uri))
+        ShadowMediaMetadataRetriever.addMetadata(from, MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH, "1920")
+        ShadowMediaMetadataRetriever.addMetadata(from, MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT, "1080")
+        ShadowMediaMetadataRetriever.addMetadata(from, MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION, "90")
+        ShadowMediaMetadataRetriever.addScaledFrame(from, 0L, 544, 967, solid(Color.GREEN, 544, 967))
+        val bytes = makeSharpVideoCopy(context, Uri.parse(video.uri))!!
+        val copy = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        assertEquals("turned as it is shown", 544 to 967, copy.width to copy.height)
+        assertTrue(Color.green(copy.getPixel(200, 400)) > 200)
+        assertTrue(isWholePicture(bytes))
+
+        files.write(sharpThumbnailDiskKey(video)!!, bytes, files.epoch)
+        opened.set(0)
+        val shown = picture(video, 400)
+        assertEquals(0, opened.get())
+        assertEquals("the tile", 400, min(shown.width, shown.height))
+        assertTrue(Color.green(shown.getPixel(200, 300)) > 200)
+    }
+
+    private fun solid(color: Int, width: Int, height: Int) =
+        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+
     /** What the speed test and the diagnostics say about it. */
     @Test fun theNumbersSayWhereThePicturesCameFrom() {
         val before = SharpThumbnails.stats.snapshot()
@@ -493,6 +526,15 @@ class SharpThumbnailsTest {
             "1 copies made \\([0-9.]+ ms each\\) of [0-9]+ kB, 0 dropped, 0 failed, 0 broken").matches(said))
         assertNotNull(BitmapFactory.decodeByteArray(files.read(sharpThumbnailDiskKey(photo(23))!!)!!, 0,
             files.sizeOf(sharpThumbnailDiskKey(photo(23))!!).toInt()))
+    }
+
+    /** Robolectric has the scaled frame, but not with a wish for the kind of pixels. */
+    @Implements(MediaMetadataRetriever::class)
+    class ScaledFrames : ShadowMediaMetadataRetriever() {
+        @Implementation(minSdk = 30)
+        protected fun getScaledFrameAtTime(
+            timeUs: Long, option: Int, width: Int, height: Int, params: MediaMetadataRetriever.BitmapParams
+        ): Bitmap? = getScaledFrameAtTime(timeUs, option, width, height)
     }
 
     private companion object {

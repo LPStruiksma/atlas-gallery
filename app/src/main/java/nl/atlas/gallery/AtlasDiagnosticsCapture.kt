@@ -200,6 +200,7 @@ internal suspend fun captureAtlasDiagnostics(
             power?.isIgnoringBatteryOptimizations(context.packageName)
         }.getOrNull(),
         fileBytes = fileBytes,
+        sharpFill = SharpThumbnails.filled?.read()?.words(),
         work = work,
         backgroundScans = ScanRunLog.of(context).lines(),
         lastCrash = LastCrashRecorder.read(context),
