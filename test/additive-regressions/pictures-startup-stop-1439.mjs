@@ -154,6 +154,9 @@ test('each start names the steps over the whole library, and the middle of five 
     assert.equal(run.count('aggregate stages p50_decode_ms=130.000(n=5) '), 1);
     assert.equal(run.count(' p50_all_rows_ms=none(n=0) '), 1);
     assert.equal(run.count(' p50_decode_sort_ms=180.500(n=5) compiled=speed-profile '), 1);
+    const handed = run.calls.findIndex(call => call.includes('action.INSTALL_PROFILE nl.atlas.gallery/'));
+    const compiling = run.calls.findIndex(call => call.includes('compile -m speed-profile -f nl.atlas.gallery'));
+    assert.ok(handed >= 0 && handed < compiling, 'Android has the profile before it compiles: ' + handed + ', ' + compiling);
     assert.equal(run.calls.filter(call => call.includes('atlasPerfA1Phase cleanup ')).length, 0,
       'the next size builds on this library');
   }

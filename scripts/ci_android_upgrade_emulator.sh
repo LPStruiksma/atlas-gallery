@@ -2036,7 +2036,9 @@ perf_a1_place_library() {
   [[ "$found" == "$last" ]] || { echo "::error::PERF-A1A placed $found of $last photos"; return 1; }
 }
 # #603: compile Atlas as the phone does after an update, with the profile inside its own APK, and keep Android's
-# whole record of it. Sets PERF_A1_COMPILED to the state Android reports; only speed-profile decides anything.
+# whole record of it. An APK installed by adb brings no profile of its own: Atlas's own receiver hands it to Android
+# first, or the compiler finds nothing to compile and leaves status=verify.
+# Sets PERF_A1_COMPILED to the state Android reports; only speed-profile decides anything.
 perf_a1_compile_ahead() {
   local pkg="$1" record="ui-evidence/perf-a1-$2-dexopt.txt" apk began status=0
   apk="$(adb shell pm path "$pkg" | head -1 | tr -d '\r')"
@@ -2044,6 +2046,9 @@ perf_a1_compile_ahead() {
   {
     echo "===== before: dumpsys package dexopt"
     adb shell dumpsys package dexopt
+    echo "===== the profile in the APK, handed to Android"
+    adb shell am broadcast --include-stopped-packages -a androidx.profileinstaller.action.INSTALL_PROFILE \
+      "$pkg/androidx.profileinstaller.ProfileInstallReceiver" || echo "broadcast exit=$?"
     echo "===== cmd package compile -m speed-profile -f $pkg"
     began="$(date +%s%N)"
     adb shell cmd package compile -m speed-profile -f "$pkg" || status=$?
@@ -2059,7 +2064,7 @@ perf_a1_compile_ahead() {
     on && /^  \[/ { exit }
     on && match($0, /\[status=[^]]*\]/) { print substr($0, RSTART + 8, RLENGTH - 9); exit }' "$record")"
   PERF_A1_COMPILED="${PERF_A1_COMPILED:-not_reported}"
-  sed -n '/^===== cmd/,/^===== after/p' "$record"
+  sed -n '/^===== the profile/,/^===== after/p' "$record"
   echo "ATLAS_PERF_A1 compiled=$PERF_A1_COMPILED fixture_rows=$2 record=$record"
   [[ "$PERF_A1_COMPILED" == "speed-profile" ]] ||
     echo "::warning::PERF-A1A Android reports compiled=$PERF_A1_COMPILED: these numbers are diagnostic, not the decision"
