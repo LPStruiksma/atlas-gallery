@@ -21,7 +21,6 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
-import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -167,11 +166,14 @@ internal class AppDriver(private val compose: AndroidComposeTestRule<ActivitySce
         tap("atlas-nav-albums")
         waitFor("Collections") { exists("atlas-collections-landing") }
         val card = hasTestTag("atlas-collections-category-$category")
-        // Cards that come in later push this one down, and at the end of the page it may lie under
-        // the floating bar: scroll all the way and tap until its page is there.
+        // Cards that come in later push this one down, and it may lie under the floating bar:
+        // bring it above the bar and tap until its page is there.
         waitFor(category) {
             if (!exists(landed)) {
-                node("atlas-collections-list").performScrollToNode(card).performTouchInput { swipeUp() }
+                val list = node("atlas-collections-list").performScrollToNode(card)
+                val under = compose.onNode(card).fetchSemanticsNode().let { it.positionInRoot.y + it.size.height } -
+                    node("atlas-nav-albums").fetchSemanticsNode().positionInRoot.y
+                if (under > 0) list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, under) }
                 compose.waitForIdle()
                 compose.onNode(card).performClick()
             }
