@@ -8184,12 +8184,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         // turns the whole page into "Could not load collections".
                         val nativeRowsShown = nativeRows != null && nativeProjection?.complete != false
                         val collectionsLoad = collectionsLoadView(
-                            inventory = when {
-                                collectionsGrant == null && awaitedReadFailed(failedInventoryEpoch, awaitingScopedRefresh) &&
-                                    failedInventoryEpoch >= renderedPublication.epoch -> CollectionLoad.FAILED
-                                collectionsGrant == null -> CollectionLoad.LOADING
-                                else -> CollectionLoad.READY
-                            },
+                            inventory = inventoryLoad(collectionsGrant != null, failedInventoryEpoch,
+                                awaitingScopedRefresh, renderedPublication.epoch),
                             albums = when {
                                 albumFailed.value -> CollectionSourceState.FAILED
                                 albumsLoading -> CollectionSourceState.LOADING
