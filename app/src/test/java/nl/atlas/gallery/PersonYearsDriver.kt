@@ -67,7 +67,8 @@ internal abstract class PersonYearsDriver(
             }.isSuccess && exists(card)
         }
         click("atlas-collections-category-people")
-        waitFor("Mila in People") { exists(person("Mila")) }
+        val first = names.values.first()
+        waitFor("$first in People") { exists(person(first)) }
         settle()
         compose.mainClock.autoAdvance = false
     }

@@ -179,6 +179,9 @@ class SwapPersonViewModelTest {
         val small = machine(keepDir = File(root, "kept2")); small.start()
         small.pickPerson(host.people[0])
         assertTrue(small.state.notice is SwapNotice.FaceSmall)
+        small.tapFace(faceA)
+        assertTrue("a tap on the face is no answer", small.state.notice is SwapNotice.FaceSmall)
+        assertTrue(small.state.versions.isEmpty())
         small.tryAnyway()
         assertEquals(4, small.state.ready.size)
 
