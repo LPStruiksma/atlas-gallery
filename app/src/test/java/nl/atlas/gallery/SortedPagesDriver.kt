@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
@@ -107,9 +108,11 @@ internal abstract class SortedPagesDriver(pictures: List<FakePicture> = SIXTY, v
         waitFor(category) { exists(landed) }
     }
 
-    protected fun openAlbum(folder: String) {
+    /** A folder of the phone, or with [made] an album made in Atlas. */
+    protected fun openAlbum(folder: String, made: Boolean = false) {
         openCollection("albums", hasTestTag("atlas-album-grid"))
-        val card = hasTestTag("atlas-album-card") and hasText(folder, substring = true)
+        val card = if (made) hasTestTag("atlas-list-album-card") and hasContentDescription(folder, substring = true)
+            else hasTestTag("atlas-album-card") and hasText(folder, substring = true)
         waitFor("the card of $folder") {
             runCatching { compose.onNodeWithTag("atlas-album-grid").performScrollToNode(card) }.isSuccess
         }
