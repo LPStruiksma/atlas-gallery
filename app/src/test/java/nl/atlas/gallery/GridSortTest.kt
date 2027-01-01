@@ -17,6 +17,7 @@ import nl.atlas.gallery.featurestories.asSortRecord
 import nl.atlas.gallery.featurestories.storySort
 import nl.atlas.gallery.featuretrash.trashSort
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
@@ -114,10 +115,34 @@ class GridSortTest {
 
     @Test fun everyMediaKeyUsesTheSharedComparator() {
         val records = (1..40).map { SortScreensRule.photo(it, video = it % 9 == 0) }
-        for (key in MediaSortKey.entries) for (direction in SortDirection.entries) for (seed in 1L..3L) {
+        for (key in MediaSort.standardOptions) for (direction in SortDirection.entries) for (seed in 1L..3L) {
             val sort = MediaSort(key, direction)
             assertEquals("$sort seed $seed", records.sortedWith(mediaComparator(sort, seed)),
                 sortedByMedia(records, sort, seed) { it })
         }
+    }
+
+    /** #603: a large library is sorted on all cores; the outcome is that of one core. */
+    @Test fun aLargeLibrarySortsAsItWouldOnOneCore() {
+        val random = java.util.Random(603)
+        val records = (1..20_000).map { i ->
+            SortScreensRule.photo(1 + random.nextInt(12_000), video = i % 9 == 0)
+                .copy(takenAtMillis = random.nextInt(500) * 1_000L, sizeBytes = random.nextInt(50).toLong())
+        }
+        for (key in MediaSort.standardOptions) for (direction in SortDirection.entries) {
+            val sort = MediaSort(key, direction)
+            val one = records.sortedWith(mediaComparator(sort, 5L))
+            val all = sortMedia(records, sort, 5L) { }
+            assertEquals(one.size, all.size)
+            // Equal photos, too, stay as they were given: the very same objects in the very same places.
+            assertTrue("$sort", one.indices.all { one[it] === all[it] })
+        }
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        val stopped = runCatching {
+            sortMedia(records, MediaSort.default, 5L) {
+                if (asked.incrementAndGet() == 3) throw java.util.concurrent.CancellationException("no longer wanted")
+            }
+        }.exceptionOrNull()
+        assertTrue("$stopped", stopped is java.util.concurrent.CancellationException)
     }
 }

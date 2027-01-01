@@ -27,6 +27,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.MutableState
 import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
 import kotlin.math.roundToInt
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -100,6 +101,7 @@ import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaPreview
 import nl.atlas.gallery.featureperf.GridFramePath
 import nl.atlas.gallery.featuremedia.GridThumbnailPrefetch
+import nl.atlas.gallery.featuremedia.MicroThumbnails
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuremedia.AnimatedImageBadge
 import nl.atlas.gallery.displayAspectRatioOrNull
@@ -334,6 +336,12 @@ fun AtlasTimelineGallery(
     val haptics = LocalHapticFeedback.current
     val frameScope = rememberCoroutineScope()
     val toggleCurrent by rememberUpdatedState(onMediaToggle)
+    val declutterCurrent by rememberUpdatedState(onDeclutterMonth)
+    // #2592: what the tiles need to know of the host's callbacks. The callbacks themselves are new after every
+    // run of the host; read inside the list they ran all its tiles again, also out of sight under the viewer.
+    val canSelect = onSelectionChange != null
+    val canToggle = onMediaToggle != null
+    val canDeclutter = onDeclutterMonth != null
     // Never leave a host holding slots of a timeline that is no longer mounted.
     DisposableEffect(Unit) { onDispose { displayedSlotsSink?.invoke(null) } }
     var latestPlan by remember { mutableStateOf<TimelinePlan?>(null, androidx.compose.runtime.referentialEqualityPolicy()) }
@@ -514,7 +522,7 @@ fun AtlasTimelineGallery(
     // scrolled (header folded) after a photo or another tab.
     val openHeader = rememberOpenHeaderHeight(gridState,
         if (picturesAtlasAccess != null) "pictures" else viewKey)
-    remember(landing) { landing?.let { openHeader.landOn(it.topPaddingPx) } }
+    remember(landing) { landing?.let { openHeader.landOn(it.topPaddingPx, it.plan.atTop) } }
     val shellHeaderPx = openHeader.px
     // The atlas hint makes the header taller: after a pinch from the rows it waits
     // for the first scroll, so it never pushes away the photo under the fingers.
@@ -585,6 +593,7 @@ fun AtlasTimelineGallery(
             // footprint as three-column tiles; stay near measured physical cells.
             val sidePx = bounds.cellSidePx(columnsFor(density))
             val previewPixels = gridPreviewRequestPixels(sidePx, sidePx)
+            val copyOnly = MicroThumbnails.enoughFor(sidePx)
             // #555: while the fast-scroll handle is dragged, tiles show their
             // micro thumbnail only (Samsung's scrub thumbnails); on release the
             // sharp tile draws over it, never over grey.
@@ -760,7 +769,7 @@ fun AtlasTimelineGallery(
             // instance (null while replanning), never once per frame.
             LaunchedEffect(ready) {
                 displayedSlotsSink?.invoke(ready?.let {
-                    TimelineDisplayedSlots(it.source, catalogueEpoch, it.geometry.timeline)
+                    TimelineDisplayedSlots(it.source, catalogueEpoch, it.geometry.timeline, it.density, it.sort)
                 })
             }
             // A Slider drag is a single navigation command. An effect scoped to
@@ -1114,7 +1123,7 @@ fun AtlasTimelineGallery(
                 }
                 // #555: warm the rows the grid is about to show.
                 GridThumbnailPrefetch(gridState, columnsFor(ready.density), previewPixels,
-                    layoutKey = ready, scrubbing = scrubbing) { slot ->
+                    layoutKey = ready, scrubbing = scrubbing, copyOnly = copyOnly) { slot ->
                     (ready.geometry.timeline.slots.getOrNull(slot) as? TimelineSlot.Media)
                         ?.let { items.getOrNull(it.mediaIndex) }
                 }
@@ -1248,8 +1257,8 @@ fun AtlasTimelineGallery(
                             // PERF-FLING-2 (#2158): a named, timed frame-path part while a grid scrolls.
                             is TimelineSlot.Header -> nl.atlas.gallery.featureperf.GridFramePath.measureComposition(
                                 nl.atlas.gallery.featureperf.GridFramePath.HEADER) {
-                                val selectingNow = selectedMediaUris != null && onSelectionChange != null
-                                val reviewableMonth = !selectingNow && onDeclutterMonth != null &&
+                                val selectingNow = selectedMediaUris != null && canSelect
+                                val reviewableMonth = !selectingNow && canDeclutter &&
                                     slot.stableKey.startsWith("header:MONTH:")
                                 // T6: the circle fills by itself once every item is selected.
                                 val groupChecked = selectingNow && groupFullySelected(
@@ -1290,8 +1299,14 @@ fun AtlasTimelineGallery(
                                         SelectionCheckCircle(groupChecked, size = 20, onPage = true)
                                         Spacer(Modifier.width(8.dp))
                                     }
-                                    Text(slot.label, modifier = Modifier.weight(1f),
-                                        style = MaterialTheme.typography.titleSmall)
+                                    val detail = slot.detail
+                                    Text(slot.label, modifier = Modifier.weight(1f, fill = detail == null),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = if (detail == null) Int.MAX_VALUE else 1,
+                                        overflow = TextOverflow.Ellipsis)
+                                    if (detail != null) Text(detail, modifier = Modifier.padding(start = 8.dp, end = 16.dp),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                                     if (reviewableMonth) {
                                         // Only this label opens Declutter, so a stray tap on the
                                         // month row never starts a review. The row keeps its 42 dp
@@ -1306,7 +1321,7 @@ fun AtlasTimelineGallery(
                                                     val end = slot.firstMediaIndex + slot.mediaCount
                                                     if (slot.firstMediaIndex >= 0 && slot.mediaCount > 0 &&
                                                         end <= items.size) {
-                                                        onDeclutterMonth?.invoke(
+                                                        declutterCurrent?.invoke(
                                                             slot, items.subList(slot.firstMediaIndex, end))
                                                     }
                                                 }
@@ -1326,7 +1341,7 @@ fun AtlasTimelineGallery(
                                 nl.atlas.gallery.featureperf.GridFramePath.TILE) {
                                 val media = items[slot.mediaIndex]
                                 val mediaUri = remember(media) { media.uri }
-                                val selecting = selectedMediaUris != null && onMediaToggle != null
+                                val selecting = selectedMediaUris != null && canToggle
                                 val isSelected = selecting && mediaUri in selectedMediaUris.orEmpty()
                                 val tileCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
                                 val handleClick = {
@@ -1353,7 +1368,7 @@ fun AtlasTimelineGallery(
                                             handleClick()
                                             true
                                         }
-                                        if (onSelectionChange != null && !selecting) {
+                                        if (canSelect && !selecting) {
                                             onLongClick("Select ${media.name}") {
                                                 selectionChangeCurrent?.invoke(
                                                     selectionCurrent.orEmpty() + mediaUri)
@@ -1365,7 +1380,7 @@ fun AtlasTimelineGallery(
                                     .clickable(onClick = handleClick)
                                     .testTag("atlas-timeline-media-${media.id}")) {
                                     MediaPreview(media, Modifier.fillMaxSize(), ContentScale.Crop, previewPixels,
-                                        gridTile = true, sharp = !scrubbing, mediaUri = mediaUri)
+                                        gridTile = true, sharp = !scrubbing, copyOnly = copyOnly, mediaUri = mediaUri)
                                     if (media.isVideo) VideoTileMark(Modifier.align(Alignment.BottomEnd))
                                     val animated by androidx.compose.runtime.produceState(false, mediaUri) {
                                         value = isAnimatedMedia(warmContext, media)
@@ -1452,7 +1467,7 @@ fun AtlasTimelineGallery(
                             it.bounds.matchesMeasuredViewport(info.viewportSize.width, info.viewportSize.height)
                     }
                     val displayed = plan?.let {
-                        TimelineDisplayedSlots(items, catalogueEpoch, it.geometry.timeline)
+                        TimelineDisplayedSlots(items, catalogueEpoch, it.geometry.timeline, it.density, it.sort)
                     }
                     val authorized = atlasAccess?.invoke() == true
                     val slot = resolveAtlasTimelineSlot(target, displayed, items,

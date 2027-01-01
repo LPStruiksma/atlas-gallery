@@ -3,6 +3,7 @@ package nl.atlas.gallery
 import android.content.Context
 import android.os.SystemClock
 import android.provider.Settings
+import androidx.collection.mutableScatterSetOf
 import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.Box
@@ -13,22 +14,31 @@ import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.node.DelegatingNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.GlobalPositionAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -106,7 +116,41 @@ internal suspend fun awaitMeasuredViewerReturn(
 ): SharedPhotoOrigin? =
     withTimeoutOrNull(timeoutMillis) { candidates.filterNotNull().first() }
 
-internal val LocalMeasuredViewerReturn = compositionLocalOf<MeasuredViewerReturn?> { null }
+/**
+ * #2592: the tiles that stand in a grid under the viewer, and which photo's tile is the way back. A change of
+ * [target] goes straight to the tiles it is about. Read through composition it ran every tile on screen again,
+ * after every swipe, with the grid out of sight. Main thread only.
+ */
+internal class ViewerReturnTiles {
+    private val tiles = mutableScatterSetOf<ViewerReturnTileNode>()
+    var target: MeasuredViewerReturn? = null
+        set(value) {
+            if (field === value) return
+            field = value
+            tiles.forEach { it.follow(value) }
+        }
+
+    fun add(tile: ViewerReturnTileNode) { tiles += tile; tile.follow(target) }
+    fun remove(tile: ViewerReturnTileNode) { tiles -= tile }
+}
+
+internal val LocalViewerReturnTiles = staticCompositionLocalOf<ViewerReturnTiles?> { null }
+
+/** The grids in [content] measure the tile of [target], and no other. */
+@Composable
+internal fun MeasuresViewerReturn(target: () -> MeasuredViewerReturn?, content: @Composable () -> Unit) {
+    val tiles = remember { ViewerReturnTiles() }
+    FollowsViewerReturn(tiles, target)
+    CompositionLocalProvider(LocalViewerReturnTiles provides tiles, content = content)
+}
+
+/** Reads [target] by itself: what stands around it does not run for the next photo. */
+@Composable
+private fun FollowsViewerReturn(tiles: ViewerReturnTiles, target: () -> MeasuredViewerReturn?) {
+    val now = target()
+    SideEffect { tiles.target = now }
+}
+
 internal val LocalSharedPhotoViewerAlpha = compositionLocalOf { 1f }
 /**
  * DESIGN-8 (#142): the viewer writes where its photo rests (viewer px) while its
@@ -119,17 +163,72 @@ internal fun sharedPhotoViewerImageAlpha(frame: SharedPhotoCropFrame?): Float =
 
 @Composable
 internal fun Modifier.measureViewerReturn(media: MediaRecord, epoch: Long): Modifier {
-    val target = LocalMeasuredViewerReturn.current ?: return this
-    if (target.request.uri != media.uri || target.request.accessEpoch != epoch || media.isVideo)
-        return this
-    DisposableEffect(target, media.uri, epoch) {
-        onDispose { target.clear() }
+    val tiles = LocalViewerReturnTiles.current ?: return this
+    return this then ViewerReturnTileElement(tiles, media, epoch)
+}
+
+private class ViewerReturnTileElement(
+    val tiles: ViewerReturnTiles, val media: MediaRecord, val epoch: Long
+) : ModifierNodeElement<ViewerReturnTileNode>() {
+    override fun create() = ViewerReturnTileNode(tiles, media, epoch)
+    override fun update(node: ViewerReturnTileNode) = node.show(tiles, media, epoch)
+    override fun InspectorInfo.inspectableProperties() { name = "measureViewerReturn" }
+    override fun equals(other: Any?) = other is ViewerReturnTileElement && other.tiles === tiles &&
+        other.media === media && other.epoch == epoch
+    override fun hashCode() = System.identityHashCode(media) * 31 + epoch.hashCode()
+}
+
+/** One tile. It measures and hides nothing, and takes no part in drawing or layout, until it is the way back. */
+internal class ViewerReturnTileNode(
+    private var tiles: ViewerReturnTiles, private var media: MediaRecord, private var epoch: Long
+) : DelegatingNode() {
+    private var way: ViewerReturnMeasureNode? = null
+    override val shouldAutoInvalidate get() = false
+
+    override fun onAttach() = tiles.add(this)
+
+    override fun onDetach() {
+        tiles.remove(this)
+        way?.target?.clear()
     }
-    // Keep measuring and decoding the destination, but do not draw a second
-    // copy under the finger-tracked viewer or the committed moving photo.
-    return onGloballyPositioned { coordinates ->
+
+    fun show(tiles: ViewerReturnTiles, media: MediaRecord, epoch: Long) {
+        if (isAttached && tiles !== this.tiles) {
+            this.tiles.remove(this)
+            tiles.add(this)
+        }
+        this.tiles = tiles
+        this.media = media
+        this.epoch = epoch
+        if (isAttached) follow(tiles.target)
+    }
+
+    fun follow(target: MeasuredViewerReturn?) {
+        val mine = target?.takeUnless {
+            target.request.uri != media.uri || target.request.accessEpoch != epoch || media.isVideo
+        }
+        val now = way
+        if (now?.target === mine && (now == null || now.media === media)) return
+        if (now != null) {
+            undelegate(now)
+            // The same photo from a newer list keeps its measured place until it is measured again.
+            if (now.target !== mine) now.target.clear()
+        }
+        way = mine?.let { delegate(ViewerReturnMeasureNode(it, media, epoch)) }
+    }
+}
+
+/**
+ * Keeps measuring and decoding the destination, but does not draw a second
+ * copy under the finger-tracked viewer or the committed moving photo.
+ */
+private class ViewerReturnMeasureNode(
+    val target: MeasuredViewerReturn, val media: MediaRecord, val epoch: Long
+) : Modifier.Node(), GlobalPositionAwareModifierNode, DrawModifierNode {
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) =
         target.offer(media, epoch, coordinates.boundsInWindow(), SystemClock.uptimeMillis())
-    }.graphicsLayer { alpha = 0f }
+
+    override fun ContentDrawScope.draw() = clipRect(0f, 0f, 0f, 0f) { this@draw.drawContent() }
 }
 
 internal fun sharedPhotoAnimationDisabled(context: Context): Boolean =
@@ -221,7 +320,7 @@ internal fun SharedPhotoMotionLayer(
     onExitFinished: () -> Unit,
     modifier: Modifier = Modifier,
     returnOrigin: SharedPhotoOrigin? = origin,
-    allowUnderlay: Boolean = false,
+    allowUnderlay: () -> Boolean = { false },
     exitWithoutUnderlay: Boolean = false,
     gestureFrame: Rect? = null,
     content: @Composable () -> Unit
@@ -263,8 +362,8 @@ internal fun SharedPhotoMotionLayer(
     } else null
     Box(modifier.fillMaxSize().clipToBounds().drawBehind {
         if (exiting && exitWithoutUnderlay) drawRect(Color.Black)
-        else if (exiting && !allowUnderlay) drawRect(Color.Black.copy(alpha = progress.value))
-        else if (!exiting && (!allowUnderlay || progress.value < 1f)) drawRect(Color.Black)
+        else if (exiting && !allowUnderlay()) drawRect(Color.Black.copy(alpha = progress.value))
+        else if (!exiting && (!allowUnderlay() || progress.value < 1f)) drawRect(Color.Black)
     }
         .onGloballyPositioned { coords ->
             val now = coords.boundsInWindow()

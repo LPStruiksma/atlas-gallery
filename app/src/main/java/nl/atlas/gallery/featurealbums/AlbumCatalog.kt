@@ -363,10 +363,10 @@ internal fun albumStorageCaption(volumeName: String): String = when (volumeName)
  * Derived solely from the same authorized folder/volume as the card.
  */
 fun albumCoverRouteContext(route: AlbumRoute): String =
-    albumDisplayName(route.relativePath) + " · " +
+    albumDisplayName(route.relativePath) + ", " +
         albumLocationContext(
-            route.relativePath, route.volumeName, samePathAcrossVolumes = true
-        )
+            route.relativePath, route.volumeName, samePathAcrossVolumes = false
+        ) + ", " + albumStorageCaption(route.volumeName)
 
 /** Locale-stable, accent-insensitive, case-insensitive natural sorting. */
 fun naturalAlbumCompare(left: String, right: String): Int =

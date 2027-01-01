@@ -214,6 +214,64 @@ class GalleryInventoryCacheTest {
         }
     }
 
+    /** #603: every start of Atlas asks this on Main while the kept library is being read. */
+    @Test fun beginRestoreWaitsForNoRead() = whileBusy(
+        busy = { cache, hold -> assertEquals(listOf(record(1)), cache.read(hold)!!.items) },
+        meanwhile = { cache -> cache.beginRestore(full) },
+        afterwards = { cache, file ->
+            cache.settle()
+            assertTrue("the trusted bytes stay", file.isFile)
+            assertEquals(listOf(record(1)), cache.read()!!.items)
+        })
+
+    /** Access lost and given again while the library of before is being written: it is not published. */
+    @Test fun whatWasBeingWrittenBeforeAccessWasLostStaysAway() = whileBusy(
+        busy = { cache, hold -> cache.write(full, listOf(record(2)), checkActive = hold) },
+        meanwhile = { cache -> cache.invalidate(); cache.beginRestore(full) },
+        afterwards = { cache, file ->
+            assertEquals("still the older one, until the clean-up", listOf(record(1)),
+                GalleryInventoryCacheFile(file).read()!!.items)
+            cache.settle()
+            assertFalse(file.exists())
+            assertFalse(java.io.File(file.path + ".tmp").exists())
+            cache.write(full, listOf(record(3)))
+            assertEquals(listOf(record(3)), cache.read()!!.items)
+        })
+
+    /** Runs [meanwhile] while another is half way [busy], holding the file. */
+    private fun whileBusy(
+        busy: (GalleryInventoryCacheFile, hold: () -> Unit) -> Unit,
+        meanwhile: (GalleryInventoryCacheFile) -> Unit,
+        afterwards: (GalleryInventoryCacheFile, java.io.File) -> Unit
+    ) {
+        val dir = Files.createTempDirectory("atlas-cache-busy-").toFile()
+        val letGo = CountDownLatch(1)
+        try {
+            val file = java.io.File(dir, "inventory.bin")
+            val cache = GalleryInventoryCacheFile(file)
+            cache.write(full, listOf(record(1)))
+            val halfWay = CountDownLatch(1)
+            val failure = AtomicReference<Throwable?>()
+            val other = Thread {
+                try {
+                    busy(cache) { halfWay.countDown(); check(letGo.await(20, TimeUnit.SECONDS)) { "never let go" } }
+                } catch (t: Throwable) { failure.set(t) }
+            }.apply { start() }
+            assertTrue("never half way", halfWay.await(5, TimeUnit.SECONDS))
+            val done = CountDownLatch(1)
+            Thread { meanwhile(cache); done.countDown() }.start()
+            assertTrue("waited for the file", done.await(5, TimeUnit.SECONDS))
+            letGo.countDown()
+            other.join(5_000)
+            assertFalse("still busy", other.isAlive)
+            assertNull(failure.get())
+            afterwards(cache, file)
+        } finally {
+            letGo.countDown()
+            dir.deleteRecursively()
+        }
+    }
+
     @Test fun identicalSuccessfullyPersistedSnapshotSkipsRewriteButChangesPersist() {
         val dir = Files.createTempDirectory("atlas-cache-dedup-").toFile()
         try {
@@ -499,5 +557,66 @@ class GalleryInventoryCacheTest {
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    /** #603: more rows than one part holds, and every kind of row that takes another way through the reader. */
+    private val manyRows = (1L..20_000L).map { id ->
+        val row = record(id, video = id % 7 == 0L)
+        when {
+            id % 977 == 0L -> row.copy(uri = "content://odd/uri/without-id-$id")
+            id % 971 == 0L -> row.copy(name = "Caf\u00e9 \u6771\u4eac \uD83C\uDF05 $id\u0000.jpg")
+            id % 967 == 0L -> row.copy(name = "a".repeat(40_000) + id)
+            id % 953 == 0L -> row.copy(id = -id, uri = "content://media/external_primary/images/media/-$id")
+            else -> row
+        }
+    }
+
+    @Test fun aLargeLibraryIsReadInPartsAndComesBackInItsOrder() {
+        val dir = Files.createTempDirectory("atlas-cache-parts-").toFile()
+        try {
+            val file = java.io.File(dir, "inventory.bin").apply { writeBytes(roundTrip(full, manyRows)) }
+            val fromFile = GalleryInventoryCacheCodec.decode(file)!!
+            assertEquals(full, fromFile.grant)
+            assertEquals(manyRows, fromFile.items)
+            assertEquals(manyRows.map { it.uri }, fromFile.items.map { it.uri })
+            assertEquals(manyRows, GalleryInventoryCacheCodec.decode(file.inputStream())!!.items)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun aFileOfTheVersionBeforeIsReadOnceMore() {
+        // v3: the same rows in one go, without parts.
+        val version4 = roundTrip(full, manyRows.take(300))
+        val version3 = ByteArrayOutputStream().also { out ->
+            val part = java.nio.ByteBuffer.wrap(version4)
+            // The only part starts where its length tells exactly what is left of the file.
+            val start = (version4.size - 4 downTo 8).first { part.getInt(it) == version4.size - it - 4 }
+            out.write(version4, 0, start)
+            out.write(version4, start + 4, version4.size - start - 4)
+        }.toByteArray().also { it[7] = 3 }
+        assertEquals(manyRows.take(300), GalleryInventoryCacheCodec.decode(ByteArrayInputStream(version3))!!.items)
+        assertNull(GalleryInventoryCacheCodec.decode(ByteArrayInputStream(version3 + byteArrayOf(1))))
+        assertNull(GalleryInventoryCacheCodec.decode(ByteArrayInputStream(version3.copyOf(version3.size - 1))))
+    }
+
+    @Test fun damageInsideAnyPartRejectsTheWholeFile() {
+        val bytes = roundTrip(full, manyRows)
+        for (cut in listOf(1, 1_000, bytes.size / 2, bytes.size - 20))
+            assertNull("cut by $cut", GalleryInventoryCacheCodec.decode(ByteArrayInputStream(bytes.copyOf(bytes.size - cut))))
+        // The folder of the last row points past the table: 66 bytes follow its name.
+        val broken = bytes.copyOf().also { it[it.size - 66] = 0x7f }
+        assertNull(GalleryInventoryCacheCodec.decode(ByteArrayInputStream(broken)))
+    }
+
+    @Test fun readingStopsWhenItIsNoLongerWanted() {
+        val bytes = roundTrip(full, manyRows)
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        val stopped = runCatching {
+            GalleryInventoryCacheCodec.decode(ByteArrayInputStream(bytes)) {
+                if (asked.incrementAndGet() == 3) throw java.util.concurrent.CancellationException("no longer wanted")
+            }
+        }.exceptionOrNull()
+        assertTrue("$stopped", stopped is java.util.concurrent.CancellationException)
     }
 }

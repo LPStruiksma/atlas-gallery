@@ -6,7 +6,7 @@ const source = readFileSync(
   new URL("../../app/src/main/java/nl/atlas/gallery/featurealbums/AtlasAlbumsScreen.kt", import.meta.url),
   "utf8",
 );
-const start = source.indexOf("private fun AtlasAlbumOrderLine(");
+const start = source.indexOf("fun AtlasAlbumOrderLine(");
 const end = source.indexOf("private fun albumSortLabel(", start);
 const sortLine = source.slice(start, end);
 

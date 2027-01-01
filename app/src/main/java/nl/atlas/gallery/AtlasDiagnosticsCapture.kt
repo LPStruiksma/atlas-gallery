@@ -18,7 +18,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featurealbums.HiddenAlbums
 import nl.atlas.gallery.featureface.work.PeopleScanWorkScheduler
+import nl.atlas.gallery.featureface.work.ScanRunLog
 import nl.atlas.gallery.featuremedia.MicroThumbnails
+import nl.atlas.gallery.featuremedia.SharpThumbnails
 import nl.atlas.gallery.featureplaces.ExifPhotoLocationReader
 import nl.atlas.gallery.featureplaces.PhotoLocationRead
 import nl.atlas.gallery.featureplaces.hasMediaLocationAccess
@@ -102,6 +104,7 @@ internal suspend fun captureAtlasDiagnostics(
         "visual" to size(context.getDatabasePath("atlas_visual_index.db")),
         "curation" to size(context.getDatabasePath("atlas_curation_keep.db")),
         "thumbnail" to MicroThumbnails.store?.bytesUsed?.takeIf { it >= 0L },
+        "sharp" to SharpThumbnails.store?.files?.bytesUsed?.takeIf { it >= 0L },
         "inventory" to size(File(context.noBackupFilesDir, "gallery-inventory.bin"))
     )
     val exits = if (Build.VERSION.SDK_INT >= 30) {
@@ -179,6 +182,7 @@ internal suspend fun captureAtlasDiagnostics(
         publicationWay = peopleDiagnostics?.publicationWay,
         peopleStep = faceHost.lastPeopleStep(),
         peopleReads = faceHost.readStats.snapshot(),
+        tableYears = TableYearsCounts.last,
         swapTimings = PerformanceAggregates.SWAP_KEYS.associateWith { PerformanceSession.aggregate.snapshot(it) },
         visualOptIn = visual?.enabled,
         visualDone = visual?.done,
@@ -198,6 +202,7 @@ internal suspend fun captureAtlasDiagnostics(
         }.getOrNull(),
         fileBytes = fileBytes,
         work = work,
+        backgroundScans = ScanRunLog.of(context).lines(),
         lastCrash = LastCrashRecorder.read(context),
         exits = exits,
         scans = AtlasDiagnosticsRing.scans(),
