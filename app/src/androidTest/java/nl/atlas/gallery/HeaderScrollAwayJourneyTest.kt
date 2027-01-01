@@ -42,7 +42,7 @@ class HeaderScrollAwayJourneyTest {
         RuleChain.outerRule(S24DisplayRule()).around(PicturesTestStopRule("MEDIUM")).around(fixtures).around(compose)
 
     @Test fun compactBarStaysAndCountLineFoldsAwayOnScroll() {
-        waitFor(hasText("photos & videos", substring = true))
+        waitFor(headlineCount)
         waitFor(hasTestTag("atlas-ratio-gallery"))
         hideThenReveal("atlas-ratio-gallery", "photos", "atlas-photos-sort", hasCountLine = true)
 
@@ -71,7 +71,7 @@ class HeaderScrollAwayJourneyTest {
             val max = compose.onAllNodes(hasTestTag(gridTag)).fetchSemanticsNodes().firstOrNull()
                 ?.config?.getOrElseNullable(SemanticsProperties.VerticalScrollAxisRange) { null }
                 ?.maxValue?.invoke() ?: -1f
-            val counts = compose.onAllNodes(hasText("photos & videos", substring = true) or
+            val counts = compose.onAllNodes(headlineCount or
                 hasText("Ordering library", substring = true))
                 .fetchSemanticsNodes().joinToString { node ->
                     node.config.getOrElseNullable(SemanticsProperties.Text) { null }

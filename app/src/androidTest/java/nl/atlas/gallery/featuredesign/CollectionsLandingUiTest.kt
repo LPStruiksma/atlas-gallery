@@ -29,7 +29,7 @@ class CollectionsLandingUiTest {
         val access = mutableStateOf(CollectionAccess.PARTIAL)
         val opened = mutableListOf<String>()
         val rows = listOf(CollectionLandingMember(
-            name = "Synthetic member", kindLabel = "Person", countLabel = "1 photo",
+            name = "Synthetic member", countLabel = "1 photo",
             latestDateLabel = null, photos = listOf(image), onOpen = { opened += "member" }
         ))
         compose.setContent {
@@ -39,7 +39,7 @@ class CollectionsLandingUiTest {
                     listState = rememberLazyListState(),
                     onCategory = { opened += it.name },
                     onSettings = { opened += "settings" },
-                    onPhotoDna = {}, onHideAlbums = {}, onRetry = {}
+                    onCleanUp = {}, onRetry = {}
                 ) { _, modifier -> Box(modifier.testTag("fixture")) }
             }
         }
@@ -50,8 +50,7 @@ class CollectionsLandingUiTest {
         compose.onNodeWithText("Synthetic member").assertDoesNotExist()
         compose.onNodeWithTag("fixture", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithText("People and pets").assertIsDisplayed().performClick()
-        compose.onNodeWithTag("atlas-header-more").performClick()
-        compose.onNodeWithTag("atlas-library-status").performClick()
+        compose.onNodeWithTag("atlas-collections-settings").performClick()
         compose.runOnIdle {
             assertEquals(listOf("member", "ALBUMS", "PEOPLE", "settings"), opened)
         }

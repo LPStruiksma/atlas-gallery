@@ -71,9 +71,9 @@ test('the headline folds while the keyboard is up', () => {
   assert.match(d, /if \(atlasShortWindow\(LocalConfiguration\.current\.screenHeightDp\) \|\| atlasImeUp\(\)\) return/);
 });
 
-test('Pictures, Settings and album pages are Page; status and insights are Sub', () => {
+test('Pictures, Settings and album pages are Page; status is Sub', () => {
   assert.match(read('MainActivity.kt'),
-    /headline = if \(statusOpen \|\| insightsOpen\) AtlasHeadline\.Sub else AtlasHeadline\.Page/);
+    /headline = if \(statusOpen\) AtlasHeadline\.Sub else AtlasHeadline\.Page/);
 });
 
 test('the headline folds above the original-proportion rows while they scroll', () => {
@@ -84,8 +84,10 @@ test('the headline folds above the original-proportion rows while they scroll', 
 test('a selection bar in the headline\'s place never shrinks the rows\' top padding', () => {
   // One place since #2353: Pictures and every page with a scroll-away header draw it this way.
   assert.match(read('featuredesign/AtlasHeaderMotion.kt'),
-    /if \(!photos\.scrolledFromTop\(\) && !pinned \|\| size\.height > open\.px\) open\.px = size\.height/);
-  assert.match(read('featuregrid/AtlasTimelineGallery.kt'), /AtlasHeaderOverGrid\(rememberAtlasHeaderMotion\(gridState, openHeader\), pinHeader\)/);
-  assert.match(read('featuregrid/AtlasRatioGallery.kt'), /AtlasHeaderOverGrid\(rememberAtlasHeaderMotion\(state, openHeader\), pinHeader, header\)/);
-  assert.match(read('featuredesign/AtlasGalleryDesign.kt'), /AtlasHeaderOverGrid\(rememberAtlasHeaderMotion\(gridState, openHeader\), pinned, header\)/);
+    /if \(!photos\.scrolledFromTop\(\) && !keepsRoom \|\| size\.height > open\.px\) open\.px = size\.height/);
+  assert.match(read('featuregrid/AtlasTimelineGallery.kt'), /AtlasHeaderOverGrid\(rememberAtlasHeaderMotion\(gridState, openHeader\), pinned = false, keepsRoom = pinHeader\)/);
+  assert.match(read('featuregrid/AtlasRatioGallery.kt'),
+    /val motion = rememberAtlasHeaderMotion\(state, openHeader\)[\s\S]*AtlasHeaderOverGrid\(motion, pinned = false, Modifier\.zIndex\(2f\), keepsRoom = pinHeader, header\)/);
+  assert.match(read('featuredesign/AtlasGalleryDesign.kt'), /AtlasHeaderOverGrid\(rememberAtlasHeaderMotion\(gridState, openHeader\), pinned, header = header\)/);
+  assert.match(read('featuredesign/AtlasHeaderMotion.kt'), /motion\.sizeChanged\(it, pinned \|\| keepsRoom\)/);
 });

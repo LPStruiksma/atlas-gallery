@@ -12,25 +12,7 @@ import android.graphics.ImageDecoder
 import android.os.BatteryManager
 import android.os.SystemClock
 import android.util.Log
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -38,7 +20,9 @@ import androidx.compose.runtime.State
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -158,6 +142,7 @@ import nl.atlas.gallery.featurepeopleui.NativeFaceScanDisplayEvidence
 import nl.atlas.gallery.featurepeopleui.NativeReviewActionSnapshot
 import nl.atlas.gallery.featurepeopleui.NativeReviewScope
 import nl.atlas.gallery.featurepeopleui.UnknownFacesReviewScreen
+import nl.atlas.gallery.featurepeopleui.KeptNewFaces
 import nl.atlas.gallery.featurepeopleui.PeopleActionAvailability
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
@@ -199,6 +184,7 @@ import nl.atlas.gallery.featurepersistence.EarlierPeopleReview
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featurepersistence.IndexedFacePageCursor
+import nl.atlas.gallery.featuregrid.HeroFace
 import nl.atlas.gallery.featurepersistence.IndexedMedia
 import nl.atlas.gallery.featurepersistence.PublishedPeopleCounts
 import nl.atlas.gallery.featurepersistence.ReviewCopy
@@ -1060,6 +1046,8 @@ internal class PeopleDiscoveryHost(
     private val largeFaceCropLock = Any()
     /** #170: which faces stand for a group where only a few fit. */
     internal val shownFaces = PeopleShownFaces(store, ::scopeCurrent) { hiddenInput.keys }
+    /** #1221: the number at Same person? on People; kept while another page is open. */
+    internal val samePersonCount = SamePersonCount()
 
     private class LiveHome(
         val state: PeopleHomeSummary, val storeGeneration: String,
@@ -3561,6 +3549,18 @@ internal class PeopleDiscoveryHost(
         }
 
     /**
+     * #2028: the faces on [photos], which the caller shows under the current grant: where they are and
+     * how good their picture is, not whose they are. A photo at another revision is left out. Null
+     * while People cannot answer ([readServed]). Blocking; IO only.
+     */
+    internal fun photoFaces(galleryGrant: String?, photos: Collection<IndexedMedia>): Map<IndexedMedia, List<HeroFace>>? =
+        readServed(galleryGrant) { _, storeEpoch ->
+            store.servedPhotoFaces(storeEpoch, photos)?.mapValues { (_, faces) ->
+                faces.map { HeroFace(it.box.top, it.box.bottom, it.quality) }
+            }
+        }
+
+    /**
      * STORY-3 (#2533): the photos and videos of the current grant with each of [tags], from the tags
      * the visual index already has; nothing while that index is off. An item outside the grant or at
      * another revision is left out. Null while People cannot answer ([readServed]). Blocking; IO only.
@@ -4351,77 +4351,6 @@ internal fun <T> rememberPeopleDiscoveryOf(
 }
 
 /**
- * The separate "Visual search index" opt-in (VS-S1c), off by default. It runs
- * in the same on-device scan as face discovery (charging, battery, thermal and
- * grant guards), shows how many images are done, and when off offers to delete
- * the index and the model copy. Hidden while the host has no visual index.
- */
-@Composable
-internal fun VisualSearchIndexPanel(
-    status: VisualIndexStatus?,
-    onToggle: (Boolean) -> Unit,
-    onDelete: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    if (status == null) return
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(28.dp),
-        modifier = modifier.fillMaxWidth().testTag("atlas-visual-index")
-    ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Visual search index", style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f))
-                Switch(
-                    checked = status.enabled,
-                    onCheckedChange = onToggle,
-                    enabled = status.enabled || status.mayEnable,
-                    modifier = Modifier.testTag("atlas-visual-index-switch")
-                        .semantics { contentDescription = "Visual search index" }
-                )
-            }
-            Text(visualIndexExplanation(status),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val total = status.total
-            val done = status.done
-            if (status.enabled && total != null && done != null) {
-                if (total > 0) {
-                    LinearProgressIndicator(progress = { done.toFloat() / total },
-                        modifier = Modifier.fillMaxWidth().testTag("atlas-visual-index-progress"))
-                }
-                Text(visualIndexProgressText(status),
-                    modifier = Modifier.testTag("atlas-visual-index-count"),
-                    style = MaterialTheme.typography.bodySmall)
-            }
-            if (!status.enabled && status.mayDelete) {
-                OutlinedButton(onClick = onDelete,
-                    modifier = Modifier.testTag("atlas-visual-index-delete")) {
-                    Text("Delete visual index")
-                }
-            }
-        }
-    }
-}
-
-internal fun visualIndexExplanation(status: VisualIndexStatus): String = when {
-    status.failure != null -> status.failure
-    status.enabled -> "Runs on this device, with face discovery, while charging. " +
-        "Nothing leaves your phone."
-    status.mayEnable -> "Off. Turn on to let search find photos by what is in them. " +
-        "Runs on this device while charging; uses about 100 MB."
-    else -> "Start face discovery first: the visual index runs in the same on-device scan."
-}
-
-internal fun visualIndexProgressText(status: VisualIndexStatus): String {
-    val base = "%,d of %,d photos done".format(status.done ?: 0, status.total ?: 0)
-    val unreadable = if (status.skipped > 0) " · %,d unreadable, skipped".format(status.skipped)
-        else ""
-    return base + unreadable + visualIndexLeftOutText(status.leftOut)
-}
-
-/**
  * #631: why some photos are not in the index, in plain words. MediaStore
  * lists these without a specific volume and positive ID, so no durable key
  * can find them again later; face discovery leaves out the same photos.
@@ -4495,7 +4424,9 @@ internal fun PeopleReviewRoute(
     val liveEpoch = remember(version, galleryGrant) { host.displayEpoch(galleryGrant) }
     // [galleryGrant] moves with every new photo; what the person sees and typed stays with this.
     val access = remember(version, galleryGrant) { host.photoAccess(galleryGrant) }
-    var after by remember(access) { mutableStateOf<IndexedFacePageCursor?>(null) }
+    val keptReview = keptWhileThePhoneTurns()
+    val kept = remember(keptReview, access) { keptReview.of(access) }
+    val after = kept.after
     var reload by remember { mutableIntStateOf(0) }
     val lastVisit = LocalReviewDisplay.current
     var page by remember(access) { mutableStateOf(lastVisit?.page(access), referentialEqualityPolicy()) }
@@ -4579,7 +4510,7 @@ internal fun PeopleReviewRoute(
                 completed = ::settled, failed = { settled(null) })
         },
         onClose = onClose,
-        onNextPage = current?.nextCursor?.let { next -> { after = next } },
+        onNextPage = current?.nextCursor?.let { next -> { kept.after = next } },
         clusterReview = displayed?.clusters,
         refreshing = current == null,
         coverByPerson = coverHints,
@@ -4606,8 +4537,25 @@ internal fun PeopleReviewRoute(
         },
         scanState = scanState?.restrictedToGrant(liveEpoch),
         clearFaces = { group -> rememberClearFaces(host, cropEpoch, group.id, group.members, HEADER_FACES) },
-        allFaces = { group -> rememberAllFaces(host, cropEpoch, group.id, group.members) }
+        allFaces = { group -> rememberAllFaces(host, cropEpoch, group.id, group.members) },
+        keptReview = keptReview
     )
+}
+
+/** ONE-14A (#1898): holds [KeptNewFaces] while the phone turns. In memory only: a restarted app starts anew. */
+internal class PeopleReviewModel : ViewModel() {
+    var kept = KeptNewFaces()
+}
+
+/** Only a turn of the phone opens New faces again as it was; who leaves the page starts anew. */
+@Composable
+internal fun keptWhileThePhoneTurns(): KeptNewFaces {
+    val activity = LocalContext.current as? Activity
+    val model: PeopleReviewModel = viewModel()
+    DisposableEffect(model) {
+        onDispose { if (activity?.isChangingConfigurations != true) model.kept = KeptNewFaces() }
+    }
+    return model.kept
 }
 
 /** The most faces a group's header has room for, in the widest window. */

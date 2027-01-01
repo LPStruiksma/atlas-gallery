@@ -67,9 +67,7 @@ class SelectionTapOnNewLibraryJvmTest {
 
     @Test fun trash() = everyTapCounts(BatchRoundAction.TRASH) { tapNow("atlas-selection-trash") }
 
-    @Test fun favourite() = everyTapCounts(BatchRoundAction.FAVOURITE, before = { app.tap("atlas-selection-more") }) {
-        tapNow("atlas-selection-more-favourite")
-    }
+    @Test fun favourite() = everyTapCounts(BatchRoundAction.FAVOURITE) { tapNow("atlas-selection-favourite") }
 
     @Test fun moveToAFolder() = everyTapCounts(BatchRoundAction.MOVE, before = { openFolders("move") }) { tapHills() }
 

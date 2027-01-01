@@ -41,7 +41,7 @@ class ScopedMonthAndNameTest {
         val page = listOf(photo(2021, 6), photo(2019, 6, video = true), photo(2019, 6), photo(2019, 6), photo(2019, 1))
         val rows = offered(page, "jun")
         assertEquals("the newest first, other months are not June", listOf("June 2021", "June 2019"), rows.titles())
-        assertEquals(listOf("1 photo", "2 photos · 1 video"), rows.map { it.count() })
+        assertEquals(listOf("1 photo", "2 photos and 1 video"), rows.map { it.count() })
         val chips = none.withSuggestion(rows[1].source)
         assertEquals(page.subList(1, 4), shown(page, chips))
         assertEquals("the chip says the same", "June 2019", scopedFacetChips(chips, emptyList()).single().label)

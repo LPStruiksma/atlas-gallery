@@ -258,15 +258,15 @@ internal class MediaTypesReadingJvmTest : ReadingDriver() {
         look(font = 2f)
         waitFor("the slab") { exists(hasTestTag("atlas-nav-albums")) }
         compose.onNodeWithTag("atlas-nav-albums").performClick()
-        waitFor("the other rows") { exists(hasText(HARBOUR, substring = true)) && scrollsTo("atlas-collections-trash-row") }
+        waitFor("the other rows") { exists(hasText(HARBOUR, substring = true)) && scrollsTo("atlas-collections-care") }
         frames(20)
         assertFalse("nothing counted yet", exists(hasTestTag("atlas-collections-types")))
-        val stories = top("atlas-collections-category-stories")
-        assertTrue("scrolled", !exists(hasTestTag("atlas-collections-category-people")) || top("atlas-collections-category-people") < 1_200f)
+        val recent = top("atlas-collections-recent")
+        assertFalse("scrolled", exists(hasTestTag("atlas-collections-hero")))
         counted.countDown()
         waitFor("the types under it") { exists(hasTestTag("atlas-collections-types")) }
         frames(20)
-        assertEquals("Stories is still where the finger left it", stories, top("atlas-collections-category-stories"), 1f)
+        assertEquals("Recent is still where the finger left it", recent, top("atlas-collections-recent"), 1f)
     }
 
     /** Android ends an app that loses full access; this is the first thing the next start does. */

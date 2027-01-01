@@ -2,6 +2,7 @@
 life2-1794-people-scan-light
 life2-1794-people-scan-dark
 life2-1794-people-scan-font200-light
+life2-1794-settings-scan-light
 life2-1794-settings-active-light
 life2-1794-settings-active-dark
 life2-1794-settings-active-font200-dark

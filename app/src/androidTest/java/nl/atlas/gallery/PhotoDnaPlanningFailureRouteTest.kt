@@ -111,7 +111,7 @@ class PhotoDnaPlanningFailureRouteTest {
     private fun assertHeaderClearsStatusBar(statusTopPx: Int) {
         assertTrue("S24+ status bar must report a nonzero inset: $statusTopPx",
             statusTopPx > 0)
-        for (tag in listOf("atlas-photo-dna-back", "atlas-photo-dna-title")) {
+        for (tag in listOf("atlas-photo-dna-back", "atlas-header-title")) {
             val bounds = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInWindow
             assertTrue("$tag top ${bounds.top} overlaps status bar $statusTopPx",
                 bounds.top >= statusTopPx)

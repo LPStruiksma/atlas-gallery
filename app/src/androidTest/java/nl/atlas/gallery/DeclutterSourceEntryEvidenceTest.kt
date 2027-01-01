@@ -214,11 +214,7 @@ class DeclutterSourceEntryJourneyTest {
         compose.waitForNode(hasTestTag("atlas-search-field"))
 
         // 3. Photo DNA exact family: its three members, again a fresh source.
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
-        compose.waitForNode(hasTestTag("atlas-header-more"))
-        compose.onNodeWithTag("atlas-header-more").performClick()
-        compose.waitForNode(hasTestTag("atlas-albums-menu-photo-dna"))
-        compose.onNodeWithTag("atlas-albums-menu-photo-dna").performClick()
+        compose.openPhotoDna()
         compose.waitForNode(hasText("3 copies", substring = true))
         compose.waitForNode(hasTestTag("photo-dna-declutter-group"))
         capture("declutter-942-dna-entry-light.png")
@@ -297,11 +293,7 @@ class DeclutterSourceEntryJourneyTest {
 
     @Test fun trashFromAPhotoDnaReviewReturnsToPhotoDna() {
         compose.waitForNode(hasTestTag("atlas-nav-albums"))
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
-        compose.waitForNode(hasTestTag("atlas-header-more"))
-        compose.onNodeWithTag("atlas-header-more").performClick()
-        compose.waitForNode(hasTestTag("atlas-albums-menu-photo-dna"))
-        compose.onNodeWithTag("atlas-albums-menu-photo-dna").performClick()
+        compose.openPhotoDna()
         compose.waitForNode(hasText("3 copies", substring = true))
         compose.waitForNode(hasTestTag("photo-dna-declutter-group"))
         compose.tap(hasTestTag("photo-dna-declutter-group")) {

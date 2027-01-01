@@ -12,5 +12,5 @@ test('#1854 Delete folder only ever asks Android to Trash the planned set', () =
   for (const source of [flow, runner]) {
     assert.doesNotMatch(source, /createDeleteRequest|\.delete\(|chunked|AlertDialog/);
   }
-  assert.match(read('PhotosHeader.kt'), /if \(canDeleteFolder\) add\(AtlasHeaderMenuItem\("Delete folder"/);
+  assert.match(read('AlbumPages.kt'), /if \(offers\.delete\) add\(AtlasHeaderMenuItem\("Delete folder"/);
 });

@@ -111,9 +111,9 @@ abstract class CollectionsNamedRouteJourney(
             compose.exists(hasTestTag("atlas-collections-landing"))
         }
         // Wait for authorized membership, not merely an imported name with no photos.
-        val first = member(fixtureNames[0], "Person · 1 photo")
+        val first = member(fixtureNames[0], "1 photo")
         compose.waitForNode(first)
-        val person = member(fixtureNames[1], "Person · 1 photo")
+        val person = member(fixtureNames[1], "1 photo")
         val list = compose.onNodeWithTag("atlas-collections-list")
         if (shortViewport) list.performScrollToIndex(1)
         list.performScrollToNode(person)
@@ -145,16 +145,16 @@ abstract class CollectionsNamedRouteJourney(
 
         // Every named fixture row must have merged accessible text and one action.
         for (name in fixtureNames) {
-            val row = member(name, "Person · 1 photo")
+            val row = member(name, "1 photo")
             list.performScrollToNode(row)
             compose.onNode(row).assertHasClickAction()
         }
         for (name in folders) {
-            val row = member(name, "Album · 1 item")
+            val row = member(name, "1 photo")
             list.performScrollToNode(row)
             compose.onNode(row).assertHasClickAction()
         }
-        val album = member(folders[1], "Album · 1 item")
+        val album = member(folders[1], "1 photo")
         list.performScrollToNode(album)
         revealAboveFloatingNav(album)
         capture("album-row")

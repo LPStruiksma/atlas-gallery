@@ -77,7 +77,7 @@ class MediaManagementJourneyJvmTest {
     private fun openTrash() {
         app.tap("atlas-nav-albums")
         app.waitFor("Collections") { app.exists("atlas-collections-landing") }
-        app.node("atlas-collections-trash-row").performScrollTo().performClick()
+        app.openTrashFromCollections()
         app.waitFor("the Trash") { app.exists("atlas-trash-empty-action") }
     }
 
@@ -86,8 +86,7 @@ class MediaManagementJourneyJvmTest {
 
     private fun openSettings() {
         app.tap("atlas-nav-albums")
-        app.tap("atlas-header-more")
-        app.tap("atlas-library-status")
+        app.tap("atlas-collections-settings")
         app.waitFor("Settings") { app.exists("atlas-settings-screen") }
     }
 

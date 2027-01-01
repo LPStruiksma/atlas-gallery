@@ -1,4 +1,3 @@
-# #643 People tab cleanup: scan controls in ⋮, tools in Library status.
-people-menu-scanning
+# #643 People tab cleanup: no menu since #1221, tools in Library status.
 people-grid-idle
 people-settings

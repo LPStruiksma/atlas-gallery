@@ -47,7 +47,7 @@ assert.match(main, /if \(albumOpened\) ratioListState\.requestScrollToItem\(0\)/
 assert.match(main, /reset\.forEach \{ it\.requestScrollToItem\(0\) \}/);
 // The row opens the page only while the grant and hidden albums it was drawn for still hold.
 assert.match(main, /fun openFilled\(page: AlbumRoute\) \{\s+if \(actionCurrent\(\)\) \{/);
-assert.match(main, /favouritesLandingMember\(filled\.favourites\.projection, ::dateLabel\) \{\s+openFilled\(FavouritesRoute\.album\)/);
+assert.match(main, /favouritesLandingMember\(filled\.favourites\.projection\) \{\s+openFilled\(FavouritesRoute\.album\)/);
 // One Favourites entry: only the landing draws it, never the Albums grid too.
 assert.equal(main.split('favouritesLandingMember(').length - 1, 1);
 // Search: a filter of its own that combines with the others and makes a search active by itself.

@@ -8,7 +8,7 @@ import nl.atlas.gallery.featurealbums.FavouritesRoute
 import nl.atlas.gallery.featurealbums.HiddenAlbums
 import nl.atlas.gallery.featurealbums.buildFavouritesProjection
 import nl.atlas.gallery.featurealbums.currentFavouritesProjectionOrNull
-import nl.atlas.gallery.featurealbums.favouritesCountLine
+import nl.atlas.gallery.featurecollections.albumCountWords
 import nl.atlas.gallery.featurealbums.favouritesLandingMember
 import nl.atlas.gallery.featurealbums.favouritesScope
 import nl.atlas.gallery.featurecollections.livingRuleFromSearch
@@ -69,19 +69,17 @@ class FavouritesCollectionTest {
 
     @Test fun onlyVideosStillHaveACountAndAStrip() {
         val row = buildFavouritesProjection(listOf(item(1, 1, video = true), item(2, 2, video = true)), 1L)
-        assertEquals("2 videos, latest today", favouritesCountLine(row.photoCount, row.videoCount, "today"))
+        assertEquals("2 videos", albumCountWords(row.photoCount, row.videoCount))
         assertEquals(listOf(2L, 1L), row.recentMedia.map { it.id })
-        assertEquals("1 video", favouritesCountLine(0, 1, null))
-        assertEquals("2 photos and 1 video", favouritesCountLine(2, 1, null))
     }
 
     @Test fun thereIsNoRowWithoutFavourites() {
-        fun member(projection: FavouritesProjection?) = favouritesLandingMember(projection, { "today" }) {}
+        fun member(projection: FavouritesProjection?) = favouritesLandingMember(projection) {}
         assertNull(member(null))
         assertNull(member(buildFavouritesProjection(listOf(item(1, 1, favourite = false)), 1L)))
         val row = member(buildFavouritesProjection(listOf(item(1, 1)), 1L))!!
         assertEquals("Favourites", row.name)
-        assertEquals("1 photo, latest today", row.countLabel)
+        assertEquals("1 photo", row.countLabel)
     }
 
     @Test fun anOlderLibraryOrGrantNeverSuppliesTheRow() {

@@ -26,6 +26,7 @@ sealed interface GalleryPage {
     data class SettingsDetail(val key: String) : GalleryPage
     data object Stories : GalleryPage
     data object PhotoDna : GalleryPage
+    data object CleanUp : GalleryPage
     data object Declutter : GalleryPage
     data object HideAlbums : GalleryPage
     data object CollectionsLanding : GalleryPage
@@ -34,6 +35,7 @@ sealed interface GalleryPage {
     data object IgnoredPeople : GalleryPage
     data object NeedsSplitting : GalleryPage
     data object HiddenNeedsSplitting : GalleryPage
+    data object SamePerson : GalleryPage
     data class SearchResults(val key: String) : GalleryPage
 }
 
@@ -212,6 +214,7 @@ object GalleryNavigationCodec {
             is GalleryPage.SettingsDetail -> { tag = "settings-detail"; args = listOf(page.key) }
             GalleryPage.Stories -> { tag = "stories"; args = emptyList() }
             GalleryPage.PhotoDna -> { tag = "dna"; args = emptyList() }
+            GalleryPage.CleanUp -> { tag = "clean-up"; args = emptyList() }
             GalleryPage.Declutter -> { tag = "declutter"; args = emptyList() }
             GalleryPage.HideAlbums -> { tag = "hide"; args = emptyList() }
             GalleryPage.CollectionsLanding -> { tag = "collections"; args = emptyList() }
@@ -220,6 +223,7 @@ object GalleryNavigationCodec {
             GalleryPage.IgnoredPeople -> { tag = "ignored-people"; args = emptyList() }
             GalleryPage.NeedsSplitting -> { tag = "split"; args = emptyList() }
             GalleryPage.HiddenNeedsSplitting -> { tag = "hidden-split"; args = emptyList() }
+            GalleryPage.SamePerson -> { tag = "same-person"; args = emptyList() }
             is GalleryPage.SearchResults -> { tag = "search"; args = listOf(page.key) }
         }
         // Length-prefixed fields are unambiguous for arbitrary keys and URIs.
@@ -258,6 +262,7 @@ object GalleryNavigationCodec {
                 "settings-detail" -> GalleryPage.SettingsDetail(arg(0))
                 "stories" -> GalleryPage.Stories
                 "dna" -> GalleryPage.PhotoDna
+                "clean-up" -> GalleryPage.CleanUp
                 "declutter" -> GalleryPage.Declutter
                 "hide" -> GalleryPage.HideAlbums
                 "collections" -> GalleryPage.CollectionsLanding
@@ -266,6 +271,7 @@ object GalleryNavigationCodec {
                 "ignored-people" -> GalleryPage.IgnoredPeople
                 "split" -> GalleryPage.NeedsSplitting
                 "hidden-split" -> GalleryPage.HiddenNeedsSplitting
+                "same-person" -> GalleryPage.SamePerson
                 "search" -> GalleryPage.SearchResults(arg(0))
                 else -> throw IllegalArgumentException("unknown route tag ${values[0]}")
             }
