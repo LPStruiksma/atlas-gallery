@@ -99,18 +99,10 @@ class PhotoDnaMediaStoreCrashScaleTest {
         if (compose.onAllNodesWithText("Discover faces")
                 .fetchSemanticsNodes().isNotEmpty()) {
             compose.onAllNodesWithText("Discover faces")[0].performClick()
-        } else {
-            compose.onNodeWithTag("atlas-header-more").performClick()
-            if (exists("atlas-people-start")) {
-                compose.onNodeWithTag("atlas-people-start").performClick()
-            } else {
-                instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-            }
+        } else if (exists("atlas-people-start")) {
+            compose.onNodeWithTag("atlas-people-start").performClick()
         }
-        compose.awaitThat("People menu after opt-in", STEP_TIMEOUT_MS) { exists("atlas-header-more") }
-        compose.onNodeWithTag("atlas-header-more").performClick()
-        compose.awaitThat("Library status", STEP_TIMEOUT_MS) { exists("atlas-library-status") }
-        compose.onNodeWithTag("atlas-library-status").performClick()
+        compose.openSettingsFromCollections(STEP_TIMEOUT_MS)
         // ONE-4 (#1213): the switch is a row of Settings itself.
         compose.awaitThat("Visual index switch", STEP_TIMEOUT_MS) { exists("atlas-people-visual-index") }
         compose.onNodeWithTag("atlas-people-visual-index").performScrollTo()

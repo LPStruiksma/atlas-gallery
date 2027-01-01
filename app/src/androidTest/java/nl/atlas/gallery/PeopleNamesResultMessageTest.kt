@@ -118,7 +118,6 @@ abstract class PeopleNamesResultJourney(dark: Boolean, fontScale: Float, private
         if (compose.exists(hasText("Discover faces"))) {
             compose.tap(hasText("Discover faces"))
         } else {
-            compose.tap(hasTestTag("atlas-header-more"))
             compose.waitForNode(hasTestTag("atlas-people-start"))
             compose.tap(hasTestTag("atlas-people-start"))
         }
@@ -211,10 +210,7 @@ abstract class PeopleNamesResultJourney(dark: Boolean, fontScale: Float, private
     private fun liveEpoch(): String? = PeopleScanWorkRuntime.acquire(target)?.use { it.epoch }
 
     private fun openBackUpNames() {
-        compose.tap(hasTestTag("atlas-header-more"))
-        compose.waitForNode(hasTestTag("atlas-library-status"))
-        compose.tap(hasTestTag("atlas-library-status"))
-        compose.waitForNode(hasTestTag("atlas-settings-screen"))
+        compose.openSettingsFromCollections()
         compose.openSettingsPages("atlas-settings-backup-names")
     }
 

@@ -77,7 +77,27 @@ internal abstract class PersonYearsDriver(
         settle()
     }
 
-    /** People ⋮ and what a person's page has under ⋮. */
+    /** #1221: who is hidden or ignored, from Collections, Hidden. */
+    protected fun openLeftOut(ignored: Boolean) {
+        openHiddenPage()
+        click(if (ignored) "atlas-ignored-people-open" else "atlas-hidden-people-open")
+        settle()
+    }
+
+    protected fun openHiddenPage() {
+        click("atlas-nav-albums")
+        waitFor("Collections") { exists("atlas-collections-landing") }
+        settle()
+        // A list only scrolls with a running clock, as in openPeople.
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithTag("atlas-collections-list").performScrollToNode(hasTestTag("atlas-albums-hidden-row"))
+        compose.mainClock.autoAdvance = false
+        click("atlas-albums-hidden-row")
+        waitFor("the page Hidden") { exists("atlas-hidden") }
+        settle()
+    }
+
+    /** What a person's page has under ⋮. */
     protected fun choose(item: String) {
         openMenu()
         click(item)
@@ -197,8 +217,7 @@ internal abstract class PersonYearsDriver(
         const val DAANS = 3
         val YEARS = listOf(2018, 2020, 2022, 2024, 2026)
         private val MENU = setOf("atlas-person-edit-name", "atlas-person-change-picture", "atlas-person-merge",
-            "atlas-person-remove", "atlas-person-birth-date", "atlas-person-groups-open", "atlas-person-hide", "atlas-person-ignore",
-            "atlas-people-hidden-open", "atlas-people-ignored-open")
+            "atlas-person-remove", "atlas-person-birth-date", "atlas-person-groups-open", "atlas-person-hide", "atlas-person-ignore")
 
         fun taken(year: Int, month: Int, day: Int): Long = LocalDateTime.of(year, month, day, 12, 0)
             .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()

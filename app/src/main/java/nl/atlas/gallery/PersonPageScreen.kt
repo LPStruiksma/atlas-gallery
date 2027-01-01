@@ -49,7 +49,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -101,6 +100,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featuredesign.CollectionPageRow
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
@@ -1030,7 +1031,7 @@ internal fun PersonMergeConfirm(
 }
 
 /**
- * People ⋮ → Hidden: the hidden people as round faces; tapping one opens its
+ * Collections → Hidden → Hidden people: one row each; tapping one opens its
  * page, where ⋮ → Show this person brings it back.
  */
 @Composable
@@ -1046,7 +1047,7 @@ internal fun HiddenPeopleScreen(
     listState: LazyListState = rememberLazyListState(),
     /** #1646: this list's own search when the host keeps it across Back and rotation, as on People. */
     search: ScopedSearchState? = null,
-    /** YEARS-1 (#586): the same list for People ⋮ → Ignored people. */
+    /** YEARS-1 (#586): the same list for Ignored people. */
     ignored: Boolean = false
 ) {
     val name = if (ignored) "ignored" else "hidden"
@@ -1056,7 +1057,7 @@ internal fun HiddenPeopleScreen(
     val visiblePeople = scopedNamedMatches(people, searchText) { it.name }
     // AtlasGalleryHeader already clears the status bar here (People's own inset).
     Column(Modifier.fillMaxSize().background(DeepBg).testTag("atlas-people-$name")) {
-        AtlasGalleryHeader(title = if (ignored) "Ignored people" else "Hidden", onBack = onBack, headline = AtlasHeadline.Sub,
+        AtlasGalleryHeader(title = if (ignored) "Ignored people" else "Hidden people", onBack = onBack, headline = AtlasHeadline.Sub,
             actions = {
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                 historyScope = SearchHistoryScope.PEOPLE,
@@ -1086,21 +1087,9 @@ internal fun HiddenPeopleScreen(
         }
         LazyColumn(Modifier.fillMaxSize().testTag("atlas-people-$name-list"), state = listState) {
             items(visiblePeople, key = { it.person.value }) { person ->
-                Row(
-                    Modifier.fillMaxWidth().clickable { onOpen(person) }
-                        .padding(horizontal = 20.dp, vertical = 10.dp)
-                        .testTag("atlas-people-$name-person"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Box(Modifier.size(56.dp).clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                        contentAlignment = Alignment.Center) { portrait(person) }
-                    Text(person.name, style = MaterialTheme.typography.bodyLarge,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                HorizontalDivider(Modifier.padding(start = 92.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                CollectionPageRow(person.name, null, emptyList(), onOpen = { onOpen(person) },
+                    modifier = Modifier.padding(horizontal = AtlasSpace.Gutter).testTag("atlas-people-$name-person"),
+                    portrait = { portrait(person) }) { _, _ -> }
             }
         }
     }

@@ -18,7 +18,6 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -707,13 +706,42 @@ class PeopleVisualResumeRetentionTest {
         else compose.awaitThat(label, 30_000L, condition)
     }
 
-    private val fixturePreview = hasContentDescription("IMG_RESUME620_", substring = true)
+    /** The large photo of the person who opens the People page (#1221). */
+    private val heroPhoto = hasTestTag("atlas-page-hero-photo") and
+        hasAnyAncestor(hasTestTag("atlas-native-person-album"))
 
-    /** The named person's recent-photo strip shows at least one drawn fixture. */
+    private fun hasHeroPhoto() = compose.onAllNodes(heroPhoto, useUnmergedTree = true)
+        .fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+
+    /**
+     * Whether that photo is drawn. The invented portrait stands on blue and a tile that waits is
+     * neutral; its upper edge lies clear of the words on it and of the dark under them. Read from
+     * the page as it stands: nothing is scrolled while a page is timed.
+     */
+    private fun heroDrawn(): Boolean = try {
+        val node = compose.onAllNodes(heroPhoto, useUnmergedTree = true)
+            .fetchSemanticsNodes(atLeastOneRootRequired = false).firstOrNull()
+        val seen = node?.boundsInRoot
+        val below = (node?.size?.height ?: 0) * 0.04f
+        if (node == null || seen == null || seen.top > node.positionInRoot.y + 1f || seen.height <= below) false
+        else {
+            val page = compose.onRoot().captureWhole().asAndroidBitmap()
+            val pixel = page.getPixel((seen.left + seen.width * 0.3f).toInt(), (seen.top + below).toInt())
+            captureFailures.remove("hero photo")
+            Color.blue(pixel) - Color.red(pixel) > 25
+        }
+    } catch (failure: Throwable) {
+        val trace = android.util.Log.getStackTraceString(failure)
+        if (captureFailures["hero photo"] != trace) android.util.Log.w(TAG, "hero photo capture failed: $trace")
+        captureFailures["hero photo"] = trace
+        false
+    }
+
+    /** The named person's large photo is drawn. */
     private fun assertPeoplePreviews(label: String, busy: BusyLibrary?) {
         try {
             awaitPreview(busy, "$label: named person with a drawn preview") {
-                has("atlas-native-person-album") && anyDrawn(fixturePreview)
+                has("atlas-native-person-album") && heroDrawn()
             }
         } catch (timeout: AssertionError) {
             throw AssertionError("${timeout.message}; ${captureFailureReport()}", timeout)
@@ -831,12 +859,11 @@ class PeopleVisualResumeRetentionTest {
         // Only a decoded face has the crop node; its placeholder does not. The
         // crop bleeds 3 dp past its tile on every side to hide its own corners,
         // so it always counts as cut off: check and capture the tile instead.
-        if (unknown && !compose.exists(hasTestTag("atlas-face-crop") and
+        if (!unknown) return heroDrawn()
+        if (!compose.exists(hasTestTag("atlas-face-crop") and
                 hasAnyAncestor(hasTestTag("atlas-group-face-1")) and
                 hasAnyAncestor(hasTestTag("atlas-unknown-faces-page")), useUnmergedTree = true)) return false
-        val matcher = if (unknown) hasTestTag("atlas-group-face-1") and
-            hasAnyAncestor(hasTestTag("atlas-unknown-faces-page"))
-        else fixturePreview and hasAnyAncestor(hasTestTag("atlas-native-person-album"))
+        val matcher = hasTestTag("atlas-group-face-1") and hasAnyAncestor(hasTestTag("atlas-unknown-faces-page"))
         val tiles = compose.onAllNodes(matcher, useUnmergedTree = true)
         val first = tiles.fetchSemanticsNodes(atLeastOneRootRequired = false).firstOrNull() ?: return false
         // Do not let captureWhole scroll a clipped tile into view during timing.
@@ -956,10 +983,6 @@ class PeopleVisualResumeRetentionTest {
         assumeTrue(phase == null)
         seedNamedPeopleAndVisual()
         awaitGalleryQuiet()
-        val preview = hasContentDescription("IMG_RESUME620_", substring = true) and
-            hasAnyAncestor(hasTestTag("atlas-native-person-album"))
-        fun hasPreview() = compose.onAllNodes(preview, useUnmergedTree = true)
-            .fetchSemanticsNodes().isNotEmpty()
         // Raw state for a failure: aggregates, epochs and screen tags only.
         fun state(): String {
             val held = ViewModelProvider(compose.activity)[PeopleDisplayModel::class.java].frame
@@ -973,22 +996,17 @@ class PeopleVisualResumeRetentionTest {
         }
         fun checkFrame() {
             if (!has("atlas-native-person-album")) fail("named person disappeared: ${state()}")
-            if (!hasPreview()) fail("named person's strip disappeared: ${state()}")
+            if (!hasHeroPhoto()) fail("named person's photo disappeared: ${state()}")
             if (compose.onAllNodesWithText("No photo previews").fetchSemanticsNodes().isNotEmpty())
                 fail("No photo previews shown: ${state()}")
         }
         fun awaitDrawnPreview() {
-            compose.awaitThat("synthetic face drawn in the named strip") {
+            compose.awaitThat("synthetic photo drawn for the named person") {
                 checkFrame()
-                val bitmap = compose.onAllNodes(preview, useUnmergedTree = true)
-                    .onFirst().captureWhole().asAndroidBitmap()
-                // The invented portrait has a warm centre. A neutral loading
-                // tile has the same semantics, but cannot satisfy this check.
-                val pixel = bitmap.getPixel(bitmap.width / 2, bitmap.height / 2)
-                Color.red(pixel) - Color.blue(pixel) > 40
+                heroDrawn()
             }
         }
-        compose.awaitThat("seeded People strip") { hasPreview() }
+        compose.awaitThat("seeded People photo") { hasHeroPhoto() }
         awaitDrawnPreview()
         val baseline = vm.publishedInventory.value.epoch
         compose.tap(hasTestTag("atlas-nav-photos")) { has("atlas-timeline-grid") }

@@ -1018,6 +1018,8 @@ internal class PeopleDiscoveryHost(
     private val largeFaceCropLock = Any()
     /** #170: which faces stand for a group where only a few fit. */
     internal val shownFaces = PeopleShownFaces(store, ::scopeCurrent) { hiddenInput.keys }
+    /** #1221: the number at Same person? on People; kept while another page is open. */
+    internal val samePersonCount = SamePersonCount()
 
     private class LiveHome(
         val state: PeopleHomeSummary, val storeGeneration: String,

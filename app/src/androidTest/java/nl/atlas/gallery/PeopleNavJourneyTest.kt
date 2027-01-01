@@ -119,8 +119,8 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
         seedPeople()
         compose.awaitScreenStill("people-nav-1646")
         val firstScreen = tileNames()
-        // 20+ tiles down (a tile is ~580 px tall), then a part-tile nudge so the offset is not 0.
-        scrollListBy(12_000f)
+        // Well past the first screen and short of the last of the [PEOPLE] rows, then a part-row nudge so the offset is not 0.
+        scrollListBy(4_500f)
         scrollListBy(137f)
         compose.awaitScreenStill("people-nav-1646")
         // Read the place and take the render at the same settled moment.
@@ -190,8 +190,7 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
         assertTops("Back from a group", groups, rowTops("atlas-people-unnamed", "atlas-people-home"))
 
         // Hidden: scrolled, then searched.
-        compose.tap(hasTestTag("atlas-header-more"))
-        compose.tap(hasTestTag("atlas-people-hidden-open"))
+        compose.openLeftOutPeople()
         compose.waitForNode(hasTestTag(HIDDEN_ROW), WAIT_MS, useUnmergedTree = true)
         compose.onNodeWithTag(HIDDEN_LIST).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 700f) }
         compose.awaitScreenStill("people-nav-1646")

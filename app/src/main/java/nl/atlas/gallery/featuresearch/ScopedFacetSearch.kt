@@ -625,7 +625,7 @@ internal fun ScopedFacetPanel(
 private fun SearchSuggestionSource.albumLocation(): SearchAlbumLocation? =
     if (kind != SearchSuggestionKind.ALBUM) null else SearchAlbumLocation(albumVolume!!, albumRelativePath!!)
 
-/** "38 photos", "1 photo · 2 videos", or "3 people" for an album on the People tab. */
+/** "38 photos", "1 photo and 2 videos", or "3 people" for an album on the People tab. */
 internal fun suggestionCount(inside: SuggestionInside, locale: Locale): String = inside.people?.let {
     "${NumberFormat.getInstance(locale).format(it)} ${if (it == 1) "person" else "people"}"
 } ?: peopleMediaCountLabel(inside.photos, inside.videos, locale)

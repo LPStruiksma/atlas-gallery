@@ -35,6 +35,7 @@ sealed interface GalleryPage {
     data object IgnoredPeople : GalleryPage
     data object NeedsSplitting : GalleryPage
     data object HiddenNeedsSplitting : GalleryPage
+    data object SamePerson : GalleryPage
     data class SearchResults(val key: String) : GalleryPage
 }
 
@@ -222,6 +223,7 @@ object GalleryNavigationCodec {
             GalleryPage.IgnoredPeople -> { tag = "ignored-people"; args = emptyList() }
             GalleryPage.NeedsSplitting -> { tag = "split"; args = emptyList() }
             GalleryPage.HiddenNeedsSplitting -> { tag = "hidden-split"; args = emptyList() }
+            GalleryPage.SamePerson -> { tag = "same-person"; args = emptyList() }
             is GalleryPage.SearchResults -> { tag = "search"; args = listOf(page.key) }
         }
         // Length-prefixed fields are unambiguous for arbitrary keys and URIs.
@@ -269,6 +271,7 @@ object GalleryNavigationCodec {
                 "ignored-people" -> GalleryPage.IgnoredPeople
                 "split" -> GalleryPage.NeedsSplitting
                 "hidden-split" -> GalleryPage.HiddenNeedsSplitting
+                "same-person" -> GalleryPage.SamePerson
                 "search" -> GalleryPage.SearchResults(arg(0))
                 else -> throw IllegalArgumentException("unknown route tag ${values[0]}")
             }

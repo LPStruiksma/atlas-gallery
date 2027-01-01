@@ -55,7 +55,7 @@ class PeopleStatusEvidenceTest {
                                     processed = 3, eligible = 10,
                                     observedPermissionEpoch = epoch)),
                                 currentPermissionEpoch = epoch,
-                                onOpenProfile = {}, onScanNow = {})
+                                onOpenProfile = {})
                         } else {
                             AtlasSettingsScreen(
                                 scan = FaceDiscoveryUiState(FaceDiscoveryPhase.BATTERY_LOW,
@@ -80,10 +80,8 @@ class PeopleStatusEvidenceTest {
                 .fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
             assertEquals(0.3f, range.current, 0.01f)
             compose.onNodeWithTag("atlas-people-status").assertExists()
-            compose.onNodeWithTag("atlas-header-more").performClick()
-            compose.onNodeWithTag("atlas-people-scan-now").assertExists()
-            // Close overflow to leave actual progress visible in the evidence.
-            compose.onNodeWithTag("atlas-header-more").performClick()
+            // #1221: Scan now has one home, Settings (below); People has no menu.
+            compose.onNodeWithTag("atlas-header-more").assertDoesNotExist()
             saveUiEvidence("people-61-scan-now-unplugged-$suffix.png")
 
             compose.runOnIdle { showPeople = false }

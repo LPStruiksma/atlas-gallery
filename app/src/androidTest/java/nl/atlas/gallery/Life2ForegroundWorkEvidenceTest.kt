@@ -104,7 +104,6 @@ class Life2ForegroundUiEvidenceTest {
                                     ),
                                     currentPermissionEpoch = epoch,
                                     onOpenProfile = {},
-                                    onScanNow = {},
                                     manualScanActive = true,
                                     manualScanStopping = false,
                                     manualNotificationDenied = notificationDenied,

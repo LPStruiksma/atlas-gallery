@@ -55,6 +55,8 @@ internal data class NavPageState(
     val ignoredPeople: Boolean = false,
     val needsSplittingOpen: Boolean = false,
     val hiddenNeedsSplittingOpen: Boolean = false,
+    /** ONE-14A (#1898): People → Same person?, a page of its own. */
+    val samePersonOpen: Boolean = false,
     // In memory only:
     val nativePersonAlbum: NativePersonAlbumRequest? = null,
     val personFilter: Long? = null,
@@ -94,6 +96,7 @@ internal data class NavPageState(
         album != null -> GalleryPage.Album("${albumVolume.orEmpty()}:$album")
         personFilter != null -> GalleryPage.Person("filter")
         nativePersonAlbum != null -> GalleryPage.Person("native")
+        samePersonOpen -> GalleryPage.SamePerson
         hiddenNeedsSplittingOpen -> GalleryPage.HiddenNeedsSplitting
         needsSplittingOpen -> GalleryPage.NeedsSplitting
         hiddenPeopleOpen -> if (ignoredPeople) GalleryPage.IgnoredPeople else GalleryPage.HiddenPeople
@@ -119,16 +122,16 @@ internal data class NavPageState(
         // 18 was "People numbers is open"; its place stays, so a state saved before #1213 is still read.
         false.toString(),
         needsMemory.toString(), ignoredPeople.toString(),
-        cleanUpOpen.toString(), photoDnaPart?.name ?: NONE)
+        cleanUpOpen.toString(), photoDnaPart?.name ?: NONE, samePersonOpen.toString())
 
     companion object {
         private const val NONE = "\u0000none"
 
         /** Throws, with the reason, when [saved] is not a state this version wrote. */
         fun decode(saved: List<String>): Pair<NavPageState, Boolean> {
-            // 21: written before Clean up (#1222) was there.
-            require(saved.size == 23 || saved.size == 21) {
-                "saved page state has ${saved.size} fields, this version writes 23"
+            // 21: written before Clean up (#1222) and Same person? (#1898) were pages.
+            require(saved.size == 24 || saved.size == 21) {
+                "saved page state has ${saved.size} fields, this version writes 24"
             }
             fun b(i: Int) = saved[i].toBooleanStrict()
             fun s(i: Int) = saved[i].takeUnless { it == NONE }
@@ -142,7 +145,8 @@ internal data class NavPageState(
                 hiddenNeedsSplittingOpen = b(16), hiddenOpen = b(17),
                 ignoredPeople = b(20),
                 cleanUpOpen = saved.size > 21 && b(21),
-                photoDnaPart = if (saved.size > 21) s(22)?.let(PhotoDnaPart::valueOf) else null) to b(19)
+                photoDnaPart = if (saved.size > 21) s(22)?.let(PhotoDnaPart::valueOf) else null,
+                samePersonOpen = saved.size > 21 && b(23)) to b(19)
         }
     }
 }
@@ -223,7 +227,7 @@ internal fun restoredNavigation(encoded: List<String>): Result<GalleryNavigation
 internal val NavPageState.level: Int
     get() = listOf(declutterFolder != null, faceStep != null, similarStep != null, statusOpen,
         insightsOpen, settingsOpen, album != null, personFilter != null, nativePersonAlbum != null,
-        hiddenNeedsSplittingOpen, needsSplittingOpen, hiddenPeopleOpen, peopleReviewOpen,
+        samePersonOpen, hiddenNeedsSplittingOpen, needsSplittingOpen, hiddenPeopleOpen, peopleReviewOpen,
         hideAlbumsOpen, photoDnaOpen, storiesOpen, tab == 1 && cleanUpOpen, tab == 1 && !collectionsLandingOpen,
         tab == 1 && hiddenOpen).count { it }
 
@@ -325,12 +329,28 @@ internal fun GalleryViewModel.openHiddenFromSettings() {
 internal fun GalleryViewModel.openPhotoDnaPart(part: PhotoDnaPart) =
     editNav { it.copy(photoDnaOpen = true, photoDnaPart = part) }
 
-/** YEARS-1 (#586): People ⋮ → Ignored people. */
-internal fun GalleryViewModel.openIgnoredPeople() = editNav { it.copy(hiddenPeopleOpen = true, ignoredPeople = true) }
+/** #1221: Collections → Hidden → Hidden people, or Ignored people (#586), with the Hidden page under it. */
+internal fun GalleryViewModel.openLeftOutPeople(ignored: Boolean) {
+    jumpNav()
+    editNav { NavPageState(tab = 2, hiddenPeopleOpen = true, ignoredPeople = ignored) }
+}
+
+/** ONE-14A (#1898): People → Same person? starts a new round: no Undo of an earlier visit. */
+internal fun GalleryViewModel.openSamePerson() {
+    rotation.samePerson = SamePersonQueueSession()
+    editNav { it.copy(samePersonOpen = true) }
+}
+
+/** Lets go of that round's list of questions too. */
+internal fun GalleryViewModel.closeSamePerson() {
+    editNav { it.copy(samePersonOpen = false) }
+    rotation.samePerson = SamePersonQueueSession()
+}
 
 /** Every page flag of MainActivity, built once per ViewModel (keeps AtlasApp under the JVM method limit). */
 internal class NavFlags(vm: GalleryViewModel) {
-    val tab = NavField(vm, { it.tab }) { s, v -> s.copy(tab = v) }
+    /** Same person? belongs to People: another place closes it, as do the list of mixed-up groups and its callers below. */
+    val tab = NavField(vm, { it.tab }) { s, v -> s.copy(tab = v, samePersonOpen = s.samePersonOpen && v == 2) }
     val collectionsLandingOpen = NavField(vm, { it.collectionsLandingOpen }) { s, v -> s.copy(collectionsLandingOpen = v) }
     val statusOpen = NavField(vm, { it.statusOpen }) { s, v -> s.copy(statusOpen = v) }
     val settingsOpen = NavField(vm, { it.settingsOpen }) { s, v -> s.copy(settingsOpen = v) }
@@ -346,9 +366,9 @@ internal class NavFlags(vm: GalleryViewModel) {
     val albumVolume = NavField(vm, { it.albumVolume }) { s, v -> s.copy(albumVolume = v) }
     val albumSelectedFilter = NavField(vm, { it.albumSelectedFilter }) { s, v -> s.copy(albumSelectedFilter = v) }
     val peopleReviewOpen = NavField(vm, { it.peopleReviewOpen }) { s, v -> s.copy(peopleReviewOpen = v) }
-    /** People ⋮ → Hidden. Closing it closes Ignored people too, which is the same page ([openIgnoredPeople]). */
+    /** Hidden people. Closing it closes Ignored people too, which is the same page ([openLeftOutPeople]). */
     val hiddenPeopleOpen = NavField(vm, { it.hiddenPeopleOpen }) { s, v -> s.copy(hiddenPeopleOpen = v, ignoredPeople = false) }
-    val needsSplittingOpen = NavField(vm, { it.needsSplittingOpen }) { s, v -> s.copy(needsSplittingOpen = v) }
+    val needsSplittingOpen = NavField(vm, { it.needsSplittingOpen }) { s, v -> s.copy(needsSplittingOpen = v, samePersonOpen = false) }
     val hiddenNeedsSplittingOpen = NavField(vm, { it.hiddenNeedsSplittingOpen }) { s, v -> s.copy(hiddenNeedsSplittingOpen = v) }
     val nativePersonAlbum = NavField(vm, { it.nativePersonAlbum }) { s, v -> s.copy(nativePersonAlbum = v) }
     // Closing a search also ends its screen (#181): the next one says itself where it searches.

@@ -35,6 +35,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import java.text.NumberFormat
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import nl.atlas.gallery.GridSort
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.MediaSort
@@ -48,11 +51,16 @@ import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
 import nl.atlas.gallery.featuredesign.AtlasSpace
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
+import nl.atlas.gallery.featuredesign.CollectionPageRow
 import nl.atlas.gallery.featuredesign.aboveResultCards
+import nl.atlas.gallery.featuredesign.atlasRuleColor
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
 
 /** SORT-1R (#177): Pictures' five keys. The host lists the newest first, which stays the default. */
 internal val hiddenSort = GridSort("hidden", standardMediaSortOptions, MediaSort.default.asSelection())
+
+/** Something else that is hidden and has a page of its own: its name, how many, and the way there. */
+internal data class HiddenPlace(val name: String, val count: Int, val tag: String, val onOpen: () -> Unit)
 
 /**
  * HIDE-1 (#585): the Hidden collection. Entered in one tap from the Hidden row on Albums,
@@ -63,7 +71,7 @@ internal val hiddenSort = GridSort("hidden", standardMediaSortOptions, MediaSort
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun HiddenMediaScreen(
+internal fun HiddenMediaScreen(
     items: List<MediaRecord>?,
     onOpen: (MediaRecord) -> Unit,
     /** [onDone] gets true once the durable write committed; false keeps the selection. */
@@ -78,6 +86,8 @@ fun HiddenMediaScreen(
     onOpenIn: ((List<MediaRecord>, MediaRecord) -> Unit)? = null,
     /** The host's, so the place outlives the viewer ([rememberHiddenGrid]). Never one that is saved. */
     gridState: LazyStaggeredGridState = remember { LazyStaggeredGridState() },
+    /** #1221: who is hidden or ignored, above the photos; only what there is. */
+    places: List<HiddenPlace> = emptyList(),
     tileRenderer: (@Composable (MediaRecord, Modifier) -> Unit)? = null
 ) {
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -97,6 +107,8 @@ fun HiddenMediaScreen(
             orderLine = if (onOpenIn != null && !selecting && !items.isNullOrEmpty())
                 ({ PhotosOrderLine(sort) }) else null,
             onBack = { if (selecting) selected = emptySet() else onClose() })
+        // Without photos the rows stand alone; with photos they are the head of the grid.
+        if (items.isNullOrEmpty() && places.isNotEmpty()) HiddenPlaceRows(places, Modifier.padding(horizontal = AtlasSpace.Gutter))
         when {
             items == null -> AtlasGalleryLoading("Loading hidden items…", bottomInset = 0.dp)
             items.isEmpty() -> Column(
@@ -127,6 +139,10 @@ fun HiddenMediaScreen(
                     verticalItemSpacing = 2.dp,
                     modifier = Modifier.weight(1f).testTag("atlas-hidden-grid")
                 ) {
+                    if (places.isNotEmpty() && !selecting) item(key = HIDDEN_PLACES, span = StaggeredGridItemSpan.FullLine) {
+                        HiddenPlaceRows(places, Modifier.padding(start = AtlasSpace.Gutter,
+                            end = AtlasSpace.Gutter, bottom = 16.dp))
+                    }
                     items(shown, key = { it.uri }) { record ->
                         val isSelected = record.uri in selected
                         Box(
@@ -183,6 +199,18 @@ fun HiddenMediaScreen(
             }
         }
     }
+}
+
+private const val HIDDEN_PLACES = "hidden-places"
+
+@Composable
+private fun HiddenPlaceRows(places: List<HiddenPlace>, modifier: Modifier) = Column(modifier.fillMaxWidth()) {
+    val numbers = NumberFormat.getIntegerInstance()
+    places.forEach { place ->
+        CollectionPageRow(place.name, numbers.format(place.count), emptyList(), place.onOpen,
+            Modifier.testTag(place.tag)) { _, _ -> }
+    }
+    HorizontalDivider(thickness = 1.dp, color = atlasRuleColor())
 }
 
 /**

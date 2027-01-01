@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
@@ -231,7 +232,9 @@ abstract class LapisSlabJourney(private val dark: Boolean) {
         compose.openCollectionsCategory("people", hasTestTag("atlas-people-home"))
         // People keeps Collections current in the slab.
         compose.onNodeWithTag("atlas-nav-albums").assertIsSelected()
-        compose.onNodeWithTag("atlas-collections-people").assertIsSelected()
+        // #1221: People is a page of Collections; its way back is the arrow, not a row of chips.
+        compose.onNodeWithTag("atlas-collections-sections").assertDoesNotExist()
+        compose.onNodeWithTag("atlas-header-back").assertIsDisplayed()
         compose.awaitScreenStill("l4-657-collections-people-$mode")
         saveUiEvidence("l4-657-collections-people-$mode.png")
         // The category returns to its landing, then Back returns to Pictures.

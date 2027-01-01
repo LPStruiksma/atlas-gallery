@@ -148,7 +148,7 @@ class ScopedMonthAndNameEvidenceTest {
         compose.awaitThat("the person above them") {
             compose.exists(hasContentDescription("Person Juna Vermeer, add as filter"))
         }
-        compose.awaitThat("its photos and video") { compose.exists(hasText("Date, 11 photos · 1 video")) }
+        compose.awaitThat("its photos and video") { compose.exists(hasText("Date, 11 photos and 1 video")) }
         save("month-rows")
         compose.runOnIdle { dark = true }
         save("month-rows-dark")
