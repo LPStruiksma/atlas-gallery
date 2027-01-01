@@ -39,6 +39,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.MediaStore
+import android.util.Log
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -96,6 +97,7 @@ import nl.atlas.gallery.testkit.TestKeyboard
 import nl.atlas.gallery.testkit.advanceVirtualTime
 import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.describeDevice
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 import nl.atlas.gallery.testkit.testShell
@@ -1081,6 +1083,10 @@ class PersonPageJourneyTest {
         assertTrue(line, line.contains(",auto_taken_out:1/1 "))
     }
 
+    private fun traceNaming(event: String) {
+        Log.i("AtlasPersonNaming", event)
+    }
+
     /**
      * The name dialog's text field exposes the keyboard's Done as its submit
      * path (onSave): a person can press Done instead of Save. The journey
@@ -1106,8 +1112,11 @@ class PersonPageJourneyTest {
                     val opened = request
                     if (opened != null) NativePersonAlbumRoute(host, "gallery-1", opened,
                         discovery.status?.people, records, rememberLazyGridState(), 1L,
-                        onBack = { request = null }, onOpen = { _, _ -> },
-                        onRetarget = { request = it })
+                        onBack = { traceNaming("back request=$request"); request = null },
+                        onOpen = { _, _ -> },
+                        onGone = { traceNaming("gone request=$request"); request = null },
+                        onRetarget = { traceNaming("retarget $request -> $it"); request = it },
+                        namingTrace = ::traceNaming)
                 }
             }
         }
@@ -1119,11 +1128,24 @@ class PersonPageJourneyTest {
         compose.awaitThat("name entered before IME Done", WAIT_MS) {
             compose.exists(hasText("Synthetic Ada"), useUnmergedTree = true)
         }
-        compose.onNodeWithTag("atlas-person-name-field").performImeAction()
-        compose.awaitThat("page follows the named person", WAIT_MS) { request?.person != null }
-        val ada = request!!.person!!
-        compose.waitForNode(hasText("Synthetic Ada"), WAIT_MS)
-        assertEquals("Synthetic Ada", store.peopleReview(epoch)!!.names[ada])
+        try {
+            compose.onNodeWithTag("atlas-person-name-field").performImeAction()
+            compose.awaitThat("page follows the named person", WAIT_MS) { request?.person != null }
+            val ada = request!!.person!!
+            compose.waitForNode(hasText("Synthetic Ada"), WAIT_MS)
+            assertEquals("Synthetic Ada", store.peopleReview(epoch)!!.names[ada])
+            compose.waitForNode(hasTestTag("atlas-person-name") and hasText("Synthetic Ada"), WAIT_MS)
+            compose.onNodeWithTag("atlas-person-name").assertIsDisplayed()
+            assertEquals(ada, request?.person)
+            traceNaming("Done header and store verified request=$request")
+        } catch (failure: Throwable) {
+            // Before @After detaches the route and ActivityScenario returns to the test home.
+            val activity = runCatching { compose.activityRule.scenario.state }
+                .onFailure { failure.addSuppressed(it) }
+            Log.e("AtlasPersonNaming", "request=$request composing=$composing " +
+                "activity=$activity ${describeDevice()}", failure)
+            throw failure
+        }
     }
 
     /**
@@ -1132,7 +1154,11 @@ class PersonPageJourneyTest {
      * the group gone and closed itself. The report is held here until the page has had time to
      * act on the change: it stays open, and then follows the person.
      */
-    @Test fun thePageWaitsForItsOwnNamingToReportBack() {
+    @Test fun thePageWaitsForItsOwnNamingToReportBack() = controlledNaming(publishFirst = true)
+
+    @Test fun theNamedPageStaysOpenUntilPeopleCatchesUp() = controlledNaming(publishFirst = false)
+
+    private fun controlledNaming(publishFirst: Boolean) {
         val host = host()
         drain(host, "gallery-1")
         val epoch = host.displayEpoch("gallery-1")!!
@@ -1143,6 +1169,7 @@ class PersonPageJourneyTest {
         val unnamed = NativePersonAlbumRequest(PersonPageTarget.Unnamed(group.id), "")
         var request by mutableStateOf<NativePersonAlbumRequest?>(unnamed)
         var published by mutableStateOf<PeopleHomeSummary?>(null)
+        var frozen by mutableStateOf<PeopleHomeSummary?>(null)
         // Starts the edit at once and holds what comes back from the worker.
         val held = object : kotlinx.coroutines.CoroutineDispatcher() {
             val waiting = java.util.concurrent.ConcurrentLinkedQueue<Runnable>()
@@ -1162,25 +1189,31 @@ class PersonPageJourneyTest {
                         SideEffect { published = discovery.status?.people }
                         val opened = request
                         if (opened != null) NativePersonAlbumRoute(host, "gallery-1", opened,
-                            discovery.status?.people, records, rememberLazyGridState(), 1L,
-                            onBack = { request = null }, onOpen = { _, _ -> },
-                            onRetarget = { request = it })
+                            frozen ?: discovery.status?.people, records, rememberLazyGridState(), 1L,
+                            onBack = { traceNaming("back request=$request"); request = null },
+                            onOpen = { _, _ -> },
+                            onGone = { traceNaming("gone request=$request"); request = null },
+                            onRetarget = { traceNaming("retarget $request -> $it"); request = it },
+                            namingTrace = ::traceNaming)
                     }
                 }
             }
             compose.waitForNode(hasText("Add name"), WAIT_MS)
             compose.tap(hasTestTag("atlas-person-name"))
             compose.typeText(hasTestTag("atlas-person-name-field"), "Synthetic Ada")
+            if (!publishFirst) compose.runOnIdle { frozen = checkNotNull(published) }
             compose.tap(hasTestTag("atlas-person-name-save"))
             compose.awaitThat("the naming to be stored and its report held", WAIT_MS) {
                 store.peopleReview(epoch)!!.names.containsValue("Synthetic Ada") &&
                     held.waiting.isNotEmpty()
             }
-            // The page reads the same published People state: once the name is in it, the page
-            // has seen its group go, and would have closed itself.
-            compose.awaitThat("the new name on the open page's People", WAIT_MS) {
-                published?.people?.values?.any { it.name == "Synthetic Ada" } == true
+            traceNaming("write stored, report held publishFirst=$publishFirst")
+            fun awaitPublication() {
+                compose.awaitThat("the new name on the open page's People", WAIT_MS) {
+                    published?.people?.values?.any { it.name == "Synthetic Ada" } == true
+                }
             }
+            if (publishFirst) awaitPublication()
             compose.advanceVirtualTime(1_000L)
             assertEquals("the page closed on its own naming", unnamed, request)
             compose.runOnUiThread { held.release() }
@@ -1188,6 +1221,24 @@ class PersonPageJourneyTest {
             assertEquals("Synthetic Ada",
                 store.peopleReview(epoch)!!.names[checkNotNull(request?.person)])
             compose.waitForNode(hasText("Synthetic Ada"), WAIT_MS)
+            if (!publishFirst) {
+                // The live review already includes the edit while the route still has the old summary.
+                val header = hasTestTag("atlas-person-name") and hasText("Synthetic Ada")
+                compose.waitForNode(header, WAIT_MS)
+                awaitPublication()
+                compose.runOnIdle { frozen = null }
+                compose.waitForIdle()
+                compose.waitForNode(header, WAIT_MS)
+                val named = checkNotNull(request)
+                assertEquals(unnamed.opening, named.opening)
+                // A fresh opening of the now missing group must still close.
+                compose.runOnIdle { request = NativePersonAlbumRequest(unnamed.target, "") }
+                compose.awaitThat("missing group closes", WAIT_MS) { request == null }
+                compose.runOnIdle { request = NativePersonAlbumRequest(checkNotNull(named.person), named.name) }
+                compose.waitForNode(header, WAIT_MS)
+                host.revoke()
+                compose.awaitThat("People off closes the named page", WAIT_MS) { request == null }
+            }
         } finally {
             edits.close()
         }
