@@ -456,89 +456,6 @@ internal fun <T : Any> StateFlow<T>.collectAsIdentityState(): State<T> {
     return state
 }
 
-internal enum class PeopleCsvMode { IMPORT_ONCE, LINK_LIVE }
-internal data class PendingPeopleCsv(val documentUri: String, val mode: PeopleCsvMode)
-
-/** Explicit consent gate: SAF selection is not a destructive import approval. */
-internal data class PeopleCsvReviewState(val pending: PendingPeopleCsv? = null) {
-    fun selected(documentUri: String, mode: PeopleCsvMode): PeopleCsvReviewState {
-        require(documentUri.startsWith("content://") && documentUri.length > "content://".length) {
-            "Choose a content document using Android's document picker"
-        }
-        return copy(pending = PendingPeopleCsv(documentUri, mode))
-    }
-    /** Caller MUST install the returned cleared state before executing the approval. */
-    fun decide(approved: Boolean): Pair<PeopleCsvReviewState, PendingPeopleCsv?> =
-        PeopleCsvReviewState() to pending.takeIf { approved }
-}
-
-/**
- * Isolated production Compose consent surface, independently testable without
- * a People database, SAF provider, MediaStore or real private photos.
- */
-@Composable
-internal fun PeopleCsvApprovalDialog(
-    pending: PendingPeopleCsv,
-    existingProfiles: Int,
-    onCancel: () -> Unit,
-    onApprove: () -> Unit
-) {
-    val linking = pending.mode == PeopleCsvMode.LINK_LIVE
-    // A double-tap delivered before recomposition must never approve twice.
-    var consumed by remember(pending) { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = {
-            if (!consumed) {
-                consumed = true
-                onCancel()
-            }
-        },
-        shape = LapisDialogShape,
-        title = { Text("Replace ATLAS People assignments?") },
-        text = {
-            LapisDialogBody("atlas-people-csv-body") {
-                Text(
-                    "This replaces every locally saved confirmed face assignment " +
-                        "in ATLAS (currently ${existingProfiles} named People profiles) with " +
-                        "the selected V4 CSV. Previously imported assignments are not " +
-                        "automatically recoverable. Verify your People/settings backup first. " +
-                        "The original V4 database and photos will not be changed.\n\n" +
-                        if (linking)
-                            "Live link: future app resumes may replace ATLAS assignments " +
-                                "again when the linked CSV changes."
-                        else
-                            "One-time import: the existing automatic V4 link will be disabled."
-                )
-            }
-        },
-        confirmButton = {
-            LapisDialogAction(
-                enabled = !consumed,
-                onClick = {
-                    if (!consumed) {
-                        consumed = true
-                        onApprove()
-                    }
-                },
-                modifier = Modifier.testTag("atlas-people-csv-confirm")
-            ) { Text(if (linking) "Replace and link live" else "Replace once") }
-        },
-        dismissButton = {
-            TextButton(
-                enabled = !consumed,
-                onClick = {
-                    if (!consumed) {
-                        consumed = true
-                        onCancel()
-                    }
-                },
-                modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)
-                    .testTag("atlas-people-csv-cancel")
-            ) { Text("Cancel, keep People") }
-        }
-    )
-}
-
 /**
  * BRAND-V16 (#802, Quiet Frame v3): app-level dialogs sit on the 22 dp mist
  * secondary surface (the theme's surfaceContainerHigh is mist in both modes),
@@ -1398,25 +1315,21 @@ internal fun rememberAsyncAlbumSelection(
     return result
 }
 
-private data class PersonAlbumRequest(
-    val personId: Long?, val blackAndWhiteFolderOnly: Boolean
-)
-
 /**
  * Confirmed People virtual albums are exact read-only MediaStore projections.
  * Filtering up to 150k names/paths never blocks Compose touch animations,
- * and generation/request guards reject obsolete People imports or B&W toggles.
+ * and generation/request guards reject an obsolete People list.
  */
 @Composable
 internal fun rememberAsyncPersonAlbum(
     sorted: List<MediaRecord>, people: List<PersonEntry>,
-    personId: Long?, blackAndWhiteFolderOnly: Boolean
+    personId: Long?
 ): PersonAlbumSnapshot? {
     val result by produceState<PersonAlbumSnapshot?>(
         initialValue = null,
         key1 = CatalogSourceKey(sorted),
         key2 = CatalogSourceKey(people),
-        key3 = PersonAlbumRequest(personId, blackAndWhiteFolderOnly)
+        key3 = personId
     ) {
         value = null
         if (personId != null) {
@@ -1425,9 +1338,9 @@ internal fun rememberAsyncPersonAlbum(
                 val paths = people.find { it.id == personId }?.imagePaths.orEmpty()
                 context.ensureActive()
                 val verified = selectAuthorizedReviewedPersonAlbum(
-                    sorted, paths, blackAndWhiteFolderOnly,
+                    sorted, paths,
                     cancellationCheckpoint = { context.ensureActive() })
-                PersonAlbumSnapshot(sorted, people, personId, blackAndWhiteFolderOnly, verified)
+                PersonAlbumSnapshot(sorted, people, personId, verified)
             }
         }
     }
@@ -2095,7 +2008,6 @@ private fun NavRosterReset(vm: GalleryViewModel, peopleGeneration: String) {
         if (seen != null && seen != peopleGeneration) {
             vm.settleNav()
             vm.navBase.value = vm.navBase.value.mapEntries { it.copy(personFilter = null) }
-            vm.rotation.personBwFolderOnly.value = false
         }
         vm.rotation.personPagesOf = peopleGeneration
     }
@@ -2267,7 +2179,6 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     val publishedGallery by shownInventory
     startupTrace?.inventory(StartupPhase.OBSERVED, publishedGallery)
     val people by vm.people.collectAsIdentityState()
-    val v4SyncState by vm.v4SyncState.collectAsState()
     val busy by vm.busy.collectAsState()
     val error by vm.error.collectAsState()
     var grants by remember { mutableStateOf(readGalleryMediaGrant(context)) }
@@ -2992,12 +2903,11 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     var searchReturn by remember {
         mutableStateOf<Pair<List<MediaRecord>, String>?>(null, referentialEqualityPolicy())
     }
-    // A V4 CSV replacement may reuse numeric Person IDs for different names.
+    // A restored People list may reuse numeric Person IDs for different names.
     // Never restore an old selected Person into a newly confirmed roster.
     // In-memory per-roster state intentionally does not survive process death.
     var personFilter by navFlags.personFilter
     NavRosterReset(vm, peopleGeneration)
-    var personBwFolderOnly by vm.rotation.personBwFolderOnly
     // These are immutable gallery generations, NOT value-equal collections.
     // A newly refreshed but equal-content list must replace its predecessor
     // without 150k-item List.equals work on Compose's UI thread.
@@ -3191,8 +3101,6 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     val selectionResults = rememberSaveable(saver = SelectionResultMessages.Saver) { SelectionResultMessages() }
     SearchEndedMessage(vm.rotation, selectionResults)
     UserEditFeedbackBinding(selectionResults)
-    // Transient SAF consent only; neither URI nor intent is persisted.
-    var peopleCsvReview by remember { mutableStateOf(PeopleCsvReviewState()) }
     // #62: no SAF URI, person names or review payload survives process death.
     val peopleNamesIO = remember(context) { PeopleSafBackupIO(context.contentResolver) }
 
@@ -3380,8 +3288,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             .replace(Uri.decode(document.toString()), "[selected document]")
         Log.w("ATLAS_PEOPLE_NAMES", "$operation failed\n$trace")
     }
-    // #62: Android owns destination and source selection. The old path-bearing
-    // V4 export format is NOT used here; only the native names codec may leave.
+    // #62: Android owns destination and source selection; only
+    // the native names codec may leave.
     val exportNamesLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument(PeopleSafBackupIO.MIME_TYPE)
     ) { uri ->
@@ -3480,40 +3388,10 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         )
     }
 
-    // Choosing a document NEVER starts a replacement. Explicit confirmation follows.
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) peopleCsvReview = peopleCsvReview.selected(
-            uri.toString(), PeopleCsvMode.IMPORT_ONCE)
-    }
-    val linkV4Launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) peopleCsvReview = peopleCsvReview.selected(
-            uri.toString(), PeopleCsvMode.LINK_LIVE)
-    }
-    peopleCsvReview.pending?.let { pending ->
-        PeopleCsvApprovalDialog(
-            pending = pending,
-            existingProfiles = people.size,
-            onCancel = { peopleCsvReview = peopleCsvReview.decide(false).first },
-            onApprove = {
-                // Transient approval is consumed FIRST so no second callback
-                // or stale dialog interaction can replay the import.
-                val (cleared, approved) = peopleCsvReview.decide(true)
-                peopleCsvReview = cleared
-                if (approved == pending) {
-                    val selectedUri = Uri.parse(approved.documentUri)
-                    if (approved.mode == PeopleCsvMode.LINK_LIVE)
-                        vm.linkV4LiveCsv(selectedUri) { selectionResults.show(it) }
-                    else
-                        vm.importV4Csv(selectedUri) { selectionResults.show(it) }
-                }
-            }
-        )
-    }
     val lifecycle = LocalLifecycleOwner.current
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                vm.refreshLinkedV4Csv()
                 val previousGrants = grants
                 val currentGrants = readGalleryMediaGrant(context)
                 grants = currentGrants
@@ -3671,9 +3549,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         hiddenKeys)
     val searchPending = searchResults.pending
     val personAlbumSnapshot = rememberAsyncPersonAlbum(
-        sorted, people, personFilter, personBwFolderOnly)
+        sorted, people, personFilter)
     val selectedPersonPhotos = pageSorts.importedPerson(personFilter).orderPage(currentPersonAlbumOrNull(
-        personAlbumSnapshot, sorted, people, personFilter, personBwFolderOnly)) { personGridState.requestScrollToItem(0) }
+        personAlbumSnapshot, sorted, people, personFilter)) { personGridState.requestScrollToItem(0) }
     val personAlbumPending = personFilter != null && sorted.isNotEmpty() &&
         selectedPersonPhotos == null
     // Selecting an already-built list is O(1). Do not use List-valued
@@ -4231,7 +4109,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         snapshotFlow { overviewSearch.query to overviewSearch.facets }.drop(1)
             .collect { ratioListState.requestScrollToItem(0) }
     }
-    vm.rotation.TopOfEachPlace("person", personGridState, personFilter to personBwFolderOnly)
+    vm.rotation.TopOfEachPlace("person", personGridState, personFilter)
 
     fun openViewer(items: List<MediaRecord>, uri: String, hiddenMode: Boolean = false,
         startPositions: Map<String, Long>? = null, membership: MediaMembershipIndex? = null) {
@@ -7478,12 +7356,6 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 importNamesLauncher.launch(arrayOf("*/*"))
                             },
                             onPhotoDetails = { provenanceDetailsOpen = true },
-                            onImportV4 = {
-                                importLauncher.launch(arrayOf("text/*", "text/csv", "application/csv", "*/*"))
-                            },
-                            onLinkV4 = {
-                                linkV4Launcher.launch(arrayOf("text/*", "text/csv", "application/csv", "*/*"))
-                            },
                             onDiagnostics = { statusOpen = true },
                             searchHistoryOn = searchHistoryState.value.enabled,
                             onSearchHistoryOn = { searchHistory.setEnabled(it) },
@@ -7601,11 +7473,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             gridState = personGridState,
                             busy = busy || sortPending || personAlbumPending || pageSearch.searching || pageSearch.barSays(),
                             catalogueEpoch = publishedGallery.epoch,
-                            blackAndWhiteFolderOnly = personBwFolderOnly,
                             onBack = { personFilter = null },
-                            onToggleBlackAndWhite = {
-                                personBwFolderOnly = !personBwFolderOnly
-                            },
                             emptyText = pageSearch.emptyTitle ?: "No photos yet",
                             page = pageSearch,
                             keepPlaceFor = pageSorts.importedPerson(personFilter).let {
@@ -8147,7 +8015,6 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                                 collectionsGrant, latestHiddenAlbums.value)?.any {
                                                     it.personId == row.personId
                                                 } == true, refuse)) {
-                                        personBwFolderOnly = false
                                         personFilter = row.personId
                                     }
                                 })
@@ -8432,9 +8299,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         // Preserve direct reviewed-People album navigation alongside
                         // the richer multi-person AND filter, not automatic identity inference.
                         PeopleSearchShortcuts(people, searchFacets.text, media) { selectedPerson ->
-                            // Reuse the existing Person album, B&W folder filter,
+                            // Reuse the existing Person album,
                             // original media ordering and filmstrip viewer.
-                            personBwFolderOnly = false
                             personFilter = selectedPerson
                         }
                         PhotoMemoryResults(vm.memories, memoryQuestion, visible.isNotEmpty()) { items, uri ->
@@ -8647,8 +8513,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             // same authorized, primary-volume publication.
                             val profiles = permittedCovers?.projection?.profiles.orEmpty()
                             // #516/#643: People is the plain Samsung grid. ⋮ holds
-                            // People actions only; the visual index, People numbers,
-                            // photo details and the V4 import sit in Settings.
+                            // People actions only; the visual index, People numbers
+                            // and photo details sit in Settings.
                             var samePersonQueueOpen by remember { mutableStateOf(false) }
                             val splitVersion by discoveryHost.changes.collectAsState()
                             val splitState = rememberReviewState(
@@ -8715,14 +8581,12 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 },
                                 state = PeopleHomeUiState(
                                     discovery = discovery.status?.ui ?: FaceDiscoveryUiState(),
-                                    profiles = profiles,
-                                    v4SyncSummary = v4SyncState
+                                    profiles = profiles
                                 ),
                                 actions = discovery.status?.actions ?: PeopleActionAvailability(),
                                 restoring = peopleHomeRestoring(access,
                                     discoveryHost.discoveryOptedIn(), discovery.status),
                                 onOpenProfile = { id ->
-                                    personBwFolderOnly = false
                                     personFilter = id
                                 },
                                 // The host's own single-use face epoch, never the gallery
@@ -8843,7 +8707,7 @@ private fun AlbumStrip(
 
 /**
  * The same native reviewed-People album content is used after Search and
- * from the People tab. Keep the B&W location filter, per-album grid state,
+ * from the People tab. Keep the per-album grid state,
  * media viewer and Back behavior as one testable navigation surface.
  */
 @Composable
@@ -8853,9 +8717,7 @@ internal fun PeopleAlbumContent(
     sort: GridSortState,
     gridState: LazyGridState,
     busy: Boolean,
-    blackAndWhiteFolderOnly: Boolean,
     onBack: () -> Unit,
-    onToggleBlackAndWhite: () -> Unit,
     catalogueEpoch: Long = 0L,
     emptyText: String = "No photos yet",
     /** SELECT-2 (#1187): the app's selection on this person's photos; null turns selecting off. */
@@ -8878,7 +8740,7 @@ internal fun PeopleAlbumContent(
         val resting = Modifier.restsWhileSelecting(selection?.selecting == true, "Order")
         if (!short) PhotosOrderLine(order, resting)
         Row(
-            Modifier.fillMaxWidth().restsWhileSelecting(selection?.selecting == true, "B&W folder")
+            Modifier.fillMaxWidth().restsWhileSelecting(selection?.selecting == true, "All people")
                 .padding(start = if (short) 0.dp else 12.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -8891,16 +8753,9 @@ internal fun PeopleAlbumContent(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, null)
                 Text("All people")
             }
-            FilterChip(
-                selected = blackAndWhiteFolderOnly,
-                onClick = onToggleBlackAndWhite,
-                label = { Text("B&W folder") },
-                modifier = Modifier.testTag("atlas-person-album-bw")
-            )
         }
         Text(
-            "${visible.size} linked " +
-                if (blackAndWhiteFolderOnly) "B&W-folder photos" else "photos and videos",
+            "${visible.size} linked photos and videos",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
@@ -8908,7 +8763,7 @@ internal fun PeopleAlbumContent(
         )
         // #527: a person album pinches into the same bar-free real-ratio rows
         // as Photos and albums, and pinches back to the square grid. The Back
-        // and B&W controls above stay in place at every zoom stop.
+        // control above stays in place at every zoom stop.
         var originalProportions by rememberSaveable { mutableStateOf(false) }
         var returnDensity by remember { mutableStateOf<GridDensity?>(null) }
         // Key by identity, not Compose's structural List.equals over 150k rows.
@@ -9289,68 +9144,6 @@ internal fun mediaPreviewRequest(
                 SharpThumbnails.copyFor(media, pixels)?.let { extras[SharpThumbnails.extra] = it }
         }
         .crossfade(false).build()
-}
-
-@Composable
-private fun PeopleScreen(
-    people: List<PersonEntry>, media: List<MediaRecord>,
-    onImport: () -> Unit, onLink: () -> Unit,
-    syncStatus: String, onSelect: (Long) -> Unit
-) {
-    Column(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
-            Text("${people.size} named people", style = MaterialTheme.typography.titleMedium)
-            Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TextButton(onClick = onImport) { Icon(Icons.Filled.FileUpload, null); Text("Import once") }
-                TextButton(onClick = onLink) { Icon(Icons.Filled.Sync, null); Text("Link live V4") }
-            }
-            Text(syncStatus, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-        }
-        if (people.isEmpty()) {
-            Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Bring your existing names into ATLAS", style = MaterialTheme.typography.titleLarge)
-                Text("Export confirmed labels from Monochrome Studio V4 as CSV, then import that file here. This keeps V4 untouched.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = onImport) { Text("Select V4 CSV") }
-            }
-        } else {
-            val snapshot = rememberAsyncPeopleCovers(media, people)
-            val covers = currentPeopleCoversOrNull(snapshot, media, people)
-            val matched = covers?.accessibleCounts.orEmpty()
-            Text(
-                "Only photos accessible at their exported V4 paths appear in this gallery.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)
-            )
-            LazyColumn(contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(people, key = { it.id }) { person ->
-                    val cover = covers?.coversByPersonId?.get(person.id)
-                    val linked = matched[person.id] ?: 0
-                    val unmatched = person.count - linked
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                        .background(Surface).clickable { onSelect(person.id) }.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Box(Modifier.size(72.dp).clip(RoundedCornerShape(12.dp)).background(DeepBg),
-                            contentAlignment = Alignment.Center) {
-                            if (cover != null) MediaPreview(cover, Modifier.fillMaxSize(), ContentScale.Crop, 180)
-                            else Icon(Icons.Filled.Person, null, tint = Mint)
-                        }
-                        Column {
-                            Text(person.name, style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                if (covers == null) "Matching confirmed photos locally…" else
-                                    "${linked} accessible" +
-                                        if (unmatched > 0) " · ${unmatched} unmatched" else " photos",
-                                color = if (covers != null && unmatched > 0) Mint else MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 @Composable

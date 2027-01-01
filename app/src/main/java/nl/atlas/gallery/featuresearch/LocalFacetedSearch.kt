@@ -162,7 +162,7 @@ fun searchWithFacets(
     media: List<MediaRecord>,
     people: List<PersonEntry>,
     filters: LocalSearchFacets,
-    /** URI-keyed verified counts: never copy unbound raw V4 image-path totals. */
+    /** URI-keyed verified counts: never copy unbound raw imported image-path totals. */
     verifiedFaceCountsByUri: Map<String, IndexedFaceCount> = emptyMap(),
     /** Native permission-scope generation from Lane I; null disallows face totals. */
     currentPermissionEpoch: String? = null,
@@ -300,11 +300,11 @@ fun searchWithFacets(
         if ((index and 511) == 0) cancellationCheckpoint()
         val path = item.absolutePath
         // An ineligible video, removable volume, or mismatched-collection
-        // URI cannot claim a reviewed V4 image path and must not poison its
+        // URI cannot claim a reviewed imported image path and must not poison its
         // ambiguity proof. Use EXACTLY the same admission as final matching
         // and Lane I's reviewed People album. Two valid distinct image URIs
         // sharing the same primary path remain ambiguous and fail closed.
-        if (path in relevantPaths && mayAttributeReviewedV4Person(
+        if (path in relevantPaths && mayAttributeReviewedPerson(
                 item.uri, item.isVideo, mediaVolumeOf(item), path
             )) {
             val earlier = firstUriByPath.putIfAbsent(path, item.uri)
@@ -373,7 +373,7 @@ fun searchWithFacets(
         // Standalone filename/album search remains available across all
         // authorized volumes, including videos; it makes no Person claims.
         val reviewedPrimaryImage =
-            path in relevantPaths && mayAttributeReviewedV4Person(
+            path in relevantPaths && mayAttributeReviewedPerson(
                 item.uri, item.isVideo, mediaVolumeOf(item), path
             )
         val matchesEitherReviewed = hasAnyReviewedSelection &&

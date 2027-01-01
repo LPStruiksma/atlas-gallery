@@ -41,7 +41,7 @@ fun currentFacetedSearchOrNull(
 /**
  * Worker wrapper: caller must supply the same freshly authorized source that
  * MainActivity uses to render the grid. The callback checks coroutine
- * cancellation; no read from V4 DB, private media or ContentResolver here.
+ * cancellation; no read from the imported People DB, private media or ContentResolver here.
  */
 fun searchAuthorizedSnapshot(
     source: List<MediaRecord>,

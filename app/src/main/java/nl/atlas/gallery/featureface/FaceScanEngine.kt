@@ -6,7 +6,7 @@ import java.util.concurrent.CancellationException
 
 /** Pure orchestration only. Every method is BLOCKING and must run on a dedicated IO worker,
  * never Compose/main. Platform decoder, bundled on-device detector and private DB are injected.
- * Nothing in this file has permission to infer a person identity or modify the V4 People DB.
+ * Nothing in this file has permission to infer a person identity or modify the imported People DB.
  */
 data class FaceScanLease(
     val media: FaceMediaKey,
