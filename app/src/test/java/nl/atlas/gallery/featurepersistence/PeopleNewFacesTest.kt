@@ -13,6 +13,7 @@ import nl.atlas.gallery.featurepeople.cluster.FaceClusterer
 import nl.atlas.gallery.featurepeople.cluster.FaceEmbedding
 import nl.atlas.gallery.featurepeople.cluster.FaceMetric
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepeople.cluster.VectorShelf
 import nl.atlas.gallery.featurepeople.identity.ReviewTally
 import nl.atlas.gallery.featurepeople.identity.ReviewTap
 import nl.atlas.gallery.featurepeople.splitcommit.SplitCommit
@@ -22,6 +23,7 @@ import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepeopleui.reviewPeopleCluster
 import nl.atlas.gallery.featurepeopleui.reviewTally
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -268,7 +270,7 @@ class PeopleNewFacesTest {
         rows(store, "PRAGMA wal_checkpoint(TRUNCATE)")
         val name = "atlas_face_discovery.db"
         app.getDatabasePath(name).copyTo(File(folder, name))
-        return FaceIndexStore(Elsewhere(app, folder), publicationFaceLimit = part, copyPartRows = COPIED).use { other ->
+        return FaceIndexStore(Elsewhere(app, folder), publicationFaceLimit = part, copyPartRows = COPIED, shelfMemory = SHELVES).use { other ->
             assertEquals(epoch, other.reviveDormantEpoch())
             work(other)
         }
@@ -413,7 +415,7 @@ class PeopleNewFacesTest {
             followed.clear()
             val world = World(seed)
             val epoch = "live-$seed"
-            FaceIndexStore(app, copyPartRows = COPIED).use { store ->
+            FaceIndexStore(app, copyPartRows = COPIED, shelfMemory = SHELVES).use { store ->
                 store.beginSnapshot(epoch)
                 store.commitSnapshot(epoch, "detector")
                 arrives(store, world, 60)
@@ -512,7 +514,7 @@ class PeopleNewFacesTest {
             PersonKey(person), "Synthetic $person")
     }
 
-    @Test fun onlyTheGroupsNearANewFaceAreRead() = FaceIndexStore(app, copyPartRows = COPIED).use { store ->
+    @Test fun onlyTheGroupsNearANewFaceAreRead() = FaceIndexStore(app, copyPartRows = COPIED, shelfMemory = SHELVES).use { store ->
         val world = World(3)
         library(store, world, 400, 12)
         photo(store, listOf(world.photoOf(1)))
@@ -524,7 +526,7 @@ class PeopleNewFacesTest {
     }
 
     /** #2392: an answer touches the faces it is about, however many others there are. */
-    @Test fun anAnswerReadsAndWritesOnlyWhatItChanges() = FaceIndexStore(app, copyPartRows = COPIED).use { store ->
+    @Test fun anAnswerReadsAndWritesOnlyWhatItChanges() = FaceIndexStore(app, copyPartRows = COPIED, shelfMemory = SHELVES).use { store ->
         val world = World(9)
         library(store, world, 900, 700, 12, 11, 10, 9)
         fun group(state: PeopleClusterReviewState, faces: Int) =
@@ -552,7 +554,7 @@ class PeopleNewFacesTest {
     }
 
     /** #2392: only the state that the rows say is taken for them; after any other every row is compared. */
-    @Test fun anAnswerOnAStateThatWasNotStoredIsComparedWithEveryRow() = FaceIndexStore(app, copyPartRows = COPIED).use { store ->
+    @Test fun anAnswerOnAStateThatWasNotStoredIsComparedWithEveryRow() = FaceIndexStore(app, copyPartRows = COPIED, shelfMemory = SHELVES).use { store ->
         val world = World(10)
         library(store, world, 20, 12, 5)
         named(store, "ann", faces = 5)
@@ -575,7 +577,7 @@ class PeopleNewFacesTest {
     }
 
     /** #2392: after any other change the state of the last answer is not taken for what the rows say either. */
-    @Test fun anAnswerAfterAnotherChangeIsComparedWithEveryRow() = FaceIndexStore(app, copyPartRows = COPIED).use { store ->
+    @Test fun anAnswerAfterAnotherChangeIsComparedWithEveryRow() = FaceIndexStore(app, copyPartRows = COPIED, shelfMemory = SHELVES).use { store ->
         library(store, World(12), 30, 12, 9)
         named(store, "ann", faces = 12)
         named(store, "bob", faces = 9)
@@ -610,7 +612,7 @@ class PeopleNewFacesTest {
     }
 
     /** #2392: a row that SQLite leaves out takes the whole answer back, as when every row is read. */
-    @Test fun anAnswerOfWhichARowIsNotStoredIsNotStoredAtAll() = FaceIndexStore(app, copyPartRows = COPIED).use { store ->
+    @Test fun anAnswerOfWhichARowIsNotStoredIsNotStoredAtAll() = FaceIndexStore(app, copyPartRows = COPIED, shelfMemory = SHELVES).use { store ->
         library(store, World(11), 40, 12, 9)
         named(store, "ann", faces = 12)
         val state = checkNotNull(live)
@@ -631,7 +633,7 @@ class PeopleNewFacesTest {
         assertEquals(2 to 0, fewRows to allRows)
     }
 
-    @Test fun moreGroupsAndLargerGroupsThanOneReadHolds() = FaceIndexStore(app, copyPartRows = COPIED).use { store ->
+    @Test fun moreGroupsAndLargerGroupsThanOneReadHolds() = FaceIndexStore(app, copyPartRows = COPIED, shelfMemory = SHELVES).use { store ->
         val world = World(5)
         store.beginSnapshot(EPOCH)
         store.commitSnapshot(EPOCH, "detector")
@@ -662,7 +664,7 @@ class PeopleNewFacesTest {
     }
 
     /** Each way out with its reason; [publishes] holds what comes of it against all faces grouped again. */
-    @Test fun anythingButAFewNewFacesGroupsAllOfThem() = FaceIndexStore(app, copyPartRows = COPIED).use { store ->
+    @Test fun anythingButAFewNewFacesGroupsAllOfThem() = FaceIndexStore(app, copyPartRows = COPIED, shelfMemory = SHELVES).use { store ->
         val world = World(4)
         library(store, world, 9, 5)
         named(store, "ann", faces = 5)
@@ -727,7 +729,7 @@ class PeopleNewFacesTest {
         for (seed in 101L..100L + SEEDS) {
             app.deleteDatabase("atlas_face_discovery.db")
             val world = World(seed)
-            FaceIndexStore(app, copyPartRows = COPIED).use { store ->
+            FaceIndexStore(app, copyPartRows = COPIED, shelfMemory = SHELVES).use { store ->
                 library(store, world)
                 arrives(store, world, 90)
                 scan(store, EPOCH, world)
@@ -753,7 +755,7 @@ class PeopleNewFacesTest {
     }
 
     /** #2389: with nobody named, a whole regrouping started without the answers, and stored groups that defied them. */
-    @Test fun anAnswerIsInTheGroupsAWholeRegroupingStores() = FaceIndexStore(app, copyPartRows = COPIED).use { store ->
+    @Test fun anAnswerIsInTheGroupsAWholeRegroupingStores() = FaceIndexStore(app, copyPartRows = COPIED, shelfMemory = SHELVES).use { store ->
         val world = World(12)
         library(store, world, 3, 2)
         answers(store) { state ->
@@ -768,7 +770,7 @@ class PeopleNewFacesTest {
     }
 
     /** #2389: a photo that is looked at again takes a face out of Ann's likeness, and others are like her now. */
-    @Test fun whatAPersonLooksLikeFollowsHerFaces() = FaceIndexStore(app, copyPartRows = COPIED).use { store ->
+    @Test fun whatAPersonLooksLikeFollowsHerFaces() = FaceIndexStore(app, copyPartRows = COPIED, shelfMemory = SHELVES).use { store ->
         val world = World(11)
         fun mix(person: Int, share: Double, other: Int): FloatArray {
             val a = world.photoOf(person)
@@ -788,7 +790,7 @@ class PeopleNewFacesTest {
         assertTrue("$before to ${matched()}", matched() > before)
     }
 
-    @Test fun aLibraryIsReadToItsEndInPagesOfAnySize() = FaceIndexStore(app, copyPartRows = COPIED).use { store ->
+    @Test fun aLibraryIsReadToItsEndInPagesOfAnySize() = FaceIndexStore(app, copyPartRows = COPIED, shelfMemory = SHELVES).use { store ->
         val world = World(10)
         library(store, world, 12, 5, 1)
         named(store, "ann", faces = 5)
@@ -801,7 +803,7 @@ class PeopleNewFacesTest {
                 faces.groups.map { group -> group.map { it.observation }.toSet() }.toSet(), faces.matched.size)
         }
         fun read(all: Boolean, page: Int?, known: Collection<FaceEmbedding>?): List<Any> =
-            read(if (page == null) LibraryRead({}, {}) else LibraryRead({}, {}, page, page, page), all, known)
+            read(if (page == null) LibraryRead({}, {}) else LibraryRead({}, {}, page, page, page, shelves = FaceShelves(2, SHELVES)), all, known)
         for (all in listOf(true, false)) {
             val whole = read(all, null, null)
             val faces = LibraryRead({}, {}).read(db, SFaceModel.EMBEDDER_VERSION, all, confirmed, null).all
@@ -818,7 +820,7 @@ class PeopleNewFacesTest {
                 try {
                     for (kind in ReviewCopy.Kind.entries) sql(store, "DELETE FROM ${kind.table} WHERE $gone")
                     for (page in listOf(20, 3, 2, 1)) for (known in listOf(null, faces.take(3), faces)) {
-                        val copy = LibraryRead({}, {}, page, page, page, ReviewCopy({}, COPIED))
+                        val copy = LibraryRead({}, {}, page, page, page, ReviewCopy({}, COPIED), FaceShelves(2, SHELVES))
                         assertEquals("$all, $gone, pages of $page, ${known?.size} known", whole, read(copy, all, known))
                         assertEquals(gone, gone !in listOf("part%2=0", "part>=0"), copy.copied)
                     }
@@ -827,8 +829,45 @@ class PeopleNewFacesTest {
         }
     }
 
+    /** #599: the vectors are on shelves, and a shelf that an erased face was on is not used any more. */
+    @Test fun nothingOfAnErasedFaceStaysOnAShelf() = erased(copied = false)
+
+    @Test fun nothingOfAnErasedFaceStaysOnAShelfThatCameFromTheCopy() = erased(copied = true)
+
+    private fun erased(copied: Boolean) {
+        FaceIndexStore(app, copyPartRows = COPIED, shelfMemory = SHELVES).use { store ->
+            val world = World(14)
+            library(store, world, 8, 5)
+            named(store, "ann", faces = 5)
+            if (copied) keepsCopy("made", store, EPOCH, steps = 999)
+            photo(store, listOf(world.photoOf(3)))
+            fun review(before: StoredPeopleReview?) = store.peopleReview(EPOCH, before?.let { EarlierPeopleReview(it.generation, it.clusters) })!!
+            fun shelves(review: StoredPeopleReview) = review.clusters.faces.values.map { it.vectors as VectorShelf }.toSet()
+            fun VectorShelf.holds(face: FaceEmbedding) = (0 until size).any { steps(it).contentEquals(face.quantized) }
+            val before = review(null)
+            assertEquals(copied, store.libraryReadCopied)
+            val told = told(before.clusters)
+            // One waits to be placed: that is no reason to move.
+            val again = review(before)
+            assertEquals(told, told(again.clusters))
+            assertEquals(shelves(before), shelves(again))
+            for (kept in again.clusters.faces.values) assertSame(before.clusters.faces.getValue(kept.observation), kept)
+            val gone = NativeFaceObservationId(rows(store, "SELECT face_uid FROM faces WHERE media_key='photo-3'").single())
+            val face = before.clusters.faces.getValue(gone)
+            assertTrue(shelves(again).any { it.holds(face) })
+            sql(store, "DELETE FROM catalog WHERE media_key='photo-3'")
+            val now = review(again)
+            assertFalse(gone in now.clusters)
+            assertEquals(before.clusters.faces.size - 1, now.clusters.faces.size)
+            assertFalse(shelves(now).any { it.holds(face) })
+            for (other in now.clusters.faces.values)
+                assertArrayEquals(before.clusters.faces.getValue(other.observation).unit, other.unit, 0f)
+            sql(store, "DELETE FROM catalog")
+        }
+    }
+
     /** #2389: vectors of another model or rounded in another way are no copy of these. */
-    @Test fun aPackedCopyOfOtherRulesIsMadeAnew() = FaceIndexStore(app, copyPartRows = COPIED).use { store ->
+    @Test fun aPackedCopyOfOtherRulesIsMadeAnew() = FaceIndexStore(app, copyPartRows = COPIED, shelfMemory = SHELVES).use { store ->
         val world = World(13)
         library(store, world, 8, 5)
         named(store, "ann", faces = 5)
@@ -915,7 +954,7 @@ class PeopleNewFacesTest {
     }
 
     @Test fun moreNewFacesThanOnePartOfAPublicationGoTheFullWay() =
-        FaceIndexStore(app, publicationFaceLimit = 2, copyPartRows = COPIED).use { store ->
+        FaceIndexStore(app, publicationFaceLimit = 2, copyPartRows = COPIED, shelfMemory = SHELVES).use { store ->
             val world = World(6)
             library(store, world, 9, 6)
             photo(store, List(2) { world.photoOf(0) })
@@ -944,7 +983,7 @@ class PeopleNewFacesTest {
         for (seed in 1L..SEEDS) {
             app.deleteDatabase("atlas_face_discovery.db")
             val world = World(100 + seed)
-            FaceIndexStore(app, publicationFaceLimit = 15, copyPartRows = COPIED).use { store ->
+            FaceIndexStore(app, publicationFaceLimit = 15, copyPartRows = COPIED, shelfMemory = SHELVES).use { store ->
                 store.beginSnapshot(EPOCH)
                 store.commitSnapshot(EPOCH, "detector")
                 arrives(store, world, 40)
@@ -984,7 +1023,7 @@ class PeopleNewFacesTest {
     }
 
     /** A name, a cover or a note is no reason to group again, and a cover the owner refused goes at once. */
-    @Test fun whatIsSaidOfAPersonLeavesTheGroupsAsTheyAre() = FaceIndexStore(app, copyPartRows = COPIED).use { store ->
+    @Test fun whatIsSaidOfAPersonLeavesTheGroupsAsTheyAre() = FaceIndexStore(app, copyPartRows = COPIED, shelfMemory = SHELVES).use { store ->
         val world = World(7)
         library(store, world, 8, 5)
         named(store, "ann", faces = 5)
@@ -1014,7 +1053,7 @@ class PeopleNewFacesTest {
     }
 
     /** A sum is made of faces, so it goes when one of them leaves its group, whatever made that happen. */
-    @Test fun noSumHoldsAFaceThatIsNotInItsGroup() = FaceIndexStore(app, copyPartRows = COPIED).use { store ->
+    @Test fun noSumHoldsAFaceThatIsNotInItsGroup() = FaceIndexStore(app, copyPartRows = COPIED, shelfMemory = SHELVES).use { store ->
         val world = World(8)
         library(store, world, 9, 7, 5)
         named(store, "ann", faces = 5)
@@ -1037,6 +1076,9 @@ class PeopleNewFacesTest {
         const val EPOCH = "live"
         /** Rows in a part of the packed copy: so few that a small library has many. */
         const val COPIED = 3
+
+        /** #599: as in the app, but for a single face too, and with memory that there is on a JVM. */
+        val SHELVES: (Int) -> ByteBuffer? = ByteBuffer::allocateDirect
         /** Tables that count the publications. */
         val REVISED = setOf("people_review_generation", "people_matched_generation", "people_home_generation",
             "people_face_generation", "people_sum_generation")

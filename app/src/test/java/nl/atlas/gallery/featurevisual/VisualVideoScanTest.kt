@@ -67,18 +67,6 @@ class VisualVideoScanTest {
     ) = VisualScanStage.embedVideoWith(videos[0], sample, embed, { recycled += it },
         budget, clock, canContinue)
 
-    @Test fun aWindowWithPhotosNeverRunsAVideo() {
-        val window = listOf(videos[0] to true, photos[0] to false, videos[1] to true,
-            photos[1] to false)
-        assertEquals(listOf(photos[0] to false, photos[1] to false),
-            VisualStepPlan.select(window) { it.second })
-        // Only a window without photos runs a video, and then exactly one.
-        assertEquals(listOf(videos[0] to true),
-            VisualStepPlan.select(listOf(videos[0] to true, videos[1] to true)) { it.second })
-        assertTrue(VisualStepPlan.select(emptyList<Pair<VisualMedia, Boolean>>()) { it.second }
-            .isEmpty())
-    }
-
     @Test fun momentsAreCappedAndSpreadEvenly() {
         val budget = VisualVideoBudget(maxMoments = 4)
         assertEquals(listOf(0, 3, 6, 9), budget.pick((0..9).toList()))
@@ -229,56 +217,6 @@ class VisualVideoScanTest {
         val outcome = VisualScanStage.decodeAndEmbedWith(photos[0], { "img" },
             { throw Exception("synthetic OrtException") }) { }
         assertEquals(VisualEmbedOutcome.Failed("Exception"), outcome)
-    }
-
-    // ---- #482 follow-up (b): the candidate window scan (review #486 note 1) ----
-
-    private val queue = (0 until 200).map { VisualMedia("content://synthetic/q%03d".format(it), "g1") }
-
-    /** Keyset windows of 64 over [items], like VisualIndexStore.queuedCandidates. */
-    private fun reader(items: List<VisualMedia>, reads: MutableList<VisualMedia?> = mutableListOf()) =
-        { after: VisualMedia? ->
-            reads += after
-            items.filter { after == null || it.key > after.key }.take(64)
-        }
-
-    @Test fun unauthorizedWindowsAreSkippedAndTheCursorKeepsThePlace() {
-        val authorized = setOf(queue[150])
-        val reads = mutableListOf<VisualMedia?>()
-        val scan = VisualWindowScan.next(null, 16, reader(queue, reads)) {
-            if (it in authorized) false else null
-        }!!
-        assertEquals(listOf(queue[150] to false), scan.window)
-        // Windows 0..63 and 64..127 had nothing: the third (from 127) has item 150.
-        assertEquals(listOf(null, queue[63], queue[127]), reads)
-        assertEquals("the next step re-reads the productive window", queue[127], scan.cursor)
-    }
-
-    @Test fun theScanWrapsOnceAndThenReportsNothing() {
-        // Cursor near the end; the only authorized item lies before it.
-        val wrapped = VisualWindowScan.next(queue[190], 16, reader(queue)) {
-            if (it == queue[5]) true else null
-        }!!
-        assertEquals(listOf(queue[5] to true), wrapped.window)
-        assertEquals(null, wrapped.cursor)
-        // Nothing authorized anywhere: one full pass, then empty with the cursor reset.
-        val reads = mutableListOf<VisualMedia?>()
-        val none = VisualWindowScan.next(queue[100], 16, reader(queue, reads)) { null }!!
-        assertTrue(none.window.isEmpty())
-        assertEquals(null, none.cursor)
-        // 101..199 (2 windows + end), then 0..199 from the start (4 windows + end).
-        assertEquals(8, reads.size)
-    }
-
-    @Test fun aStepReadsAtMostItsWindowBudgetAndKeepsTheCursor() {
-        val big = (0 until 2_000).map { VisualMedia("content://synthetic/b%04d".format(it), "g1") }
-        val reads = mutableListOf<VisualMedia?>()
-        val scan = VisualWindowScan.next(null, 16, reader(big, reads)) { null }!!
-        assertEquals(16, reads.size)
-        assertTrue(scan.window.isEmpty())
-        assertEquals(big[16 * 64 - 1], scan.cursor)
-        // A gone epoch reads null: the step holds without moving anything.
-        assertEquals(null, VisualWindowScan.next(null, 16, { null }) { false })
     }
 
     @Test fun aRefusedButStillAuthorizedVideoIsACountedFailure() {

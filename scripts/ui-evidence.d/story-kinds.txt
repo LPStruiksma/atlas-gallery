@@ -1,0 +1,9 @@
+# STORY-1 (#2531): the Stories page with the new kinds, further down, at 200% text and of a small library; invented library, stock photos.
+story-kinds-2531-many-light
+story-kinds-2531-more-light
+story-kinds-2531-many-200-light
+story-kinds-2531-few-light
+story-kinds-2531-many-dark
+story-kinds-2531-more-dark
+story-kinds-2531-many-200-dark
+story-kinds-2531-few-dark

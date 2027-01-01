@@ -22,8 +22,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
-import nl.atlas.gallery.featureface.work.PeopleScanWorkScheduler
 import nl.atlas.gallery.testkit.awaitThat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -208,19 +206,22 @@ private class CrashScaleMediaStoreFixtures : TestRule {
                 } finally {
                     // Restore original opt-in after the Activity rule finishes;
                     // the fixture never opts a personal library into scanning.
-                    if (previousPeople == null) {
-                        // We opted in only for this emulator journey. Cancel
-                        // that worker before removing its synthetic inventory.
-                        PeopleScanWorkScheduler.cancel(context)
-                        PeopleScanWorkRuntime.clear()
+                    try {
+                        // We opted in only for this emulator journey, so the app's own
+                        // opt-out ends it before its synthetic inventory goes. The saved
+                        // choice alone is not enough: the one People host of this process
+                        // also remembers it, and every later test of the shard then had its
+                        // photos scanned and another card above its search results (#986).
+                        if (previousPeople == null) PeopleDiscoveryHost.forApp(context).revoke()
+                    } finally {
+                        choices.saveVisual(previousVisual)
+                        choices.save(previousPeople)
+                        choices.savePublished(previousPublished)
+                        inserted.asReversed().forEach { uri ->
+                            runCatching { context.contentResolver.delete(uri, null, null) }
+                        }
+                        clearGalleryInventoryCacheForTest(context)
                     }
-                    choices.saveVisual(previousVisual)
-                    choices.save(previousPeople)
-                    choices.savePublished(previousPublished)
-                    inserted.asReversed().forEach { uri ->
-                        runCatching { context.contentResolver.delete(uri, null, null) }
-                    }
-                    clearGalleryInventoryCacheForTest(context)
                 }
             }
         }

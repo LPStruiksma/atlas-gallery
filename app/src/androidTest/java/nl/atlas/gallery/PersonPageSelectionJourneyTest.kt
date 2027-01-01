@@ -137,7 +137,10 @@ abstract class PersonPageSelectionJourney(
             compose.assertGridDragIsCounted(REAL_SHAPE_ROWS, "a person's real-shape rows", person = true)
             val actions = compose.onNodeWithTag(REAL_SHAPE_ROWS).fetchSemanticsNode().config[SemanticsActions.CustomActions]
             compose.runOnIdle { actions.first { it.label == SQUARE_GRID_ACTION }.action() }
-            compose.waitForNode(hasTestTag("atlas-timeline-media-$first"), WAIT_MS, useUnmergedTree = true)
+            // Under a large photo only the first row of squares is on the screen; [first] is brought there below.
+            compose.awaitThat("the squares are back", WAIT_MS) {
+                ids.any { compose.exists(hasTestTag("atlas-timeline-media-$it"), useUnmergedTree = true) }
+            }
         }
 
         // 1. Long-press starts the Photos selection: its top bar and its pill.

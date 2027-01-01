@@ -1,19 +1,12 @@
 package nl.atlas.gallery
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -28,6 +21,7 @@ import nl.atlas.gallery.featurealbums.AlbumCoverPreferences
 import nl.atlas.gallery.featurealbums.AlbumCovers
 import nl.atlas.gallery.featurealbums.AtlasAlbumCoverChooser
 import nl.atlas.gallery.featuresearch.PhotoMemoryChooser
+import nl.atlas.gallery.featuredesign.AtlasEmptyState
 
 /*
  * APP-SIZE (#2025): call sites lifted out of `AtlasApp()` in MainActivity.kt.
@@ -85,18 +79,8 @@ internal fun AtlasCoverChooserRoute(
             val selectedCover = activePreferences
                 ?.preferredCoverByBucket?.get(bucket)
             if (coverPageFailed) {
-                Column(Modifier.fillMaxSize().padding(28.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Couldn't load album cover choices",
-                        style = MaterialTheme.typography.titleLarge)
-                    Spacer(Modifier.height(12.dp))
-                    Text("Your photos haven't been changed.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { coverSessionState.value = null }) {
-                        Text("Back")
-                    }
-                }
+                AtlasEmptyState("Couldn't load the photos", actionLabel = "Back to Albums",
+                    onAction = { coverSessionState.value = null }, bottomInset = 0.dp)
             } else AtlasAlbumCoverChooser(
                 projection = coverPage,
                 authorizedSource = media,

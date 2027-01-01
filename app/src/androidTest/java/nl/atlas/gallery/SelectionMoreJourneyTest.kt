@@ -28,7 +28,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -123,15 +122,15 @@ class SelectionMoreJourneyTest {
         compose.onNodeWithTag("atlas-selection-move-to-album").performClick()
         waitFor(hasTestTag("atlas-album-picker-create"))
         compose.onNodeWithTag("atlas-album-picker-create").performClick()
-        waitFor(hasTestTag("atlas-create-album-name"))
-        compose.typeText(hasTestTag("atlas-create-album-name"), NEW_ALBUM, KeyboardAfter.Shown)
+        waitFor(hasTestTag("atlas-album-name-field"))
+        compose.typeText(hasTestTag("atlas-album-name-field"), NEW_ALBUM, KeyboardAfter.Shown)
         compose.waitForIdle()
         saveUiEvidence("more-568-create-album.png")
         logMoveBoundary("before-confirm")
         // The shared tap checks that Create is visible above the shown keyboard
         // and performs one pointer tap; no accessibility-action shortcut or retry.
-        compose.onNodeWithTag("atlas-create-album-confirm").assertIsEnabled()
-        compose.tap(hasTestTag("atlas-create-album-confirm"))
+        compose.onNodeWithTag("atlas-album-name-confirm").assertIsEnabled()
+        compose.tap(hasTestTag("atlas-album-name-confirm"))
         logMoveBoundary("after-confirm")
         // MediaProvider's genuine permission Activity can now own the foreground.
         // Handle its Allow action and the completed MediaStore move before
@@ -143,7 +142,7 @@ class SelectionMoreJourneyTest {
         }
         compose.waitForIdle()
         waitUntil("new album dialog dismisses") {
-            compose.onAllNodes(hasTestTag("atlas-create-album-confirm"))
+            compose.onAllNodes(hasTestTag("atlas-album-name-confirm"))
                 .fetchSemanticsNodes().isEmpty()
         }
         logMoveBoundary("dialog-dismissed")
@@ -330,7 +329,7 @@ class SelectionMoreJourneyTest {
                     .eachCount().toSortedMap()
         }.getOrElse { "error=" + it.javaClass.simpleName }
         val composeNodes = runCatching {
-            compose.onAllNodes(hasTestTag("atlas-create-album-confirm"))
+            compose.onAllNodes(hasTestTag("atlas-album-name-confirm"))
                 .fetchSemanticsNodes().size.toString()
         }.getOrElse { "error=" + it.javaClass.simpleName }
         val lifecycle = runCatching { compose.activityRule.scenario.state.name }

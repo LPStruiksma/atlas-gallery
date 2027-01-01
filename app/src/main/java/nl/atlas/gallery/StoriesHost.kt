@@ -43,11 +43,16 @@ import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featuredesign.AtlasSpace
 import nl.atlas.gallery.featurestories.StoryCard
 import nl.atlas.gallery.featurestories.StoryCatalog
+import nl.atlas.gallery.featureinsights.isScreenshot
+import nl.atlas.gallery.featurestories.StoryDate
 import nl.atlas.gallery.featurestories.StoryDeck
+import nl.atlas.gallery.featurestories.StoryLibrary
 import nl.atlas.gallery.featurestories.StoryMedia
 import nl.atlas.gallery.featurestories.StoryPlaybackState
+import nl.atlas.gallery.featurestories.arrangeStories
 import nl.atlas.gallery.featurestories.currentStoryCardsOrEmpty
-import nl.atlas.gallery.featurestories.planStories
+import nl.atlas.gallery.featurestories.libraryStorySources
+import nl.atlas.gallery.featurestories.planStoriesWithPool
 import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicLong
 
@@ -139,7 +144,13 @@ internal fun storyMediaFromAuthorized(
             latitude = position?.first,
             longitude = position?.second,
             aspect = if (record.widthPixels > 0 && record.heightPixels > 0)
-                record.widthPixels.toFloat() / record.heightPixels else null
+                record.widthPixels.toFloat() / record.heightPixels else null,
+            date = when (record.dateSource) {
+                MediaDateSource.TAKEN, MediaDateSource.FILENAME_TIMESTAMP -> StoryDate.TIME
+                MediaDateSource.FILENAME_DATE -> StoryDate.DAY
+                else -> StoryDate.FILE
+            },
+            isScreenshot = isScreenshot(record)
         )
     }
     return out
@@ -153,14 +164,16 @@ internal fun planStoryDeck(
     zone: ZoneId,
     location: (MediaRecord) -> Pair<Double, Double>? = { null },
     checkpoint: () -> Unit = {}
-): StoryDeck = planStories(
-    StoryCatalog(tokens.grantEpoch, tokens.catalogRevision,
-        storyMediaFromAuthorized(source, checkpoint, location)),
-    currentGrantEpoch = tokens.grantEpoch,
-    nowMillis = nowMillis,
-    zone = zone,
-    cancellationCheckpoint = checkpoint
-)
+): StoryDeck {
+    val catalog = StoryCatalog(tokens.grantEpoch, tokens.catalogRevision, storyMediaFromAuthorized(source, checkpoint, location))
+    val plan = planStoriesWithPool(catalog, currentGrantEpoch = tokens.grantEpoch, nowMillis = nowMillis, zone = zone,
+        cancellationCheckpoint = checkpoint)
+    // STORY-1 (#2531): what every other source finds, and one order for all of it.
+    val deck = plan.deck
+    val library = StoryLibrary.of(plan.pool, deck.cards, nowMillis, zone, checkpoint)
+    val found = libraryStorySources.flatMap { checkpoint(); it.find(library, checkpoint) }
+    return deck.copy(cards = arrangeStories(deck.cards + found, library.today, zone))
+}
 
 /** True when the held deck does not belong to the current tokens (or there is none). */
 internal fun storyDeckNeedsPlan(deck: StoryDeck?, tokens: StoryPlanTokens?): Boolean =
@@ -182,7 +195,9 @@ internal fun authorizedStoryViewerUriOrNull(
     liveTokens: StoryPlanTokens?,
     viewerSource: List<MediaRecord>
 ): String? {
-    val cards = currentStoryCards(deck, liveTokens)
+    // TABLE-1 (#2413): the open gathering, which may have too few photos left for a card.
+    val table = deck?.table?.takeIf { deck.grantEpoch == liveTokens?.grantEpoch && deck.catalogRevision == liveTokens.catalogRevision }
+    val cards = currentStoryCards(deck, liveTokens) + listOfNotNull(table)
     // TRIP-ROUTE (#1786): a trip's day page shows every photo of the day, not only the played ones.
     if (cards.none { card -> card.items.any { it.uri == uri } ||
             card.route?.days?.any { day -> day.media.any { it.uri == uri } } == true }) return null
