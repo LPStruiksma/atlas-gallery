@@ -60,6 +60,19 @@ class SceneTextEncoderTest {
         }
     }
 
+    /** #2322: what is loaded while the words are typed is what the search then uses. */
+    @Test fun theModelLoadedAheadServesTheSearch() {
+        val encoder = OfflineSceneTextEncoder(InstrumentationRegistry.getInstrumentation().targetContext)
+        OfflineSceneTextEncoder.releaseWarm()
+        val before = OfflineSceneTextEncoder.sessionsCreated
+        encoder.prepare { false }
+        encoder.prepare { false }
+        assertEquals(before + 1, OfflineSceneTextEncoder.sessionsCreated)
+        assertEquals(768, encoder.encodeGoldenTokens(intArrayOf(235250, 3118, 34334, 1).copyOf(64)).size)
+        assertEquals("the search opened a session of its own", before + 1, OfflineSceneTextEncoder.sessionsCreated)
+        OfflineSceneTextEncoder.releaseWarm()
+    }
+
     private val tag = "SceneTextEncoderTest"
     private val epoch = "synthetic-grant-1"
     private val version = OfflineSceneTextEncoder.IMAGE_MODEL_VERSION

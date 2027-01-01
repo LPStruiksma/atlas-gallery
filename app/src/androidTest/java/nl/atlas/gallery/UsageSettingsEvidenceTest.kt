@@ -107,7 +107,8 @@ class UsageSettingsEvidenceTest {
         // Off + nothing recorded: Export and Clear are inert.
         scrollToRows()
         compose.onNodeWithTag("atlas-settings-usage-record").assertIsOff()
-        compose.onNodeWithTag("atlas-settings-usage-export-value").assertTextContains("Nothing recorded yet")
+        compose.onNodeWithTag("atlas-settings-usage-export-value", useUnmergedTree = true)
+            .assertTextContains("Nothing recorded yet")
         compose.onNodeWithTag("atlas-settings-usage-export").assertHasNoClick()
         compose.onNodeWithTag("atlas-settings-usage-clear").assertHasNoClick()
         assertRowsWithinScreen()
@@ -154,7 +155,8 @@ class UsageSettingsEvidenceTest {
         // Clear: immediate, snackbar, Export goes back to "Nothing recorded yet".
         compose.onNodeWithTag("atlas-settings-usage-clear").performClick()
         compose.waitForNode(hasText("Usage cleared"))
-        compose.onNodeWithTag("atlas-settings-usage-export-value").assertTextContains("Nothing recorded yet")
+        compose.onNodeWithTag("atlas-settings-usage-export-value", useUnmergedTree = true)
+            .assertTextContains("Nothing recorded yet")
         compose.onNodeWithTag("atlas-settings-usage-clear").assertHasNoClick()
         saveUiEvidence("usage-0-cleared-light.png")
     }

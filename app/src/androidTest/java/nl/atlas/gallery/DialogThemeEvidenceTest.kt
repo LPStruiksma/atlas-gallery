@@ -26,6 +26,7 @@ import nl.atlas.gallery.featuredesign.darkGalleryColors
 import nl.atlas.gallery.featuredesign.lightGalleryColors
 import nl.atlas.gallery.featurepeopleui.NativePersonAlbum
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.testkit.captureWhole
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -81,7 +82,14 @@ class DialogThemeEvidenceTest {
         rule.setContent {
             Backdrop(true) { PeopleNumbersPage(numbers = null, loaded = false, onBack = {}) }
         }
-        check("dialog-657-people-numbers.png", darkGalleryColors)
+        // ONE-4 (#1213): a page of Settings now, so it lies on the app's own ground.
+        rule.waitForIdle()
+        rule.onNode(isDialog()).assertDoesNotExist()
+        val pixels = rule.onNodeWithTag("atlas-people-numbers").captureWhole().toPixelMap()
+        val sample = pixels[4, pixels.height - 4]
+        assertTrue("people numbers ground $sample, theme ground ${darkGalleryColors.background}",
+            close(sample, darkGalleryColors.background))
+        saveUiEvidence("dialog-657-people-numbers.png")
     }
 
     @Test fun declutterDiscardConfirmFollowsAppTheme() {
