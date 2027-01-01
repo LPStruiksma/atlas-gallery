@@ -10,6 +10,9 @@ class AtlasLut(val size: Int, private val samples: DoubleArray) {
         require(samples.all { it.isFinite() }) { "LUT samples must be finite" }
     }
 
+    /** The colour at every node, in this table's own order: what [sample] gives there, without a search each. */
+    fun nodes(): FloatArray = FloatArray(samples.size) { samples[it].toFloat() }
+
     fun sample(red: Double, green: Double, blue: Double, strength: Double = 1.0): DoubleArray {
         require(red.isFinite() && green.isFinite() && blue.isFinite()) { "input must be finite" }
         require(strength.isFinite() && strength in 0.0..1.0) { "strength out of range" }

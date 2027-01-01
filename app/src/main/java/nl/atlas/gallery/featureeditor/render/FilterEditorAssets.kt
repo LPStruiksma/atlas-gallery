@@ -52,9 +52,9 @@ class FilterEditorAssets(
         }
     }
 
-    private fun convert(reference: AtlasLut): Lut3D =
-        Lut3D.of(reference.size) { r, g, b, out ->
-            val sample = reference.sample(r.toDouble(), g.toDouble(), b.toDouble())
-            for (channel in 0..2) out[channel] = sample[channel].toFloat()
-        }
+    /**
+     * The same nodes in the same order. Asking [AtlasLut.sample] for each of a look's 35,937 nodes
+     * made some twenty objects per node, over a second a look on a slow device.
+     */
+    private fun convert(reference: AtlasLut): Lut3D = Lut3D(reference.size, reference.nodes())
 }
