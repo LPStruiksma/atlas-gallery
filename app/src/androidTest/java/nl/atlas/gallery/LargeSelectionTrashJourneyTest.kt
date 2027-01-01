@@ -280,6 +280,8 @@ internal class LargeSelectionSteps(private val compose: AndroidComposeTestRule<*
         // Thousands of fresh or changed rows reach Atlas in steps, and each step empties the open folder briefly.
         compose.awaitCatalogueAtRest()
         shown(tile)
+        // Under the large cover the first tiles start low: the last result may still lie over them, and takes the hold.
+        compose.awaitThat("the last result is gone", 60_000L) { !compose.exists(hasTestTag("atlas-selection-result-text")) }
         compose.waitForIdle()
         compose.onAllNodes(tile)[0].performTouchInput { longClick() }
         shown(hasTestTag("atlas-selection-count") and hasText("1 selected"))
