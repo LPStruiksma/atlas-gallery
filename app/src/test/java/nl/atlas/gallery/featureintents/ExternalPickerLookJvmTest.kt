@@ -221,6 +221,8 @@ class ExternalPickerLookJvmTest {
         waitFor("one album") { compose.onAllNodes(hasTestTag("atlas-album-card")).fetchSemanticsNodes().size == 1 }
         tap("atlas-album-card")
         waitFor("its name is the headline") { exists(hasTestTag(ExternalPickerTags.TITLE) and hasText("Lisbon")) }
+        // They come later, and a tap while the header is laid out again for them is lost.
+        waitFor("its photos") { exists(photo(2)) }
         tap(ExternalPickerTags.CANCEL)
         assertEquals(Activity.RESULT_CANCELED, answer().resultCode)
     }
