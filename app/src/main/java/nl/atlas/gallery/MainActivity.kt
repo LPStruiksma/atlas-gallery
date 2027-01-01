@@ -248,7 +248,9 @@ import nl.atlas.gallery.featuregrid.GalleryZoomStop
 import nl.atlas.gallery.featuregrid.PicturesStartupPreferences
 import nl.atlas.gallery.featureperf.LocalPerfA1PhotoDraw
 import nl.atlas.gallery.featureperf.PicturesPhotoWitness
+import nl.atlas.gallery.featureperf.StartStep
 import nl.atlas.gallery.featureperf.photoDrawModifier
+import nl.atlas.gallery.featureperf.startSteps
 import nl.atlas.gallery.featuregrid.isCurrentFor
 import nl.atlas.gallery.featureorganization.SamsungSelectionBottomBar
 import nl.atlas.gallery.featureorganization.AlbumTransferMode
@@ -961,6 +963,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         startupTrace?.mark(StartupPhase.ACTIVITY)
+        startSteps.reached(StartStep.SCREEN)
         super.onCreate(savedInstanceState)
         pickSession = savedInstanceState?.getInt(PICK_SESSION_KEY, 0) ?: 0
         pendingShortcut = AlbumShortcuts.routeFrom(intent)
@@ -9258,7 +9261,10 @@ private fun GridTilePreview(
         val shown = fallback ?: micro
         if (shown != null) {
             // Once per tile instance when its picture first exists (not per recomposition).
-            LaunchedEffect(shown) { drawSignal?.drawn() }
+            LaunchedEffect(shown) {
+                startSteps.reached(StartStep.PICTURE)
+                drawSignal?.drawn()
+            }
             val image = remember(shown) { shown.asImageBitmap() }
             Image(image, contentDescription = if (copyOnly && !showSharp) media.name else null, contentScale = scale,
                 modifier = Modifier.matchParentSize().photoDrawModifier(photoDraw, publicationEpoch, tile,
@@ -9282,6 +9288,7 @@ private fun GridTilePreview(
                     if (state is AsyncImagePainter.State.Success) {
                         tile?.sharpSucceeded()
                         gridReadProbe?.invoke("visible", media.id, state.result.dataSource)
+                        startSteps.reached(StartStep.PICTURE)
                         drawSignal?.drawn()
                         val image = state.result.image
                         if (image.width > 0 && image.height > 0) currentOnImageSize?.invoke(image.width, image.height)

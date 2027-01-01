@@ -94,7 +94,7 @@ internal class SpeedTestRunner(
             PerformanceReport.overview(p).map { row ->
                 if (row.hasData || !row.tag.endsWith("cold_start_ms")) row
                 else row.copy(value = COLD_START_HOW)
-            } + listOfNotNull(appRefreshRow()) + PerformanceReport.actions(p).filter { it.hasData } +
+            } + PerformanceReport.start(p).filter { it.hasData } + listOfNotNull(appRefreshRow()) + PerformanceReport.actions(p).filter { it.hasData } +
                 PerformanceReport.swap(p).filter { it.hasData } +
                 PerformanceReport.scene(p).filter { it.hasData } +
                 PerformanceReport.gridScroll(p).filter { it.hasData } +

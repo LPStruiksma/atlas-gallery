@@ -13,6 +13,8 @@ import nl.atlas.gallery.featuremedia.SharpThumbnails
 import nl.atlas.gallery.featuremedia.ThumbnailPipeline
 import nl.atlas.gallery.featuremedia.runningUnderInstrumentation
 import nl.atlas.gallery.featuremedia.thumbnailMemoryCacheBytes
+import nl.atlas.gallery.featureperf.StartStep
+import nl.atlas.gallery.featureperf.startSteps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -32,7 +34,10 @@ class AtlasApplication : Application() {
 
     override fun onCreate() {
         startStartupTrace(this)
+        startSteps.reached(StartStep.ATLAS)
         super.onCreate()
+        // #603: first of all, so that the photos are there when the screen is. A test makes its library itself.
+        if (!runningUnderInstrumentation()) EarlyLibrary.start(this)
         Trace.beginSection("atlas.startup.critical")
         try {
             // Keep performance samples for this app version across restarts (numbers only).

@@ -2,6 +2,9 @@ package nl.atlas.gallery.featuregrid
 
 import android.content.Context
 import android.content.SharedPreferences
+import kotlin.math.ceil
+import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featuremedia.MicroThumbnails
 
 // A valid new stop is both the migration marker and the saved user choice.
 internal const val PICTURES_ZOOM_KEY = "photos.zoom.v1"
@@ -43,3 +46,15 @@ internal class PicturesStartupPreferences(private val prefs: SharedPreferences) 
         prefs.edit().putString(PICTURES_ZOOM_KEY, stop.name).apply()
     }
 }
+
+/** #603: the small copies of what Pictures is about to show of [photos], at the size it was left at. */
+internal fun Context.readFirstCopies(photos: List<MediaRecord>) {
+    val screen = resources.displayMetrics
+    val side = firstTileSide(PicturesStartupPreferences(this).read(), screen.widthPixels, screen.heightPixels)
+    val tiles = ceil(screen.widthPixels / side).toInt() * ceil(screen.heightPixels / side).toInt()
+    MicroThumbnails.readFirst(photos.subList(0, minOf(tiles, photos.size)), ceil(side).toInt().let { gridPreviewRequestPixels(it, it) })
+}
+
+/** A tile is as large with the phone on its side. In their own proportions, photos are no smaller than the largest tiles. */
+internal fun firstTileSide(stop: GalleryZoomStop, widthPx: Int, heightPx: Int): Float =
+    minOf(widthPx, heightPx).coerceAtLeast(1) / (stop.squareDensityOrNull() ?: GridDensity.LARGE).columns.toFloat()

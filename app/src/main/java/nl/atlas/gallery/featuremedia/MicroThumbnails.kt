@@ -14,6 +14,7 @@ import android.os.StatFs
 import android.util.Size as AndroidSize
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -190,6 +191,17 @@ internal object MicroThumbnails {
         if (fits(cached(key), requestPixels)) return null
         return { load(media, key, generate = true, small = requestPixels <= TINY_REQUEST_PIXELS) }
     }
+
+    /**
+     * #603: the stored copies of [pictures], the ones a start opens on, in memory before their tiles of
+     * [requestPixels] are made, so that Atlas' first frame has photos. A tile asks for its own copy only
+     * after it was drawn without.
+     */
+    fun readFirst(pictures: List<MediaRecord>, requestPixels: Int): Job =
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            val grant = decodedImageFence.generation.value
+            for (media in pictures) launch { loadFor(media, grant, requestPixels, generate = false) }
+        }
 
     private suspend fun load(media: MediaRecord, memoryKey: String, generate: Boolean, small: Boolean): Bitmap? {
         // Grant and memory can change between planning and execution.
