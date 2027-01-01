@@ -108,7 +108,11 @@ abstract class FavouritesJourney(dark: Boolean, private val fontScale: Float) {
         // Unfavourite one inside the page: it goes, the other stays.
         compose.onNodeWithTag("atlas-timeline-media-$outsideHeart").performTouchInput { longClick() }
         compose.waitForNode(hasTestTag("atlas-selection-count") and hasText("1 selected"), WAIT_MS)
-        compose.waitForNode(hasTestTag("atlas-selection-favourite") and hasText("Unfavourite"), WAIT_MS)
+        compose.waitForNode(hasTestTag("atlas-selection-more"), WAIT_MS)
+        // Large text leaves room for four buttons: the heart is then a row of More.
+        if (fontScale == 1f) {
+            compose.waitForNode(hasTestTag("atlas-selection-favourite") and hasText("Unfavourite"), WAIT_MS)
+        }
         compose.tapFavouriteOfSelection()
         allowUntil("Unfavourite") { !isFavourite(outsideHeart) }
         compose.awaitThat("one favourite is left on the page", WAIT_MS) {
