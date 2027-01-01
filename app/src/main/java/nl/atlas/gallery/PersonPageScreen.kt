@@ -123,6 +123,7 @@ import nl.atlas.gallery.featurepeopleui.NativePersonAlbum
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
+import nl.atlas.gallery.featuresearch.SearchMediaKind
 import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featuresearch.atlasBarSaysNoMatch
 import nl.atlas.gallery.featuresearch.scopedNamedMatches
@@ -140,10 +141,20 @@ internal data class PersonPageUi(
     /** YEARS-1 (#586): offered, like Hide, only for a named person. */
     val ignored: Boolean = false,
     val hasBirthDate: Boolean = false,
+    /** PEOPLE-FILTER-1 (#2528): what [items] were narrowed to; an empty page then says what it has none of. */
+    val kind: SearchMediaKind = SearchMediaKind.ALL,
     /** #1756: the role and associations under the name, or why they are not there; empty without any. */
     val groups: String = "",
     /** PEOPLE-GROUPS-2 (#2548): "Perhaps Rowing?", while nothing is chosen yet. */
     val groupsHint: String = ""
+)
+
+/** PEOPLE-FILTER-1 (#2528): photos, videos or both in the page's View sheet. */
+internal class PersonPageView(
+    val kind: SearchMediaKind,
+    /** False on a page with only photos or only videos: there is nothing to choose. */
+    val offersKind: Boolean,
+    val onKind: (SearchMediaKind) -> Unit
 )
 
 /** The modal step the page is in; one at a time, like Samsung. */
@@ -240,7 +251,11 @@ internal fun PersonPageScreen(
     onBirthDate: (() -> Unit)? = null,
     /** #1756: "Role and association", for a named person; also what a tap on them under the name opens. */
     onGroups: (() -> Unit)? = null,
-    onIgnore: ((Boolean) -> Unit)? = null
+    onIgnore: ((Boolean) -> Unit)? = null,
+    /** PEOPLE-FILTER-1 (#2528): the View sheet; null leaves its icon out. */
+    view: PersonPageView? = null,
+    /** The row of faces of who else is on these photos; null when nobody is. */
+    people: (@Composable () -> Unit)? = null
 ) {
     val items = ui.items
     val selecting = selectedUris != null
@@ -278,6 +293,12 @@ internal fun PersonPageScreen(
     val menuOpen = remember(opening) { mutableStateOf(false) }
     val ratioRows = originalProportions && (hostedSelection || !selecting)
     val marked = scene?.marked?.takeIf { !selecting }
+    val filtered = ui.kind != SearchMediaKind.ALL || people != null
+    var viewOpen by rememberSaveable(opening) { mutableStateOf(false) }
+    if (view != null && viewOpen && !selecting) PersonViewSheet(view, ratioRows, returnDensity,
+        onOriginal = { originalProportions = true },
+        onSquare = { returnDensity = it; originalProportions = false },
+        onDismiss = { viewOpen = false })
     // #584: the app root colour, like Photos and People (one dark theme).
     Box(Modifier.fillMaxSize().background(DeepBg).testTag("atlas-person-page")) {
         val header: @Composable () -> Unit = {
@@ -305,7 +326,14 @@ internal fun PersonPageScreen(
                     SelectionBar(selectedUris.orEmpty().size, Modifier.atlasHeaderBar()) { onSelectionChange(null) }
                 } else {
                     AtlasGalleryHeader(title = "", onBack = onBack, menuItems = menu, menuOpen = menuOpen,
-                        passedTitle = ui.name.orEmpty(), actions = { searchAction?.invoke() })
+                        passedTitle = ui.name.orEmpty(), actions = {
+                            if (view != null) PageViewButton(view.kind, "atlas-person-view") {
+                                // A size picked again after a pinch is a new choice.
+                                returnDensity = null
+                                viewOpen = true
+                            }
+                            searchAction?.invoke()
+                        })
                 }
                 Column(Modifier.leavesWithAtlasHeader()) {
                 Box(Modifier.fadesUnderAtlasBar()) { PersonHeader(ui, title, items, portrait,
@@ -318,11 +346,19 @@ internal fun PersonPageScreen(
                 if (!selecting && scene == null && !narrowed) years?.invoke()
                 // SORT-UI #1797: the same order line as Pictures, under the
                 // person's name and count (no separate sort popup).
-                if (!selecting && onSort != null && items != null && (items.isNotEmpty() || narrowed)) {
+                if (!selecting && onSort != null && items != null && (items.isNotEmpty() || narrowed || filtered)) {
                     if (scene?.order != null) PhotosOrderLine(scene.order,
                         toTop = { gridState.requestScrollToItem(0) })
-                    else PhotosOrderLine(sort = sort, onSort = onSort, onShuffle = onShuffle)
+                    else PhotosOrderLine(sort = sort, onSort = {
+                        // The rows of original proportions have no headings, and the albums' names are what this order is for.
+                        if (it.key == MediaSortKey.ALBUM && sort.key != MediaSortKey.ALBUM && ratioRows) {
+                            returnDensity = GridDensity.LARGE
+                            originalProportions = false
+                        }
+                        onSort(it)
+                    }, onShuffle = onShuffle, options = personSortOptions)
                 }
+                if (!selecting) people?.invoke()
                 if (!selecting && scene != null) {
                     // The line or card sits right above its matches; the "Same
                     // person?" question is about the page and waits meanwhile.
@@ -418,9 +454,15 @@ internal fun PersonPageScreen(
                 onOpen = onOpen,
                 // Under a scene panel an empty list is still a search, never "No photos yet".
                 busy = searching || (items.isEmpty() && (scene != null || narrowed && atlasBarSaysNoMatch())),
-                emptyTitle = if (narrowed) "No matching pictures" else null,
+                emptyTitle = when {
+                    narrowed -> "No matching pictures"
+                    ui.kind == SearchMediaKind.VIDEOS -> "No videos"
+                    ui.kind == SearchMediaKind.PHOTOS -> "No photos"
+                    filtered -> "No matching pictures"
+                    else -> null
+                },
                 onDisplayedSlots = { displayed = it },
-                viewKey = "people",
+                viewKey = PERSON_GRID_KEY,
                 catalogueEpoch = catalogueEpoch,
                 preserveScrollOnIncremental = samePlace && sort.key != MediaSortKey.RANDOM,
                 keepPlaceFor = place,
@@ -546,7 +588,7 @@ private fun PersonHeader(
                     .testTag("atlas-person-name"))
             if (items != null) {
                 val videos = items.count { it.isVideo }
-                Text(nl.atlas.gallery.featurepeopleui.personPageCount(items.size - videos, videos),
+                Text(personPageCountLine(items.size - videos, videos, ui.kind),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 12.dp)
@@ -622,7 +664,7 @@ private fun PersonHeader(
                 .testTag(if (ui.groups.isEmpty()) "atlas-person-groups-hint" else "atlas-person-groups"))
         if (items != null) {
             val videos = items.count { it.isVideo }
-            Text(nl.atlas.gallery.featurepeopleui.personPageCount(items.size - videos, videos),
+            Text(personPageCountLine(items.size - videos, videos, ui.kind),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp).testTag("atlas-person-album-count"))

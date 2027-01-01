@@ -55,7 +55,11 @@ internal data class ViewerSheetMetrics(
     /** Height of the Back and Details row under the status bar. */
     val topRow: Float = 0f,
     val gap: Float = 0f,
-    val sideMin: Float = 0f, val sideMax: Float = 0f
+    val sideMin: Float = 0f, val sideMax: Float = 0f,
+    /** Height of the keyboard while a memory is typed in the sheet, else 0 (NOTE-1 #2414). */
+    val keyboard: Float = 0f,
+    /** What the sheet shows above that keyboard, and what stays of the photo above the sheet. */
+    val typing: Float = 0f, val photoMin: Float = 0f
 ) {
     val valid: Boolean get() = width.isFinite() && height.isFinite() && width > 0f && height > 0f
     /** Wider than tall: the sheet stands to the right of the photo instead of under it. */
@@ -82,6 +86,9 @@ internal fun viewerSheetFrame(m: ViewerSheetMetrics, aspect: Float): ViewerSheet
     val fitted = if (aspect.isFinite() && aspect > 0f) m.width * aspect else m.height
     val sheetTop = (photoTop + fitted + m.gap)
         .coerceIn(m.height * VIEWER_SHEET_TOP_MIN, m.height * VIEWER_SHEET_TOP_MAX)
+        // The typed line stays in sight: the sheet rises with the keyboard, but never over the whole photo.
+        .let { if (m.keyboard <= 0f) it else
+            min(it, max(m.height - m.keyboard - m.typing, photoTop + m.photoMin + m.gap)) }
     return ViewerSheetFrame(Rect(0f, photoTop, m.width, max(sheetTop - m.gap, photoTop + 1f)),
         Rect(0f, sheetTop, m.width, m.height))
 }

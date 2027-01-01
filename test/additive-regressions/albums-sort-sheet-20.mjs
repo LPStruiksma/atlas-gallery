@@ -6,7 +6,7 @@ const source = readFileSync(
   new URL("../../app/src/main/java/nl/atlas/gallery/featurealbums/AtlasAlbumsScreen.kt", import.meta.url),
   "utf8",
 );
-const start = source.indexOf("private fun AtlasAlbumOrderLine(");
+const start = source.indexOf("fun AtlasAlbumOrderLine(");
 const end = source.indexOf("private fun albumSortLabel(", start);
 const sortLine = source.slice(start, end);
 
@@ -18,14 +18,13 @@ test("Albums sorts on the shared order line, not a sheet of its own", () => {
   assert.match(source, /orderLine = \{ AtlasAlbumOrderLine\(sort, onSort\) \}/);
 });
 
-test("all existing album sorts stay choices without new catalog behavior", () => {
-  assert.match(sortLine, /AlbumSort\.entries\.map/);
+test("every album sort is a choice, with its direction in the words of the photo grids (#2527)", () => {
+  assert.match(sortLine, /AlbumSortKey\.entries\.map/);
   assert.match(sortLine, /"atlas-album-sort-" \+ it\.name\.lowercase\(\)/);
   assert.match(sortLine, /\?\.let\(onSort\)/);
-  // Album sorts keep their one fixed order: no direction part is invented.
-  assert.match(sortLine, /AtlasOrderDirection\.FIXED/);
-  for (const choice of ["RECENT", "NAME", "COUNT", "CUSTOM"]) {
-    assert.match(source, new RegExp("AlbumSort\\." + choice + "\\s*->"));
+  assert.match(sortLine, /onDirection = \{ onSort\(sort\.turned\(\)\) \}/);
+  for (const choice of ["RECENT", "NAME", "COUNT", "SIZE", "RANDOM", "CUSTOM"]) {
+    assert.match(source, new RegExp("AlbumSortKey\\." + choice + "\\s*->"));
   }
 });
 

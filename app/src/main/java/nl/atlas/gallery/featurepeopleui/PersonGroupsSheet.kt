@@ -105,9 +105,13 @@ internal class PersonGroupsDraft(val opened: PersonGroups, known: PersonGroupSta
     fun isRole(label: String) = role?.let(::groupLabelKey) == groupLabelKey(label)
     fun isChosen(label: String) = chosen.any { groupLabelKey(it) == groupLabelKey(label) }
 
-    /** A second tap takes the role away again. */
+    /** A second tap takes the role away again. A word still being typed is offered too, but the tap decides. */
     fun tapRole(label: String) {
         problem = null
+        ownRole?.let { typed ->
+            ownRole = null
+            tidy(typed)?.let { roles = unionLabels(roles, listOf(it)).toList() }
+        }
         role = if (isRole(label)) null else label
         // A mother is family: filled in where everybody sees it, and one tap takes it out again.
         if (PersonRoleWords.isFamily(role)) {

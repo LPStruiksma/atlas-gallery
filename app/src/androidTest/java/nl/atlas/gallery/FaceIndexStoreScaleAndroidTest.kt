@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepeople.cluster.VectorShelf
 import nl.atlas.gallery.featurepeopleui.FaceDiscoveryPhase
 import nl.atlas.gallery.featurepeopleui.FaceDiscoveryUiState
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState
@@ -57,6 +58,7 @@ import nl.atlas.gallery.featurepersistence.FaceEmbeddingVectorCodec
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featurepersistence.IndexedMedia
+import nl.atlas.gallery.featurepersistence.StoredPeopleReview
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -367,6 +369,8 @@ class FaceIndexStoreScaleAndroidTest {
                 "review_wall_ms" to reviewMs, "publication_wall_ms" to wallMs,
                 "before_review_bytes" to beforeReview, "after_review_bytes" to afterReview,
                 "review_retained_estimate_bytes" to (afterReview - beforeReview),
+                // #599: next to the heap, in which these are not counted.
+                "review_shelf_bytes" to shelfBytes(listOf(review)), "both_reviews_shelf_bytes" to shelfBytes(listOf(review, next)),
                 "publication_sampled_peak_bytes" to peak.get(),
                 "publication_peak_increment_bytes" to (peak.get() - afterReview),
                 "after_publication_gc_bytes" to afterPublication,
@@ -375,6 +379,11 @@ class FaceIndexStoreScaleAndroidTest {
                 "publication_way" to way.replace(' ', '_'))
         }
     }
+
+    /** The vectors outside the Java heap that [reviews] hold together, each shelf once. */
+    private fun shelfBytes(reviews: List<StoredPeopleReview>): Long = reviews
+        .flatMapTo(HashSet()) { review -> review.clusters.faces.values.map { it.vectors } }
+        .filterIsInstance<VectorShelf>().sumOf { it.size.toLong() * it.dimension }
 
     @Test fun scale1kOneIdentity() = scenario(1_000, "single")
     @Test fun scale10kManySmallClusters() = scenario(10_000, "small")

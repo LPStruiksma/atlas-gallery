@@ -9,8 +9,8 @@ import nl.atlas.gallery.SortDirection
 import nl.atlas.gallery.resultsSort
 
 /**
- * SORT-1R (#177): the Stories overview. It opens as the planner lists it: suggestions, trips,
- * then the person's own stories. Date and name read what a card shows. A card holds no file
+ * SORT-1R (#177): the Stories overview. It opens as [arrangeStories] lists it: what fits today
+ * first, then the kinds in turn, then the person's own stories. Date and name read what a card shows. A card holds no file
  * size or change date, so those two keys are left out.
  */
 internal val storySort = GridSort("stories",

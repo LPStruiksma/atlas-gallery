@@ -1,0 +1,7 @@
+#170 FACES-2 — Same person? with a side open to all its faces, numbered colours instead of photos, S24+
+170-same-person-question-light
+170-same-person-question-dark
+170-same-person-all-faces-light
+170-same-person-all-faces-dark
+170-same-person-choosing-light
+170-same-person-choosing-dark
