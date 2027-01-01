@@ -215,7 +215,7 @@ fun ComposeTestRule.openCleanUpRow(name: String, destination: SemanticsMatcher, 
 }
 
 /** Collections → Clean up → Exact copies, or with [similar] Similar photos. */
-fun ComposeTestRule.openPhotoDna(similar: Boolean = false, timeoutMillis: Long = 60_000L) {
+fun ComposeTestRule.openPhotoDna(timeoutMillis: Long = 60_000L, similar: Boolean = false) {
     openCleanUp(timeoutMillis)
     openCleanUpRow(if (similar) "similar" else "exact",
         androidx.compose.ui.test.hasTestTag("atlas-photo-dna"), timeoutMillis)
