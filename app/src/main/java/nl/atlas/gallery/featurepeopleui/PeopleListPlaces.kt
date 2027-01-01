@@ -22,7 +22,9 @@ class PeopleListPlaces internal constructor(
     /** The photos of the open person or group. */
     internal val person: LazyGridState,
     private val mixedUp: LazyListState,
-    private val hiddenMixedUp: LazyListState
+    private val hiddenMixedUp: LazyListState,
+    /** #2519: the association People shows alone. */
+    internal val group: PeopleGroupChoice
 ) {
     /** Mixed-up groups of People, or of Hidden. */
     internal fun mixedUp(hiddenOnly: Boolean): LazyListState = if (hiddenOnly) hiddenMixedUp else mixedUp
@@ -35,7 +37,8 @@ fun rememberPeopleListPlaces(): PeopleListPlaces {
     val person = rememberLazyGridState()
     val mixedUp = rememberLazyListState()
     val hiddenMixedUp = rememberLazyListState()
-    return remember(home, hidden, person, mixedUp, hiddenMixedUp) {
-        PeopleListPlaces(home, hidden, person, mixedUp, hiddenMixedUp)
+    val group = rememberPeopleGroupChoice()
+    return remember(home, hidden, person, mixedUp, hiddenMixedUp, group) {
+        PeopleListPlaces(home, hidden, person, mixedUp, hiddenMixedUp, group)
     }
 }

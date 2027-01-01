@@ -106,16 +106,16 @@ class FavouritesJvmScreenshotTest {
     @Composable
     private fun Landing(strip: List<MediaRecord>, photos: Int, videos: Int,
                         state: CollectionSourceState = CollectionSourceState.READY, failure: String? = null) {
-        val album = CollectionLandingMember("Coastal weekend", "Album", "84 items", "12 Nov 2025",
+        val album = CollectionLandingMember("Coastal weekend", "84 photos", "12 Nov 2025",
             listOf(record(3), record(4), record(6)), onOpen = {})
-        val person = CollectionLandingMember("Noor", "Person", "1,204 photos", "13 Nov 2025",
+        val person = CollectionLandingMember("Noor", "1,204 photos", "13 Nov 2025",
             listOf(record(1), record(7), record(9)), onOpen = {})
         CollectionsLanding(
             members = listOf(person, album), access = CollectionAccess.FULL, load = CollectionLoad.READY,
-            listState = rememberLazyListState(), onCategory = {}, onSettings = {}, onPhotoDna = {}, onHideAlbums = {},
+            listState = rememberLazyListState(), onCategory = {}, onSettings = {}, onCleanUp = {},
             onRetry = {}, hiddenCount = 3, onOpenHidden = {}, onOpenTrash = {},
             favourites = favouritesLandingMember(
-                FavouritesProjection(strip, 1L, photos, videos, strip, 1_763_000_000_000L), { "13 Nov 2025" }) {},
+                FavouritesProjection(strip, 1L, photos, videos, strip, 1_763_000_000_000L)) {},
             favouritesState = state, favouritesFailure = failure
         ) { media, modifier -> Picture(media, modifier, ContentScale.Fit) }
     }

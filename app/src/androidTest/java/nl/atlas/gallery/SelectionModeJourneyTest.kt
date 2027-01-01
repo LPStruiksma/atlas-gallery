@@ -26,6 +26,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import nl.atlas.gallery.featuregrid.dayHeadingLabel
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -162,7 +163,7 @@ class SelectionModeJourneyTest {
             SemanticsProperties.StateDescription, "Medium rows, real shape"))
         fun heading(day: java.time.LocalDate): SemanticsMatcher {
             val label = dayHeadingLabel(day.toEpochDay(), java.time.LocalDate.now(), java.util.Locale.getDefault())
-            return hasTestTag("atlas-day-heading") and hasText(label)
+            return hasTestTag("atlas-day-heading") and hasContentDescription(label, substring = true)
         }
         val first = heading(fixtures.firstDay)
         val second = heading(fixtures.firstDay.minusDays(1))
@@ -282,7 +283,7 @@ class SelectionModeJourneyTest {
         compose.waitForIdle()
         // BRAND-L8 (#661): ORIGINAL shows one photo per row. The drag below needs
         // four photos on screen, so it runs one day stop down, on LARGE rows
-        // (four of these square fixtures per row).
+        // (three of these square fixtures per row between the page's margins, #2028).
         check(runGridAction("atlas-ratio-gallery", SMALLER_TILES_ACTION))
         awaitLargeDayRows(::tile, ids)
 
@@ -398,7 +399,7 @@ class SelectionModeJourneyTest {
         compose.waitForIdle()
     }
 
-    /** BRAND-L8: LARGE day rows are planned once the first four squares share a row. */
+    /** BRAND-L8: LARGE day rows are planned once three squares fill the first row (MEDIUM has more, ORIGINAL one). */
     private fun awaitLargeDayRows(tile: (Long) -> String, ids: List<Long>) {
         waitFor(hasTestTag("atlas-ratio-gallery") and SemanticsMatcher.expectValue(
             SemanticsProperties.StateDescription, "Large rows, real shape"))
@@ -409,7 +410,9 @@ class SelectionModeJourneyTest {
                 compose.onAllNodes(hasTestTag(tile(ids[i]))).fetchSemanticsNodes()
                     .firstOrNull()?.boundsInRoot?.top
             }
-            tops.all { it != null && kotlin.math.abs(it - tops[0]!!) < 1f }
+            val row = tops[0]
+            row != null && tops.subList(1, 3).all { it != null && kotlin.math.abs(it - row) < 1f } &&
+                tops[3].let { it != null && it > row + 1f }
         }
         compose.waitForIdle()
     }

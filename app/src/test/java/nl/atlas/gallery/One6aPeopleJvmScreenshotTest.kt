@@ -17,7 +17,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import nl.atlas.gallery.featuredesign.AtlasDestination
 import nl.atlas.gallery.featuredesign.AtlasGalleryNavigation
-import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
+import nl.atlas.gallery.featuredesign.TileDensityControl
 import nl.atlas.gallery.featurepeopleui.FaceDiscoveryPhase
 import nl.atlas.gallery.featurepeopleui.FaceDiscoveryUiState
 import nl.atlas.gallery.featurepeopleui.PeopleActionAvailability
@@ -86,15 +86,15 @@ class One6aPeopleJvmScreenshotTest {
             onOpenProfile = {},
             currentPermissionEpoch = "synthetic-grant",
             onStartDiscovery = {},
-            onScanNow = {},
             onOpenReview = {},
-            menuItems = listOf(AtlasHeaderMenuItem("Hidden", "atlas-people-hidden-open", onClick = {})),
-            onOpenLibraryStatus = {},
             helpQueues = if (queues) PeopleHelpQueues(samePersonCount = 6, onSamePerson = {},
                 newFaces = 38, mixedUpGroups = 2, onMixedUpGroups = {}) else PeopleHelpQueues(),
             importedPhotoRows = if (loading) emptyMap()
                 else profiles.associate { it.personId to stills(it.personId) },
             photoPreview = { photo, m -> PaintedStill(photo.id, m) },
+            portrait = { PaintedStill(it.personId * 10 + 1, Modifier.fillMaxSize()) },
+            tileDensity = TileDensityControl("people", listOf("Expanded", "Compact"), 0),
+            onBack = {}, onSearchWholeLibrary = {},
             modifier = modifier
         )
     }

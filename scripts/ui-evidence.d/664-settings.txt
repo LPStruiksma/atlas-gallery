@@ -1,18 +1,50 @@
-# #664 Settings from Photos, Albums and People in both device themes; 1080x2340.
+# #664 Settings from Photos and Collections in both device themes; 1080x2340.
 settings-664-menu-photos-light
 settings-664-menu-albums-light
-settings-664-menu-people-light
 settings-664-photos-light
 settings-664-albums-light
-settings-664-people-light
-settings-664-advanced-light
+settings-664-help-light
 settings-664-diagnostics-light
 settings-664-menu-photos-dark
 settings-664-menu-albums-dark
-settings-664-menu-people-dark
 settings-664-photos-dark
 settings-664-albums-dark
-settings-664-people-dark
-settings-664-advanced-dark
+settings-664-help-dark
 settings-664-diagnostics-dark
 settings-664-scan-controls
+# ONE-4 (#1213): the other theme than the phone's (SystemThemeJourneyTest), and Settings and its
+# Swap person page at 100% and 200% text in both themes (SettingsStatesEvidenceTest).
+settings-1213-dark-on-light-phone
+settings-1213-dark-on-light-phone-sheet
+settings-1213-dark-on-light-phone-pictures
+settings-1213-light-on-dark-phone
+settings-1213-light-on-dark-phone-sheet
+settings-1213-light-on-dark-phone-pictures
+settings-1213-top-light-font100
+settings-1213-end-light-font100
+settings-1213-swap-none-light-font100
+settings-1213-swap-downloading-light-font100
+settings-1213-swap-checking-light-font100
+settings-1213-swap-failed-light-font100
+settings-1213-swap-ready-light-font100
+settings-1213-top-light-font200
+settings-1213-end-light-font200
+settings-1213-swap-none-light-font200
+settings-1213-swap-downloading-light-font200
+settings-1213-swap-checking-light-font200
+settings-1213-swap-failed-light-font200
+settings-1213-swap-ready-light-font200
+settings-1213-top-dark-font100
+settings-1213-end-dark-font100
+settings-1213-swap-none-dark-font100
+settings-1213-swap-downloading-dark-font100
+settings-1213-swap-checking-dark-font100
+settings-1213-swap-failed-dark-font100
+settings-1213-swap-ready-dark-font100
+settings-1213-top-dark-font200
+settings-1213-end-dark-font200
+settings-1213-swap-none-dark-font200
+settings-1213-swap-downloading-dark-font200
+settings-1213-swap-checking-dark-font200
+settings-1213-swap-failed-dark-font200
+settings-1213-swap-ready-dark-font200

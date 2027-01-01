@@ -23,8 +23,9 @@ test('story close and story viewer keep their original navigation behavior', () 
   // #586: a Story opened from a person's page goes back to that page.
   assert.match(source, /onBack = \{ if \(storyOfPersonPage\(navigation\) != null\) vm\.popNav\(\) else storiesOpen = false \}/);
   assert.match(source, /if \(target != null\) openViewer\(curationRecords, target\)/);
-  assert.match(source, /tab == 1 && !storiesOpen && !photoDnaOpen/,
-    'only regular Collections draws beneath its own slab');
+  // ONE-7 (#1222): Exact copies and Similar photos draw beneath the slab as well, as Clean up does.
+  assert.match(source, /\(tab == 0 \|\| \(tab == 1 && !storiesOpen\)\)/,
+    'Collections and its pages draw beneath the slab, the Stories grid stays above it');
 });
 
 // The player clears its position on close; the host must observe that exact

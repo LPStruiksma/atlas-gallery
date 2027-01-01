@@ -48,6 +48,16 @@ class GroupSearchTest {
         assertEquals("birthday", left("Tom's birthday"))
     }
 
+    @Test fun aListOfPeopleIsSearchedByRoleAndAssociation() {
+        val fam = setOf(annemarie.key, tom.key, anne.key)
+        for (typed in listOf("fam", "Family", "my family")) assertEquals(typed, fam, search.withLabelLike(typed))
+        assertEquals("the second word too", setOf(ingrid.key, june.key), search.withLabelLike("club"))
+        assertEquals("another word for it", setOf(annemarie.key), search.withLabelLike("mum"))
+        assertEquals("one letter says nothing", emptySet<String>(), search.withLabelLike("f"))
+        assertEquals("nor does a part inside a word", emptySet<String>(), search.withLabelLike("mily"))
+        assertEquals(setOf(tom.key), search.among(listOf(tom, bakker)).withLabelLike("family"))
+    }
+
     @Test fun whatBelongsToSomebodyWhoIsChosenAlreadyStaysInTheWords() {
         val june = setOf(june.key)
         assertEquals("shoulders", left("on June's shoulders"))

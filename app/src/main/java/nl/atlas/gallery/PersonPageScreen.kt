@@ -8,10 +8,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.ScrollableDefaults
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.ripple
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,7 +17,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,7 +35,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -49,7 +45,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featuregrid.TimelineDisplayedSlots
@@ -75,12 +71,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -88,24 +84,22 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import nl.atlas.gallery.featuredesign.AtlasHeadlineRule
+import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featuredesign.HeroShape
+import nl.atlas.gallery.featuredesign.CollectionPageRow
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.atlasHeaderBar
-import nl.atlas.gallery.featuredesign.atlasHeadlineTitle
 import nl.atlas.gallery.featuredesign.fadesUnderAtlasBar
 import nl.atlas.gallery.featuredesign.leavesWithAtlasHeader
 import nl.atlas.gallery.featuredesign.AtlasHeadline
@@ -119,6 +113,7 @@ import nl.atlas.gallery.featuregrid.AtlasTimelineGallery
 import nl.atlas.gallery.featuregrid.GalleryZoomStop
 import nl.atlas.gallery.featuregrid.GridDensity
 import nl.atlas.gallery.featuregrid.TimelineSort
+import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeopleui.NativePersonAlbum
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
@@ -144,7 +139,9 @@ internal data class PersonPageUi(
     /** PEOPLE-FILTER-1 (#2528): what [items] were narrowed to; an empty page then says what it has none of. */
     val kind: SearchMediaKind = SearchMediaKind.ALL,
     /** #1756: the role and associations under the name, or why they are not there; empty without any. */
-    val groups: String = ""
+    val groups: String = "",
+    /** PEOPLE-GROUPS-2 (#2548): "Perhaps Rowing?", while nothing is chosen yet. */
+    val groupsHint: String = ""
 )
 
 /** PEOPLE-FILTER-1 (#2528): photos, videos or both in the page's View sheet. */
@@ -155,11 +152,13 @@ internal class PersonPageView(
     val onKind: (SearchMediaKind) -> Unit
 )
 
-/** The modal step the page is in; one at a time, like Samsung. */
+/** The step the page is in; one at a time, like Samsung. */
 internal sealed interface PersonPageDialog {
     data object EditName : PersonPageDialog
     data object MergePicker : PersonPageDialog
-    data class ConfirmMerge(val into: NativePersonAlbum) : PersonPageDialog
+
+    /** The question before this person joins [into]. [typed]: the name given here that [into] already has. */
+    data class ConfirmMerge(val into: PersonKey, val typed: String? = null) : PersonPageDialog
 }
 
 /**
@@ -182,10 +181,10 @@ internal class PersonPageScene(
 )
 
 /**
- * Samsung Gallery's person page (#551): a large round face and the name (or
- * "Add name", which opens naming), the count, then the person's photos in the
+ * Samsung Gallery's person page (#551): the name (or "Add name", which opens naming),
+ * the count and one large photo of the person ([PersonHeader]), then their photos in the
  * same timeline grid as Photos (newest first, same pinch levels). ⋮ holds
- * Edit name, Merge with…, Remove from this person and Hide this person.
+ * Edit name, Cover photo, Merge with…, Remove from this person and Hide this person.
  * "Remove from this person" turns the grid into a selection with one Remove
  * action at the bottom. Stateless apart from transient UI state: the route
  * owns every read and write.
@@ -199,6 +198,13 @@ internal fun PersonPageScreen(
     /** #584: a new opening of the page starts at the grid; a retarget keeps the stop. */
     opening: Long = 0L,
     portrait: @Composable () -> Unit,
+    /** #788: the large photo under the name, or the face alone. */
+    picture: PersonPicture = PersonPicture.Face,
+    picturePreview: @Composable (MediaRecord, Modifier) -> Unit = { photo, modifier ->
+        MediaPreview(photo, modifier, ContentScale.Crop, 1600)
+    },
+    /** A tap on the large photo; null while it only shows. */
+    onPicture: ((MediaRecord) -> Unit)? = null,
     onBack: () -> Unit,
     onOpen: (MediaRecord) -> Unit,
     dialog: PersonPageDialog? = null,
@@ -216,7 +222,7 @@ internal fun PersonPageScreen(
      * actions, so this page draws no Remove-only bar of its own.
      */
     hostedSelection: Boolean = false,
-    confirmMerge: @Composable (NativePersonAlbum) -> Unit,
+    confirmMerge: @Composable (PersonPageDialog.ConfirmMerge) -> Unit,
     /** #580: the person's open "Same person?" question, drawn under the header. */
     samePerson: (@Composable () -> Unit)? = null,
     /** Only a named person with current faces may open the profile chooser. */
@@ -255,9 +261,11 @@ internal fun PersonPageScreen(
     /** The row of faces of who else is on these photos; null when nobody is. */
     people: (@Composable () -> Unit)? = null
 ) {
+    // ONE-14A (#1898): a page of its own lies over this one, which is out of reach meanwhile.
+    val covered = dialog is PersonPageDialog.EditName || dialog is PersonPageDialog.ConfirmMerge
     val items = ui.items
     val selecting = selectedUris != null
-    // The full face header leaves only a few pixels of grid on an S24+
+    // The full header leaves only a few pixels of grid on an S24+
     // landscape selection (and on short split-screen windows). Keep the
     // person identity and count, but make room for checked thumbnails and the
     // bottom action while selecting; non-selection views remain unchanged.
@@ -268,7 +276,7 @@ internal fun PersonPageScreen(
         add(AtlasHeaderMenuItem(if (ui.name == null) "Add name" else "Edit name",
             "atlas-person-edit-name", onClick = { onDialog(PersonPageDialog.EditName) }))
         if (onChangePortrait != null) add(AtlasHeaderMenuItem(
-            "Change profile picture", "atlas-person-change-picture", onClick = onChangePortrait))
+            "Cover photo", "atlas-person-change-picture", onClick = onChangePortrait))
         add(AtlasHeaderMenuItem("Merge with…", "atlas-person-merge",
             onClick = { onDialog(PersonPageDialog.MergePicker) }))
         add(AtlasHeaderMenuItem("Remove from this person", "atlas-person-remove",
@@ -290,6 +298,8 @@ internal fun PersonPageScreen(
     var returnDensity by remember(opening) { mutableStateOf<GridDensity?>(null) }
     val menuOpen = remember(opening) { mutableStateOf(false) }
     val ratioRows = originalProportions && (hostedSelection || !selecting)
+    // #1018: these rows have their own scroll state, not the square grid's.
+    val rows = key(items?.let(::CatalogSourceKey)) { rememberLazyListState() }
     val marked = scene?.marked?.takeIf { !selecting }
     val filtered = ui.kind != SearchMediaKind.ALL || people != null
     var viewOpen by rememberSaveable(opening) { mutableStateOf(false) }
@@ -298,14 +308,15 @@ internal fun PersonPageScreen(
         onSquare = { returnDensity = it; originalProportions = false },
         onDismiss = { viewOpen = false })
     // #584: the app root colour, like Photos and People (one dark theme).
-    Box(Modifier.fillMaxSize().background(DeepBg).testTag("atlas-person-page")) {
+    Box(Modifier.fillMaxSize().background(DeepBg)
+        .then(if (covered) Modifier.clearAndSetSemantics {} else Modifier.testTag("atlas-person-page"))) {
         val header: @Composable () -> Unit = {
             // Keep Back and ⋮ clear of the status bar, like the album page.
             Column(Modifier.fillMaxWidth().background(DeepBg)
                 // A scene card can make the header taller than a small window or
                 // 200 % font leaves room for; its buttons must stay reachable.
                 .then(if (scene == null) Modifier else Modifier.scrollingHeader(
-                    gridState.takeIf { !ratioRows && !items.isNullOrEmpty() }))
+                    if (items.isNullOrEmpty()) null else if (ratioRows) rows else gridState))
                 .statusBarsPadding()) {
                 if (selecting && hostedSelection) {
                     val chosen = selectedUris.orEmpty()
@@ -313,6 +324,7 @@ internal fun PersonPageScreen(
                     val allSelected = shown.isNotEmpty() && chosen.size >= shown.size
                     SamsungSelectionTopBar(
                         modifier = Modifier.atlasHeaderBar(),
+                        headline = false, // The name stays the headline.
                         count = chosen.size,
                         allSelected = allSelected,
                         onToggleAll = {
@@ -330,13 +342,17 @@ internal fun PersonPageScreen(
                                 returnDensity = null
                                 viewOpen = true
                             }
-                            searchAction?.invoke()
+                            // The sphere in the slab searches the page on top, and that one has no search.
+                            if (!covered) searchAction?.invoke()
                         })
                 }
                 Column(Modifier.leavesWithAtlasHeader()) {
-                Box(Modifier.fadesUnderAtlasBar()) { PersonHeader(ui, title, items, portrait,
+                Box(Modifier.fadesUnderAtlasBar()) { PersonHeader(ui, title, items,
+                    // Words or a scene to look for need the room for what they find.
+                    if (narrowed || scene != null) PersonPicture.Undecided else picture, portrait, picturePreview,
+                    onPicture = if (selecting) null else onPicture,
                     onName = if (selecting) null else ({ onDialog(PersonPageDialog.EditName) }),
-                    // #1649: the face opens the picture chooser, except while
+                    // #1649: the picture opens the chooser, except while
                     // selecting, when the selected photos stay the focus.
                     onPortrait = if (selecting) null else onChangePortrait,
                     onGroups = if (selecting) null else onGroups,
@@ -389,39 +405,35 @@ internal fun PersonPageScreen(
             }
         } else if (ratioRows) {
             // #527 on the person page: pinching out past the largest square stop
-            // enters the same bar-free real-ratio rows as Photos and albums; the
-            // person header stays above them and pinching in returns to the grid.
-            Column(Modifier.fillMaxSize()) {
-                header()
-                key(CatalogSourceKey(items)) {
-                    AtlasRatioGallery(
-                        items = items,
-                        aspectRatioOf = { it.displayAspectRatioOrNull() },
-                        onOpen = onOpen,
-                        // #1018: these rows have their own scroll state, not the square grid's.
-                        state = rememberLazyListState().also { ObserveGridScrollFrames(it, UsageAction.A10) },
-                        catalogueEpoch = catalogueEpoch,
-                        // SELECT-P1 (#1747): real-ratio rows select like Photos' rows.
-                        selectedMediaUris = marked ?: if (hostedSelection) selectedUris else null,
-                        onSelectionChange = if (hostedSelection && marked == null)
-                            ({ next -> onSelectionChange(next) }) else null,
-                        onMediaToggle = if (marked != null) scene.onMark
-                            else if (hostedSelection) ({ media ->
-                            val current = selectedUris.orEmpty()
-                            onSelectionChange(if (media.uri in current) current - media.uri
-                                else current + media.uri)
-                        }) else null,
-                        onCompactGridRequested = { request ->
-                            if (request.catalogueEpoch == catalogueEpoch) {
-                                returnDensity = request.destination?.squareDensityOrNull()
-                                    ?: GridDensity.LARGE
-                                originalProportions = false
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
+            // enters the same bar-free real-ratio rows as Photos and albums, and
+            // pinching in returns to the grid. The header leaves with the rows as it
+            // does with the squares: with a large photo in it, it would hold most of the screen.
+            ObserveGridScrollFrames(rows, UsageAction.A10)
+            AtlasRatioGallery(
+                items = items,
+                aspectRatioOf = { it.displayAspectRatioOrNull() },
+                onOpen = onOpen,
+                state = rows,
+                catalogueEpoch = catalogueEpoch,
+                // SELECT-P1 (#1747): real-ratio rows select like Photos' rows.
+                selectedMediaUris = marked ?: if (hostedSelection) selectedUris else null,
+                onSelectionChange = if (hostedSelection && marked == null)
+                    ({ next -> onSelectionChange(next) }) else null,
+                onMediaToggle = if (marked != null) scene.onMark
+                    else if (hostedSelection) ({ media ->
+                    val current = selectedUris.orEmpty()
+                    onSelectionChange(if (media.uri in current) current - media.uri
+                        else current + media.uri)
+                }) else null,
+                onCompactGridRequested = { request ->
+                    if (request.catalogueEpoch == catalogueEpoch) {
+                        returnDensity = request.destination?.squareDensityOrNull()
+                            ?: GridDensity.LARGE
+                        originalProportions = false
+                    }
+                },
+                header = header
+            )
         } else {
             var displayed by remember { mutableStateOf<TimelineDisplayedSlots?>(null) }
             val target = returnTarget
@@ -505,7 +517,7 @@ internal fun PersonPageScreen(
     when (val step = dialog) {
         PersonPageDialog.EditName -> nameDialog()
         PersonPageDialog.MergePicker -> mergePicker()
-        is PersonPageDialog.ConfirmMerge -> confirmMerge(step.into)
+        is PersonPageDialog.ConfirmMerge -> confirmMerge(step)
         null -> Unit
     }
 }
@@ -517,7 +529,7 @@ internal fun PersonPageScreen(
  * the floating bar gets room after its end, so its last button scrolls clear of it.
  */
 @Composable
-internal fun Modifier.scrollingHeader(grid: LazyGridState?): Modifier {
+internal fun Modifier.scrollingHeader(grid: ScrollableState?): Modifier {
     val fling = ScrollableDefaults.flingBehavior()
     val toGrid = remember(grid, fling) {
         object : NestedScrollConnection {
@@ -563,111 +575,6 @@ private fun SelectionBar(count: Int, modifier: Modifier = Modifier, onClose: () 
     }
 }
 
-@Composable
-private fun PersonHeader(
-    ui: PersonPageUi,
-    title: String,
-    items: List<MediaRecord>?,
-    portrait: @Composable () -> Unit,
-    onName: (() -> Unit)?,
-    onPortrait: (() -> Unit)? = null,
-    onGroups: (() -> Unit)? = null,
-    compact: Boolean = false
-) {
-    if (compact) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(title, style = MaterialTheme.typography.titleMedium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).atlasHeadlineTitle().semantics { heading() }
-                    .testTag("atlas-person-name"))
-            if (items != null) {
-                val videos = items.count { it.isVideo }
-                Text(personPageCountLine(items.size - videos, videos, ui.kind),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 12.dp)
-                        .testTag("atlas-person-album-count"))
-            }
-        }
-        return
-    }
-    Column(
-        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        // PERSON-FEEDBACK (#1649): the whole face is one target for Change
-        // profile picture, marked by a small pencil on its lower edge. No
-        // chooser (an unnamed group, no faces yet): no mark and no dead tap.
-        // One interaction source: the whole 132 dp square (pencil included)
-        // takes the tap, the ripple stays inside the round face.
-        val press = remember { MutableInteractionSource() }
-        Box(
-            Modifier.size(132.dp)
-                .then(if (onPortrait != null) Modifier
-                    .clickable(press, indication = null, onClickLabel = "Change profile picture",
-                        role = Role.Button, onClick = onPortrait)
-                    .semantics { contentDescription = "Change profile picture" }
-                    else Modifier)
-                .testTag("atlas-person-portrait-target")
-        ) {
-            Box(
-                Modifier.fillMaxSize().clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                    .then(if (onPortrait != null) Modifier.indication(press, ripple()) else Modifier)
-                    .testTag("atlas-person-portrait"),
-                contentAlignment = Alignment.Center
-            ) { portrait() }
-            if (onPortrait != null) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.primary,
-                    border = androidx.compose.foundation.BorderStroke(2.dp, DeepBg),
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 4.dp)
-                        .size(36.dp).testTag("atlas-person-portrait-edit")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Edit, contentDescription = null,
-                            modifier = Modifier.size(18.dp))
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        Text(
-            title,
-            style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp),
-            fontWeight = if (ui.name == null) FontWeight.Normal else FontWeight.SemiBold,
-            color = if (ui.name == null) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onBackground,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 24.dp).atlasHeadlineTitle()
-                .then(if (onName != null) Modifier.clickable(onClickLabel =
-                    if (ui.name == null) "Add name" else "Edit name") { onName() } else Modifier)
-                .semantics { heading() }
-                .testTag("atlas-person-name")
-        )
-        if (ui.groups.isNotEmpty()) Text(ui.groups,
-            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp)
-                .then(if (onGroups != null) Modifier.clickable(onClickLabel = "Role and association", onClick = onGroups)
-                    else Modifier)
-                .testTag("atlas-person-groups"))
-        if (items != null) {
-            val videos = items.count { it.isVideo }
-            Text(personPageCountLine(items.size - videos, videos, ui.kind),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp).testTag("atlas-person-album-count"))
-        }
-    }
-}
-
 /**
  * #580 "Same person?": an unnamed group that may be this person, with its
  * face and size. Only a question: Yes adds the group to this person, No keeps
@@ -679,16 +586,11 @@ internal fun SamePersonCard(
     otherPortrait: @Composable () -> Unit,
     onAnswer: (Boolean) -> Unit
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = MaterialTheme.shapes.extraLarge,
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
-            .testTag("atlas-person-same")
-    ) {
-        Row(Modifier.padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = 12.dp),
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("atlas-person-same")) {
+        Row(Modifier.padding(start = AtlasSpace.Gutter, top = 8.dp, end = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(56.dp).clip(CircleShape)
+                Modifier.size(56.dp).clip(HeroShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                     .testTag("atlas-person-same-portrait"),
                 contentAlignment = Alignment.Center
@@ -707,6 +609,7 @@ internal fun SamePersonCard(
             TextButton(onClick = { onAnswer(true) },
                 modifier = Modifier.testTag("atlas-person-same-yes")) { Text("Yes") }
         }
+        AtlasHeadlineRule()
     }
 }
 
@@ -718,9 +621,9 @@ internal fun PersonPortraitFallback() {
 }
 
 /**
- * Samsung's naming sheet: one field, existing names suggested as you type
- * (with their face), Cancel and Save. Picking a suggestion is the same as
- * typing that name: the route then offers a merge.
+ * "Edit name" on the Same person? question, which stays behind it: the faces it is about, one
+ * field, existing names suggested as you type, Cancel and Save. It stays open while it saves.
+ * A person page asks for a name in its own headline ([PersonNamePage]).
  */
 @Composable
 internal fun PersonNameDialog(
@@ -729,7 +632,7 @@ internal fun PersonNameDialog(
     suggestionPortrait: @Composable (NativePersonAlbum) -> Unit,
     onDismiss: () -> Unit,
     onSave: (String) -> Unit,
-    sourcePreview: (@Composable (Boolean) -> Unit)? = null,
+    sourcePreview: @Composable (Boolean) -> Unit,
     busy: Boolean = false,
     error: String? = null,
     valid: Boolean = true,
@@ -745,166 +648,112 @@ internal fun PersonNameDialog(
 ) {
     var text by remember { mutableStateOf(initial) }
     val original = remember { originalName }
-    // Both pages that ask for a name close this dialog when the phone turns.
+    // The page closes this dialog when the phone turns.
     val field = rememberNameFieldText(text, selected = initial == original, saved = false)
-    // One dialog, one write: Done and Save may both arrive before this dialog is gone. The
-    // question's own dialog stays open while it saves and has [busy] and Retry for that.
-    var sent by remember { mutableStateOf(false) }
-    fun send(name: String) {
-        if (sent) return
-        sent = sourcePreview == null
-        onSave(name)
-    }
     fun save(name: String) =
-        if (original.isNotEmpty() && name.trim() == original) onDismiss() else send(name)
+        if (original.isNotEmpty() && name.trim() == original) onDismiss() else onSave(name)
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    val shown = suggestions(text).filterNot { sourcePreview == null && it.name == text.trim() }
-    if (sourcePreview != null) {
-        val expanded = expandedMatches
-        Dialog(onDismissRequest = { if (!busy) onDismiss() },
-            properties = DialogProperties(usePlatformDefaultWidth = false,
-                dismissOnBackPress = !busy, dismissOnClickOutside = !busy)) {
-            BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                contentAlignment = Alignment.Center) {
-                val compact = maxHeight < 400.dp || LocalDensity.current.fontScale > 1.2f
-                Surface(Modifier.widthIn(max = 420.dp).fillMaxWidth()
-                    .testTag("atlas-person-name-dialog"),
-                    shape = MaterialTheme.shapes.extraLarge,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                    Column(Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(if (editing) "Edit name" else "Add name",
-                            style = MaterialTheme.typography.titleMedium)
-                        sourcePreview(compact)
-                        if (valid) {
-                            NameFieldFocus(focus)
-                            OutlinedTextField(value = field.value,
-                                onValueChange = { next ->
-                                    field.edit(next) { if (it.length <= 80) { text = it; onQueryChange(it) } }
-                                },
-                                enabled = !busy, singleLine = true,
-                                placeholder = { Text("Name") },
-                                keyboardOptions = KeyboardOptions(
-                                    capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
-                                keyboardActions = KeyboardActions(onDone = {
-                                    if (!busy && !loading && error == null && text.isNotBlank()) {
-                                        keyboard?.hide()
-                                        save(text)
-                                    }
-                                }),
-                                modifier = Modifier.fillMaxWidth().focusRequester(focus)
-                                    .testTag("atlas-person-name-field"))
-                        }
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Name search", style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+    val shown = suggestions(text)
+    val expanded = expandedMatches
+    Dialog(onDismissRequest = { if (!busy) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false,
+            dismissOnBackPress = !busy, dismissOnClickOutside = !busy)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center) {
+            val compact = maxHeight < 400.dp || LocalDensity.current.fontScale > 1.2f
+            Surface(Modifier.widthIn(max = 420.dp).fillMaxWidth()
+                .testTag("atlas-person-name-dialog"),
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Column(Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(if (editing) "Edit name" else "Add name",
+                        style = MaterialTheme.typography.titleMedium)
+                    sourcePreview(compact)
+                    if (valid) {
+                        NameFieldFocus(focus)
+                        OutlinedTextField(value = field.value,
+                            onValueChange = { next ->
+                                field.edit(next) { if (it.length <= 80) { text = it; onQueryChange(it) } }
+                            },
+                            enabled = !busy, singleLine = true,
+                            placeholder = { Text("Name") },
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = {
+                                if (!busy && !loading && error == null && text.isNotBlank()) {
+                                    keyboard?.hide()
+                                    save(text)
+                                }
+                            }),
+                            modifier = Modifier.fillMaxWidth().focusRequester(focus)
+                                .testTag("atlas-person-name-field"))
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Name search", style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f))
+                        if (compact && !expanded && shown.size > 5 && !busy &&
+                            !loading && valid && error == null)
+                            TextButton(onClick = { onExpandedChange(true) },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                                    .testTag("atlas-person-name-more")) { Text("More people") }
+                    }
+                    if (busy || loading || !valid || error != null) {
+                        Row(Modifier.heightIn(min = 48.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (busy || loading) QueueNamingProgress()
+                            Text(if (busy) "Saving name…" else if (loading) "Loading face…"
+                                else error ?: "Group changed.",
                                 modifier = Modifier.weight(1f))
-                            if (compact && !expanded && shown.size > 5 && !busy &&
-                                !loading && valid && error == null)
-                                TextButton(onClick = { onExpandedChange(true) },
-                                    modifier = Modifier.heightIn(min = 48.dp)
-                                        .testTag("atlas-person-name-more")) { Text("More people") }
+                            if (!busy && !loading && valid && onRetry != null)
+                                TextButton(onClick = { onRetry(text) }) { Text("Retry") }
                         }
-                        if (busy || loading || !valid || error != null) {
-                            Row(Modifier.heightIn(min = 48.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (busy || loading) QueueNamingProgress()
-                                Text(if (busy) "Saving name…" else if (loading) "Loading face…"
-                                    else error ?: "Group changed.",
-                                    modifier = Modifier.weight(1f))
-                                if (!busy && !loading && valid && onRetry != null)
-                                    TextButton(onClick = { onRetry(text) }) { Text("Retry") }
-                            }
-                        } else if (shown.isEmpty()) {
-                            Text(if (text.isBlank()) "Type a name" else "No matching names",
-                                Modifier.padding(vertical = 8.dp))
-                        } else {
-                            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)
-                                .heightIn(max = if (compact) 48.dp else 144.dp)
-                                .testTag("atlas-person-name-results")) {
-                                items(if (expanded) shown else shown.take(5),
-                                    key = { it.person.value }) { person ->
-                                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                        .clickable {
-                                            keyboard?.hide()
-                                            if (onPick == null) onSave(person.name) else onPick(person)
-                                        }.testTag("atlas-person-name-suggestion"),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        Box(Modifier.size(36.dp).clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                                            contentAlignment = Alignment.Center) { suggestionPortrait(person) }
-                                        Text(person.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
+                    } else if (shown.isEmpty()) {
+                        Text(if (text.isBlank()) "Type a name" else "No matching names",
+                            Modifier.padding(vertical = 8.dp))
+                    } else {
+                        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)
+                            .heightIn(max = if (compact) 48.dp else 144.dp)
+                            .testTag("atlas-person-name-results")) {
+                            items(if (expanded) shown else shown.take(5),
+                                key = { it.person.value }) { person ->
+                                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    .clickable {
+                                        keyboard?.hide()
+                                        if (onPick == null) onSave(person.name) else onPick(person)
+                                    }.testTag("atlas-person-name-suggestion"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Box(Modifier.size(36.dp).clip(HeroShape)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                                        contentAlignment = Alignment.Center) { suggestionPortrait(person) }
+                                    Text(person.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
-                            if (!compact && !expanded && shown.size > 5)
-                                TextButton(onClick = { onExpandedChange(true) },
-                                    modifier = Modifier.heightIn(min = 48.dp)
-                                        .testTag("atlas-person-name-more")) { Text("More people") }
                         }
-                        Row(Modifier.fillMaxWidth().testTag("atlas-person-name-footer"),
-                            horizontalArrangement = Arrangement.End) {
-                            TextButton(onClick = onDismiss, enabled = !busy,
-                                modifier = Modifier.heightIn(min = 48.dp)) {
-                                Text(if (valid) "Cancel" else "Return")
-                            }
-                            Button(onClick = { keyboard?.hide(); save(text) },
-                                enabled = valid && !busy && !loading && error == null && text.isNotBlank(),
+                        if (!compact && !expanded && shown.size > 5)
+                            TextButton(onClick = { onExpandedChange(true) },
                                 modifier = Modifier.heightIn(min = 48.dp)
-                                    .testTag("atlas-person-name-save")) { Text("Save") }
+                                    .testTag("atlas-person-name-more")) { Text("More people") }
+                    }
+                    Row(Modifier.fillMaxWidth().testTag("atlas-person-name-footer"),
+                        horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = onDismiss, enabled = !busy,
+                            modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text(if (valid) "Cancel" else "Return")
                         }
+                        Button(onClick = { keyboard?.hide(); save(text) },
+                            enabled = valid && !busy && !loading && error == null && text.isNotBlank(),
+                            modifier = Modifier.heightIn(min = 48.dp)
+                                .testTag("atlas-person-name-save")) { Text("Save") }
                     }
                 }
             }
         }
-        return
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (initial.isEmpty()) "Add name" else "Edit name") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                NameFieldFocus(focus)
-                OutlinedTextField(
-                    value = field.value,
-                    onValueChange = { next -> field.edit(next) { if (it.length <= 80) text = it } },
-                    singleLine = true,
-                    placeholder = { Text("Name") },
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = {
-                        if (text.isNotBlank()) save(text)
-                    }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus)
-                        .testTag("atlas-person-name-field")
-                )
-                shown.forEach { person ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
-                            .clickable { text = person.name; send(person.name) }
-                            .padding(vertical = 6.dp)
-                            .testTag("atlas-person-name-suggestion"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(Modifier.size(36.dp).clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                            contentAlignment = Alignment.Center) { suggestionPortrait(person) }
-                        Text(person.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { save(text) }, enabled = text.isNotBlank(),
-                modifier = Modifier.testTag("atlas-person-name-save")) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        modifier = Modifier.testTag("atlas-person-name-dialog")
-    )
 }
 
 /** Indeterminate held sphere: climbs its arc while working, without fake counts. */
@@ -969,7 +818,7 @@ internal fun PersonMergePicker(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(CircleShape)
+                                Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(HeroShape)
                                     .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                                     contentAlignment = Alignment.Center) { portrait(person) }
                                 Text(person.name, style = MaterialTheme.typography.bodyMedium,
@@ -983,14 +832,14 @@ internal fun PersonMergePicker(
     }
 }
 
-/** One plain confirmation, as Samsung asks before merging two people. */
+/** The merge question over the Same person? page. A person page asks it as [PersonSameNamePage]. */
 @Composable
 internal fun PersonMergeConfirm(
     currentName: String?,
     into: NativePersonAlbum,
     onDismiss: () -> Unit,
     onMerge: () -> Unit,
-    portraits: (@Composable () -> Unit)? = null,
+    portraits: @Composable () -> Unit,
     enabled: Boolean = true,
     busy: Boolean = false,
     error: String? = null,
@@ -999,12 +848,12 @@ internal fun PersonMergeConfirm(
 ) {
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(if (portraits == null) "Merge with ${into.name}?" else "Merge people?") },
+        title = { Text("Merge people?") },
         text = {
             // Scrolls when a short window or large text leaves too little room.
             Column(Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                portraits?.invoke()
+                portraits()
                 if (busy || loading) QueueNamingProgress()
                 Text(error ?: if (busy) "Saving name…" else if (loading) "Loading faces…"
                     else if (currentName == null) "These photos will be added to ${into.name}."
@@ -1012,16 +861,10 @@ internal fun PersonMergeConfirm(
             }
         },
         confirmButton = {
-            if (portraits == null) {
-                TextButton(onClick = onMerge, modifier = Modifier.testTag("atlas-person-merge-confirm")) {
-                    Text("Merge")
-                }
-            } else {
-                Button(onClick = if (error != null && onRetry != null) onRetry else onMerge,
-                    enabled = enabled && !busy && !loading && (error == null || onRetry != null),
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-person-merge-confirm")) {
-                    Text(if (error != null && onRetry != null) "Retry" else "Merge")
-                }
+            Button(onClick = if (error != null && onRetry != null) onRetry else onMerge,
+                enabled = enabled && !busy && !loading && (error == null || onRetry != null),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-person-merge-confirm")) {
+                Text(if (error != null && onRetry != null) "Retry" else "Merge")
             }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") } },
@@ -1030,7 +873,7 @@ internal fun PersonMergeConfirm(
 }
 
 /**
- * People ⋮ → Hidden: the hidden people as round faces; tapping one opens its
+ * Collections → Hidden → Hidden people: one row each; tapping one opens its
  * page, where ⋮ → Show this person brings it back.
  */
 @Composable
@@ -1046,7 +889,7 @@ internal fun HiddenPeopleScreen(
     listState: LazyListState = rememberLazyListState(),
     /** #1646: this list's own search when the host keeps it across Back and rotation, as on People. */
     search: ScopedSearchState? = null,
-    /** YEARS-1 (#586): the same list for People ⋮ → Ignored people. */
+    /** YEARS-1 (#586): the same list for Ignored people. */
     ignored: Boolean = false
 ) {
     val name = if (ignored) "ignored" else "hidden"
@@ -1056,7 +899,7 @@ internal fun HiddenPeopleScreen(
     val visiblePeople = scopedNamedMatches(people, searchText) { it.name }
     // AtlasGalleryHeader already clears the status bar here (People's own inset).
     Column(Modifier.fillMaxSize().background(DeepBg).testTag("atlas-people-$name")) {
-        AtlasGalleryHeader(title = if (ignored) "Ignored people" else "Hidden", onBack = onBack, headline = AtlasHeadline.Sub,
+        AtlasGalleryHeader(title = if (ignored) "Ignored people" else "Hidden people", onBack = onBack, headline = AtlasHeadline.Sub,
             actions = {
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                 historyScope = SearchHistoryScope.PEOPLE,
@@ -1086,21 +929,9 @@ internal fun HiddenPeopleScreen(
         }
         LazyColumn(Modifier.fillMaxSize().testTag("atlas-people-$name-list"), state = listState) {
             items(visiblePeople, key = { it.person.value }) { person ->
-                Row(
-                    Modifier.fillMaxWidth().clickable { onOpen(person) }
-                        .padding(horizontal = 20.dp, vertical = 10.dp)
-                        .testTag("atlas-people-$name-person"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Box(Modifier.size(56.dp).clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                        contentAlignment = Alignment.Center) { portrait(person) }
-                    Text(person.name, style = MaterialTheme.typography.bodyLarge,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                HorizontalDivider(Modifier.padding(start = 92.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                CollectionPageRow(person.name, null, emptyList(), onOpen = { onOpen(person) },
+                    modifier = Modifier.padding(horizontal = AtlasSpace.Gutter).testTag("atlas-people-$name-person"),
+                    portrait = { portrait(person) }) { _, _ -> }
             }
         }
     }

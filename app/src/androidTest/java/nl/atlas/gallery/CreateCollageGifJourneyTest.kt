@@ -34,7 +34,7 @@ import org.junit.runner.RunWith
  * #1596 CREATE-1 in the real Activity at the S24+ size, on invented scenes this
  * test draws, inserts and deletes ([CreateFixtures]):
  * - Collage: select 4 → More → Create → Collage, hold-and-drag swap, pick a
- *   layout, a low-space refusal with Free up space (Library insights and back),
+ *   layout, a low-space refusal with Free up space (Storage and back),
  *   Save then Cancel (nothing left behind), then Save: a new JPEG beside the
  *   sources opens in the viewer and no source changed.
  * - GIF: select 12 → Create offers GIF only, change speed, Save: a GIF89a with
@@ -107,7 +107,8 @@ class CreateCollageGifJourneyTest {
         compose.waitForIdle()
         saveUiEvidence("create-1596-free-space.png")
         CreateTestHooks.freeBytesOverride = null
-        back(); back()
+        // ONE-7 (#1222): Storage alone lies over the collage.
+        back()
         compose.awaitThat("atlas-create-collage-page", LONG) { compose.exists(hasTestTag("atlas-create-collage-page")) }
         // Back from Free up space keeps the chosen layout (and the swapped order) and offers Save again.
         compose.awaitThat("chosen layout kept after the detour", LONG) {

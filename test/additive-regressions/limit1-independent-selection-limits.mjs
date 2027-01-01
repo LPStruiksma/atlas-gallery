@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 const root = "app/src/main/java/nl/atlas/gallery/featureorganization/";
 const policy = readFileSync(root + "BatchSelectionPolicy.kt", "utf8");
 const gate = readFileSync(root + "BatchTransferGate.kt", "utf8");
-const bar = readFileSync(root + "AtlasBatchSelectionBar.kt", "utf8");
+const bar = readFileSync(root + "SamsungSelectionChrome.kt", "utf8");
 
 // The independent Share payload bound must not restrict Copy/Move, and the
 // native MediaStore per-request round size must not restrict total selection.

@@ -48,6 +48,7 @@ import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.recreateMidTask
 import nl.atlas.gallery.testkit.tap
+import nl.atlas.gallery.testkit.tapFavouriteOfSelection
 import nl.atlas.gallery.testkit.testShell
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -167,9 +168,7 @@ class LargeSelectionFavouriteCopyMoveJourneyTest {
         // Favourite. The test images approve this request without a dialog; other images may ask.
         steps.openFolder(BIG)
         steps.selectWholeFolder("1,200 selected")
-        compose.tap(hasTestTag("atlas-selection-more"))
-        steps.shown(hasTestTag("atlas-selection-more-favourite"))
-        compose.tap(hasTestTag("atlas-selection-more-favourite"))
+        compose.tapFavouriteOfSelection()
         steps.answerConsent(allow = true, unasked = { steps.resultSays("1,200 added to Favourites.") })
         steps.awaitResult("1,200 added to Favourites.")
         compose.awaitWindowSettled()
@@ -280,6 +279,8 @@ internal class LargeSelectionSteps(private val compose: AndroidComposeTestRule<*
         // Thousands of fresh or changed rows reach Atlas in steps, and each step empties the open folder briefly.
         compose.awaitCatalogueAtRest()
         shown(tile)
+        // Under the large cover the first tiles start low: the last result may still lie over them, and takes the hold.
+        compose.awaitThat("the last result is gone", 60_000L) { !compose.exists(hasTestTag("atlas-selection-result-text")) }
         compose.waitForIdle()
         compose.onAllNodes(tile)[0].performTouchInput { longClick() }
         shown(hasTestTag("atlas-selection-count") and hasText("1 selected"))

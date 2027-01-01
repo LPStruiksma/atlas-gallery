@@ -99,10 +99,7 @@ class SearchUnderThumbStoriesJourneyTest {
     }
 
     private fun openStories() {
-        compose.waitForNode(hasTestTag("atlas-nav-albums"))
-        compose.tap(hasTestTag("atlas-nav-albums")) { compose.exists(hasTestTag("atlas-header-more")) }
-        compose.tap(hasTestTag("atlas-header-more")) { compose.exists(hasTestTag("atlas-albums-menu-stories")) }
-        compose.tap(hasTestTag("atlas-albums-menu-stories")) { compose.exists(hasTestTag("atlas-stories-back")) }
+        compose.openStories()
         compose.waitForNode(hasTestTag("atlas-stories-grid"))
         compose.awaitScreenStill("Stories open")
     }

@@ -79,18 +79,23 @@ internal fun PeopleGroupRow(group: PeopleGroup, avatar: @Composable (SearchPerso
  */
 @Composable
 internal fun PeopleGroupChip(
-    group: PeopleGroup?, label: String, avatar: @Composable (SearchPerson) -> Unit,
-    onRemove: () -> Unit, onOnly: (SearchPerson) -> Unit
+    group: PeopleGroup?, label: String,
+    /** Null on the page that already shows who it is. */
+    avatar: (@Composable (SearchPerson) -> Unit)?,
+    onRemove: () -> Unit, onOnly: (SearchPerson) -> Unit,
+    /** Where a tap leads instead of to who it is. */
+    onOpen: (() -> Unit)? = null
 ) {
     var open by remember { mutableStateOf(false) }
     val several = group != null && group.members.size > 1
     Box {
         InputChip(
             selected = true,
-            onClick = { if (several) open = true else onRemove() },
+            onClick = { if (onOpen != null) onOpen() else if (several) open = true else onRemove() },
             label = { Text(group?.chip ?: label, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 200.dp)) },
-            avatar = group?.let { { GroupFaces(it.members, if (it.members.size > 1) 34.dp else 24.dp, avatar) } },
+            avatar = if (group == null || avatar == null) null else ({
+                GroupFaces(group.members, if (group.members.size > 1) 34.dp else 24.dp, avatar) }),
             trailingIcon = {
                 Box(Modifier.size(32.dp).clickable(role = Role.Button, onClick = onRemove)
                     .semantics { contentDescription = "Remove $label" }.testTag("atlas-search-group-remove"),
@@ -113,7 +118,7 @@ internal fun PeopleGroupChip(
                     leadingIcon = {
                         Box(Modifier.size(32.dp).clip(CircleShape)
                             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                            contentAlignment = Alignment.Center) { avatar(person) }
+                            contentAlignment = Alignment.Center) { avatar?.invoke(person) }
                     },
                     onClick = { open = false; onOnly(person) },
                     modifier = Modifier.testTag("atlas-search-group-person"))

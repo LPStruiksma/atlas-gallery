@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Column
 import nl.atlas.gallery.featureaiedit.preview.ComparePreviewDecode
+import nl.atlas.gallery.featuredesign.funnelSans
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -139,7 +140,7 @@ internal class AiEditViewerState {
     val view: AiEditCompareMath.View get() = AiEditCompareMath.View(focusX, focusY, zoom)
 }
 
-private val Label = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+private val Label = TextStyle(fontFamily = funnelSans, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
 
 /** Tracks the last completed tap for double-tap detection across gestures. */
 private class TapMemory { var upTime = 0L; var position = Offset.Zero; var valid = false }
@@ -470,7 +471,7 @@ internal fun AiEditCompareViewer(
     }
 }
 
-private val Secondary13 = TextStyle(fontSize = 14.sp, lineHeight = 20.sp)
+private val Secondary13 = TextStyle(fontFamily = funnelSans, fontSize = 14.sp, lineHeight = 20.sp)
 
 @Composable
 private fun ViewerPill(text: String, modifier: Modifier) {

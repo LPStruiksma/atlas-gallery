@@ -16,6 +16,9 @@ class DayZoomRowsTest {
     private fun options(stop: GalleryZoomStop, width: Int = 1080, headerPx: Int = header) =
         dayLayoutOptions(stop, width, 2340, density, headerPx)
 
+    /** The page's width between its margins, on the frame's 1080 px. */
+    private val page = options(GalleryZoomStop.LARGE).asRatioOptions().contentWidthPx
+
     // The sheet's day sample (tools/design/lapis_screens.py DAY_RATIOS), two days.
     private val sample = listOf(1.5f, 0.75f, 1.0f, 4.2f, 0.56f, 1.33f, 1.78f, 0.8f, 1.5f,
         0.45f, 1.0f, 1.33f, 2.4f, 0.75f, 1.5f, 1.0f).mapIndexed { i, r ->
@@ -29,7 +32,7 @@ class DayZoomRowsTest {
             assertEquals(next, row.firstMediaIndex)
             assertEquals(top, row.topPx)
             val used = row.leadingPx + row.cellWidthsPx.sum() + options.gapPx * (row.mediaCount - 1)
-            assertTrue("row $index fits the width", used <= options.viewportWidthPx)
+            assertTrue("row $index fits the width", used <= options.contentWidthPx)
             for (m in row.firstMediaIndex until row.firstMediaIndex + row.mediaCount) {
                 assertEquals(index, rowIndexOf(m))
                 // One day per row: a row never mixes days.
@@ -64,18 +67,18 @@ class DayZoomRowsTest {
         assertTrue(layout.rows.all { it.mediaCount == 1 })
         val maxH = (520 * density).toInt() + 1
         // 1.5 landscape: full width.
-        assertEquals(1080, layout.rows[0].cellWidthsPx.single())
+        assertEquals(page, layout.rows[0].cellWidthsPx.single())
         assertEquals(0, layout.rows[0].leadingPx)
-        // 0.75 portrait: 1440 px tall at full width, just under the 520 dp (1463 px) cap.
+        // 0.75 portrait: as wide as the page, under the 520 dp (1463 px) cap.
         assertTrue(layout.rows[1].heightPx <= maxH)
         // 0.45 portrait: capped at 520 dp and centred.
         val tall = layout.rows[2]
         assertEquals((520 * density).toInt().toDouble(), tall.heightPx.toDouble(), 1.0)
-        assertTrue(tall.cellWidthsPx.single() < 1080)
-        assertEquals((1080 - tall.cellWidthsPx.single()) / 2, tall.leadingPx)
+        assertTrue(tall.cellWidthsPx.single() < page)
+        assertEquals((page - tall.cellWidthsPx.single()) / 2, tall.leadingPx)
         // Panorama: full width, short.
-        assertEquals(1080, layout.rows[3].cellWidthsPx.single())
-        assertEquals(1080 / 4.2, layout.rows[3].heightPx.toDouble(), 1.0)
+        assertEquals(page, layout.rows[3].cellWidthsPx.single())
+        assertEquals(page / 4.2, layout.rows[3].heightPx.toDouble(), 1.0)
         // Only the first row of the day carries the heading.
         assertEquals(listOf(header, 0, 0, 0), layout.rows.map { it.headerPx })
     }
@@ -84,7 +87,7 @@ class DayZoomRowsTest {
         for (stop in listOf(GalleryZoomStop.LARGE, GalleryZoomStop.MEDIUM)) {
             val opts = options(stop)
             val items = List(400) { i ->
-                DayMedia("m$i", listOf(1.5f, 0.75f, 1f, 0.56f, 1.33f, 1.78f, 0.8f, 2.4f)[i % 8], i / 37L)
+                DayMedia("m$i", listOf(1.5f, 0.75f, 1f, 0.56f, 1.33f, 1.78f, 0.8f, 2.4f)[i % 8], i / 19L)
             }
             val layout = planDayRows(items, opts)
             layout.assertCovers(items)
@@ -126,7 +129,7 @@ class DayZoomRowsTest {
         layout.assertRealShapes(sample)
         val pano = layout.rows.single { it.firstMediaIndex == 3 }
         assertEquals(1, pano.mediaCount)
-        assertEquals(1080, pano.cellWidthsPx.single())
+        assertEquals(page, pano.cellWidthsPx.single())
         assertTrue(pano.heightPx < opts.targetRowHeightPx)
         val before = layout.rows[layout.rows.indexOf(pano) - 1]
         assertTrue(before.heightPx <= (opts.targetRowHeightPx * DAY_PARTIAL_ROW_GROWTH).toInt() + 1)
@@ -189,7 +192,7 @@ class DayZoomRowsTest {
         assertNull(ratioHitMedia(layout, listOf(0 to 0), 0, 540f, header / 2f))
         assertEquals(0, ratioHitMedia(layout, listOf(0 to 0), 0, 540f, header + 10f))
         val anchor = focalRatioAnchor(layout, listOf(RatioVisibleRow(0, 0)),
-            tall.leadingPx + 5f, header + 5f) { items[it].key }
+            layout.options.horizontalInsetPx + tall.leadingPx + 5f, header + 5f) { items[it].key }
         assertNotNull(anchor)
         assertEquals("a", anchor!!.mediaKey)
         assertTrue(anchor.fractionX < 0.1f)
@@ -214,7 +217,7 @@ class DayZoomRowsTest {
                 for (row in layout.rows) {
                     assertTrue(row.cellWidthsPx.all { it > 0 })
                     assertTrue(row.leadingPx + row.cellWidthsPx.sum() +
-                        opts.gapPx * (row.mediaCount - 1) <= width)
+                        opts.gapPx * (row.mediaCount - 1) <= width - 2 * opts.insetPx)
                 }
             }
         }

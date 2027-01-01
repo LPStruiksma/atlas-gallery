@@ -138,7 +138,7 @@ abstract class HiddenItemsJourney(private val dark: Boolean) {
             awaitNode(hasTestTag("atlas-hidden-empty"))
             compose.waitForIdle()
             saveUiEvidence("hidden-585-empty-$theme.png")
-            compose.tap(hasTestTag("atlas-hidden-back"))
+            compose.tap(hasTestTag("atlas-header-back"))
             compose.tap(hasTestTag("atlas-nav-photos"))
             awaitNode(hasTestTag("atlas-timeline-media-${ids[0]}"))
             awaitNode(hasTestTag("atlas-timeline-media-${ids[1]}"))

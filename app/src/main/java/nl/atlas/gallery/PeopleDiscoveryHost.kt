@@ -12,25 +12,7 @@ import android.graphics.ImageDecoder
 import android.os.BatteryManager
 import android.os.SystemClock
 import android.util.Log
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -38,7 +20,9 @@ import androidx.compose.runtime.State
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -56,6 +40,7 @@ import androidx.compose.ui.Modifier
 import java.io.IOException
 import java.lang.ref.WeakReference
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicLong
@@ -157,15 +142,21 @@ import nl.atlas.gallery.featurepeopleui.NativeFaceScanDisplayEvidence
 import nl.atlas.gallery.featurepeopleui.NativeReviewActionSnapshot
 import nl.atlas.gallery.featurepeopleui.NativeReviewScope
 import nl.atlas.gallery.featurepeopleui.UnknownFacesReviewScreen
+import nl.atlas.gallery.featurepeopleui.KeptNewFaces
 import nl.atlas.gallery.featurepeopleui.PeopleActionAvailability
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepeople.groups.DeclinedAssociations
 import nl.atlas.gallery.featurepeople.groups.PersonGroupChange
 import nl.atlas.gallery.featurepeople.groups.PersonGroupFileStore
 import nl.atlas.gallery.featurepeople.groups.PersonGroupHolder
 import nl.atlas.gallery.featurepeople.groups.PersonGroupLifecycle
 import nl.atlas.gallery.featurepeople.groups.PersonGroups
 import nl.atlas.gallery.featurepeople.groups.PersonGroupsEdit
+import nl.atlas.gallery.featurepeople.groups.PersonGroupsRead
+import nl.atlas.gallery.featurepeople.groups.groupLabelKey
+import nl.atlas.gallery.featurepeople.social.AssociationSuggestion
+import nl.atlas.gallery.featurepeople.social.AssociationSuggestions
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState
 import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
@@ -193,6 +184,7 @@ import nl.atlas.gallery.featurepersistence.EarlierPeopleReview
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featurepersistence.IndexedFacePageCursor
+import nl.atlas.gallery.featuregrid.HeroFace
 import nl.atlas.gallery.featurepersistence.IndexedMedia
 import nl.atlas.gallery.featurepersistence.PublishedPeopleCounts
 import nl.atlas.gallery.featurepersistence.ReviewCopy
@@ -204,7 +196,10 @@ import nl.atlas.gallery.featurepeople.social.CoOccurrenceGraph
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceResult
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceStoreAdapter
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceToken
+import nl.atlas.gallery.featurepeople.social.CompanyDays
 import nl.atlas.gallery.featurepersistence.CoOccurrenceStoreProjection
+import nl.atlas.gallery.featurestories.StoryChoicesFile
+import nl.atlas.gallery.featurestories.StoryChoicesHolder
 
 /**
  * The complete operation outcome for a single People message. An inverse is
@@ -817,7 +812,11 @@ internal class PeopleDiscoveryHost(
     /** PRIV-3 (#1238): invoked when [revoke] clears People (opt-out or photo-grant loss). */
     private val onRevoked: () -> Unit = {},
     /** #1756: the role and associations of each named person. In memory only unless the app supplies its file. */
-    val personGroups: PersonGroupHolder = PersonGroupHolder(null)
+    val personGroups: PersonGroupHolder = PersonGroupHolder(null),
+    /** PEOPLE-GROUPS-2 (#2548): the suggested associations the owner said no to. */
+    private val declinedAssociations: DeclinedAssociations = DeclinedAssociations(null),
+    /** STORY-4 (#2555): who, among other things, is left out of Stories; it follows a merge as the roles do. */
+    val storyChoices: StoryChoicesHolder = StoryChoicesHolder(null)
 ) {
     companion object {
         /**
@@ -844,6 +843,7 @@ internal class PeopleDiscoveryHost(
          * the 10-minute WorkManager window) for a whole 263k-face regroup.
          */
         const val REGROUP_BUDGET_MS = 45_000L
+        private const val COMPANY_GOOD_MS = 10 * 60_000L
         /** #703: scope moves one read may follow (each is a committed successor). */
         const val VISUAL_READ_ATTEMPTS = 4
 
@@ -867,6 +867,10 @@ internal class PeopleDiscoveryHost(
             optInMemory = PeopleOptInMemory.preferences(context),
             photoGrantToken = { galleryPhotoGrantToken(context) },
             personGroups = PersonGroupHolder(PersonGroupFileStore.inFilesDir(context.filesDir)) { what, error ->
+                Log.e("PeopleDiscoveryHost", what, error) },
+            declinedAssociations = DeclinedAssociations.inFilesDir(context.filesDir) { what, error ->
+                Log.w("PeopleDiscoveryHost", what, error) },
+            storyChoices = StoryChoicesHolder(StoryChoicesFile.inFilesDir(context.filesDir)) { what, error ->
                 Log.e("PeopleDiscoveryHost", what, error) },
             store = FaceIndexStore(context),
             photoGrantCurrent = { readGalleryMediaGrant(context).let { it.images || it.selected } },
@@ -1070,6 +1074,8 @@ internal class PeopleDiscoveryHost(
     private val largeFaceCropLock = Any()
     /** #170: which faces stand for a group where only a few fit. */
     internal val shownFaces = PeopleShownFaces(store, ::scopeCurrent) { hiddenInput.keys }
+    /** #1221: the number at Same person? on People; kept while another page is open. */
+    internal val samePersonCount = SamePersonCount()
 
     private class LiveHome(
         val state: PeopleHomeSummary, val storeGeneration: String,
@@ -3136,8 +3142,8 @@ internal class PeopleDiscoveryHost(
             stored.clusters, stored.names, hidden = stored.hidden,
             ignored = stored.ignored, birthDates = stored.birthDates), stored.generation)
             .also { liveReview = it; reviewServedAt = signalled; if (live) servedReview = it }
-            // #1756: a change in People that the labels did not follow before Atlas was closed.
-            .also { if (live) personGroups.settle(it.state.names.keyValues()) }
+            // #1756, #2555: a change in People that the labels and what is left out of Stories did not follow before Atlas was closed.
+            .also { if (live) it.state.names.keyValues().let { names -> personGroups.settle(names); storyChoices.settle(names) } }
     }
 
     /** #699: the kept snapshot of [epoch] while a restage replaces it, else null. */
@@ -3233,10 +3239,12 @@ internal class PeopleDiscoveryHost(
             }
             // Planning a large split takes a while; access may be gone by now.
             scopeRefusal(epoch)?.let { return@synchronized it }
+            val merged = command.action as? PeopleReviewAction.MergePeople
             personGroups.beforeReview(live.state.names.keyValues(), next.names.keyValues(),
-                (command.action as? PeopleReviewAction.MergePeople)?.let {
-                    PersonGroupLifecycle.Merge(it.source.value, it.target.value) }, pending?.id)
+                merged?.let { PersonGroupLifecycle.Merge(it.source.value, it.target.value) }, pending?.id)
                 ?.let { return@synchronized PeopleReviewOutcome.Refused(it.code, it.detail, it.error) }
+            storyChoices.beforeReview(live.state.names.keyValues(), next.names.keyValues(),
+                merged?.source?.value, merged?.target?.value, pending?.id)
             val generation = try {
                 store.commitPeopleReview(epoch, live.storeGeneration, next.clusters,
                     next.names, next.hidden, originalTally, pendingUndo = pending, from = live.state.clusters)
@@ -3262,6 +3270,13 @@ internal class PeopleDiscoveryHost(
                     .also { servedReview = it }
                 liveHome = null
                 personGroups.settle(next.names.keyValues())
+                val was = live.state.names.keyValues()
+                val now = next.names.keyValues()
+                declinedAssociations.follow(was - now, now - was,
+                    (command.action as? PeopleReviewAction.MergePeople)?.let {
+                        PersonGroupLifecycle.Merge(it.source.value, it.target.value) }, pending?.id)
+                peopleEdits.incrementAndGet()
+                storyChoices.settle(next.names.keyValues())
                 PeopleReviewOutcome.Accepted(generation,
                     pending?.let { PeopleUndoToken(epoch, generation, it.id) })
             }
@@ -3354,6 +3369,7 @@ internal class PeopleDiscoveryHost(
                     "INVERSE_MISMATCH", "Committed People facts differ from Undo journal")
             personGroups.beforeReviewUndo(token.id, live.state.names.keyValues(), restored.names.keyValues())
                 ?.let { return@synchronized PeopleReviewOutcome.Refused(it.code, it.detail, it.error) }
+            storyChoices.beforeReviewUndo(token.id, live.state.names.keyValues(), restored.names.keyValues())
             val tally = ReviewTally(ReviewTap.UNDONE, 0, undoes = saved.tally)
             val generation = try {
                 store.commitPeopleReview(token.epoch, live.storeGeneration,
@@ -3375,6 +3391,9 @@ internal class PeopleDiscoveryHost(
                     .also { servedReview = it }
                 liveHome = null
                 personGroups.settle(restored.names.keyValues())
+                declinedAssociations.undo(token.id, restored.names.keyValues())
+                peopleEdits.incrementAndGet()
+                storyChoices.settle(restored.names.keyValues())
                 PeopleReviewOutcome.Accepted(generation, undo = null)
             }
         }
@@ -3439,10 +3458,57 @@ internal class PeopleDiscoveryHost(
      * not depend on the photo list, so a library that is being read again does not stop it. IO only.
      */
     fun setPersonGroups(person: PersonKey, opened: PersonGroups, chosen: PersonGroups): PersonGroupsEdit =
-        editGroups { personGroups.edit(person.value, opened, chosen, it) }
+        editGroups { personGroups.edit(person.value, opened, chosen, it) }.also { outcome ->
+            // Taken away by hand: that is a no to offering it again.
+            if (outcome is PersonGroupsEdit.Saved) declinedAssociations.add(person.value,
+                opened.groups.filter { own -> chosen.groups.none { groupLabelKey(it) == groupLabelKey(own) } })
+        }
 
     /** Undo of one accepted [setPersonGroups]. IO only. */
     fun undoPersonGroups(change: PersonGroupChange): PersonGroupsEdit = editGroups { personGroups.undo(change, it) }
+
+    /** PEOPLE-GROUPS-2 (#2548): [label] is not what [person] belongs to. IO only. */
+    fun declineAssociation(person: PersonKey, label: String) = declinedAssociations.add(person.value, listOf(label))
+
+    /** Moves with everything the owner changes in People (who is hidden, ignored, merged, on a photo), not with a scan. */
+    private val peopleEdits = AtomicLong()
+
+    /** Who was with whom, and what that was read from. */
+    private class Company(val token: CoOccurrenceToken, val edits: Long, val hidden: HiddenInput,
+                          val days: CompanyDays, val readAtMs: Long)
+    private var company: Company? = null
+    private val companyLock = Any()
+
+    /**
+     * PEOPLE-GROUPS-2 (#2548): the associations [person] may have, going by whom they are photographed with;
+     * none while People cannot say. Blocking, IO only: it reads who is on every photo. A scan changes
+     * People every few seconds and hardly ever this, so what was read stays good for a while. It is
+     * read again after every change the owner makes: somebody hidden or ignored, or a hidden photo, says nothing.
+     */
+    fun associationSuggestions(galleryGrant: String?, person: PersonKey): List<AssociationSuggestion> {
+        val known = (personGroups.state.value as? PersonGroupsRead.Ready)?.groups ?: return emptyList()
+        if (!AssociationSuggestions.possible(known)) return emptyList()
+        val days = synchronized(companyLock) {
+            // Both before the read: a change during it makes what was read old at once.
+            val edits = peopleEdits.get()
+            val hidden = hiddenInput
+            val token = coOccurrenceToken(galleryGrant).orLog()
+            if (token == null || hidden.keys == null) { company = null; return emptyList() }
+            company?.takeIf { it.edits == edits && it.hidden === hidden && (it.token == token ||
+                it.token.authorizationEpoch == token.authorizationEpoch && it.token.modelVersion == token.modelVersion &&
+                clockElapsedMs() - it.readAtMs < COMPANY_GOOD_MS) }?.days
+                ?: coOccurrenceGraph(galleryGrant).orLog()?.company(token, ZoneId.systemDefault(), hidden.keys)?.orLog()
+                    ?.also { company = Company(token, edits, hidden, it, clockElapsedMs()) } ?: return emptyList()
+        }
+        return AssociationSuggestions.of(person.value, known, days, declinedAssociations.of(person.value))
+    }
+
+    private fun <T> CoOccurrenceResult<T>.orLog(): T? = when (this) {
+        is CoOccurrenceResult.Available -> value
+        is CoOccurrenceResult.Unavailable -> null.also {
+            Log.i("PeopleDiscoveryHost", "No suggested associations now: ${failure.code} at ${failure.stage}: ${failure.detail}")
+        }
+    }
 
     private fun editGroups(edit: (named: Set<String>) -> PersonGroupsEdit): PersonGroupsEdit {
         val outcome = synchronized(reviewLock) {
@@ -3491,7 +3557,7 @@ internal class PeopleDiscoveryHost(
                 PeopleReviewOutcome.Refused("COMMIT_EXCEPTION", error.toString(), error)
             }
         }
-        if (refused == null) changed()
+        if (refused == null) { peopleEdits.incrementAndGet(); changed() }
         else Log.w("PeopleDiscoveryHost", "$what refused ${refused.code}: ${refused.detail}", refused.error)
         return refused
     }
@@ -3509,6 +3575,38 @@ internal class PeopleDiscoveryHost(
                     ?.let { uris -> PersonYearsFaces(stored.born, stored.faces, uris) }
             }
         }
+
+    /**
+     * #2028: the faces on [photos], which the caller shows under the current grant: where they are and
+     * how good their picture is, not whose they are. A photo at another revision is left out. Null
+     * while People cannot answer ([readServed]). Blocking; IO only.
+     */
+    internal fun photoFaces(galleryGrant: String?, photos: Collection<IndexedMedia>): Map<IndexedMedia, List<HeroFace>>? =
+        readServed(galleryGrant) { _, storeEpoch ->
+            store.servedPhotoFaces(storeEpoch, photos)?.mapValues { (_, faces) ->
+                faces.map { HeroFace(it.box.top, it.box.bottom, it.quality) }
+            }
+        }
+
+    /**
+     * STORY-3 (#2533): the photos and videos of the current grant with each of [tags], from the tags
+     * the visual index already has; nothing while that index is off. An item outside the grant or at
+     * another revision is left out. Null while People cannot answer ([readServed]). Blocking; IO only.
+     */
+    internal fun taggedUris(galleryGrant: String?, tags: Collection<String>): Map<String, Set<String>>? {
+        if (visualTags == null || !synchronized(lock) { visualOptedIn }) return emptyMap()
+        return readServed(galleryGrant) { s, _ ->
+            val tagged = visualTags.taggedMedia(tags) ?: return@readServed emptyMap()
+            try {
+                tagged.mapValues { (_, media) ->
+                    s.directory.authorizedUris(media.map { (key, revision) -> FaceMediaKey(key, revision) }).filterNotNullTo(HashSet())
+                }
+            } catch (e: SecurityException) {
+                Log.w("ATLAS_VISUAL", "Story tags outside the live grant", e)
+                null
+            }
+        }
+    }
 
     /** Read through the same active permission and model fence as face crops. IO only. */
     fun currentPersonCover(galleryGrant: String?, person: PersonKey): String? {
@@ -3585,6 +3683,7 @@ internal class PeopleDiscoveryHost(
             merged
         } } finally {
             // #447: also when the regrouping fails: the names are in and the live review is gone.
+            peopleEdits.incrementAndGet()
             changed()
         }
         return result
@@ -4114,7 +4213,7 @@ internal class PeopleDiscoveryHost(
                 "Store has no such processed face in the active epoch, or no decision to undo")
             else -> null
         }
-        if (refused == null) changed()
+        if (refused == null) { peopleEdits.incrementAndGet(); changed() }
         else logReviewRefused(command.decision.name, hostRefusalReason(null, null, refused.code), refused)
         return refused
     }
@@ -4280,77 +4379,6 @@ internal fun <T> rememberPeopleDiscoveryOf(
 }
 
 /**
- * The separate "Visual search index" opt-in (VS-S1c), off by default. It runs
- * in the same on-device scan as face discovery (charging, battery, thermal and
- * grant guards), shows how many images are done, and when off offers to delete
- * the index and the model copy. Hidden while the host has no visual index.
- */
-@Composable
-internal fun VisualSearchIndexPanel(
-    status: VisualIndexStatus?,
-    onToggle: (Boolean) -> Unit,
-    onDelete: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    if (status == null) return
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(28.dp),
-        modifier = modifier.fillMaxWidth().testTag("atlas-visual-index")
-    ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Visual search index", style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f))
-                Switch(
-                    checked = status.enabled,
-                    onCheckedChange = onToggle,
-                    enabled = status.enabled || status.mayEnable,
-                    modifier = Modifier.testTag("atlas-visual-index-switch")
-                        .semantics { contentDescription = "Visual search index" }
-                )
-            }
-            Text(visualIndexExplanation(status),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val total = status.total
-            val done = status.done
-            if (status.enabled && total != null && done != null) {
-                if (total > 0) {
-                    LinearProgressIndicator(progress = { done.toFloat() / total },
-                        modifier = Modifier.fillMaxWidth().testTag("atlas-visual-index-progress"))
-                }
-                Text(visualIndexProgressText(status),
-                    modifier = Modifier.testTag("atlas-visual-index-count"),
-                    style = MaterialTheme.typography.bodySmall)
-            }
-            if (!status.enabled && status.mayDelete) {
-                OutlinedButton(onClick = onDelete,
-                    modifier = Modifier.testTag("atlas-visual-index-delete")) {
-                    Text("Delete visual index")
-                }
-            }
-        }
-    }
-}
-
-internal fun visualIndexExplanation(status: VisualIndexStatus): String = when {
-    status.failure != null -> status.failure
-    status.enabled -> "Runs on this device, with face discovery, while charging. " +
-        "Nothing leaves your phone."
-    status.mayEnable -> "Off. Turn on to let search find photos by what is in them. " +
-        "Runs on this device while charging; uses about 100 MB."
-    else -> "Start face discovery first: the visual index runs in the same on-device scan."
-}
-
-internal fun visualIndexProgressText(status: VisualIndexStatus): String {
-    val base = "%,d of %,d photos done".format(status.done ?: 0, status.total ?: 0)
-    val unreadable = if (status.skipped > 0) " · %,d unreadable, skipped".format(status.skipped)
-        else ""
-    return base + unreadable + visualIndexLeftOutText(status.leftOut)
-}
-
-/**
  * #631: why some photos are not in the index, in plain words. MediaStore
  * lists these without a specific volume and positive ID, so no durable key
  * can find them again later; face discovery leaves out the same photos.
@@ -4424,7 +4452,9 @@ internal fun PeopleReviewRoute(
     val liveEpoch = remember(version, galleryGrant) { host.displayEpoch(galleryGrant) }
     // [galleryGrant] moves with every new photo; what the person sees and typed stays with this.
     val access = remember(version, galleryGrant) { host.photoAccess(galleryGrant) }
-    var after by remember(access) { mutableStateOf<IndexedFacePageCursor?>(null) }
+    val keptReview = keptWhileThePhoneTurns()
+    val kept = remember(keptReview, access) { keptReview.of(access) }
+    val after = kept.after
     var reload by remember { mutableIntStateOf(0) }
     val lastVisit = LocalReviewDisplay.current
     var page by remember(access) { mutableStateOf(lastVisit?.page(access), referentialEqualityPolicy()) }
@@ -4508,7 +4538,7 @@ internal fun PeopleReviewRoute(
                 completed = ::settled, failed = { settled(null) })
         },
         onClose = onClose,
-        onNextPage = current?.nextCursor?.let { next -> { after = next } },
+        onNextPage = current?.nextCursor?.let { next -> { kept.after = next } },
         clusterReview = displayed?.clusters,
         refreshing = current == null,
         coverByPerson = coverHints,
@@ -4535,8 +4565,25 @@ internal fun PeopleReviewRoute(
         },
         scanState = scanState?.restrictedToGrant(liveEpoch),
         clearFaces = { group -> rememberClearFaces(host, cropEpoch, group.id, group.members, HEADER_FACES) },
-        allFaces = { group -> rememberAllFaces(host, cropEpoch, group.id, group.members) }
+        allFaces = { group -> rememberAllFaces(host, cropEpoch, group.id, group.members) },
+        keptReview = keptReview
     )
+}
+
+/** ONE-14A (#1898): holds [KeptNewFaces] while the phone turns. In memory only: a restarted app starts anew. */
+internal class PeopleReviewModel : ViewModel() {
+    var kept = KeptNewFaces()
+}
+
+/** Only a turn of the phone opens New faces again as it was; who leaves the page starts anew. */
+@Composable
+internal fun keptWhileThePhoneTurns(): KeptNewFaces {
+    val activity = LocalContext.current as? Activity
+    val model: PeopleReviewModel = viewModel()
+    DisposableEffect(model) {
+        onDispose { if (activity?.isChangingConfigurations != true) model.kept = KeptNewFaces() }
+    }
+    return model.kept
 }
 
 /** The most faces a group's header has room for, in the widest window. */

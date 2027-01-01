@@ -37,8 +37,50 @@ data class DayMedia(
     val key: String,
     val displayAspectRatio: Float?,
     /** Epoch day in the device zone, or null when the active sort has no dates. */
-    val day: Long?
+    val day: Long?,
+    val isVideo: Boolean = false,
+    /** [DayHeroes] chose it to open its day. */
+    val chosen: Boolean = false
 )
+
+/** EDITORIAL-1 (#2028): a day with this many photos opens with one of them large. Videos do not count. */
+const val DAY_HERO_MIN_PHOTOS = 20
+const val DAY_HERO_LARGE_DP = 228f
+const val DAY_HERO_MEDIUM_DP = 180f
+
+/** Wider than this (a phone on its side, a tablet) the hero would be a slit: the day keeps to its rows. */
+const val DAY_HERO_MAX_WIDTH_DP = 500f
+
+/** EDITORIAL.md: the page's side margin and a photo's corner in day zoom. */
+const val DAY_INSET_DP = 16f
+const val DAY_CORNER_DP = 4f
+
+/** Below this a window has no room for margins beside its photos. */
+private const val DAY_INSET_MIN_WIDTH_DP = 240f
+
+/** Hero height of a day stop, in dp; null where every photo already is as wide as the page. */
+fun GalleryZoomStop.dayHeroDp(): Float? = when (this) {
+    GalleryZoomStop.LARGE -> DAY_HERO_LARGE_DP
+    GalleryZoomStop.MEDIUM -> DAY_HERO_MEDIUM_DP
+    else -> null
+}
+
+/**
+ * The photo that opens a big day: the one [DayHeroes] chose, and until it has chosen the first one lying
+ * on its side (a very wide panorama would lose most of itself in the hero's frame), else the day's first.
+ */
+internal fun dayHeroIndex(items: List<DayMedia>, start: Int, end: Int): Int {
+    var first = -1
+    var onItsSide = -1
+    for (index in start until end) {
+        val media = items[index]
+        if (media.isVideo) continue
+        if (media.chosen) return index
+        if (first < 0) first = index
+        if (onItsSide < 0 && liesOnItsSide(media.displayAspectRatio)) onItsSide = index
+    }
+    return if (onItsSide >= 0) onItsSide else first
+}
 
 data class DayLayoutOptions(
     val stop: GalleryZoomStop,
@@ -50,12 +92,16 @@ data class DayLayoutOptions(
     /** ORIGINAL: the tallest photo before it is centred narrower. */
     val originalMaxHeightPx: Int,
     /** Height of a day heading band; 0 draws none. */
-    val dayHeaderPx: Int
+    val dayHeaderPx: Int,
+    /** Blank page either side of the photos. */
+    val insetPx: Int = 0,
+    /** Height of a big day's first photo; 0 where no day has one. */
+    val heroHeightPx: Int = 0
 ) {
     init {
         require(stop.isDayStop())
-        require(canPlanRatioViewport(viewportWidthPx, viewportHeightPx, 0, gapPx))
-        require(targetRowHeightPx > 0 && originalMaxHeightPx > 0 && dayHeaderPx >= 0)
+        require(canPlanRatioViewport(viewportWidthPx, viewportHeightPx, insetPx, gapPx))
+        require(targetRowHeightPx > 0 && originalMaxHeightPx > 0 && dayHeaderPx >= 0 && heroHeightPx >= 0)
     }
 
     /**
@@ -63,9 +109,9 @@ data class DayLayoutOptions(
      * maxRowHeight bounds the tallest row this plan can produce.
      */
     fun asRatioOptions(): RatioLayoutOptions = RatioLayoutOptions(
-        viewportWidthPx, viewportHeightPx, horizontalInsetPx = 0, gapPx = gapPx,
+        viewportWidthPx, viewportHeightPx, horizontalInsetPx = insetPx, gapPx = gapPx,
         targetRowHeightPx = targetRowHeightPx,
-        maxRowHeightPx = maxOf(targetRowHeightPx, originalMaxHeightPx,
+        maxRowHeightPx = maxOf(targetRowHeightPx, originalMaxHeightPx, heroHeightPx,
             (targetRowHeightPx * DAY_PARTIAL_ROW_GROWTH).roundToInt()),
         maxItemsPerRow = DAY_MAX_ITEMS_PER_ROW
     )
@@ -80,12 +126,17 @@ fun dayLayoutOptions(
 ): DayLayoutOptions {
     require(density.isFinite() && density > 0f)
     fun dp(value: Float) = (value * density).roundToInt().coerceAtLeast(1)
+    val inset = if (viewportWidthPx >= dp(DAY_INSET_MIN_WIDTH_DP)) dp(DAY_INSET_DP) else 0
+    val contentWidth = viewportWidthPx - 2 * inset
     return DayLayoutOptions(
         stop, viewportWidthPx, viewportHeightPx,
         gapPx = dp(RATIO_GAP_DP),
         targetRowHeightPx = dp(stop.dayRowTargetDp() ?: DAY_LARGE_ROW_DP),
         originalMaxHeightPx = dp(DAY_ORIGINAL_MAX_DP),
-        dayHeaderPx = dayHeaderPx
+        dayHeaderPx = dayHeaderPx,
+        insetPx = inset,
+        heroHeightPx = stop.dayHeroDp()?.takeIf { dayHeaderPx > 0 && contentWidth <= dp(DAY_HERO_MAX_WIDTH_DP) }
+            ?.let(::dp) ?: 0
     )
 }
 
@@ -99,6 +150,8 @@ private fun safeRatio(value: Float?): Double {
  * Lays out [items] in source order. A new day starts a new row with a
  * heading above it. Within a day:
  *
+ * - LARGE / MEDIUM, with [DAY_HERO_MIN_PHOTOS] photos or more: first one photo ([dayHeroIndex]) as wide
+ *   as the page at [DayLayoutOptions.heroHeightPx], cropped to that frame; the others follow in order.
  * - ORIGINAL: one photo per row, full width; a photo taller than
  *   [DayLayoutOptions.originalMaxHeightPx] is that tall and centred narrower.
  * - LARGE / MEDIUM: rows fill the width exactly at a height at or below the
@@ -147,7 +200,7 @@ private fun planDayRowsInternal(
     if (items.isEmpty()) return RatioLayout(emptyList(), shared, 0, 0)
     val rows = ArrayList<RatioRow>(if (minimumContentHeightPx == null)
         (items.size / 2).coerceAtLeast(1) else minOf(items.size, 32))
-    val width = options.viewportWidthPx
+    val width = options.viewportWidthPx - 2 * options.insetPx
     val gap = options.gapPx
     val target = options.targetRowHeightPx.toDouble()
     val ratios = DoubleArray(DAY_MAX_ITEMS_PER_ROW)
@@ -155,6 +208,30 @@ private fun planDayRowsInternal(
     var offset = 0
     var previousDay: Long? = null
     var first = true
+    // The hero of the day being laid out, or -1; its place in reading order is the day's first.
+    var hero = -1
+    var group: DayGroup? = null
+    var groupMonth: java.time.YearMonth? = null
+
+    // The photo at a place in reading order, at or after the day's first.
+    fun at(place: Int): DayMedia = items[if (place <= hero) place - 1 else place]
+
+    // Reads the whole day once: what its lede says and which photo opens it.
+    fun openDay(start: Int, day: Long) {
+        var end = start
+        var videos = 0
+        while (end < items.size) {
+            val media = items[end]
+            if (media.day != day) break
+            if (media.isVideo) videos++
+            end++
+        }
+        val photos = end - start - videos
+        val month = java.time.YearMonth.from(java.time.LocalDate.ofEpochDay(day))
+        group = DayGroup(photos, videos, newMonth = groupMonth.let { it != null && it != month })
+        groupMonth = month
+        if (options.heroHeightPx > 0 && photos >= DAY_HERO_MIN_PHOTOS) hero = dayHeroIndex(items, start, end)
+    }
 
     fun emit(start: Int, count: Int, height: Int, widths: IntArray, leading: Int) {
         val day = items[start].day
@@ -163,7 +240,7 @@ private fun planDayRowsInternal(
         val used = widths.sum() + gap * (count - 1)
         rows.add(RatioRow(start, count, top, height, widths.asList(),
             spansFullWidth = leading == 0 && used == width, headerPx = header, leadingPx = leading,
-            startsDayGroup = startsDayGroup))
+            startsDayGroup = startsDayGroup, day = if (header > 0) group else null, heroIndex = hero))
         top += header.toLong() + height + gap
         previousDay = day
         first = false
@@ -197,6 +274,16 @@ private fun planDayRowsInternal(
         if (minimumContentHeightPx != null && top - gap >= minimumContentHeightPx) break
         if ((offset and 1023) == 0) cancellationCheckpoint?.invoke()
         val day = items[offset].day
+        if (first || day != previousDay) {
+            hero = -1
+            group = null
+            if (day != null && options.dayHeaderPx > 0) openDay(offset, day)
+            if (hero >= 0) {
+                emit(offset, 1, options.heroHeightPx, intArrayOf(width), 0)
+                offset++
+                continue
+            }
+        }
         if (options.stop == GalleryZoomStop.ORIGINAL) {
             val ratio = safeRatio(items[offset].displayAspectRatio)
             var height = (width / ratio).roundToInt().coerceAtLeast(1)
@@ -214,7 +301,7 @@ private fun planDayRowsInternal(
         var sum = 0.0
         var closed = false
         while (offset + count < items.size && items[offset + count].day == day) {
-            val ratio = safeRatio(items[offset + count].displayAspectRatio)
+            val ratio = safeRatio(at(offset + count).displayAspectRatio)
             if (ratio * target >= width) {
                 // Panorama: flush what is pending, then give it the whole row.
                 if (count == 0) {

@@ -21,4 +21,7 @@ assert.match(landing, /media, renderedPeople,\s*collectionsGrant, renderedHidden
 // #1798 rev 2: native rows keep the last good projection across a newer library
 // list, but stay fenced by the exact grant, hidden albums and current roster.
 assert.match(landing, /displayedNativeCollectionsRows\(\s*nativeProjection, roster, collectionsGrant, renderedHidden\)/);
-assert.match(landing, /collectionsGrant == null -> CollectionLoad\.LOADING/);
+// Without that grant the page is never READY: it loads, or says that the read failed.
+assert.match(landing, /inventory = inventoryLoad\(collectionsGrant != null,/);
+const load = readFileSync("app/src/main/java/nl/atlas/gallery/GalleryMediaGrant.kt", "utf8");
+assert.match(load, /granted -> CollectionLoad\.READY\s+awaitedReadFailed\(failed, awaited\) && failed >= shown -> CollectionLoad\.FAILED\s+else -> CollectionLoad\.LOADING/);

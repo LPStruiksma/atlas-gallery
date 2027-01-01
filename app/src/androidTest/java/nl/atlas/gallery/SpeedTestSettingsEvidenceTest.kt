@@ -44,14 +44,16 @@ class SpeedTestSettingsEvidenceTest {
             SpeedTestSteps.labels.entries.mapIndexed { i, (id, label) ->
                 SpeedTestReport.Result(id, label, listOf(100.0 + i, 120.0 + i, 90.0 + i), items = 10 * i)
             }, cancelled = false, totalMs = 64_000.0)
+        val place = AtlasSettingsState(SettingsPlace.SPEED)
         compose.setContent {
             AtlasGalleryTheme(dark = dark) {
                 Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
                     Box(Modifier.padding(padding)) {
                         AtlasSettingsScreen(
-                            scanPhase = null, onPauseScan = null, onResumeScan = null,
-                            visualIndexOn = null, showPhotoDetails = false, versionName = "test",
-                            onVisualIndex = {}, onPeopleNumbers = {}, onPhotoDetails = {},
+                            state = place,
+                            scan = null, onPauseScan = null, onResumeScan = null,
+                            visualIndexOn = null, versionName = "test",
+                            onVisualIndex = {},
                             onDiagnostics = {},
                             onRunSpeedTest = { progress, _ ->
                                 progress(5, 10, SpeedTestSteps.labels.getValue(SpeedTestSteps.PEOPLE_STATUS))

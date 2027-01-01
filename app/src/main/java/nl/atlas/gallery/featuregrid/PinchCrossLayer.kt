@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -77,11 +78,12 @@ internal fun PinchCrossLayer(
     motion: () -> Float = { 0f },
     /** URI of catalogue item i, for a header's "whole group selected" circle. */
     mediaUriAt: ((mediaIndex: Int) -> String?)? = null,
-    /** #1912: day-row headings (AtlasRatioGallery) use their own size and inset. */
-    headerStyleOverride: androidx.compose.ui.text.TextStyle? = null,
-    headerInsetDp: Float = 8f,
-    /** Corner of a photo: the day rows' are square. */
+    /** #2028: the page's margin, for the ledes of day rows ([CrossHeader.lede]). */
+    ledeInsetPx: Int = 0,
+    /** Corner of a photo: the day rows' are a little rounder. */
     cornerDp: Float = 3f,
+    /** #2028: the height on a photo (0..1) its crop keeps in the middle; null crops the centre. */
+    focusOf: (MediaRecord) -> Float? = { null },
     /**
      * #1912: photos and date headings are layers of their own, so headings can
      * fade by themselves (never twice on screen) while the photos' picture is
@@ -94,8 +96,7 @@ internal fun PinchCrossLayer(
     val epoch = LocalGalleryPublicationEpoch.current
     val density = LocalDensity.current
     val surface = MaterialTheme.colorScheme.surfaceVariant
-    val headerStyle = (headerStyleOverride ?: MaterialTheme.typography.titleSmall)
-        .merge(color = LocalContentColor.current)
+    val headerStyle = MaterialTheme.typography.titleSmall.merge(color = LocalContentColor.current)
     val detailStyle = MaterialTheme.typography.bodySmall.merge(color = MaterialTheme.colorScheme.onSurfaceVariant)
     val measurer = rememberTextMeasurer(cacheSize = 32)
     val lookup = remember(mediaAt, epoch, candidatePixels) { { cell: CrossCell ->
@@ -124,7 +125,7 @@ internal fun PinchCrossLayer(
         }
     }
     val cornerPx = with(density) { cornerDp.dp.toPx() }
-    val headerStartPx = with(density) { (if (selecting) 36.dp else headerInsetDp.dp).toPx() }
+    val headerStartPx = with(density) { (if (selecting) 36.dp else 8.dp).toPx() }
     Box(modifier.testTag("atlas-pinch-cross-layer")) {
         Box(Modifier.fillMaxSize().then(photoLayer)) {
             Canvas(Modifier.fillMaxSize()) { PinchCrossTiming.measure("draw") {
@@ -142,8 +143,10 @@ internal fun PinchCrossLayer(
                         val scale = max(size.width / image.width, size.height / image.height)
                         val srcW = (size.width / scale).roundToInt().coerceIn(1, image.width)
                         val srcH = (size.height / scale).roundToInt().coerceIn(1, image.height)
+                        val focusY = mediaAt(cell.slotIndex)?.let(focusOf)
+                        val srcTop = if (focusY == null) (image.height - srcH) / 2 else heroCropTop(image.height, srcH, focusY)
                         fun photo() = drawImage(image,
-                            srcOffset = IntOffset((image.width - srcW) / 2, (image.height - srcH) / 2),
+                            srcOffset = IntOffset((image.width - srcW) / 2, srcTop),
                             srcSize = IntSize(srcW, srcH),
                             dstOffset = IntOffset(cell.left, cell.top),
                             dstSize = IntSize(cell.width, cell.height))
@@ -167,7 +170,7 @@ internal fun PinchCrossLayer(
         if (headings.isNotEmpty()) Box(Modifier.fillMaxSize().then(headingLayer)) {
             Canvas(Modifier.fillMaxSize()) { PinchCrossTiming.measure("draw") {
                 for (cell in headings) {
-                    val header = headerAt(cell.slotIndex) ?: continue
+                    val header = headerAt(cell.slotIndex)?.takeIf { it.lede == null } ?: continue
                     val detail = header.detail?.let { measurer.measure(it, detailStyle, maxLines = 1) }
                     // As the grid has them: a long name ends in dots before the number.
                     val gaps = if (detail == null) 0f else 24.dp.toPx() + detail.size.width
@@ -180,11 +183,21 @@ internal fun PinchCrossLayer(
                         Offset(cell.left + headerStartPx + layout.size.width + 8.dp.toPx(), middle(detail)))
                 }
             } }
+            for (cell in headings) key(cell.slotIndex) {
+                val header = headerAt(cell.slotIndex)
+                header?.lede?.let { lede ->
+                    // The rows' own lede, so nothing jumps when the rows take over from this picture.
+                    DayLede(lede, with(density) { cell.height.toDp() }, with(density) { ledeInsetPx.toDp() },
+                        selected = if (!selecting) null else groupFullySelected(header.firstMediaIndex,
+                            header.mediaCount, selectedMediaUris.orEmpty()) { mediaUriAt?.invoke(it) },
+                        Modifier.offset { IntOffset(cell.left, cell.top) }.clearAndSetSemantics { })
+                }
+            }
             if (selecting) {
                 val selected = selectedMediaUris.orEmpty()
                 val headerCirclePx = with(density) { 8.dp.roundToPx() }
                 headings.forEach { cell ->
-                    val header = headerAt(cell.slotIndex) ?: return@forEach
+                    val header = headerAt(cell.slotIndex)?.takeIf { it.lede == null } ?: return@forEach
                     val checked = groupFullySelected(header.firstMediaIndex, header.mediaCount,
                         selected) { mediaUriAt?.invoke(it) }
                     Box(Modifier.offset { IntOffset(cell.left + headerCirclePx, cell.top) }
@@ -241,7 +254,10 @@ private fun Modifier.drawnInto(layer: GraphicsLayer) = drawWithContent {
 
 /** #1912: what a pinch layer needs of a date heading, from the square timeline or the day rows. */
 internal data class CrossHeader(
-    val label: String, val firstMediaIndex: Int, val mediaCount: Int, val detail: String? = null)
+    val label: String, val firstMediaIndex: Int, val mediaCount: Int, val detail: String? = null,
+    /** #2028: a day row's heading is a lede; the squares' is [label] in one line. */
+    val lede: DayLedeText? = null
+)
 
 internal fun TimelineSlot.Header.toCrossHeader(): CrossHeader = CrossHeader(label, firstMediaIndex, mediaCount, detail)
 

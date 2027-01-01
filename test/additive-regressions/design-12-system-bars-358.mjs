@@ -9,7 +9,7 @@ const design = readFileSync(new URL('../../app/src/main/java/nl/atlas/gallery/fe
 const journey = readFileSync(new URL('../../app/src/androidTest/java/nl/atlas/gallery/SystemThemeJourneyTest.kt', import.meta.url), 'utf8');
 
 test('main activity initializes readable status and navigation icon contrast', () => {
-  assert.match(activity, /applyAtlasSystemBars\(window, resources\.configuration\.isNightMode\(\)\)/);
+  assert.match(activity, /applyAtlasSystemBars\(window, AtlasThemePreference\.of\(this\)\.choice\.dark\(resources\.configuration\.isNightMode\(\)\)\)/);
   assert.match(activity, /AtlasSystemBarIcons\(dark\)/);
   assert.match(activity, /isAppearanceLightStatusBars = !dark/);
   assert.match(activity, /isAppearanceLightNavigationBars = !dark/);

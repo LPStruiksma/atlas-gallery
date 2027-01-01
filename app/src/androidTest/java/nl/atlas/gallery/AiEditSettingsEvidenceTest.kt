@@ -394,9 +394,9 @@ class AiEditSettingsEvidenceTest {
                         Surface(Modifier.fillMaxSize(), color = DeepBg,
                             contentColor = MaterialTheme.colorScheme.onBackground) {
                             AtlasSettingsScreen(
-                                scanPhase = null, onPauseScan = null, onResumeScan = null,
-                                visualIndexOn = null, showPhotoDetails = false, versionName = "synthetic",
-                                onVisualIndex = {}, onPeopleNumbers = {}, onPhotoDetails = {},
+                                scan = null, onPauseScan = null, onResumeScan = null,
+                                visualIndexOn = null, versionName = "synthetic",
+                                onVisualIndex = {},
                                 onDiagnostics = {}
                             )
                         }

@@ -167,7 +167,6 @@ abstract class SyntheticPersonDetailsJourney(private val dark: Boolean, private 
         if (compose.exists(hasText("Discover faces"))) {
             compose.tap(hasText("Discover faces"))
         } else {
-            compose.tap(hasTestTag("atlas-header-more"))
             compose.waitForNode(hasTestTag("atlas-people-start"))
             compose.tap(hasTestTag("atlas-people-start"))
         }

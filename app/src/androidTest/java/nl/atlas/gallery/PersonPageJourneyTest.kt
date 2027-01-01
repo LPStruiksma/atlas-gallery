@@ -1198,7 +1198,7 @@ class PersonPageJourneyTest {
      * write says what it did on the app's one message line, and its Undo
      * reverts exactly that write. Name an unnamed group, Undo (the page goes
      * back to the group); name it again; remove two photos, Undo (count
-     * restored); the face opens Change profile picture; rename with the
+     * restored); the picture opens Cover photo; rename with the
      * keyboard open, Undo; Hide (the page closes, the line stays), Undo.
      * The line is the app's SelectionResultSnackbarHost, owned here as
      * MainActivity owns it. The test's accessibility manager asks for a very
@@ -1289,6 +1289,9 @@ class PersonPageJourneyTest {
         assertTrue("no name left in the store", store.peopleReview(epoch)!!.names.isEmpty())
         capture("person-feedback-1649-named-undone-dark")
 
+        // This standalone page has no Scaffold that makes room for the line: it lies on Save.
+        messages.current?.let { messages.dismiss(it.generation) }
+        compose.waitForIdle()
         compose.tap(hasTestTag("atlas-person-name"))
         compose.typeText(hasTestTag("atlas-person-name-field"), "Synthetic Ada")
         compose.tap(hasTestTag("atlas-person-name-save"))
@@ -1328,10 +1331,10 @@ class PersonPageJourneyTest {
         assertEquals(count, store.peopleReview(epoch)!!.clusters.reviews.confirmed.count { it.value == ada })
         capture("person-feedback-1649-removed-undone-light")
 
-        // 3. The face opens Change profile picture; its pencil marks it.
+        // 3. The picture's pencil opens Cover photo.
         compose.onNodeWithTag("atlas-person-portrait-edit", useUnmergedTree = true).assertExists()
         capture("person-feedback-1649-face-edit-light")
-        compose.onNodeWithContentDescription("Change profile picture").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithContentDescription("Cover photo").assertHeightIsAtLeast(48.dp)
         compose.tap(hasTestTag("atlas-person-portrait-target"))
         compose.waitForNode(hasTestTag("atlas-person-cover-grid"), WAIT_MS, useUnmergedTree = true)
         capture("person-feedback-1649-face-chooser-light")

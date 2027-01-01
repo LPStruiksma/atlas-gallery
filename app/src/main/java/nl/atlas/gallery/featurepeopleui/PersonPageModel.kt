@@ -83,6 +83,12 @@ private fun ignoredNamed(state: PeopleClusterReviewState, target: PersonPageTarg
         .firstOrNull { it.name.equals(name, ignoreCase = true) &&
             it.person != (target as? PersonPageTarget.Named)?.person }
 
+/** [person] as they are now, when [target] can still be merged with them; null once they are gone. */
+fun mergeTarget(state: PeopleClusterReviewState, target: PersonPageTarget, person: PersonKey): NativePersonAlbum? =
+    if ((target as? PersonPageTarget.Named)?.person == person) null
+    else (mergeCandidates(state, target) + peopleAlbumsForGrant(state, state.permissionEpoch, state.sourceGeneration,
+        ignoredOnly = true)).firstOrNull { it.person == person }
+
 /**
  * Names to suggest while typing: other people whose name starts with, then
  * contains, [typed] (case-insensitive), at most [limit]. Empty for blank input.
@@ -127,13 +133,21 @@ fun personNaming(
         it.name.equals(name, ignoreCase = true)
     } ?: ignoredNamed(state, target, name)
     if (existing != null) return PersonNaming.OfferMerge(existing)
+    return namingAction(state, target, name)?.let { PersonNaming.Apply(it) } ?: PersonNaming.Invalid
+}
+
+/**
+ * The write that gives [target] the name [typed], whoever else has it: what "Rename and keep both"
+ * asks for. Null when it has that name already.
+ */
+fun namingAction(state: PeopleClusterReviewState, target: PersonPageTarget, typed: String): PeopleReviewAction? {
+    val name = typed.trim()
     return when (target) {
         is PersonPageTarget.Named ->
-            if (state.names[target.person] == name) PersonNaming.Invalid
-            else PersonNaming.Apply(PeopleReviewAction.RenamePerson(target.person, name))
+            if (state.names[target.person] == name) null
+            else PeopleReviewAction.RenamePerson(target.person, name)
         is PersonPageTarget.Unnamed ->
-            PersonNaming.Apply(PeopleReviewAction.NameCluster(target.cluster,
-                newPersonKey(state, target.cluster), name))
+            PeopleReviewAction.NameCluster(target.cluster, newPersonKey(state, target.cluster), name)
     }
 }
 

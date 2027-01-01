@@ -39,6 +39,8 @@ sealed interface AtlasViewChoice {
     data class Toggle(override val id: String, override val label: String, val checked: Boolean,
         val onChange: (Boolean) -> Unit) : AtlasViewChoice
     data class Command(override val id: String, override val label: String,
+        /** One quiet line under the label, and false for what can't be done now. */
+        val hint: String? = null, val enabled: Boolean = true,
         val onClick: () -> Unit) : AtlasViewChoice
 }
 
@@ -46,7 +48,7 @@ data class AtlasViewSection(val title: String?, val choices: List<AtlasViewChoic
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AtlasViewSheet(sections: List<AtlasViewSection>, onDismiss: () -> Unit) {
+fun AtlasViewSheet(sections: List<AtlasViewSection>, onDismiss: () -> Unit, title: String = "View") {
     val height = LocalConfiguration.current.screenHeightDp.dp
     // The sheet window provides its own density and direction; keep the caller's (font scale, RTL).
     val density = LocalDensity.current
@@ -59,7 +61,7 @@ fun AtlasViewSheet(sections: List<AtlasViewSection>, onDismiss: () -> Unit) {
         containerColor = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onSurface) {
       CompositionLocalProvider(LocalDensity provides density, LocalLayoutDirection provides direction) {
-        AtlasViewSheetContent(sections, onDismiss, Modifier.heightIn(max = height * 0.78f))
+        AtlasViewSheetContent(sections, onDismiss, Modifier.heightIn(max = height * 0.78f), title)
       }
     }
 }
@@ -70,12 +72,12 @@ fun AtlasViewSheet(sections: List<AtlasViewSection>, onDismiss: () -> Unit) {
  */
 @Composable
 fun AtlasViewSheetContent(sections: List<AtlasViewSection>, onDismiss: () -> Unit,
-    modifier: Modifier = Modifier) {
+    modifier: Modifier = Modifier, title: String = "View") {
     Column(modifier.fillMaxWidth()
         .padding(horizontal = AtlasSpace.Gutter)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             // EDITORIAL.md: sheets use the 32 / 36 sp headline in ink.
-            Text("View", Modifier.weight(1f).semantics { heading() }, style = AtlasSheetTitle)
+            Text(title, Modifier.weight(1f).semantics { heading() }, style = AtlasSheetTitle)
             IconButton(onClick = onDismiss, modifier = Modifier.size(AtlasSpace.MinimumTarget)
                 .testTag("one2-view-close")) { Icon(Icons.Filled.Close, "Close") }
         }
@@ -102,7 +104,7 @@ private fun AtlasViewRow(choice: AtlasViewChoice) {
     val interaction = when(choice) {
         is AtlasViewChoice.Radio -> Modifier.selectable(choice.selected, role = Role.RadioButton, onClick = choice.onSelect)
         is AtlasViewChoice.Toggle -> Modifier.toggleable(choice.checked, role = Role.Switch, onValueChange = choice.onChange)
-        is AtlasViewChoice.Command -> Modifier.clickable(role = Role.Button, onClick = choice.onClick)
+        is AtlasViewChoice.Command -> Modifier.clickable(choice.enabled, role = Role.Button, onClick = choice.onClick)
     }
     val selected = when(choice) {
         is AtlasViewChoice.Radio -> choice.selected
@@ -113,9 +115,11 @@ private fun AtlasViewRow(choice: AtlasViewChoice) {
         .then(interaction).testTag(choice.id).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         // The current choice reads by weight and the lapis sphere, never by a tinted card.
-        val hint = (choice as? AtlasViewChoice.Radio)?.hint
+        val hint = (choice as? AtlasViewChoice.Radio)?.hint ?: (choice as? AtlasViewChoice.Command)?.hint
+        val off = choice is AtlasViewChoice.Command && !choice.enabled
         Column(Modifier.weight(1f)) {
             Text(choice.label, style = MaterialTheme.typography.bodyLarge,
+                color = if (off) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
             if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)

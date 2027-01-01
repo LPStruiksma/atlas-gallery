@@ -53,7 +53,7 @@ class CompactHeaderJourneyTest {
         compose.waitForIdle()
         saveUiEvidence("header-photos.png")
         compose.onNodeWithTag("atlas-nav-albums").performClick()
-        waitFor(hasTestTag("atlas-header-more"))
+        waitFor(hasTestTag("atlas-collections-landing"))
         compose.waitForIdle()
         saveUiEvidence("header-albums.png")
     }

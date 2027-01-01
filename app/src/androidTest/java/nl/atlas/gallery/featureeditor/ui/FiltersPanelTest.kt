@@ -192,11 +192,11 @@ class FiltersPanelTest {
         compose.onNodeWithTag("atlas-filters-panel").assertExists()
         if (loading) return
         // Every shipped look's thumbnail is ready (a real render, not a placeholder).
-        compose.waitUntil(20_000L) {
-            FilterLooks.catalogue.all { look ->
-                compose.onNodeWithTag("atlas-filters-tile-${look.id}").fetchSemanticsNode()
-                    .config.getOrNull(SemanticsProperties.StateDescription)?.contains("loading") == false
-            }
+        // They are made one after another, so each gets its own time: a slow machine took 1.6 s for
+        // each and passed 20 s for all of them while it was still going on steadily.
+        for (look in FilterLooks.catalogue) compose.waitUntil("the thumbnail of ${look.id}", 20_000L) {
+            compose.onNodeWithTag("atlas-filters-tile-${look.id}").fetchSemanticsNode()
+                .config.getOrNull(SemanticsProperties.StateDescription)?.contains("loading") == false
         }
     }
 

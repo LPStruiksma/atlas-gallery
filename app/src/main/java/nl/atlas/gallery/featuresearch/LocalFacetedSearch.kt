@@ -67,6 +67,11 @@ data class LocalSearchFacets(
      * name, a role, an association). A photo with one of them will do; two words are two conditions.
      */
     val groupIds: Set<String> = emptySet(),
+    /**
+     * PLACE-SEARCH (#2553): the places a photo may be from ([LibraryPlace.id]): one of them will do.
+     * Always besides the people, also when those are alternatives.
+     */
+    val placeIds: Set<String> = emptySet(),
     /** Reserved extension slot, empty until a real category source lands. */
     val categoryIds: Set<String> = emptySet(),
     /** One mutually exclusive quick destination; never emulate it with filename words. */
@@ -133,7 +138,7 @@ fun LocalSearchFacets.hasActiveFilterFacets(): Boolean =
         albumPaths.isNotEmpty() || albumLocations.isNotEmpty() ||
         onlyTheseIndexedFaces || dateWindow != null || nativePersonKeys.isNotEmpty() ||
         anyConfirmedPersonIds.isNotEmpty() || anyNativePersonKeys.isNotEmpty() ||
-        groupIds.isNotEmpty() || categoryIds.isNotEmpty() || quickFacet != null || favouritesOnly ||
+        groupIds.isNotEmpty() || placeIds.isNotEmpty() || categoryIds.isNotEmpty() || quickFacet != null || favouritesOnly ||
         excludedAlbumLocations.isNotEmpty() || excludedNativePersonKeys.isNotEmpty()
 
 /** Explicit date clear must keep the query and every other chosen facet. */
@@ -170,7 +175,7 @@ fun searchWithFacets(
      * #554: authorized photo URIs per picked native person, resolved by the
      * caller under the current grant. A picked key without an entry fails
      * closed (no results) rather than ignoring that person. #2519: a chosen group's
-     * entry is under its id, the photos of everybody in it.
+     * entry is under its id, the photos of everybody in it, and a chosen place's under its own.
      */
     nativePersonUris: Map<String, Set<String>> = emptyMap(),
     /** Calendar zone for year/month words ("2019", "june"). */
@@ -183,9 +188,11 @@ fun searchWithFacets(
     // Until a category catalogue is connected, an opaque selection must not be
     // interpreted as All photos.
     if (filters.categoryIds.isNotEmpty()) return emptyList()
-    val pickedPersonUris = (filters.nativePersonKeys + filters.groupIds).map {
+    val placeUris = filters.placeIds.map { nativePersonUris[it] ?: return emptyList() }.let { places ->
+        if (places.size < 2) places else listOf(places.flatMapTo(HashSet()) { it }) }
+    val pickedPersonUris = ((filters.nativePersonKeys + filters.groupIds).map {
         nativePersonUris[it] ?: return emptyList()
-    }.sortedBy { it.size }
+    } + placeUris).sortedBy { it.size }
     // Build the Either-People native union once, not once for every row in
     // a 150k-library scan. The keys and their URI sets are already bound to
     // the caller's current grant; missing keys still deny the selection.
