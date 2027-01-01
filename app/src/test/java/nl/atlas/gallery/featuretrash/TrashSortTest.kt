@@ -51,7 +51,7 @@ class TrashSortTest {
         assertEquals(listOf(3L, 1L, 4L, 5L, 2L), ids(MediaSortKey.SIZE, DESCENDING))
         assertEquals(listOf(2L, 5L, 4L, 1L, 3L), ids(MediaSortKey.SIZE, ASCENDING))
         // The shared comparator, not a Trash copy of it: same order for every key, direction and seed.
-        for (key in MediaSortKey.entries) for (direction in SortDirection.entries) for (seed in 1L..5L) {
+        for (key in MediaSort.standardOptions) for (direction in SortDirection.entries) for (seed in 1L..5L) {
             val sort = MediaSort(key, direction)
             assertEquals("$sort seed $seed",
                 trash.map { it.asSortRecord() }.sortedWith(mediaComparator(sort, seed)).map { it.uri },
@@ -60,7 +60,7 @@ class TrashSortTest {
     }
 
     @Test fun orderingKeepsEveryItemAsItIs() {
-        for (key in MediaSortKey.entries)
+        for (key in MediaSort.standardOptions)
             assertEquals(trash.toSet(), trashOrder(trash, MediaSort(key, DESCENDING), 3L).toSet())
         assertEquals(emptyList<TrashItem>(), trashOrder(emptyList(), MediaSort.default, 3L))
     }
@@ -94,8 +94,10 @@ class TrashSortTest {
         assertEquals(trashDefaultSort, decodeTrashSort("DAYS_LEFT", "SIDEWAYS"))
         assertEquals(MediaSortSelection(TRASH_DAYS_LEFT, ASCENDING), decodeTrashSort("DAYS_LEFT", "ASCENDING"))
         // The five media keys are stored as Pictures stores them.
-        for (key in MediaSortKey.entries) for (direction in SortDirection.entries)
+        for (key in MediaSort.standardOptions) for (direction in SortDirection.entries)
             assertEquals(MediaSort(key, direction).asSelection(), decodeTrashSort(key.name, direction.name))
+        // Album is an order of a person's page only (#2530).
+        assertEquals(trashDefaultSort, decodeTrashSort("ALBUM", "ASCENDING"))
         assertEquals(MediaSort(MediaSortKey.SIZE, DESCENDING).asSelection(), decodeTrashSort("SIZE", null))
     }
 

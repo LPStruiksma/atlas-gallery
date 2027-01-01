@@ -31,7 +31,7 @@ test('error dialogs are off and the launcher record is printed before any instal
   // The independent scale arm must also run the guard before installing an APK.
   const scale = shell.slice(shell.indexOf('# Standalone scale arm:'), guard);
   const scaleGuard = scale.indexOf('\n  launcher_anr_guard_1110\n');
-  assert.ok(scaleGuard >= 0 && scaleGuard < scale.indexOf('adb install -r "$NEW"'));
+  assert.ok(scaleGuard >= 0 && scaleGuard < scale.indexOf('adb install '));
   assert.match(shell, /settings put global hide_error_dialogs 1/);
   assert.match(shell, /logcat -b events -d[\s\S]*?am_anr/);
   // The launcher's render-context crash (ReferenceQueueDaemon) is an am_crash, not an ANR.
