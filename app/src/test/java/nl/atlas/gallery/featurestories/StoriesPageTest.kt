@@ -100,6 +100,15 @@ class StoriesPageTest {
 
     private fun stories(cards: List<StoryCard>?) { deck = cards?.let { StoryDeck("grant", "revision", it) } }
 
+    @Test fun onlyAPlanWithoutStoriesSaysThatThereAreNone() {
+        screen.show { AtlasStoriesScreen(deck, "grant", "revision", onBack = {}, onOpenMedia = {}) }
+        compose.waitUntil(10_000L) { screen.has("atlas-stories-planning") }
+        assertFalse(screen.has("atlas-stories-empty"))
+        stories(emptyList())
+        compose.waitUntil(10_000L) { screen.has("atlas-stories-empty") }
+        assertFalse(screen.has("atlas-stories-planning"))
+    }
+
     /** The titles of the stories on screen, by row: what is large, then each row from the left. */
     private fun seen(): List<String> = compose.onAllNodes(isStory).fetchSemanticsNodes(false)
         .sortedWith(compareBy({ it.positionInRoot.y }, { it.positionInRoot.x })).map { words(it).first() }
