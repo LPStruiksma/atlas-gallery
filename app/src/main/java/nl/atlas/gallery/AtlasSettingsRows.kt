@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasPageHeadline
+import nl.atlas.gallery.featuredesign.AtlasSelectionSphere
 import nl.atlas.gallery.featuredesign.AtlasSpace
 import nl.atlas.gallery.featuredesign.LocalAtlasHeaderCollapsed
 import nl.atlas.gallery.featuredesign.atlasGroupTitleStyle
@@ -59,7 +62,8 @@ import nl.atlas.gallery.featuredesign.atlasShortWindow
 /**
  * ONE-4 (#1213): one page of Settings. The bar with Back stays; the headline scrolls away with the
  * rows, and the page's name then stands in the bar. The rows are never under the bar. A short window
- * and an open keyboard have the name in the bar from the start.
+ * and an open keyboard have the name in the bar from the start. [foot] stays under the rows, above
+ * the keyboard.
  */
 @Composable
 internal fun SettingsPage(
@@ -71,6 +75,7 @@ internal fun SettingsPage(
     scroll: ScrollState = rememberScrollState(),
     backTag: String = "atlas-header-back",
     backDescription: String = "Back",
+    foot: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val inBar = atlasShortWindow(LocalConfiguration.current.screenHeightDp) || atlasImeUp()
@@ -91,6 +96,7 @@ internal fun SettingsPage(
             content()
             Spacer(Modifier.height(32.dp))
         }
+        foot?.invoke()
     }
 }
 
@@ -109,11 +115,26 @@ internal fun SettingsGroup(heading: String, tag: String, content: @Composable Co
     }
 }
 
-/** Go somewhere: the row opens a page (chevron). */
+/** Go somewhere: the row opens a page (chevron). [mark] stands before the chevron. */
 @Composable
-internal fun SettingsPageRow(label: String, tag: String, onClick: () -> Unit, value: String? = null) =
-    SettingsRow(label, tag, Modifier.clickable(role = Role.Button, onClick = onClick), value) {
+internal fun SettingsPageRow(label: String, tag: String, onClick: () -> Unit, value: String? = null,
+                             enabled: Boolean = true, mark: (@Composable () -> Unit)? = null) =
+    SettingsRow(label, tag, Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick), value,
+        labelColor = if (enabled) MaterialTheme.colorScheme.onBackground
+            else MaterialTheme.colorScheme.onSurfaceVariant) {
+        if (mark != null) {
+            mark()
+            Spacer(Modifier.width(8.dp))
+        }
         SettingsChevron(Icons.AutoMirrored.Filled.KeyboardArrowRight)
+    }
+
+/** One of a few: the picked one reads by weight and the lapis sphere, as in a sheet. */
+@Composable
+internal fun SettingsPickRow(label: String, tag: String, picked: Boolean, onPick: () -> Unit, enabled: Boolean = true) =
+    SettingsRow(label, tag, Modifier.selectable(picked, enabled, Role.RadioButton, onClick = onPick), value = null,
+        labelWeight = if (picked) FontWeight.SemiBold else FontWeight.Normal) {
+        if (picked) AtlasSelectionSphere() else RadioButton(selected = false, onClick = null)
     }
 
 /** Choose: the row shows the choice and opens a sheet. */

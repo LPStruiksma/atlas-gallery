@@ -29,14 +29,14 @@ Verdicts use **keep** for an overlay whose modality matches the job, **fold** fo
 | `DeclutterScreen.kt:211` | Keep/delete review → Start again | Confirm clearing kept decisions | **Keep/merge** into shared confirm; it discards review state. **Done ONE-14C #1900:** `DeclutterResetDialog` now renders `AtlasConfirm`. |
 | `DeclutterScreen.kt:371` | Leave review/search while choices are pending | Confirm discarding pending choices | **Keep/merge** into shared confirm; it prevents accidental state loss. **Done ONE-14C #1900:** the leave/search question now renders `AtlasConfirm`, still only with pending choices. |
 | `featurealbums/AlbumPickerScreen.kt:145` | Add-to-album picker; tap existing membership conflict | Explain/confirm replacement outcome | **Keep** until ORG-2; integrate the conflict inline in the picker if both choices stay visible. |
-| `featureaiedit/ui/AiEditScreen.kt:268` | AI Edit back/close with changes | Confirm discarding edit | **Keep/merge** into shared confirm; canonical irreversible-edit exception. |
+| `featureaiedit/ui/AiEditScreen.kt:268` | AI Edit back/close with changes | Confirm discarding edit | **Keep/merge** into shared confirm; canonical irreversible-edit exception. Done by #795 (`AtlasConfirm`). |
 | `featureaiedit/ui/AiEditScreen.kt:569` | AI Edit → History | Show prompt history | **Fold** into an AI Edit secondary page; history is browseable content, not a question. Done by #1910. |
 | `featureaiedit/ui/AiEditScreen.kt:593` | AI Edit → Suggestions | Show prompt suggestions | **Fold** into the editing page as a suggestion rail/sheet. Done by #1910. |
 | `featureaiedit/ui/AiEditScreen.kt:612` | AI Edit → Recent | Show recent prompts | **Fold** with History into the same secondary page. Done by #1910. |
 | `featureaiedit/ui/AiEditScreen.kt:638` | History → Clear | Confirm clearing prompt history | **Keep/merge** into shared confirm because clearing is irreversible. Done by #1910. |
-| `featureaiedit/ui/AiEditScreen.kt:877` | AI Edit result/error notice | Explain provider/result state | **Fold** into the result canvas or shared message host, preserving retry/close. |
-| `featureaiedit/settings/AiEditSettingsPanel.kt:300` | AI Edit settings → explanation/info row | Explain a setting | **Fold** into the setting page supporting text or Help and diagnostics. |
-| `featureaiedit/settings/AiEditSettingsPanel.kt:928` | AI Edit service row → delete/reset | Confirm service-data removal | **Keep/merge** into shared confirm; destructive configuration change. |
+| `featureaiedit/ui/AiEditScreen.kt:877` | AI Edit result/error notice | Explain provider/result state | **Fold** into the result canvas or shared message host, preserving retry/close. Done by #795: words on the canvas, the actions in the bar. |
+| `featureaiedit/settings/AiEditSettingsPanel.kt:300` | AI Edit settings → explanation/info row | Explain a setting | **Fold** into the setting page supporting text or Help and diagnostics. Done by #795: the page "What is sent". |
+| `featureaiedit/settings/AiEditSettingsPanel.kt:928` | AI Edit service row → delete/reset | Confirm service-data removal | **Keep/merge** into shared confirm; destructive configuration change. Done by #795 (`AtlasConfirm`). |
 | `featureidentity/ui/ReferencePhotosSheet.kt:135` | Swap person → photos used → Forget | Confirm forgetting references | **Keep/merge** into shared confirm; saved photos remain but learned references change. |
 | `featureidentity/ui/SwapPersonFlow.kt:330` | Close swap flow with generated versions | Confirm discarding versions | **Keep/merge** into shared confirm. |
 | `featureidentity/ui/TargetPickerScreen.kt:142` | Pick a face that is too small | Warn that output may be soft; Try anyway | **Keep** as a risk choice, but use the shared decision shape. |
@@ -76,7 +76,7 @@ Verdicts use **keep** for an overlay whose modality matches the job, **fold** fo
 | `featureorganization/SamsungSelectionChrome.kt:227` | Selection bar → More | Favourite and transfer overflow actions | **Keep/merge** into QUICK-1's single context-aware action set. |
 | `featuresearch/AtlasSearch.kt:429` | Search icon/field scope affordance | Anchored search-scope/results controls | **Keep**: this is an anchored control, not a destination menu; preserve query on dismiss. |
 | `featuresearch/LocalSearchControls.kt:178` | Search → More | Filters and Settings | **Fold** Filters visibly into Search (ONE-11); move Settings only after Collections gear exists (ONE-5). |
-| `featureaiedit/ui/AiEditScreen.kt:343` | AI Edit service selector | Choose editing service | **Keep** as an anchored bounded choice; use the common choice styling. |
+| `featureaiedit/ui/AiEditScreen.kt:343` | AI Edit service selector | Choose editing service | **Keep** as an anchored bounded choice; use the common choice styling. #795: the common sheet with one line per service and model. |
 
 ## Primitive occurrences: transient messages
 
