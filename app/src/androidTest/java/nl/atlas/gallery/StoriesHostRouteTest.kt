@@ -182,7 +182,8 @@ class StoriesHostRouteTest {
             catalogRevision = 2L, epochDay = today.toEpochDay())
         rule.onNodeWithTag("atlas-story-player").assertDoesNotExist()
         rule.onNodeWithTag("atlas-stories-grid").assertDoesNotExist()
-        rule.onNodeWithTag("atlas-stories-empty").assertExists()
+        // #792: the page waits a moment for its stories to come back before it says that there are none.
+        rule.awaitThat("the empty page") { rule.exists(hasTestTag("atlas-stories-empty")) }
         rule.runOnIdle {
             assertNull(authorizedStoryViewerUriOrNull(
                 deck.cards.single().items.first().uri, deck, tokens, records))

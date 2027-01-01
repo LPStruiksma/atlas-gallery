@@ -18,17 +18,12 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -420,9 +415,15 @@ internal fun AtlasStoriesScreen(
     val bestFirst = tiles.isNotEmpty() && sort.selection.key == RELEVANCE
     val matches = remember(allCards, titled, tiles, bestFirst) { storyMatches(allCards, titled, tiles, bestFirst) }
     val cards = matches.map { it.story }
-    // Above the player's early return, so closing a story finds the page where it was.
-    val gridState = rememberLazyGridState()
-    val order = sort.order(matches, toTop = { gridState.requestScrollToItem(0) }) { it.story.asSortRecord() }
+    // Above the player's early return, so closing a story finds the page where it was. A search has a
+    // list of its own: closing it brings the page back as it stood.
+    val pageGrid = rememberLazyGridState()
+    val gridState = if (searchText.isBlank()) pageGrid else rememberLazyGridState()
+    val page = rememberStoriesPageState()
+    val order = sort.order(matches, toTop = {
+        gridState.requestScrollToItem(0)
+        page.startOver()
+    }) { it.story.asSortRecord() }
     // A position restored after a recreate (#451) settles once a live deck arrives.
     LaunchedEffect(playback, playback.restored, deck, currentGrantEpoch, currentCatalogRevision) {
         playback.settleRestored(deck, currentGrantEpoch, currentCatalogRevision)
@@ -511,8 +512,28 @@ internal fun AtlasStoriesScreen(
         // Its person no longer has this Story.
         if (!open || currentGrantEpoch != null && !waiting) LaunchedEffect(Unit) { close() }
     }
+    // #792: today's story and the rows by subject; another order or a search is one list.
+    val arranged = searchText.isBlank() && order?.flat != true
+    val ready = page.ready(allCards, arranged)
+    val open = { match: StoryMatch ->
+        val story = match.story
+        if (currentGrantEpoch != null && currentCatalogRevision != null) {
+            val moment = match.momentIndex
+            if (story.table != null) {
+                playback.table = story.openTable(match.momentUri)
+            } else if (moment != null) {
+                // A described scene opens its story at that moment.
+                playback.position = StoryPlaybackPosition(currentGrantEpoch, currentCatalogRevision, story.key, moment)
+            } else if (story.route != null) {
+                playback.route = TripRoutePosition(currentGrantEpoch, currentCatalogRevision, story.key)
+            } else {
+                playback.position = story.positionAt(currentGrantEpoch, currentCatalogRevision, 0)
+            }
+        }
+    }
+    UnderTheBar(modifier.fillMaxSize()) { full ->
     Surface(
-        modifier = modifier.fillMaxSize(),
+        modifier = full,
         color = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground
     ) {
@@ -555,7 +576,7 @@ internal fun AtlasStoriesScreen(
             }
         )
         }
-        if (scenes?.awaited == true || cards.isEmpty() && waiting) {
+        if (scenes?.awaited == true || cards.isEmpty() && waiting || !ready) {
             // #457: a restored slideshow waits for the re-planned deck, and a search for its scenes.
             StoriesPlanningPlaceholder()
         } else if (cards.isEmpty() && searchText.isNotBlank()) {
@@ -573,38 +594,11 @@ internal fun AtlasStoriesScreen(
         } else if (order == null) {
             StoriesPlanningPlaceholder()
         } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                state = gridState,
-                modifier = Modifier.fillMaxSize().testTag("atlas-stories-grid"),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
-            ) {
-                items(order.items, key = { it.story.key }) { match ->
-                    val story = match.story
-                    StoryTile(story, match.momentUri, onClick = {
-                        if (currentGrantEpoch != null && currentCatalogRevision != null) {
-                            val moment = match.momentIndex
-                            if (story.table != null) {
-                                playback.table = story.openTable(match.momentUri)
-                            } else if (moment != null) {
-                                // A described scene opens its story at that moment.
-                                playback.position = StoryPlaybackPosition(
-                                    currentGrantEpoch, currentCatalogRevision, story.key, moment)
-                            } else if (story.route != null) {
-                                playback.route = TripRoutePosition(
-                                    currentGrantEpoch, currentCatalogRevision, story.key)
-                            } else {
-                                playback.position =
-                                    story.positionAt(currentGrantEpoch, currentCatalogRevision, 0)
-                            }
-                        }
-                    })
-                }
-            }
+            if (arranged) SuggestedStories(order.items.map { it.story }, page, gridState) { open(StoryMatch(it)) }
+            else StoriesInColumns(order.items, gridState, open)
         }
       }
+    }
     }
 }
 
@@ -621,36 +615,6 @@ internal fun storiesFound(stories: Int, bestFirst: Boolean): String =
 private fun StoriesPlanningPlaceholder() {
     AtlasGalleryLoading("Getting your stories ready…",
         modifier = Modifier.testTag("atlas-stories-planning"))
-}
-
-@Composable
-private fun StoryTile(story: StoryCard, momentUri: String?, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick)
-        .testTag("atlas-story-" + story.kind.name.lowercase())) {
-        Box(Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(18.dp))) {
-            AsyncImage(
-                model = Uri.parse(momentUri ?: story.cover.uri), contentDescription = null,
-                contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
-            )
-            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                .background(Color.Black.copy(alpha = 0.57f))
-                .padding(horizontal = 12.dp, vertical = 10.dp)) {
-                Text(story.items.size.toString() + " moments", color = Color.White,
-                    style = MaterialTheme.typography.labelMedium)
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        // The date is all a gathering is called by: whole, also on a narrow phone or in large text.
-        Text(story.title, style = MaterialTheme.typography.titleMedium,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(story.caption, style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (story.missingCount > 0) {
-            Text(story.missingCount.toString() + " items unavailable", style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.error)
-        }
-    }
 }
 
 /**
