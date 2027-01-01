@@ -120,7 +120,7 @@ fun sortMedia(
         comparator.compare(left, right)
     }
     val sorted = items.toTypedArray()
-    java.util.Arrays.parallelSort(sorted, guarded)
+    sortInPieces(sorted, guarded)
     cancellationCheckpoint?.invoke()
     return sorted.asList()
 }
