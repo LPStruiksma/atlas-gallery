@@ -25,7 +25,6 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.tap
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
@@ -44,7 +43,7 @@ import org.junit.runner.RunWith
 import java.util.Locale
 
 /**
- * INSIGHT-1 (#587): the real Library insights composables on a 1080x2340 S24+ display, in
+ * INSIGHT-1 (#587), now Storage of Clean up (#1222): the real composables on a 1080x2340 S24+ display, in
  * both themes, from synthetic numbers only (no MediaStore, no personal media).
  */
 @RunWith(AndroidJUnit4::class)
@@ -55,13 +54,15 @@ class LibraryInsightsEvidenceTest {
     private val gb = 1_000_000_000L
 
     private fun folder(name: String, bytes: Long, count: Int, volume: String = "external_primary") =
-        InsightsRow(InsightsScope.Folder(volume, "Pictures/$name/"), name, "Pictures/$name/", bytes, count)
+        InsightsRow(InsightsScope.Folder(volume, "Pictures/$name/"), name, "Pictures/$name/", bytes, count,
+            videos = count / 9)
 
     private fun type(type: InsightsType, bytes: Long, count: Int) =
-        InsightsRow(InsightsScope.Type(type), type.label, null, bytes, count)
+        InsightsRow(InsightsScope.Type(type), type.label, null, bytes, count,
+            videos = if (type == InsightsType.VIDEOS) count else 0)
 
     private fun year(year: Int?, bytes: Long, count: Int) =
-        InsightsRow(InsightsScope.Year(year), year?.toString() ?: "Unknown date", null, bytes, count)
+        InsightsRow(InsightsScope.Year(year), year?.toString() ?: "Unknown date", null, bytes, count, videos = count / 9)
 
     private val sample = LibraryInsights(
         totalBytes = 48_200_000_000L, totalCount = 12_305,
@@ -80,7 +81,6 @@ class LibraryInsightsEvidenceTest {
     private var dark by mutableStateOf(false)
     private var fontScale by mutableStateOf(1f)
     private var state by mutableStateOf<InsightsUiState>(InsightsUiState.Ready(sample))
-    private var duplicateBytes by mutableStateOf<Long?>(null)
     private val opened = mutableListOf<InsightsRow>()
     private var retries = 0
 
@@ -92,10 +92,7 @@ class LibraryInsightsEvidenceTest {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background,
                         contentColor = MaterialTheme.colorScheme.onBackground) {
                     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                        AtlasGalleryHeader("Library insights", onBack = {}, backDescription = "Back to Settings")
-                        LibraryInsightsScreen(state, onOpenRow = { opened += it }, onRetry = { retries++ },
-                            possibleDuplicateBytes = duplicateBytes,
-                            onReviewDuplicates = { }.takeIf { duplicateBytes != null },
+                        LibraryInsightsScreen(state, onBack = {}, onOpenRow = { opened += it }, onRetry = { retries++ },
                             locale = Locale.US)
                     }
                     }
@@ -129,7 +126,6 @@ class LibraryInsightsEvidenceTest {
         // Summary and the three largest folders are on the first screen.
         compose.onNodeWithTag("atlas-insights-total-size").assertIsDisplayed()
         compose.onNodeWithTag("atlas-insights-total-count").assertIsDisplayed()
-        compose.onNodeWithTag("atlas-insights-duration").assertIsDisplayed()
         val rows = compose.onAllNodesWithTag("atlas-insights-row")
         // Folders are capped at 3 before "All folders"; every row is a >= 48 dp target.
         rows[0].assertHeightIsAtLeast(48.dp)
@@ -168,7 +164,7 @@ class LibraryInsightsEvidenceTest {
         })
     }
 
-    @Test fun statesEmptyCheckingUpdatingErrorAndDuplicates() {
+    @Test fun statesEmptyCheckingUpdatingAndError() {
         show()
         compose.runOnIdle { state = InsightsUiState.Checking }
         both("checking")
@@ -190,13 +186,6 @@ class LibraryInsightsEvidenceTest {
         compose.runOnIdle { state = InsightsUiState.Failed(null) }
         both("error")
         compose.onNodeWithTag("atlas-insights-retry").assertIsDisplayed()
-
-        // Photo DNA only once a valid completed scan supplies an estimate.
-        compose.runOnIdle { state = InsightsUiState.Ready(sample); duplicateBytes = 1_300_000_000L }
-        both("duplicates", scroll = {
-            compose.onNodeWithTag("atlas-insights-list").performScrollToNode(hasTestTag("atlas-insights-duplicate-space"))
-        })
-        compose.onNodeWithTag("atlas-insights-duplicate-review").assertIsDisplayed()
     }
 
     @Test fun hugeLibraryOf30000FoldersStaysLazyAndReachable() {

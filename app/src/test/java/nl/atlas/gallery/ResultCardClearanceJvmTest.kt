@@ -178,7 +178,7 @@ class ResultCardClearanceJvmTest {
                 },
                 access = CollectionAccess.FULL, load = CollectionLoad.READY,
                 listState = rememberLazyListState(), modifier = modifier,
-                onCategory = {}, onSettings = {}, onPhotoDna = {}, onRetry = {},
+                onCategory = {}, onSettings = {}, onCleanUp = {}, onRetry = {},
                 hiddenCount = 1, onOpenHidden = { opened = "hidden" }, onOpenTrash = { opened = "trash" }
             ) { photo, m -> Still(photo, m) }
             Page.ALBUMS -> Column(modifier) {

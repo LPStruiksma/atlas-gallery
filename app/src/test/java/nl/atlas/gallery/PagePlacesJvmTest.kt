@@ -7,8 +7,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
@@ -169,10 +169,10 @@ internal class PagePlacesJvmTest : SortedPagesDriver() {
         assertEquals("the album's place after $how", place, ids())
     }
 
-    // ---------------------------------------------------------------- Library insights
+    // ---------------------------------------------------------------- Storage
 
     /** The row's own order is no new order of Pictures, whose place it once reset. */
-    @Test fun picturesKeepsItsPlaceAndItsOrderUnderLibraryInsights() {
+    @Test fun picturesKeepsItsPlaceAndItsOrderWhileStorageHasItsOwn() {
         waitFor("Pictures") { ids().isNotEmpty() && exists(hasTestTag(TIMELINE)) }
         // All sixty fit on one screen of its small squares.
         choose("atlas-view-original", ROWS)
@@ -181,10 +181,12 @@ internal class PagePlacesJvmTest : SortedPagesDriver() {
         openRow()
         awaitGrid("largest first", largest(harbour))
         back()
-        waitFor("Library insights again") { exists(ROW) }
+        waitFor("Storage again") { exists(ROW) }
         assertFalse(exists(album))
         back()
         back()
+        waitFor("Collections again") { exists(hasTestTag("atlas-collections-landing")) }
+        compose.onNodeWithTag("atlas-nav-photos").performClick()
         waitFor("Pictures again") { exists(hasTestTag(ROWS)) && ids().isNotEmpty() }
         frames(40)
         assertEquals("Pictures' place", place, ids())
@@ -193,7 +195,7 @@ internal class PagePlacesJvmTest : SortedPagesDriver() {
         waitFor("newest first") { ids().let { it.isNotEmpty() && it == newestFirst.take(it.size) } }
     }
 
-    @Test fun aGridFromLibraryInsightsKeepsItsOrderForTheWholeVisit() {
+    @Test fun aGridFromStorageKeepsItsOrderForTheWholeVisit() {
         openInsights()
         openRow()
         awaitGrid("largest first", largest(harbour))
@@ -220,14 +222,17 @@ internal class PagePlacesJvmTest : SortedPagesDriver() {
         assertLine("Date taken, newest first")
     }
 
+    /** Collections → Clean up → Storage. */
     private fun openInsights() {
-        waitFor("the menu button") { exists(hasTestTag("atlas-header-more")) }
-        compose.onNodeWithTag("atlas-header-more").performSemanticsAction(SemanticsActions.OnClick)
-        waitFor("the menu") { exists(hasTestTag("atlas-library-status")) }
-        compose.onNodeWithTag("atlas-library-status").performClick()
-        waitFor("Settings") { exists(hasTestTag("atlas-settings-library-insights")) }
-        compose.onNodeWithTag("atlas-settings-library-insights").performScrollTo().performClick()
-        waitFor("Library insights") { exists(ROW) }
+        waitFor("the slab") { exists(hasTestTag("atlas-nav-albums")) }
+        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        for ((list, row) in listOf("atlas-collections-list" to "atlas-collections-clean-up",
+            "atlas-clean-up-list" to "atlas-clean-up-storage")) {
+            waitFor(list) { exists(hasTestTag(list)) }
+            compose.onNodeWithTag(list).performScrollToNode(hasTestTag(row))
+            compose.onNodeWithTag(row).performSemanticsAction(SemanticsActions.OnClick)
+        }
+        waitFor("Storage") { exists(ROW) }
     }
 
     private fun openRow() {

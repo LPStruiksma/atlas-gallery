@@ -1,4 +1,4 @@
-# INSIGHT-1 #587: production Library insights composables, synthetic numbers.
+# INSIGHT-1 #587, since #1222 Storage of Clean up: production composables, synthetic numbers.
 # 1080x2340 S24+ emulator captures in both themes, verified by ci_ui_evidence.sh.
 insights-587-first-light
 insights-587-first-dark
@@ -18,8 +18,6 @@ insights-587-error-last-known-light
 insights-587-error-last-known-dark
 insights-587-error-light
 insights-587-error-dark
-insights-587-duplicates-light
-insights-587-duplicates-dark
 insights-587-huge-light
 insights-587-huge-dark
 insights-587-font130-light

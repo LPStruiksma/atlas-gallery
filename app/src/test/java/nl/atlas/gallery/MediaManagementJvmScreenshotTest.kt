@@ -98,7 +98,7 @@ class MediaManagementJvmScreenshotTest {
                 scan = null, onPauseScan = null, onResumeScan = null,
                 visualIndexOn = null, versionName = "0.0.0-jvm",
                 onVisualIndex = {},
-                onDiagnostics = {}, changelog = null, onLibraryInsights = {})
+                onDiagnostics = {}, changelog = null)
         }
         compose.onNodeWithTag("atlas-settings-media-management").performScrollTo()
         shot("settings-$name")

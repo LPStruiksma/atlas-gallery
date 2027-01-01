@@ -19,7 +19,7 @@ internal enum class SettingsPlace(val parent: SettingsPlace?) {
 
 /**
  * Which page of Settings is open and how far the two long ones are scrolled. The app holds it, so
- * Settings is where it was after Library insights, Hidden, a rotation or a new process.
+ * Settings is where it was after Hidden, a rotation or a new process.
  */
 @Stable
 internal class AtlasSettingsState(place: SettingsPlace = SettingsPlace.MAIN, main: Int = 0, help: Int = 0) {

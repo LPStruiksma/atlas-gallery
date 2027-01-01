@@ -178,9 +178,25 @@ fun ComposeTestRule.openFromCollections(
     tap(wanted, timeoutMs = timeoutMillis) { exists(destination) }
 }
 
-/** Exact copies and similar photos, from its row in Collections. */
-fun ComposeTestRule.openPhotoDna(timeoutMillis: Long = 60_000L) =
-    openFromCollections("atlas-collections-copies", androidx.compose.ui.test.hasTestTag("atlas-photo-dna"), timeoutMillis)
+/** ONE-7 (#1222): Clean up, from its row in Collections. */
+fun ComposeTestRule.openCleanUp(timeoutMillis: Long = 60_000L) =
+    openFromCollections("atlas-collections-clean-up",
+        androidx.compose.ui.test.hasTestTag("atlas-clean-up"), timeoutMillis)
+
+/** A row of Clean up: `exact`, `similar`, `largest`, `one-by-one` or `storage`. */
+fun ComposeTestRule.openCleanUpRow(name: String, destination: SemanticsMatcher, timeoutMillis: Long = 60_000L) {
+    val row = androidx.compose.ui.test.hasTestTag("atlas-clean-up-$name")
+    onNodeWithTag("atlas-clean-up-list").performScrollToNode(row)
+    liftAboveNavPill(row, "atlas-clean-up-list")
+    tap(row, timeoutMs = timeoutMillis) { exists(destination) }
+}
+
+/** Collections → Clean up → Exact copies, or with [similar] Similar photos. */
+fun ComposeTestRule.openPhotoDna(similar: Boolean = false, timeoutMillis: Long = 60_000L) {
+    openCleanUp(timeoutMillis)
+    openCleanUpRow(if (similar) "similar" else "exact",
+        androidx.compose.ui.test.hasTestTag("atlas-photo-dna"), timeoutMillis)
+}
 
 /** Stories, from its row in Collections. */
 fun ComposeTestRule.openStories(timeoutMillis: Long = 60_000L) =

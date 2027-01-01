@@ -1,0 +1,140 @@
+package nl.atlas.gallery.featuredesign
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/**
+ * ONE-7 (#1222): a page that is one list, such as Clean up and Storage. Back stays; the headline
+ * scrolls away with the rows and the name then stands in the bar, as on a page of Settings. The
+ * page puts its own rule under what follows the headline.
+ */
+@Composable
+internal fun AtlasToolPage(
+    title: String,
+    onBack: () -> Unit,
+    listState: LazyListState,
+    listTag: String,
+    modifier: Modifier = Modifier,
+    headline: AtlasHeadline = AtlasHeadline.Sub,
+    backDescription: String = "Back",
+    content: LazyListScope.() -> Unit
+) {
+    val inBar = atlasShortWindow(LocalConfiguration.current.screenHeightDp) || atlasImeUp()
+    val passed by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
+    val named = inBar || passed
+    Column(modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalAtlasHeaderCollapsed provides named) {
+            AtlasGalleryHeader(title = "", passedTitle = title, onBack = onBack, backDescription = backDescription)
+        }
+        AtlasToolRule(if (named) atlasRuleColor() else Color.Transparent)
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag(listTag), state = listState,
+            contentPadding = PaddingValues(
+                // Without the headline the first line stands clear of the bar's rule.
+                top = if (inBar) 12.dp else 0.dp,
+                bottom = AtlasSpace.Section + LocalAtlasBottomChrome.current).aboveResultCards()) {
+            if (!inBar) item(key = "headline") {
+                AtlasPageHeadline(title, headline = headline, rule = false,
+                    titleTag = if (named) "atlas-header-title-leaving" else "atlas-header-title")
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+internal fun AtlasToolRule(color: Color = atlasRuleColor(), modifier: Modifier = Modifier) = HorizontalDivider(
+    modifier.padding(horizontal = AtlasSpace.Gutter), thickness = 1.dp, color = color)
+
+/** How much there is: the size, and under it how many. TalkBack reads it as one heading. */
+@Composable
+internal fun AtlasToolTotals(size: String, count: String, spoken: String, tag: String) = Column(
+    Modifier.fillMaxWidth().padding(horizontal = AtlasSpace.Gutter).padding(bottom = 14.dp)
+        .semantics(mergeDescendants = true) { heading(); contentDescription = spoken }
+) {
+    Text(size, Modifier.testTag("$tag-total-size"),
+        style = atlasHeadlineSecondaryStyle().copy(color = MaterialTheme.colorScheme.onBackground))
+    Text(count, Modifier.padding(top = 2.dp).testTag("$tag-total-count"),
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** The name above a group of rows. */
+@Composable
+internal fun AtlasToolGroup(title: String, tag: String) = Text(title,
+    Modifier.padding(horizontal = AtlasSpace.Gutter).padding(top = 24.dp, bottom = 4.dp)
+        .semantics { heading() }.testTag(tag), style = atlasGroupTitleStyle())
+
+/** Funnel Sans 600, 18 / 24 sp: the name of a tool or a place. */
+@Composable
+@ReadOnlyComposable
+internal fun atlasToolNameStyle(): TextStyle = MaterialTheme.typography.bodyLarge.copy(
+    fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold,
+    color = MaterialTheme.colorScheme.onBackground)
+
+/**
+ * One way to go: the name, what is there, an arrow, and the rule under it. The whole row is one
+ * button. [leading] is decoration.
+ */
+@Composable
+internal fun AtlasToolRow(
+    name: String,
+    result: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    nameTag: String = "atlas-tool-name",
+    nameMaxLines: Int = Int.MAX_VALUE,
+    /** False while what it opens is not known yet: no arrow, and no tap that does nothing. */
+    enabled: Boolean = true,
+    leading: (@Composable () -> Unit)? = null
+) = Column(modifier.fillMaxWidth().clickable(enabled, role = Role.Button, onClick = onClick)) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 76.dp)
+        .padding(horizontal = AtlasSpace.Gutter, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        leading?.invoke()
+        Column(Modifier.weight(1f)) {
+            Text(name, Modifier.testTag(nameTag), style = atlasToolNameStyle(),
+                maxLines = nameMaxLines, overflow = TextOverflow.Ellipsis)
+            if (result != null) Text(result, Modifier.padding(top = 2.dp),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (enabled) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
+            Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    AtlasToolRule()
+}

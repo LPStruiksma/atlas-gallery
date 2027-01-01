@@ -52,7 +52,7 @@ import nl.atlas.gallery.featuresearch.scene.mergeSceneResults
 /** Days share one choice: a day is looked at once, and nobody arranges it apart from the others. */
 internal const val DAY_PAGE = "day"
 
-/** So do the grids that Library insights opens; every visit starts over ([PageSorts.openInsights]). */
+/** So do the grids that Clean up and its Storage open; every visit starts over ([PageSorts.openInsights]). */
 internal const val INSIGHTS_PAGE = "insights"
 
 /**
@@ -116,7 +116,7 @@ internal class PageSorts(private val prefs: SharedPreferences, seed: MutableLong
         }
 
     /**
-     * A row of Library insights shows its photos largest first, until another order is picked
+     * A row of Storage shows its photos largest first, until another order is picked
      * there or the next row is opened. The album itself and Pictures keep their own order.
      */
     fun openInsights() = of(INSIGHTS_PAGE).choose(

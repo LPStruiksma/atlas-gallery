@@ -29,8 +29,8 @@ import java.io.ByteArrayOutputStream
 
 /**
  * E2b (#442) end to end in the real Activity: two byte-identical invented PNGs
- * and one different PNG. Albums → Photo DNA → identical group → open a copy in
- * the viewer → Back to Photo DNA → system Back to Collections. Nothing is trashed.
+ * and one different PNG. Collections → Clean up → Exact copies → identical group → open a copy in
+ * the viewer → Back to Exact copies → system Back to Clean up, then Collections. Nothing is trashed.
  * Fixtures are inserted by this app, emulator only, and deleted afterwards.
  */
 @RunWith(AndroidJUnit4::class)
@@ -49,7 +49,7 @@ class PhotoDnaJourneyTest {
         compose.openPhotoDna()
 
         waitFor(hasTestTag("photo-dna-exact-group"))
-        waitFor(hasTestTag("atlas-photo-dna-title") and hasText("Photo DNA"))
+        waitFor(hasTestTag("atlas-photo-dna-title") and hasText("Exact copies"))
         waitFor(hasText(SyntheticDuplicateFixtures.COPY_A))
         waitFor(hasText(SyntheticDuplicateFixtures.COPY_B))
         // #657 audit: Photo DNA had no render in the parity audit.
@@ -64,7 +64,7 @@ class PhotoDnaJourneyTest {
         waitFor(hasTestTag("photo-dna-exact-group"))
         compose.onNodeWithTag("atlas-photo-counter").assertDoesNotExist()
         // #663: plain copy, rendered after the round trip through the viewer.
-        waitFor(hasText("Duplicates · ", substring = true))
+        waitFor(hasText(" group", substring = true))
         check(compose.onAllNodes(hasText("None selected")).fetchSemanticsNodes().isEmpty())
         compose.waitForIdle()
         saveUiEvidence("photo-dna-663.png")
@@ -80,6 +80,12 @@ class PhotoDnaJourneyTest {
         waitFor(stage and hasStateDescription("Not selected"))
         check(compose.onAllNodes(stage and hasStateDescription("Selected")).fetchSemanticsNodes().isEmpty())
 
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        waitFor(hasTestTag("atlas-clean-up"))
+        // The row says what there is to gain.
+        waitFor(hasTestTag("atlas-clean-up-exact") and hasText("extra cop", substring = true))
+        compose.waitForIdle()
+        saveUiEvidence("clean-up-1222-checked.png")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         waitFor(hasTestTag("atlas-collections-landing"))
         compose.onNodeWithTag("atlas-photo-dna").assertDoesNotExist()

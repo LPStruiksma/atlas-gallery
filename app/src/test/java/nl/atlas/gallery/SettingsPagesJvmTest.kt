@@ -91,7 +91,7 @@ class SettingsPagesJvmTest {
                         onVisualIndex = { calls += "visual $it" }, onDeleteVisualIndex = { calls += "delete index" },
                         onDiagnostics = { calls += "status" }, state = state, onClose = { calls += "close" },
                         photoAccess = "All photos and videos", onPhotoAccess = { calls += "access" },
-                        onLibraryInsights = { calls += "storage" }, onHidden = { calls += "hidden" },
+                        onHidden = { calls += "hidden" },
                         onScanNow = { calls += "scan now" }.takeIf { access },
                         showDates = true, onShowDates = { calls += "dates $it" },
                         swapPerson = SwapPersonSetup(swap, 590_000_000L, { calls += "download" }, { calls += "cancel" }),

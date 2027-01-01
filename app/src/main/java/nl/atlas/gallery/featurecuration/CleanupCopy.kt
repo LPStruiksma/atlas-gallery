@@ -36,6 +36,12 @@ fun cleanupSize(bytes: Long, locale: Locale = Locale.getDefault()): String {
     }
 }
 
+/** ONE-7 (#1222): the two things Clean up looks for; each has its own page. */
+enum class PhotoDnaPart(val title: String, val nothing: String) {
+    EXACT("Exact copies", "No exact copies"),
+    SIMILAR("Similar photos", "No similar photos")
+}
+
 /** Every Photo DNA string a person reads, so tests and screens share them. */
 object PhotoDnaCopy {
     const val TITLE = "Photo DNA"

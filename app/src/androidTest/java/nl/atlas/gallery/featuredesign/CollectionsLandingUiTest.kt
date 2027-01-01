@@ -39,7 +39,7 @@ class CollectionsLandingUiTest {
                     listState = rememberLazyListState(),
                     onCategory = { opened += it.name },
                     onSettings = { opened += "settings" },
-                    onPhotoDna = {}, onRetry = {}
+                    onCleanUp = {}, onRetry = {}
                 ) { _, modifier -> Box(modifier.testTag("fixture")) }
             }
         }

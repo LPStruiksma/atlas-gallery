@@ -64,15 +64,19 @@ internal fun PhotoDnaReviewScreen(
     provenance: List<AiEditProvenanceGroup> = emptyList(),
     provenanceThumbnail: @Composable (String, Modifier) -> Unit = { _, _ -> },
     onOpenProvenancePhoto: (String) -> Unit = {},
-    listState: LazyListState = rememberLazyListState()
+    listState: LazyListState = rememberLazyListState(),
+    /** ONE-7 (#1222): only this part, without the other's heading; null shows both. */
+    part: PhotoDnaPart? = null
 ) {
+    val exact = part != PhotoDnaPart.SIMILAR
+    val similar = part != PhotoDnaPart.EXACT
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("photo-dna-list"),
         state = listState, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (provenance.isNotEmpty()) item(key = "ai-heading") {
+        if (similar && provenance.isNotEmpty()) item(key = "ai-heading") {
             Text("AI edits (${provenance.size})", style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.testTag("photo-dna-provenance-heading"))
         }
-        items(provenance, key = { "ai:" + it.originalUri }) { family ->
+        if (similar) items(provenance, key = { "ai:" + it.originalUri }) { family ->
             Card(
                 modifier = Modifier.fillMaxWidth().testTag("photo-dna-provenance-group"),
                 shape = RoundedCornerShape(22.dp),
@@ -108,11 +112,13 @@ internal fun PhotoDnaReviewScreen(
                 }
             }
         }
-        item {
-            Text(PhotoDnaCopy.duplicatesHeader(plan.exactGroups.size),
+        if (exact) item {
+            Text(if (part == null) PhotoDnaCopy.duplicatesHeader(plan.exactGroups.size)
+                else if (plan.exactGroups.isEmpty()) part.nothing
+                else countOf(plan.exactGroups.size, "group", "groups"),
                 style = MaterialTheme.typography.titleMedium)
         }
-        items(plan.exactGroups, key = { "exact:" + it.key }) { group ->
+        if (exact) items(plan.exactGroups, key = { "exact:" + it.key }) { group ->
             var keeperUri by remember(plan.scopeEpoch, group.key, keeperResets[group.key] ?: 0) {
                 mutableStateOf(group.suggestedKeeperUri)
             }
@@ -211,11 +217,13 @@ internal fun PhotoDnaReviewScreen(
                 }
             }
         }
-        item {
-            Text(PhotoDnaCopy.similarHeader(plan.visualPairs.size),
+        if (similar) item {
+            Text(if (part == null) PhotoDnaCopy.similarHeader(plan.visualPairs.size)
+                else if (plan.visualPairs.isEmpty()) part.nothing
+                else countOf(plan.visualPairs.size, "pair", "pairs"),
                 style = MaterialTheme.typography.titleMedium)
         }
-        items(plan.visualPairs, key = { "pair:" + it.left.uri + ":" + it.right.uri }) { pair ->
+        if (similar) items(plan.visualPairs, key = { "pair:" + it.left.uri + ":" + it.right.uri }) { pair ->
             Card(
                 modifier = Modifier.fillMaxWidth().testTag("photo-dna-visual-pair"),
                 shape = RoundedCornerShape(22.dp),

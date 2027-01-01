@@ -142,7 +142,7 @@ class MediaTypesRowsJvmTest {
                             emptyList(), onOpen = {})),
                         access = CollectionAccess.FULL, load = CollectionLoad.READY,
                         listState = rememberLazyListState(),
-                        onCategory = {}, onSettings = {}, onPhotoDna = {}, onRetry = { retry++ },
+                        onCategory = {}, onSettings = {}, onCleanUp = {}, onRetry = { retry++ },
                         onOpenTrash = {}, types = types.band { opened += it }
                     ) { _, modifier -> Box(modifier) }
                 }

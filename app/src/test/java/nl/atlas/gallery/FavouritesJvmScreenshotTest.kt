@@ -112,7 +112,7 @@ class FavouritesJvmScreenshotTest {
             listOf(record(1), record(7), record(9)), onOpen = {})
         CollectionsLanding(
             members = listOf(person, album), access = CollectionAccess.FULL, load = CollectionLoad.READY,
-            listState = rememberLazyListState(), onCategory = {}, onSettings = {}, onPhotoDna = {},
+            listState = rememberLazyListState(), onCategory = {}, onSettings = {}, onCleanUp = {},
             onRetry = {}, hiddenCount = 3, onOpenHidden = {}, onOpenTrash = {},
             favourites = favouritesLandingMember(
                 FavouritesProjection(strip, 1L, photos, videos, strip, 1_763_000_000_000L)) {},

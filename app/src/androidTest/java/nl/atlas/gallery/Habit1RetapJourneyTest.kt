@@ -9,7 +9,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
@@ -184,44 +184,36 @@ abstract class Habit1RetapJourney(private val dark: Boolean, fontScale: Float) {
     }
 
     /**
-     * Design brief frame C: an album that belongs to Pictures stays open on a
-     * Pictures re-tap and its grid returns to the first item. Such an album
-     * opens from Settings → Library insights (a folder row keeps Pictures
-     * selected, NavPageState.slabTab == 0).
+     * ONE-7 (#1222): a list from Storage belongs to Collections, whose Clean up it was opened
+     * from. Pictures goes to its own root, and Collections to its landing.
      */
-    @Test fun picturesOwnedAlbumRetapKeepsAlbumAndReturnsToTop() {
+    @Test fun aListFromStorageBelongsToCollections() {
         compose.waitForNode(hasTestTag("atlas-nav-photos"))
-        compose.tap(hasTestTag("atlas-header-more")) {
-            compose.exists(hasTestTag("atlas-library-status"))
-        }
-        compose.tap(hasTestTag("atlas-library-status")) {
-            compose.exists(hasTestTag("atlas-settings-screen"))
-        }
-        compose.onNodeWithTag("atlas-settings-library-insights").performScrollTo().performClick()
-        compose.awaitThat("Library insights rows", timeoutMs = 60_000L) {
-            compose.exists(hasTestTag("atlas-insights-list")) &&
-                compose.exists(hasTestTag("atlas-insights-row"))
-        }
+        compose.openCleanUp()
+        compose.openCleanUpRow("storage", hasTestTag("atlas-insights-row"))
         val row = hasTestTag("atlas-insights-row") and hasContentDescription(folder, substring = true)
-        if (!compose.exists(row) && compose.exists(hasTestTag("atlas-insights-all-folders"))) {
-            compose.onNodeWithTag("atlas-insights-list").performScrollToNode(hasTestTag("atlas-insights-all-folders"))
-            compose.onNodeWithTag("atlas-insights-all-folders").performClick()
+        fun openList() {
+            if (!compose.exists(row) && compose.exists(hasTestTag("atlas-insights-list"))) runCatching {
+                compose.onNodeWithTag("atlas-insights-list").performScrollToNode(hasTestTag("atlas-insights-all-folders"))
+                compose.onNodeWithTag("atlas-insights-all-folders").performClick()
+            }
+            compose.onNodeWithTag("atlas-insights-list").performScrollToNode(row)
+            compose.onNode(row).performSemanticsAction(SemanticsActions.OnClick)
         }
-        compose.onNodeWithTag("atlas-insights-list").performScrollToNode(row)
-        compose.onNode(row).performSemanticsAction(SemanticsActions.OnClick)
+        openList()
         val albumTitle = hasTestTag("atlas-header-title") and hasText(folder, substring = true)
-        compose.awaitThat("Pictures-owned album opened from Library insights", timeoutMs = 15_000L) {
-            compose.exists(albumTitle)
-        }
-        val albumGrid = gridTag()
-        scrollDown(albumGrid)
+        compose.awaitThat("the folder's list opened from Storage", timeoutMs = 15_000L) { compose.exists(albumTitle) }
+        compose.onNodeWithTag("atlas-nav-albums").assertIsSelected()
+        scrollDown(gridTag())
         compose.awaitScreenStill("habit1-insights-album-middle-$mode")
         saveUiEvidence("habit1-insights-album-middle-$mode.png")
-        // Re-tap Pictures: the same album stays open and its grid is back at the top.
-        assertRetapTop(albumGrid)
-        compose.awaitThat("the same album is still open after the re-tap") { compose.exists(albumTitle) }
-        compose.awaitScreenStill("habit1-insights-album-retap-$mode")
-        saveUiEvidence("habit1-insights-album-retap-$mode.png")
+        compose.tap(hasTestTag("atlas-nav-photos")) { !compose.exists(albumTitle) }
+        compose.awaitThat("Pictures root after leaving Storage's list", timeoutMs = 15_000L) {
+            compose.exists(hasTestTag("atlas-header-title") and hasText("Pictures"))
+        }
+        compose.tap(hasTestTag("atlas-nav-albums")) {
+            compose.exists(hasTestTag("atlas-collections-landing"))
+        }
     }
 
     @Test fun reducedMotionRetapReturnsToTopWithoutChangingDestination() =

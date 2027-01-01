@@ -71,11 +71,6 @@ class SettingsInTheAppJvmTest {
         assertEquals(1, compose.onAllNodes(hasTestTag("atlas-header-back")).fetchSemanticsNodes().size)
         app.frame("one4-app-settings")
 
-        row("atlas-settings-library-insights")
-        app.waitFor("Library insights") { titles() == listOf("Library insights") }
-        app.back()
-        app.waitFor("Settings again") { app.exists("atlas-settings-screen") }
-
         row("atlas-settings-help")
         val main = "atlas-settings-screen"
         assertEquals("Settings' own header went with it", listOf("Help and diagnostics"), titles())

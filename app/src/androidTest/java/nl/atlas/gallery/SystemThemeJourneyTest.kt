@@ -164,7 +164,7 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
         compose.openPhotoDna()
         waitFor(hasTestTag("photo-dna-exact-group"))
         settle()
-        compose.onNodeWithTag("atlas-photo-dna-title").assertTextEquals("Photo DNA")
+        compose.onNodeWithTag("atlas-photo-dna-title").assertTextEquals("Exact copies")
         check(compose.onAllNodes(hasText("None selected")).fetchSemanticsNodes().isEmpty())
         saveUiEvidence("theme-662-photo-dna-$mode.png")
         saveUiEvidence("theme-681-photo-dna-$mode.png")

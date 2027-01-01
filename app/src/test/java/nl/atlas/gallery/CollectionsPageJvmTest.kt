@@ -105,7 +105,7 @@ class CollectionsPageJvmTest {
             emptyList(), allFailed = false, reading = false, progress = mutableStateOf(null)) }
         CollectionsLanding(members = members, access = access, load = load,
             listState = rememberLazyListState(from), onCategory = { opened += it.name },
-            onSettings = { opened += "settings" }, onPhotoDna = { opened += "copies" }, onRetry = { opened += "retry" },
+            onSettings = { opened += "settings" }, onCleanUp = { opened += "clean up" }, onRetry = { opened += "retry" },
             hiddenCount = 12, onOpenHidden = { opened += "hidden" }, onOpenTrash = { opened += "trash" },
             onRequestAccess = { opened += "access" }, peopleState = peopleState,
             favourites = member("Favourites", "328 photos and 14 videos", null, "s-fjord", "sanne", "garda"),
@@ -152,8 +152,8 @@ class CollectionsPageJvmTest {
         compose.onNodeWithTag("atlas-header-more").assertDoesNotExist()
         compose.onNodeWithTag("atlas-collections-settings").performClick()
         listOf("albums", "people", "stories").forEach { press("atlas-collections-category-$it") }
-        listOf("atlas-collections-copies", "atlas-collections-trash-row", "atlas-albums-hidden-row").forEach(::press)
-        assertEquals(listOf("settings", "ALBUMS", "PEOPLE", "STORIES", "copies", "trash", "hidden"), opened)
+        listOf("atlas-collections-clean-up", "atlas-collections-trash-row", "atlas-albums-hidden-row").forEach(::press)
+        assertEquals(listOf("settings", "ALBUMS", "PEOPLE", "STORIES", "clean up", "trash", "hidden"), opened)
     }
 
     @Test fun theLargePhotoIsThePersonPicturedLastAndIsNotARowAsWell() {

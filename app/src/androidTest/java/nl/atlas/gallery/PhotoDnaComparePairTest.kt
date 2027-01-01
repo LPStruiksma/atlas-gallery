@@ -34,7 +34,7 @@ class PhotoDnaComparePairTest {
 
     @Test fun compareOpensOnlyThePairLeftFirstAndBackReturnsToPair() {
         compose.waitForNode(hasTestTag("atlas-nav-albums"))
-        compose.openPhotoDna()
+        compose.openPhotoDna(similar = true)
         compose.waitForNode(hasTestTag("photo-dna-list"))
 
         val pair = hasTestTag("photo-dna-visual-pair") and
