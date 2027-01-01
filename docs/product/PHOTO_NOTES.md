@@ -29,6 +29,19 @@ Which photo a memory belongs to is decided solely by `MediaRefResolver` with the
 | Card unmounted or photo access limited / revoked | Kept as **photo inaccessible** (`PHOTO_INACCESSIBLE` / `INACCESSIBLE`). Returns automatically when the card or access comes back. |
 | Person chooses a photo for an unknown memory | Attached to the chosen photo (`assignToPhoto`), keeping the memory's uid, text and timestamps intact. If a catalogue scan was already running, it skips the outdated result for that memory. |
 
+## Writing and finding a memory (NOTE-1, #2414)
+
+`PhotoMemories` (one per `GalleryViewModel`) connects the store to the screen. It opens the database only when there is one or when the first memory is written.
+
+- **In Details**, between who is in the photo and what can be done with it: "Add memory", or the text itself, six lines and then "More". A tap on the text changes it. The photo on screen asks `readAllForPhoto`; only when that is not enough, the whole library is resolved once with `resolveAll`, never in the background.
+- **While typing** the sheet holds only the text, above the keyboard, with the photo smaller above it. Nothing confirms it: Back, closing the keyboard, a touch on the photo, the grab bar and leaving the photo each keep the text. Turning the phone or a library that is read again leaves the field open. Leaving Atlas stores what is there and keeps the field.
+- **Emptied and left**, the memory is removed, with "Memory removed" and Undo. An emptied field that is only interrupted removes nothing.
+- **Saving** writes one record with a bounded sample of the photo's bytes. When that fails, the raw error goes to the log without the text, "Memory not saved" shows, and the words are back in the field.
+- **In Search**, a memory that holds every typed word shows under "Memories", with its photo, the words around the match and the date. Where photos were found too, two show above them with "Show all"; where none was, the memories take that place. Other chips narrow the memories by their photos. The search runs on this phone and is never sent to the picture model.
+- **Not found in Search:** the memory of a hidden photo, of one that is deleted, or on a card that is out. It is kept, and comes back with the photo.
+- **Photo unknown:** the memory shows in Search with "Atlas can no longer tell which photo this belongs to" and "Choose photo"; the likely photos come first.
+- Atlas's own editor tells the store before it replaces a photo's bytes, so the memory stays on the edited photo.
+
 ## Damaged database and privacy
 
 - **Damaged database:** if `atlas_photo_notes.db` cannot be opened or read due to SQLite corruption, `PhotoNoteStore` sets the damaged database (and any `-wal`, `-shm` or `-journal` sidecars) aside under `<name>.corrupt-<timestamp>-<id>`, logs the raw SQLite error under `ATLAS_NOTES` without any memory text, and opens a fresh database so Atlas starts cleanly and new memories can be written. An unsupported future schema version is refused rather than reset.

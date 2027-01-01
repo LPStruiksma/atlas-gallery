@@ -35,6 +35,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
@@ -51,6 +52,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
 import java.util.Calendar
 import java.util.Locale
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import nl.atlas.gallery.featuredesign.AtlasDarkRoute
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
@@ -154,6 +156,7 @@ class ViewerSheetJvmTest {
 
     private fun show(list: List<MediaRecord> = library(), start: Int = 2, sheetFirst: Boolean = true,
         withPeople: Boolean = true, access: ViewerAccess = ViewerAccess.LIBRARY, restoredOpen: Boolean = false,
+        port: ViewerPhotoPeople? = people.takeIf { withPeople },
         threeButtons: Boolean = false, window: Modifier = Modifier.fillMaxSize()) {
         insets(threeButtons)
         items = list; entry = list[start].uri; hostSheetOpen = restoredOpen
@@ -173,7 +176,7 @@ class ViewerSheetJvmTest {
                             GalleryViewer(items, entry, onEdit = { true }, onAiEdit = {},
                                 onPrint = {}, onTrashed = {}, onHideToggle = {}, access = access,
                                 findSimilar = ViewerFindSimilar { _, _ -> actions += "find similar" },
-                                photoPeople = people.takeIf { withPeople },
+                                photoPeople = port,
                                 albums = ViewerAlbums({ emptyList() }, { actions += "album ${it.id}" }, {}),
                                 sheetFirst = sheetFirst, restoredDetailsOpen = hostSheetOpen,
                                 onDetailsOpenChanged = { sheetOpen = it; hostSheetOpen = it },
@@ -478,6 +481,63 @@ class ViewerSheetJvmTest {
         nextPhoto()
         assertEquals("6 of 12", counter())
         assertFalse("hidden stays hidden after the video", sheetIsOpen())
+    }
+
+    private fun id(tag: String) = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().id
+    private fun value(row: String) = rule.onNodeWithTag("atlas-details-value-$row", useUnmergedTree = true)
+        .fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString("") { it.text }
+
+    /** #2592: built again for every photo, the rows were most of the frame in which the next photo arrives. */
+    @Test fun theRowsStayFromPhotoToPhotoAndNameTheNextOne() {
+        show()
+        val kept = listOf("atlas-details-content", "atlas-details-capture-date", "atlas-viewer-sheet-actions",
+            "atlas-viewer-same-time", "atlas-viewer-same-time-0", "atlas-viewer-same-time-1", "atlas-viewer-same-time-4",
+            "atlas-details-value-Name", "atlas-details-value-Size", "atlas-details-value-Resolution",
+            "atlas-details-value-Type", "atlas-details-value-Album")
+        val before = kept.associateWith(::id)
+        assertEquals("IMG_20261122.jpg", value("Name"))
+        nextPhoto()
+        assertEquals("4 of 12", counter())
+        assertEquals(before, kept.associateWith(::id))
+        assertEquals("IMG_20261123.jpg", value("Name"))
+        assertEquals("${bitmaps[3].width} × ${bitmaps[3].height}", value("Resolution"))
+        rule.onNodeWithText(java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+            .format(java.util.Date(items[3].takenAtMillis)), substring = true, useUnmergedTree = true).assertIsDisplayed()
+        // The photo itself is not among the others of its evening, and the one before it is.
+        rule.onAllNodesWithTag("atlas-viewer-same-time-3").assertCountEquals(0)
+        rule.onAllNodesWithTag("atlas-viewer-same-time-2").assertCountEquals(1)
+    }
+
+    @Test fun theNextPhotoStartsAtTheTopOfItsRows() {
+        show()
+        // The sheet itself stands under each photo's own shape.
+        fun headline() = bounds("atlas-details-capture-date").top - bounds("atlas-viewer-sheet-handle").bottom
+        val top = headline()
+        val first = bounds("atlas-viewer-same-time-0").left
+        rule.onNodeWithTag("atlas-viewer-same-time").performTouchInput { swipeLeft() }
+        rule.onNodeWithTag("atlas-details-value-Album").performScrollTo()
+        assertTrue(headline() < top)
+        nextPhoto()
+        assertEquals("4 of 12", counter())
+        assertEquals(top, headline(), 1f)
+        assertEquals(first, bounds("atlas-viewer-same-time-0").left, 1f)
+    }
+
+    /** Who is in the next photo takes a moment; until then it names nobody, and never somebody of the last one. */
+    @Test fun nobodyOfTheLastPhotoIsNamedUnderTheNext() {
+        val later = CompletableDeferred<List<PhotoPerson>>()
+        fun person(name: String) = PhotoPerson.Named("e", name, PersonKey(name), name)
+        show(port = ViewerPhotoPeople(MutableStateFlow(0L),
+            load = { if (it.id == 2L) listOf(person("Anna")) else later.await() },
+            crop = { null }, onOpen = {}, onName = { _, _ -> true }))
+        rule.onNodeWithText("Anna").assertExists()
+        nextPhoto()
+        assertEquals("4 of 12", counter())
+        rule.onAllNodesWithText("Anna").assertCountEquals(0)
+        later.complete(listOf(person("Bram")))
+        rule.waitForIdle()
+        rule.onNodeWithText("Bram").assertExists()
+        rule.onAllNodesWithText("Anna").assertCountEquals(0)
     }
 
     /** Paged to with the sheet open, a video is full screen with its player; the next photo has its sheet. */

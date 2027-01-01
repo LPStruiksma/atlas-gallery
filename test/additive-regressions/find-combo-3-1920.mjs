@@ -15,7 +15,7 @@ const panel = read('featuresearch/ScopedFacetSearch.kt');
 const routes = read('RotationRoutes.kt');
 
 test('Pictures, album and People searches use the one chip panel, never a copy', () => {
-  assert.match(activity, /suggestionsTool = \{\s*OverviewFacetPanel\(overviewSearch, pageTitle, overviewBase, people,/);
+  assert.match(activity, /suggestionsTool = \{\s*OverviewFacetPanel\(overviewSearch, pageTitle, pageSearch\.base, people,/);
   assert.match(overview, /ScopedFacetPanel\(search\.facets, people, suggestions,/);
   assert.match(peopleHome, /PeopleAlbumPanel\(tabSearch, photoIndex, coverPreview\)/);
   assert.match(peopleAlbum, /ScopedFacetPanel\(chips, emptyList\(\), state\.value,/);

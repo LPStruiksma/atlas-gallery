@@ -147,21 +147,34 @@ fun searchDateToken(word: String): SearchDateToken? {
  */
 internal class SearchDateMatcher(timeZone: TimeZone = TimeZone.getDefault()) {
     private val calendar = Calendar.getInstance(timeZone)
-    private var lastMillis = Long.MIN_VALUE
     private var year = 0
     private var month = 0
+    /** From when until when [year] and [month] hold: photos stand in order of time, so the next one is mostly in it. */
+    private var from = 0L
+    private var until = 0L
 
     fun matches(token: SearchDateToken, takenAtMillis: Long): Boolean {
         if (takenAtMillis <= 0L) return false
-        if (takenAtMillis != lastMillis) {
-            calendar.timeInMillis = takenAtMillis
-            year = calendar.get(Calendar.YEAR)
-            month = calendar.get(Calendar.MONTH) + 1
-            lastMillis = takenAtMillis
-        }
+        if (takenAtMillis < from || takenAtMillis >= until) open(takenAtMillis)
         return when (token) {
             is SearchDateToken.Year -> year == token.year
             is SearchDateToken.Month -> month == token.month
+        }
+    }
+
+    private fun open(takenAtMillis: Long) {
+        calendar.timeInMillis = takenAtMillis
+        year = calendar.get(Calendar.YEAR)
+        month = calendar.get(Calendar.MONTH) + 1
+        // Where the clock is put back at the turn of a month an hour belongs to the month on its other
+        // side, so the first and the last day are asked of the calendar photo by photo.
+        calendar.set(year, month - 1, 2, 0, 0, 0)
+        from = calendar.timeInMillis
+        calendar.set(Calendar.DAY_OF_MONTH, calendar.getActualMaximum(Calendar.DAY_OF_MONTH))
+        until = calendar.timeInMillis
+        if (takenAtMillis < from || takenAtMillis >= until) {
+            from = takenAtMillis
+            until = takenAtMillis + 1
         }
     }
 }

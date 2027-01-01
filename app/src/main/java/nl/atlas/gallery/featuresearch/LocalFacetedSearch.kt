@@ -319,6 +319,8 @@ fun searchWithFacets(
     val today = java.util.Calendar.getInstance(timeZone)
     val currentYear = today.get(java.util.Calendar.YEAR)
     val currentMonth = today.get(java.util.Calendar.MONTH)
+    // Which words an album's name holds, one bit per word: worked out once per folder, not per photo.
+    val wordsByFolder = HashMap<String, Int>()
     media.forEachIndexed { index, item ->
         if ((index and 511) == 0) cancellationCheckpoint()
         if (excludedNativeUris.isNotEmpty() && item.uri in excludedNativeUris) return@forEachIndexed
@@ -358,7 +360,8 @@ fun searchWithFacets(
                 acceptedVolumes?.contains(providerVolume) == true
             if (!legacyAllVolumes && !exactVolume) return@forEachIndexed
         }
-        val path = item.absolutePath
+        // A path is a new string for every photo: without a person in the question nobody asks for it.
+        val path = if (relevantPaths.isEmpty()) "" else item.absolutePath
         // Validate provenance only for actual candidate reviewed paths.
         // Standalone filename/album search remains available across all
         // authorized volumes, including videos; it makes no Person claims.
@@ -380,14 +383,17 @@ fun searchWithFacets(
             if (known != filters.confirmedPersonIds.size) return@forEachIndexed
         }
         if (words.isNotEmpty()) {
-            val name = plainSearchText(item.name)
-            val album = plainSearchText(item.album)
+            val folder = wordsByFolder.getOrPut(item.relativePath) {
+                val album = plainSearchText(item.album)
+                words.foldIndexed(0) { i, held, word -> if (album.contains(word)) held or (1 shl i) else held }
+            }
+            // The cheapest question first: a word that the folder or the date answers asks nothing of the name.
             if (words.indices.any { wordIndex ->
-                    val word = words[wordIndex]
-                    !name.contains(word) && !album.contains(word) &&
+                    folder and (1 shl wordIndex) == 0 &&
                         dateTokens[wordIndex].let { token ->
                             token == null || dateMatcher?.matches(token, item.takenAtMillis) != true
                         } &&
+                        !plainSearchTextContains(item.name, words[wordIndex]) &&
                         (path in ambiguousPaths || !reviewedPrimaryImage ||
                             ((personNameMaskByPath[path] ?: 0) and
                                 (1 shl wordIndex)) == 0)

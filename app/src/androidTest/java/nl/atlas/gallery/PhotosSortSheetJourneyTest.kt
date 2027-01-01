@@ -48,7 +48,7 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
         compose.waitForNode(hasText("photos & videos", substring = true))
         // A previous journey can leave Pictures persisted in any sort mode.
         // Set the desired mode explicitly and verify what the dropdown renders.
-        for (choice in MediaSortKey.entries) {
+        for (choice in MediaSort.standardOptions) {
             open()
             compose.tap(hasTestTag(choice.tag()))
             closed()
@@ -60,7 +60,7 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
 
             open()
             compose.onNodeWithTag(choice.tag()).assertIsSelected()
-            MediaSortKey.entries.forEach { entry ->
+            MediaSort.standardOptions.forEach { entry ->
                 compose.onNodeWithTag(entry.tag()).assertExists()
             }
             compose.waitForIdle()
@@ -114,8 +114,8 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
     private fun open() {
         compose.tap(hasTestTag("atlas-photos-sort"))
         compose.awaitThat("the sort dropdown open with all choices") {
-            compose.exists(hasTestTag(MediaSortKey.entries.first().tag())) &&
-                compose.exists(hasTestTag(MediaSortKey.entries.last().tag()))
+            compose.exists(hasTestTag(MediaSort.standardOptions.first().tag())) &&
+                compose.exists(hasTestTag(MediaSort.standardOptions.last().tag()))
         }
     }
 

@@ -6,19 +6,11 @@ import org.junit.Test
 /** PERF-23: synthetic geometry at archive scale, without MediaStore or UI. */
 class TimelineGridGeometryScaleTest {
     private fun index(mediaCount: Int, headerFrequency: Int): GridTimelineIndex {
-        val slots = ArrayList<TimelineSlot>(mediaCount + if (headerFrequency > 0) mediaCount else 0)
-        val positions = IntArray(mediaCount)
-        val headers = ArrayList<TimelineHeaderPosition>()
-        for (media in 0 until mediaCount) {
-            if (headerFrequency > 0 && media % headerFrequency == 0) {
-                val header = TimelineSlot.Header("header:$media", "Day $media", media, 1)
-                headers.add(TimelineHeaderPosition(slots.size, header))
-                slots.add(header)
+        val headers = if (headerFrequency == 0) emptyList() else (0 until mediaCount step headerFrequency)
+            .mapIndexed { k, media ->
+                TimelineHeaderPosition(media + k, TimelineSlot.Header("header:$media", "Day $media", media, 1))
             }
-            positions[media] = slots.size
-            slots.add(TimelineSlot.Media("media:$media", media))
-        }
-        return GridTimelineIndex(slots, positions, headers, headerFrequency > 0)
+        return GridTimelineIndex(mediaCount, headers, headerFrequency > 0) { TimelineSlot.Media("media:$it", it) }
     }
 
     @Test fun zeroAndOneSlotHaveExactBoundsAndFinalCheckpoint() {
@@ -40,7 +32,7 @@ class TimelineGridGeometryScaleTest {
         }
     }
 
-    @Test fun twoHundredFiftyThousandSlotsMapEveryRowAndBoundCancellation() {
+    @Test fun twoHundredFiftyThousandSlotsMapEveryRow() {
         val count = 250_000
         val columns = listOf(1, 3, 4, 7, 12, 28)
         for (frequency in listOf(0, 1, 127, count)) {
@@ -83,8 +75,8 @@ class TimelineGridGeometryScaleTest {
                 }
                 assertEquals(expectedPhotos, photoRows)
                 assertEquals(top - viewport.gapPx, geometry.heightPx)
-                assertTrue("checkpoint frequency", checkpoints >= geometry.rows.size / 256)
-                assertTrue("checkpoint ceiling", checkpoints <= geometry.rows.size / 256 + 2)
+                // The rows are calculated when asked for, so there is no long loop to stop.
+                assertEquals(1, checkpoints)
                 for (media in listOf(0, count / 2, count - 1)) {
                     val entry = timeline.entryForMedia(media)
                     val row = geometry.rows.first { !it.header &&

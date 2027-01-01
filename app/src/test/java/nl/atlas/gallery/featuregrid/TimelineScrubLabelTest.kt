@@ -86,7 +86,8 @@ class TimelineScrubLabelTest {
                 "photo7.jpg", 4, 10)
             val expected = when (key) {
                 nl.atlas.gallery.MediaSortKey.DATE_CREATED,
-                nl.atlas.gallery.MediaSortKey.DATE_MODIFIED -> "3 Oct 2026"
+                nl.atlas.gallery.MediaSortKey.DATE_MODIFIED,
+                nl.atlas.gallery.MediaSortKey.ALBUM -> "3 Oct 2026" // the heading it stands under
                 nl.atlas.gallery.MediaSortKey.FILE_NAME -> "P"
                 nl.atlas.gallery.MediaSortKey.SIZE -> "100–250 MB"
                 nl.atlas.gallery.MediaSortKey.RANDOM -> "Photo 5 of 10"
