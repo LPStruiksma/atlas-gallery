@@ -21,6 +21,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import nl.atlas.gallery.featurecuration.PairsLook
 import nl.atlas.gallery.featurecuration.PhotoDnaPart
 import nl.atlas.gallery.featuredesign.CleanUpActions
 import nl.atlas.gallery.featuredesign.CleanUpPage
@@ -56,13 +57,15 @@ internal fun AtlasAppState.ReadLibraryTotals(media: List<MediaRecord>, wanted: B
             insightsFailed = false
             return@LaunchedEffect
         }
-        if (insightsResult?.source === media) return@LaunchedEffect
+        insightsCurrent = insightsResult?.source === media
         insightsFailed = false
+        if (insightsCurrent) return@LaunchedEffect
         try {
             insightsResult = withContext(Dispatchers.Default) {
                 InsightsHolder(media, computeLibraryInsights(media, ZoneId.systemDefault()) { ensureActive() },
                     newestOfThreeDays(media))
             }
+            insightsCurrent = true
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -129,18 +132,18 @@ internal fun copiesCheck(
         else -> CopiesPhase.UNSTARTED
     }, checked = checked, total = total)
     val plan = result.plan
+    val look = pairsLook(result, running, pairsFailed, photos)
     return CopiesCheck(
-        phase = when {
-            pairsFailed -> CopiesPhase.FAILED
-            !photos -> CopiesPhase.DONE
-            running || !result.visualPlanned -> CopiesPhase.RUNNING
-            result.visualDeferred > 0 -> CopiesPhase.PARTIAL
-            else -> CopiesPhase.DONE
+        phase = when (look) {
+            PairsLook.FAILED -> CopiesPhase.FAILED
+            PairsLook.RUNNING -> CopiesPhase.RUNNING
+            PairsLook.PARTIAL -> CopiesPhase.PARTIAL
+            PairsLook.NO_PHOTOS, PairsLook.DONE -> CopiesPhase.DONE
         },
         extraCopies = plan.exactGroups.sumOf { it.members.size - 1 },
         freeableBytes = plan.exactGroups.sumOf { it.potentialBytes },
         moreCopies = result.deferredFiles > 0,
-        pairs = plan.visualPairs.size,
+        pairs = plan.visualPairs.size.takeIf { look != PairsLook.NO_PHOTOS },
         checked = checked, total = total)
 }
 
@@ -180,9 +183,10 @@ internal fun AtlasAppState.CleanUpRoute(
                 else -> CollectionAccess.FULL
             },
             totals = insights?.totals(), totalsFailed = insightsFailed,
+            totalsCurrent = insightsCurrent,
             check = copiesCheck(settled = tokens != null, currentPhotoDna(planning.result, tokens),
                 planning.running, planning.failed, planning.pairsFailed, planning.progress,
-                wanted = if (planning.asked) true else planning.checkedBefore, photos = grants.images),
+                wanted = if (planning.asked) true else planning.checkedBefore, photos = grants.somePhotos),
             strip = insightsResult?.strip.orEmpty()),
         CleanUpActions(
             onBack = onBack, onPart = onPart,

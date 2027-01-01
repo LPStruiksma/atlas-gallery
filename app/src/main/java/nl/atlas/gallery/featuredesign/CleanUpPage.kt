@@ -33,6 +33,7 @@ import java.text.NumberFormat
 import java.util.Locale
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featurecollections.albumCountWords
+import nl.atlas.gallery.featurecuration.PhotoDnaCopy
 import nl.atlas.gallery.featurecuration.PhotoDnaPart
 import nl.atlas.gallery.featurecuration.cleanupSize
 import nl.atlas.gallery.featureinsights.spokenSize
@@ -47,6 +48,7 @@ internal data class CopiesCheck(
     val freeableBytes: Long = 0L,
     /** More files wait for another time, so there can be more copies. */
     val moreCopies: Boolean = false,
+    /** Null too when no photo may be seen. */
     val pairs: Int? = null,
     val checked: Int = 0,
     val total: Int = 0
@@ -67,7 +69,7 @@ internal data class CopiesCheck(
         CopiesPhase.FAILED -> CHECK_FAILED
         CopiesPhase.RUNNING -> "Checking pairs…"
         CopiesPhase.PARTIAL -> numbered(pairs ?: 0, "pair", "pairs", locale) + " so far"
-        CopiesPhase.DONE -> numbered(pairs ?: 0, "pair", "pairs", locale)
+        CopiesPhase.DONE -> if (pairs == null) PhotoDnaCopy.PAIRS_NO_PHOTOS else numbered(pairs, "pair", "pairs", locale)
     }
 
     private companion object {
@@ -99,7 +101,9 @@ internal class CleanUpState(
     val check: CopiesCheck,
     val totalsFailed: Boolean = false,
     /** Up to three of the newest photos. */
-    val strip: List<MediaRecord> = emptyList()
+    val strip: List<MediaRecord> = emptyList(),
+    /** False while [totals] are those of an earlier library: shown, and said so once adding up again failed. */
+    val totalsCurrent: Boolean = true
 )
 
 /** What the page can do; every one of them opens something or starts a look, none deletes. */
@@ -175,7 +179,8 @@ internal fun CleanUpPage(
         tool("exact", "Exact copies", check.copiesLine(), { actions.onPart(PhotoDnaPart.EXACT) })
         tool("similar", "Similar photos", check.pairsLine(), { actions.onPart(PhotoDnaPart.SIMILAR) })
         if (state.totals?.largest != 0) tool("largest", "Largest files", state.totals?.largestLine(),
-            actions.onLargest, enabled = state.totals != null)
+            // Its list ends at a size of this library, so an earlier one opens nothing.
+            actions.onLargest, enabled = state.totals != null && state.totalsCurrent)
         tool("one-by-one", "Keep or delete, one by one", "Go through an album or a month", actions.onOneByOne)
         tool("storage", "Storage", state.totals?.storageLine(), actions.onStorage)
     }
@@ -189,13 +194,15 @@ private fun LazyListScope.totals(state: CleanUpState, actions: CleanUpActions) =
     if (totals != null) {
         val size = cleanupSize(totals.photoBytes + totals.videoBytes)
         AtlasToolTotals(size, totals.countWords, "${spokenSize(size)}, ${totals.countWords}", "atlas-clean-up")
-    } else if (state.totalsFailed) Row(Modifier.fillMaxWidth().padding(start = AtlasSpace.Gutter, end = 4.dp),
+    }
+    if (state.totalsFailed) Row(Modifier.fillMaxWidth().padding(start = AtlasSpace.Gutter, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text("Atlas couldn't add up the sizes.", Modifier.weight(1f).testTag("atlas-clean-up-totals-failed"),
+        Text("Atlas couldn't add up the sizes." + if (totals == null) "" else " These are the last known numbers.",
+            Modifier.weight(1f).testTag("atlas-clean-up-totals-failed"),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         TextButton(onClick = actions.onRetryTotals, Modifier.heightIn(min = AtlasSpace.MinimumTarget)
             .testTag("atlas-clean-up-totals-retry")) { Text("Try again") }
-    } else AtlasToolWorking("Adding up the sizes", null, "atlas-clean-up-totals-checking")
+    } else if (totals == null) AtlasToolWorking("Adding up the sizes", null, "atlas-clean-up-totals-checking")
 }
 
 private fun LazyListScope.checkLine(check: CopiesCheck, actions: CleanUpActions) {

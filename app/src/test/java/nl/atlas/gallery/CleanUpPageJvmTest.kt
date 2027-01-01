@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -14,7 +15,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -24,7 +27,9 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
 import java.io.File
 import java.util.Locale
+import nl.atlas.gallery.featurecuration.PairsLook
 import nl.atlas.gallery.featurecuration.PhotoDnaPart
+import nl.atlas.gallery.featurecuration.PhotoDnaReviewScreen
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.featuredesign.CleanUpActions
 import nl.atlas.gallery.featuredesign.CleanUpPage
@@ -83,8 +88,8 @@ class CleanUpPageJvmTest {
 
     @Composable
     private fun Page(check: CopiesCheck = done, totals: CleanUpTotals? = this.totals, totalsFailed: Boolean = false,
-        access: CollectionAccess = CollectionAccess.FULL, from: Int = 0) =
-        CleanUpPage(CleanUpState(access, totals, check, totalsFailed, listOf("s-coast", "s-fjord", "sanne").map(::photo)),
+        totalsCurrent: Boolean = true, access: CollectionAccess = CollectionAccess.FULL, from: Int = 0) =
+        CleanUpPage(CleanUpState(access, totals, check, totalsFailed, listOf("s-coast", "s-fjord", "sanne").map(::photo), totalsCurrent),
             actions(), rememberLazyListState(from), preview = preview)
 
     private fun render(name: String, scales: List<Float> = listOf(1f), content: @Composable () -> Unit) {
@@ -114,6 +119,8 @@ class CleanUpPageJvmTest {
     @Test fun picturesWhenTheLookFailed() = render("check-failed") { Page(CopiesCheck(CopiesPhase.FAILED)) }
     @Test fun picturesWhileItAddsUp() = render("adding-up") { Page(CopiesCheck(CopiesPhase.WAITING), totals = null) }
     @Test fun picturesWhenTheSizesFailed() = render("sizes-failed") { Page(totals = null, totalsFailed = true) }
+    @Test fun picturesWhenOnlyEarlierSizesAreKnown() = render("sizes-last-known") {
+        Page(totalsFailed = true, totalsCurrent = false) }
     @Test fun picturesWithSomePhotosAllowed() = render("some-photos") {
         Page(CopiesCheck(CopiesPhase.UNSTARTED), CleanUpTotals(24, 90_000_000L, 0, 0L, 24, 90_000_000L),
             access = CollectionAccess.PARTIAL) }
@@ -198,6 +205,45 @@ class CleanUpPageJvmTest {
         press("atlas-clean-up-totals-retry")
         press("atlas-clean-up-storage")
         assertEquals(listOf("totals", "storage"), opened)
+    }
+
+    @Test fun sizesOfAnEarlierLibrarySaySoAndTheirLargestFilesStayShut() {
+        show { Page(totalsFailed = true, totalsCurrent = false) }
+        compose.onNodeWithTag("atlas-clean-up-totals-failed")
+            .assertTextEquals("Atlas couldn't add up the sizes. These are the last known numbers.")
+        assertTrue("the numbers stay",
+            compose.onAllNodes(hasTestTag("atlas-clean-up-total-size"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        press("atlas-clean-up-totals-retry")
+        compose.onNodeWithTag("atlas-clean-up-list").performScrollToNode(hasTestTag("atlas-clean-up-largest"))
+        compose.onNodeWithTag("atlas-clean-up-largest").assertIsNotEnabled()
+        press("atlas-clean-up-storage")
+        assertEquals(listOf("totals", "storage"), opened)
+    }
+
+    private fun said(part: PhotoDnaPart?, look: PairsLook, moreCopies: Boolean = false): List<String> {
+        shown.value = Triple(part, look, moreCopies)
+        compose.waitForIdle()
+        return compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)).fetchSemanticsNodes()
+            .map { node -> node.config[SemanticsProperties.Text].joinToString("") { it.text } }
+            .filter { it != part?.title }
+    }
+    private val shown = mutableStateOf<Triple<PhotoDnaPart?, PairsLook, Boolean>>(Triple(null, PairsLook.DONE, false))
+
+    @Test fun aPageWithNothingOnItSaysWhetherTheLookIsOver() {
+        val plan = planPhotoDna(emptyList(), PhotoDnaTokens("synthetic"), hash = { null }).plan
+        show {
+            val (part, look, more) = shown.value
+            PhotoDnaReviewScreen(plan, { _, _ -> }, {}, {},
+                part = part, pairsLook = look, moreCopies = more)
+        }
+        val similar = PhotoDnaPart.SIMILAR
+        assertEquals(listOf("No similar photos"), said(similar, PairsLook.DONE))
+        assertEquals(listOf("No similar photos so far"), said(similar, PairsLook.PARTIAL))
+        assertEquals(listOf("Checking pairs…"), said(similar, PairsLook.RUNNING))
+        assertEquals(listOf("Atlas couldn't check for pairs."), said(similar, PairsLook.FAILED))
+        assertEquals(listOf("No access to photos"), said(similar, PairsLook.NO_PHOTOS))
+        assertEquals(listOf("No exact copies"), said(PhotoDnaPart.EXACT, PairsLook.RUNNING))
+        assertEquals(listOf("No exact copies so far"), said(PhotoDnaPart.EXACT, PairsLook.DONE, moreCopies = true))
     }
 
     @Test fun anEmptyLibraryOffersNoToolsAndNoAccessOnlyAccess() {

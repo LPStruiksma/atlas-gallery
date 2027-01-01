@@ -67,7 +67,7 @@ internal class PhotoDnaChoices {
 }
 
 /** What the host says about the look for pairs, for a page that would otherwise claim there are none. */
-internal enum class PairsLook { DONE, PARTIAL, RUNNING, FAILED }
+internal enum class PairsLook { DONE, PARTIAL, RUNNING, FAILED, NO_PHOTOS }
 
 /**
  * ONE-7 (#1222): the copies of one file in a group, or two photos that look alike, on the page
@@ -101,20 +101,23 @@ internal fun PhotoDnaReviewScreen(
     part: PhotoDnaPart? = null,
     onBack: () -> Unit = {},
     notice: (@Composable () -> Unit)? = null,
-    pairsLook: PairsLook = PairsLook.DONE
+    pairsLook: PairsLook = PairsLook.DONE,
+    /** More files wait for another time, so there can be more exact copies. */
+    moreCopies: Boolean = false
 ) {
     val keepers = choices.keepers
     val picks = choices.picks
     val groups = plan.exactGroups
     val pairs = plan.visualPairs
+    val copiesSoFar = if (moreCopies) PhotoDnaCopy.SO_FAR else ""
     PhotoDnaPage(part, onBack, listState, modifier, notice) {
         if (part != PhotoDnaPart.SIMILAR) {
             if (part == null) item(key = "exact-heading") {
-                AtlasToolGroup(PhotoDnaCopy.duplicatesHeader(groups.size), "photo-dna-exact-heading")
+                AtlasToolGroup(PhotoDnaCopy.duplicatesHeader(groups.size) + copiesSoFar, "photo-dna-exact-heading")
             } else if (groups.isEmpty()) item(key = "exact-none") {
-                Line(part.nothing, Modifier.testTag("photo-dna-nothing"))
+                Line(part.nothing + copiesSoFar, Modifier.testTag("photo-dna-nothing"))
             } else if (groups.size > 1) item(key = "exact-count") {
-                Text(countOf(groups.size, "group", "groups"),
+                Text(countOf(groups.size, "group", "groups") + copiesSoFar,
                     Modifier.padding(horizontal = AtlasSpace.Gutter).testTag("photo-dna-count"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -146,13 +149,19 @@ internal fun PhotoDnaReviewScreen(
         }
         if (part != PhotoDnaPart.EXACT) {
             if (part == null) item(key = "pairs-heading") {
-                AtlasToolGroup(PhotoDnaCopy.similarHeader(pairs.size), "photo-dna-pairs-heading")
+                AtlasToolGroup(PhotoDnaCopy.similarHeader(pairs.size) +
+                    if (pairsLook == PairsLook.DONE) "" else PhotoDnaCopy.SO_FAR, "photo-dna-pairs-heading")
             }
-            if (pairsLook == PairsLook.RUNNING || pairsLook == PairsLook.FAILED) item(key = "pairs-look") {
-                AtlasToolNote(if (pairsLook == PairsLook.FAILED) PhotoDnaCopy.PAIRS_FAILED
-                    else PhotoDnaCopy.PAIRS_RUNNING, "photo-dna-pairs-look")
+            val said = when (pairsLook) {
+                PairsLook.RUNNING -> PhotoDnaCopy.PAIRS_RUNNING
+                PairsLook.FAILED -> PhotoDnaCopy.PAIRS_FAILED
+                PairsLook.NO_PHOTOS -> PhotoDnaCopy.PAIRS_NO_PHOTOS
+                PairsLook.PARTIAL, PairsLook.DONE -> null
+            }
+            if (said != null) item(key = "pairs-look") {
+                AtlasToolNote(said, "photo-dna-pairs-look")
             } else if (part != null && pairs.isEmpty()) item(key = "pairs-none") {
-                Line(if (pairsLook == PairsLook.PARTIAL) part.nothing + " so far" else part.nothing, Modifier.testTag("photo-dna-nothing"))
+                Line(if (pairsLook == PairsLook.PARTIAL) part.nothing + PhotoDnaCopy.SO_FAR else part.nothing, Modifier.testTag("photo-dna-nothing"))
             }
             itemsIndexed(pairs, key = { _, it -> "pair:" + it.left.uri + ":" + it.right.uri }) { index, pair ->
                 Column(Modifier.testTag("photo-dna-visual-pair")) {

@@ -91,6 +91,9 @@ object PhotoDnaCopy {
     const val COMPARE = "Compare photos"
     const val PAIRS_RUNNING = "Checking pairs…"
     const val PAIRS_FAILED = "Atlas couldn't check for pairs."
+    /** Access to videos alone. */
+    const val PAIRS_NO_PHOTOS = "No access to photos"
+    const val SO_FAR = " so far"
 
     /** Opens the deck with just this group or pair; the same words as the row of Clean up. */
     const val ONE_BY_ONE = "Keep or delete, one by one"
