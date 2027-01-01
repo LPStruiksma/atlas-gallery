@@ -193,7 +193,11 @@ fun UnknownFacesReviewScreen(
      * What the person's place, typed names and open Faces page belong to. The host's own value
      * stays the same while the library changes under the same photo access; an epoch does not.
      */
-    photoAccess: Any? = currentPermissionEpoch
+    photoAccess: Any? = currentPermissionEpoch,
+    /** #170: the faces of a group with the ones to show first in front; null until they are chosen. */
+    clearFaces: @Composable (UnknownFaceCluster) -> List<NativeFaceObservationId>? = { it.members },
+    /** All faces of a group in the order of its Faces page; null until that is known. */
+    allFaces: @Composable (UnknownFaceCluster) -> List<NativeFaceObservationId>? = { it.members }
 ) {
     // Suppress a whole stale page; never briefly render old private previews.
     val display = LocalReviewDisplay.current
@@ -369,7 +373,9 @@ fun UnknownFacesReviewScreen(
                     val place = places.of(group)
                     val faces = @Composable {
                         key(selectionScope) {
-                            UnknownGroupHeader(group, clusterFacePreview, compact = false) { facesPage = OpenGroup(group) }
+                            UnknownGroupHeader(group, clearFaces(group), clusterFacePreview, compact = false) {
+                                facesPage = OpenGroup(group, it)
+                            }
                         }
                     }
                     if (compactHeader) {
@@ -392,7 +398,8 @@ fun UnknownFacesReviewScreen(
                             onAction = ::sendPeopleDecision,
                             resolveDestination = ::resolveDestination,
                             destinationTagPrefix = "atlas-group-${index + 1}-destination",
-                            preview = clusterFacePreview, coverByPerson = coverByPerson,
+                            preview = clusterFacePreview, portrait = { clearFaces(group)?.first() },
+                            coverByPerson = coverByPerson,
                             stickyHeaderPx = { if (compactHeader) 0 else stickyHeaderPx.intValue },
                             listPx = { listPx },
                             name = kept.name(place),
@@ -530,7 +537,7 @@ fun UnknownFacesReviewScreen(
     // rows under it. It follows its group and closes when that is gone.
     facesPage?.let { open ->
         val group = groups?.let(open::find)
-        if (group != null) UnknownGroupAllFacesPage(group, open.face,
+        if (group != null) UnknownGroupAllFacesPage(group, allFaces(group), open.face,
             onShow = { facesPage = OpenGroup(group, it) },
             preview = clusterFacePreview, large = clusterFaceLarge ?: clusterFacePreview,
             onBack = { facesPage = null },
@@ -693,10 +700,15 @@ private val NAME_FORM_KEYBOARD_MARGIN = 16.dp
 @Composable
 private fun UnknownGroupHeader(
     group: UnknownFaceCluster,
-    preview: @Composable (NativeFaceObservationId) -> Unit,
+    /** The group's faces, the ones to show first in front; null draws their places empty. */
+    chosen: List<NativeFaceObservationId>?,
+    drawn: @Composable (NativeFaceObservationId) -> Unit,
     compact: Boolean = false,
-    onSeeAll: () -> Unit
+    onSeeAll: (NativeFaceObservationId) -> Unit
 ) {
+    val members = chosen ?: group.members
+    val preview: @Composable (NativeFaceObservationId) -> Unit = { if (chosen != null) drawn(it) }
+    val open = { onSeeAll(members.first()) }
     // Six full-size face crops and the See all action fit in landscape, but
     // not in a narrow portrait viewport when suggestion actions need the
     // compact header. Shrink these noninteractive previews before clipping any.
@@ -711,12 +723,12 @@ private fun UnknownGroupHeader(
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                group.members.take(6).forEachIndexed { index, face ->
+                members.take(6).forEachIndexed { index, face ->
                     Box(Modifier.size(compactFaceSize).testTag("atlas-group-face-${index + 1}")) {
                         preview(face)
                     }
                 }
-                TextButton(onClick = onSeeAll) {
+                TextButton(onClick = open) {
                     Text("See all faces")
                 }
             }
@@ -726,7 +738,7 @@ private fun UnknownGroupHeader(
                 Text(reviewFaceCount(group.members.size), it.semantics { heading() },
                     style = MaterialTheme.typography.titleMedium)
             }
-            val seeAll: @Composable () -> Unit = { ReviewLink("See all faces", onSeeAll) }
+            val seeAll: @Composable () -> Unit = { ReviewLink("See all faces", open) }
             val words: @Composable () -> Unit = {
                 FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween,
                     itemVerticalAlignment = Alignment.CenterVertically) { count(Modifier); seeAll() }
@@ -735,7 +747,7 @@ private fun UnknownGroupHeader(
                 // One row of small faces, or the pinned header would leave no form. A landscape
                 // phone has width for the words beside them, half a split screen does not.
                 val gap = 4.dp
-                val faces = group.members.take(6)
+                val faces = members.take(6)
                 val tile = minOf((maxWidth - gap * (faces.size - 1)) / faces.size, 56.dp)
                 val tiles: @Composable () -> Unit = {
                     faces.forEachIndexed { index, face ->
@@ -755,11 +767,11 @@ private fun UnknownGroupHeader(
                 }
             } else if (group.members.size == 1) {
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                    GroupFace(0, Modifier.size(GROUP_FACE_MAX)) { preview(group.members.first()) }
+                    GroupFace(0, Modifier.size(GROUP_FACE_MAX)) { preview(members.first()) }
                     Column { count(Modifier); seeAll() }
                 }
             } else {
-                GroupFaces(group.members, preview)
+                GroupFaces(members, preview)
                 words()
             }
             HorizontalDivider(Modifier.padding(top = 4.dp), color = atlasRuleColor())
@@ -776,6 +788,7 @@ private fun UnknownGroupHeader(
 @Composable
 private fun UnknownGroupAllFacesPage(
     group: UnknownFaceCluster,
+    order: List<NativeFaceObservationId>?,
     shown: NativeFaceObservationId,
     onShow: (NativeFaceObservationId) -> Unit,
     preview: @Composable (NativeFaceObservationId) -> Unit,
@@ -784,7 +797,7 @@ private fun UnknownGroupAllFacesPage(
     onName: () -> Unit
 ) {
     Dialog(onDismissRequest = onBack, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        UnknownGroupFacesPage(group, shown, onShow, preview, large, onBack, onName)
+        UnknownGroupFacesPage(group, shown, onShow, preview, large, onBack, onName, order)
     }
 }
 
@@ -797,11 +810,14 @@ internal fun UnknownGroupFacesPage(
     preview: @Composable (NativeFaceObservationId) -> Unit,
     large: @Composable (NativeFaceObservationId) -> Unit,
     onBack: () -> Unit,
-    onName: () -> Unit
+    onName: () -> Unit,
+    /** #170: every member, the clearest first; null until that is known, then only the large face is drawn. */
+    order: List<NativeFaceObservationId>? = group.members
 ) {
     val c = MaterialTheme.colorScheme
     val count = group.members.size
-    val index = group.members.indexOf(shown).coerceAtLeast(0)
+    val faces = order ?: listOf(shown)
+    val index = faces.indexOf(shown).coerceAtLeast(0)
     // Square, as a face crop is: a wide box would cut the forehead and chin off. At large text or
     // in a short window it gives its room to the words and the faces under it.
     val hero = if (LocalDensity.current.fontScale >= 1.5f ||
@@ -831,15 +847,15 @@ internal fun UnknownGroupFacesPage(
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column {
                     ReviewFaceTile(Modifier.size(hero).testTag("atlas-all-faces-hero")) {
-                        val face = group.members[index]
+                        val face = faces[index]
                         key(face) { large(face) }
                     }
-                    Text("Face ${index + 1} of $count", color = c.onSurfaceVariant,
+                    Text(if (order == null) "" else "Face ${index + 1} of $count", color = c.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 6.dp, bottom = 4.dp))
                 }
             }
-            gridItemsIndexed(group.members) { i, face ->
+            if (order != null) gridItemsIndexed(order) { i, face ->
                 ReviewFaceTile(Modifier.aspectRatio(1f)
                     .selectable(i == index, role = Role.RadioButton) { onShow(face) }
                     .semantics { contentDescription = "Face ${i + 1} of $count" }
@@ -911,6 +927,8 @@ private fun UnknownIdentityGroupCard(
     resolveDestination: (List<NativePersonAlbum>, Int?, PersonKey?) -> PersonKey?,
     destinationTagPrefix: String,
     preview: @Composable (NativeFaceObservationId) -> Unit,
+    /** The face the header above shows first; null until it is chosen. */
+    portrait: @Composable () -> NativeFaceObservationId?,
     coverByPerson: Map<PersonKey, NativeFaceObservationId>,
     stickyHeaderPx: () -> Int,
     listPx: () -> Int,
@@ -1187,7 +1205,7 @@ private fun UnknownIdentityGroupCard(
                     Box(Modifier.verticalScroll(rememberScrollState())) {
                         ReviewFacePair(listOf(reviewFaceCount(group.members.size), destination.name),
                             "atlas-group-confirm-face") { index ->
-                            (if (index == 0) group.members.first() else cover)?.let { preview(it) }
+                            (if (index == 0) portrait() else cover)?.let { preview(it) }
                         }
                     }
                 },

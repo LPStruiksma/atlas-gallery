@@ -582,13 +582,13 @@ class PeopleNewFacesTest {
         assertTrue("$groups groups", groups > 2_050)
         fun largest() = rows(store, "SELECT MAX(faces) FROM people_group_sum").single().toInt()
         val before = largest()
-        val last = rows(store, "SELECT rowid FROM people_group_sum ORDER BY rowid DESC LIMIT 1").single()
-        val stranger = store.readableDatabase.rawQuery("""SELECT vector FROM embeddings
-            WHERE face_uid=(SELECT anchor_uid FROM people_group_sum WHERE rowid=$last)""", null).use {
+        val last = rows(store, "SELECT anchor_uid FROM people_group_sum ORDER BY rowid DESC LIMIT 1").single()
+        val stranger = store.readableDatabase.rawQuery("SELECT vector FROM embeddings WHERE face_uid='$last'", null).use {
             it.moveToFirst(); FaceEmbeddingVectorCodec.decode(it.getBlob(0)) }
         photo(store, listOf(world.near(stranger, 0.3), world.photoOf(0)))
         assertTrue(publishes(store).startsWith("2 new faces, next to "))
-        assertEquals("2", rows(store, "SELECT faces FROM people_group_sum WHERE rowid=$last OR faces=2 LIMIT 1").single())
+        assertEquals("2", rows(store, """SELECT s.faces FROM people_group_sum s
+            JOIN cluster_members m ON m.anchor_uid=s.anchor_uid WHERE m.face_uid='$last'""").single())
         assertEquals(before + 1, largest())
 
         // Near most of the library, so all of it is as well read at once.

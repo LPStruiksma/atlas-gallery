@@ -6,8 +6,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.AtlasEvidenceHarness
@@ -25,6 +26,7 @@ import nl.atlas.gallery.featurepeopleui.currentReviewedPeopleCollectionRowsOrNul
 import nl.atlas.gallery.saveUiEvidence
 import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.awaitScreenStill
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -51,8 +53,11 @@ class CollectionsGrantEvidenceTest {
         val partial = GalleryMediaGrant(false, false, true)
         val off = GalleryMediaGrant(false, false, false)
         val publication = mutableStateOf(GalleryPublishedInventory(10L, listOf(first, revoked), full))
-        val roster = listOf(PersonEntry(1L, "Synthetic grant member",
-            setOf(first.absolutePath, revoked.absolutePath)))
+        // ONE-5 (#1219): the first member has the large photo, which shows its newest picture; the
+        // second stands under Recent, whose row shows up to three. So both pictures are on screen.
+        val both = setOf(first.absolutePath, revoked.absolutePath)
+        val roster = listOf(PersonEntry(1L, "Synthetic grant member", both),
+            PersonEntry(2L, "Synthetic second member", both))
         val grant = mutableStateOf(full)
         val requiredEpoch = mutableStateOf(0L)
         val projection = mutableStateOf(buildReviewedPeopleProjection(publication.value.items, roster,
@@ -87,9 +92,9 @@ class CollectionsGrantEvidenceTest {
                 }
             }
         }
-        compose.onNodeWithText("Synthetic grant member").assertHasClickAction()
-        preview(1).assertExists()
-        preview(2).assertExists()
+        assertOnScreen("Synthetic grant member", "Synthetic second member")
+        assertEquals(1, previews(1))
+        assertEquals(2, previews(2))
         capture("full")
 
         // Changed grant, old publication still in memory. It must not render.
@@ -97,8 +102,7 @@ class CollectionsGrantEvidenceTest {
             grant.value = partial
             requiredEpoch.value = 11L
         }
-        preview(1).assertDoesNotExist()
-        preview(2).assertDoesNotExist()
+        assertNoPreviews()
         compose.onNodeWithText("Loading collections…").assertExists()
         capture("partial-awaiting-publication")
 
@@ -108,30 +112,34 @@ class CollectionsGrantEvidenceTest {
             projection.value = buildReviewedPeopleProjection(publication.value.items, roster,
                 "11", isAuthorizedPrimaryImage = { it.id == first.id })
         }
-        preview(1).assertExists()
-        preview(2).assertDoesNotExist()
-        compose.onNodeWithText("Synthetic grant member").assertHasClickAction()
+        assertOnScreen("Synthetic grant member", "Synthetic second member")
+        assertEquals(2, previews(1))
+        assertEquals(0, previews(2))
         capture("partial-current")
 
         // Android can replace a selected-photo set without changing permission bits.
         // The outstanding request ticket is sufficient to hide the old strips.
         compose.runOnIdle { requiredEpoch.value = 12L }
-        preview(1).assertDoesNotExist()
-        preview(2).assertDoesNotExist()
+        assertNoPreviews()
         capture("same-bit-reselection-pending")
 
         compose.runOnIdle {
             grant.value = off
         }
-        preview(1).assertDoesNotExist()
-        preview(2).assertDoesNotExist()
+        assertNoPreviews()
         compose.onNodeWithText("Synthetic grant member").assertDoesNotExist()
+        compose.onNodeWithText("Synthetic second member").assertDoesNotExist()
         compose.onNodeWithText("Collections need photo access").assertExists()
         capture("off")
     }
 
-    private fun preview(id: Long) =
-        compose.onNodeWithTag("grant-preview-$id", useUnmergedTree = true)
+    private fun assertOnScreen(vararg names: String) =
+        names.forEach { compose.onNodeWithText(it).assertIsDisplayed().assertHasClickAction() }
+
+    private fun previews(id: Long): Int = compose.onAllNodesWithTag("grant-preview-$id", useUnmergedTree = true)
+        .fetchSemanticsNodes(atLeastOneRootRequired = false).size
+
+    private fun assertNoPreviews() = assertEquals(0, previews(1) + previews(2))
 
     private fun capture(state: String) {
         val name = "l5f-synthetic-grant-$state"
