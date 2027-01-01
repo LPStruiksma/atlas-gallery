@@ -29,6 +29,9 @@ import nl.atlas.gallery.featurevisual.store.VisualMedia
  */
 fun interface SceneTextEncoder {
     fun encode(normalized: String, isCancelled: () -> Boolean): FloatArray
+
+    /** #2322: loads what [encode] needs, for a search that is likely to follow soon. It reads no words. */
+    fun prepare(isCancelled: () -> Boolean) = Unit
 }
 
 /** No image-similarity bands or duplicate suppression: text scores are cross-modal. */
@@ -80,7 +83,9 @@ object ScenePhaseTimings {
  * warm for [IDLE_RELEASE_MS] after the last query and are then released, as they
  * are at once when Android trims memory or Atlas goes to the background. Before
  * this, every query re-hashed the 290 MB model, re-read and re-hashed the 4 MB
- * tokenizer and built a new session. Native inference is blocking; cancellation
+ * tokenizer and built a new session. [prepare] loads the same things while the
+ * words are still being typed: the first query of a session spent 2.0 s on them
+ * on the owner's phone (0.49.15). Native inference is blocking; cancellation
  * during it discards the output before the caller can scan or publish anything.
  * No query text or vector is persisted.
  */
@@ -104,6 +109,18 @@ class OfflineSceneTextEncoder(context: Context) : SceneTextEncoder {
             runPinned(tokens, isCancelled)
         }.also { scheduleIdleRelease() }
 
+    /** A search that starts meanwhile waits for the rest of this, not for all of it again. */
+    override fun prepare(isCancelled: () -> Boolean) {
+        serialized(isCancelled) {
+            ScenePhaseTimings.timed(ScenePhaseTimings.TOKENIZER) {
+                GemmaTokenizerSetup(app).verifiedModel()?.let(::tokenizerFor)
+            }
+            checkActive(isCancelled)
+            openSession(isCancelled)
+        }
+        scheduleIdleRelease()
+    }
+
     /** Test seam for the committed exact-token goldens; no tokenizer bytes bundled. */
     internal fun encodeGoldenTokens(tokens: IntArray, isCancelled: () -> Boolean = { false }): FloatArray =
         serialized(isCancelled) { runPinned(tokens, isCancelled) }.also { scheduleIdleRelease() }
@@ -116,8 +133,7 @@ class OfflineSceneTextEncoder(context: Context) : SceneTextEncoder {
     }
 
     /** Caller holds [sessionLock]. */
-    private fun runPinned(tokens: IntArray, isCancelled: () -> Boolean): FloatArray {
-        require(tokens.size == GemmaSentencePiece.DEFAULT_SEQUENCE_LENGTH) { "Unexpected token length ${tokens.size}" }
+    private fun openSession(isCancelled: () -> Boolean): OrtSession {
         val model = ScenePhaseTimings.timed(ScenePhaseTimings.MODEL_VERIFY) {
             SiglipModelFile.materialize(
                 File(app.noBackupFilesDir, MODEL_DIR),
@@ -127,9 +143,15 @@ class OfflineSceneTextEncoder(context: Context) : SceneTextEncoder {
             )
         }
         checkActive(isCancelled)
-        val env = OrtEnvironment.getEnvironment()
-        val session = ScenePhaseTimings.timed(ScenePhaseTimings.SESSION) { sessionFor(env, model) }
+        return ScenePhaseTimings.timed(ScenePhaseTimings.SESSION) { sessionFor(OrtEnvironment.getEnvironment(), model) }
+    }
+
+    /** Caller holds [sessionLock]. */
+    private fun runPinned(tokens: IntArray, isCancelled: () -> Boolean): FloatArray {
+        require(tokens.size == GemmaSentencePiece.DEFAULT_SEQUENCE_LENGTH) { "Unexpected token length ${tokens.size}" }
+        val session = openSession(isCancelled)
         checkActive(isCancelled)
+        val env = OrtEnvironment.getEnvironment()
         return ScenePhaseTimings.timed(ScenePhaseTimings.ENCODE) {
             val ids = LongArray(tokens.size) { tokens[it].toLong() }
             OnnxTensor.createTensor(env, LongBuffer.wrap(ids), longArrayOf(1, ids.size.toLong())).use { tensor ->
