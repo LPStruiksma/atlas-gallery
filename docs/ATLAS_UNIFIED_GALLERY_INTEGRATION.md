@@ -30,12 +30,11 @@ position → rapid filmstrip swipe or main-photo swipe → zoom/pan/video →
 Back returns to the prior grid position. The same photo must never change
 identity merely because the sort mode changes.
 
-**Journey C: Turn recognition into discovery.** V4 scans on-device and
-makes *review-only* People proposals → the human confirms/rejects a face
-under an explicit identity ID → V4 publishes checksum-sealed confirmed
-face memberships → Native loads the last complete export transactionally →
-the person becomes searchable in native Search and browsable in People.
-Changing or interrupting an export must not erase last-known-good labels.
+**Journey C: Turn recognition into discovery.** Atlas finds faces on the
+phone and makes *review-only* People proposals → the human confirms/rejects
+a face under an explicit identity ID → the person becomes searchable in
+Search and browsable in People. An interrupted scan must not erase
+last-known-good labels.
 
 **Journey D (future): Identify a person from behind.** A tentative face,
 body, clothing and event-session observation appears in Discover, with
@@ -55,9 +54,7 @@ Android MediaStore (read-only photo/video URIs, stable gallery item)
                                       ▲
                             app-private People SQLite
                                       ▲
-                 complete checksum-sealed V4 CSV (SAF read-only link)
-                                      ▲
-               V4 confirmed face ↔ stable person ID ↔ exact photo path
+                  confirmed face ↔ stable person ID ↔ exact photo path
                                       ▲
              local face suggestions + human review + reversible audit
                                       ▲
@@ -66,14 +63,12 @@ Android MediaStore (read-only photo/video URIs, stable gallery item)
 
 **Rules that stop integration from becoming dangerous:**
 
-- **MediaStore owns media discovery**, never V4. Gallery originals are
+- **MediaStore owns media discovery**. Gallery originals are
   never relocated, deleted or edited by inferred labels.
-- **User-confirmed V4 labels own People identity** initially. Provisional
+- **User-confirmed labels own People identity**. Provisional
   groups and auto-matches are not independently authoritative. Identity
   IDs, not visible names, distinguish people with duplicate names.
-- **Native owns interaction and cached views**, not new biometric
-  classifications. A failed or partial V4 export cannot wipe the prior
-  successfully imported People database.
+- **A failed or interrupted scan cannot wipe the People database.**
 - **Path reconciliation must be exact**, with explicit inaccessible/moved
   status. A filename match is not a valid identity join.
 - **Inference stays local and provenance-tagged**. Future multimodal
@@ -88,9 +83,8 @@ Android MediaStore (read-only photo/video URIs, stable gallery item)
 | --- | --- | --- |
 | Photos/media | MediaStore inventory, album selection, date/size/seeded-random sort, full-screen image/video pager with fast filmstrip | Repeated cold/warm real-S24+ latency and jank evidence |
 | Viewer polish | Center-marker UI regression, cache-aware opt-in timing samples; isolated Telephoto + Coil3 test-only zoom spike | Huge-image tiling/gesture A/B before shipping Telephoto |
-| Reviewed People | Private SQLite, one-time import, checksum-sealed live V4 CSV, person virtual albums, B&W folder filter | Complete real-device signing-safe upgrade from installed v0.2 |
+| Reviewed People | Private SQLite, person virtual albums | Complete real-device signing-safe upgrade from installed v0.2 |
 | Search | Exact filename/album and confirmed person membership photo results | Explicit shortcut into the *same* person album (PR #48) |
-| V4 intelligence | Reviewable local person profiles, conservative face auto-linking, read-only threshold frontier and unknown-person holdout | Calibrated novel-person/session false-link risk; no general unattended 25k backfill |
 | V5 identity fusion | Design objective / open issue #10 | Versioned observations, body/session/clothing pilot and abstention UX |
 | Release migration | Same-signer real emulator SQLite-preservation test, read-only probe and offline backup validator/exporter | Actual incompatible-signer synthetic Android restore gate (PR #47); real phone signing/backup/SAF permission plan |
 
@@ -104,7 +98,7 @@ PRs #47/#48 remain proposals until their own CI gates pass.
 Join **Search → named People → virtual album → B&W folder → filmstrip
 → Back**, on the existing 64-image synthetic emulator fixture. Preserve
 duplicate names as separate IDs. Keep current MediaStore sorting and
-last-known-good V4 sync unchanged. Add a navigation test that proves
+the People database unchanged. Add a navigation test that proves
 the entire path rather than a screenshot of each disconnected screen.
 
 **Gate:** one instrumented end-to-end synthetic demo plus native

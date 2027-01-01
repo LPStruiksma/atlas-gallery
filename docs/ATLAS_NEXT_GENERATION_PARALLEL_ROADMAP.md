@@ -14,7 +14,7 @@
 
 1. Open **Photos** into a visually compelling, promptly populated timeline. Pinch out/in smoothly through density levels; the focused image remains under the fingers and the largest view respects authentic image proportions. Scrub to an old year without a decode storm or losing place.
 2. Tap a photo: get a quick preview, then crisp zoom with tiled decode on 50/200 MP originals and correct pan/page transitions. Swipe the filmstrip continuously and resume videos. Back returns to the **last viewed** photo's grid context.
-3. Open **People** and immediately understand whether face discovery has ever run. Offer a real **Discover faces** path (eventually periodic idle maintenance), progress/pause/resume and reviewable unknown clusters. Distinguish **face location**, **identity proposal** and **human-confirmed person**. Importing confirmed V4 is an optional interoperability tool, **not** a substitute for built-in discovery.
+3. Open **People** and immediately understand whether face discovery has ever run. Offer a real **Discover faces** path (eventually periodic idle maintenance), progress/pause/resume and reviewable unknown clusters. Distinguish **face location**, **identity proposal** and **human-confirmed person**.
 4. Open **Albums/Search**: photograph-led covers, natural ordering, meaningful suggestions, recent searches, People combinations and clear results. Photos/Videos/All, Largest and deterministic Random remain available.
 5. Open **Find duplicates / Declutter**: see explainable exact and near-duplicate *families*, quality/keeper rationale, a safe persistent `Keep` decision and OS-consented reversible trash. Nothing auto-deletes source photos.
 6. Across **150k-item** scale, never leak private imagery to repository/CI and never let a revocation reveal cached photos again. User can export personal People decisions and update an installed app without accidentally destroying them once a durable signer is chosen.
@@ -26,13 +26,13 @@
 | A. PERF | Debounced/invalidated image work; thumbnail size tiers and caches; exact scrub mapping; instant preview | **Build carefully.** Existing app has a flat lazy Compose grid, Coil requested at 400 px and no grid scrollbar. Viewer already has some selective prefetch. Benchmark local thumbnails rather than adopting Samsung's 1.7 GB cache, 50 ms delays or vendor CPU boosting. |
 | B. GRID | Multi-depth anchored pinch, justified ratio rows, clustered date headers, album covers, selection, live updates | **Signature product feature.** Current `GalleryGrid` uses fixed `GridCells.Adaptive(108.dp)` and square `ContentScale.Crop`. Implement the gesture/focus-level model and optional explicit control; preserve user-selected view and media identity. Be careful when date grouping would break Largest/Random. |
 | C. VIEW | Tiled 1:1 zoom, screen-scale preview, synchronized filmstrip, video seeking, details, return position | **Major independent lane.** Current `GalleryViewer.kt` already pages and zooms but uses non-tiled bitmap transform. Evaluate existing Telephoto *test-only* spike; do not ship it without source/license/render tests. Retain read-only media handling and correct Back. |
-| D. PEOPLE | Face portraits, quality covers, human identity review; fast cached faceted search and OCR | **Two separate challenges.** Samsung uses inaccessible CMH/SCS recognition services; native ATLAS currently only displays exported confirmed V4 CSV. Build a genuine owner-controlled on-device discovery pipeline, and independently build polished review/search UI and versioned V4 sidecar interoperability. Face detection is not automatic identity recognition. |
+| D. PEOPLE | Face portraits, quality covers, human identity review; fast cached faceted search and OCR | **Two separate challenges.** Samsung uses inaccessible CMH/SCS recognition services; Build a genuine owner-controlled on-device discovery pipeline, and independently build polished review/search UI. Face detection is not automatic identity recognition. |
 | E. DCL | Explainable duplicate groups, persistent keeper/keep decisions, reversible trash, screenshots/B&W | **Leverage ATLAS Photo DNA.** Port review mechanics, not Samsung-private detection/Trash; current research in `tools/photo_lineage/**` is more ambitious than a same-file SHA check. No automatic deletion or unsafe quality claims. |
 | F. DATA | Stable cache invalidation, dates, metadata, migrations, backups, memory pressure, safe editing | **Targeted foundations.** Current `PeopleRepository` DB v1 has empty `onUpgrade`; no native People export. Current media date fallback `DATE_TAKEN → DATE_ADDED` misorders bulk-imported photos. Add only foundations required by actual user journeys, not a compliance framework. |
 
 ### Evidence strength and why not to blindly implement the report
 
-- **High source support / incomplete ATLAS equivalence:** Samsung's resource arrays include `1 real-ratio / 3 / 4 / 7 / 12 / 28` portrait timeline levels; ATLAS fixed 108 dp grid and V4 confirmed CSV import are independently confirmed by native source.
+- **High source support / incomplete ATLAS equivalence:** Samsung's resource arrays include `1 real-ratio / 3 / 4 / 7 / 12 / 28` portrait timeline levels; ATLAS fixed 108 dp grid is independently confirmed by native source.
 - **Medium source support:** the exact behaviour of pinch cross-layout fake holders, zoom rounding, face-cover offsets and several data-stamp and debounce values is inferred. Build an original UX, test usability rather than copy constants.
 - **Unsupported as phone-performance claims:** Coil's cold-scroll gap, per-device HDR/gain-map handling, Samsung Trash interoperability, native 150k latency and S24+ power draw were **not measured** by this study. Compare controlled evidence on actual device only with owner participation.
 - **Not portable:** private Samsung CMH face, similarity and scene tables; Quram/SemHEIF; vendor DVFS; Knox; private Smart Switch; cloud/OneDrive; privileged no-consent file writes; assistant exposure to private People; Samsung non-destructive editor store and opaque codec fixes.
@@ -45,10 +45,10 @@
 |---|---|---|---|
 | **1 · Experience** | Samsung-class grid feel | 3/4/7 anchored pinch + `View as` control, preserved position; separate ratio-aware large mode | Grid/anchor invariants on synthetic catalog + eventual S24+ gesture impression |
 | **2 · Experience** | Polished daily photo UI | Style tokens, actual photographic empty states, redesigned navigation/Albums instead of technical Activity front-and-center | Real screenshots on synthetic media, accessibility and clear labels |
-| **3 · Clarity** | People no longer mysterious | Truthful native People empty state, `Connect existing V4` secondary pathway, concept for `Discover faces` | Nobody confuses MediaStore refresh with a face scan |
+| **3 · Clarity** | People no longer mysterious | Truthful native People empty state, concept for `Discover faces` | Nobody confuses MediaStore refresh with a face scan |
 | **4 · Speed** | Predictable large archive scrolling | Provider thumbnail vs Coil vs bounded cache experiment, cancellable requests | p50/p95 frame time, decode counts, bytes, memory at 150k synthetic |
 | **5 · Delight** | Truly usable full-screen photos/videos | Tiled zoom test, preview reuse, strip/pager synchronization, viewer return anchor | Bounded memory with big images, video and Back |
-| **6 · Ownership** | In-app facial discovery and review | Bundled-detector feasibility and private incremental index with pause/resume, confirmed V4 sidecar bridge | Real no-cloud workflow, Unknown abstention, no auto-merge |
+| **6 · Ownership** | In-app facial discovery and review | Bundled-detector feasibility and private incremental index with pause/resume | Real no-cloud workflow, Unknown abstention, no auto-merge |
 | **7 · Archive magic** | Duplicate families + safe Declutter | Complete #391 exact-head validation; quality/lineage local evidence; explainable keeper/review deck | No nonconsensual destructive action; false-merge checks |
 | **8 · Everyday power** | Search, date, albums and Places | Natural sorting, album covers, date provenance and true timeline headers; later face-facet search | Reliable sorting across copied WhatsApp images and legacy dates |
 | **9 · Durability** | New People labels survive app upgrades | Migration/export architecture now; real owner-signer 3→4 proof later, explicitly funded | Real retained source data and user-controlled export |
@@ -87,13 +87,13 @@
 
 **First output:** report the smallest free exact-head validation route for #384, then research a local detector + private resumable progress/index contract (queued/pending/processed/failures), memory/battery bounds and repeat-scan idempotence. Build model quality experiments on synthetic/public consented data; never ingest user photos into GitHub. Detection results create **unknown face observations**; identity fusion is optional suggestions, never irreversible person merges. Early experiment may be opt-in before any automatic background service.
 
-**Dependency:** Lane U owns user-facing review and optional V4 face-geometry sidecar; Lane I owns native People DB integration and permissions.
+**Dependency:** Lane U owns user-facing review; Lane I owns native People DB integration and permissions.
 
-### Lane U — People & Search experience, V4 review interoperability
+### Lane U — People & Search experience
 
-**Ownership:** `tools/v4/**` (formerly D), `PeopleRepository.kt` **read-only contract consumer** (Lane X is sole writer), new `featurepeopleui/**`, `featuresearch/**`, own tests. Retain the five-column V4 CSV contract and existing user decisions. **Continue optional #395 if reproduced and useful.**
+**Ownership:** `PeopleRepository.kt` **read-only contract consumer** (Lane X is sole writer), new `featurepeopleui/**`, `featuresearch/**`, own tests. Retain existing user decisions.
 
-**First output:** semantic native People screen states: unindexed, scan available, scanning, review required, profiles; human-friendly confirmed V4 import as optional route; truthful explanation while native detection is absent. Prototype portrait crops from verified face boxes/cover sidecar; query chips, recent search and co-occurrence filters without pretending Samsung semantic search exists.
+**First output:** semantic native People screen states: unindexed, scan available, scanning, review required, profiles; truthful explanation while native detection is absent. Prototype portrait crops from verified face boxes; query chips, recent search and co-occurrence filters without pretending Samsung semantic search exists.
 
 **Dependency:** P's detector/index schema and M's reliable media key; do not block useful UI prototype on P's scientific experiments.
 
@@ -137,13 +137,13 @@
              ├─────────► V details ─────┤
              └─────────► D albums ──────┤
   P V5 research ─► U People contracts ─┤──► I Android app integration
-  V4 sidecar ────► U portrait covers ───┤     + bounded validation/release
+  P face boxes ──► U portrait covers ───┤     + bounded validation/release
   C Photo DNA → curated deck ───────────┤
   D design system + navigation ─────────┘
   X persistence ─► P progress / U labels / I safe data
 ```
 
-**No need to serialize the first week of research and module coding.** Grid density state, thumbnail benchmark, tiled zoom spike, face detector pilot, V4 portrait schema, Photo DNA validation, design components and People DB migration tests can all start independently. Integrate in slices as validated. Avoid merging multiple `app/**` feature branches at once without cross-merge tests.
+**No need to serialize the first week of research and module coding.** Grid density state, thumbnail benchmark, tiled zoom spike, face detector pilot, Photo DNA validation, design components and People DB migration tests can all start independently. Integrate in slices as validated. Avoid merging multiple `app/**` feature branches at once without cross-merge tests.
 
 **Suggested practical order:** first concurrently G/M/V/P/U/C/D/X; I posts minimal interfaces and integrates a coherent first UX release containing grid gesture, People transparency and design refinement. Next release brings real ratio, viewer zoom, album cards and measured cache. Face discovery becomes a separate substantial milestone once detector privacy/performance evidence is real.
 
@@ -153,7 +153,7 @@
 2. **No owner-phone mutation** just because earlier preview install was allowed. Future APK updates/install/uninstalls, real photo/biometric processing, credentials, key creation, and destructive flows need the relevant explicit approval. Synthetic tests and pure source/code research are pre-approved, provided no money/credentials.
 3. **No private media in GitHub** (including derived embeddings, image paths, actual People labels, thumbnails and metrics revealing identities). Avoid telemetry/network permission. Test with fictional or public licensed media when possible; real metrics are local-only and may require separate phone consent.
 4. **Source quality without unnecessary process:** small meaningful PRs/branches per behaviour, tests at the granularity of risk, one concise reviewer when necessary, a single integration record; no micro-PRs that only change signoff documents, no repeated green fictional canaries.
-5. **Known current separate PRs:** B Photo DNA [#391](https://github.com/LPStruiksma/atlas-native/pull/391), V5 [#384](https://github.com/LPStruiksma/atlas-native/pull/384), V4 optional [#395](https://github.com/LPStruiksma/atlas-native/pull/395). Preserve completed #396/#397 releases. Stale old E signing draft PRs remain separate parked backlog, not eight extra workers.
+5. **Known current separate PRs:** B Photo DNA [#391](https://github.com/LPStruiksma/atlas-native/pull/391), V5 [#384](https://github.com/LPStruiksma/atlas-native/pull/384). Preserve completed #396/#397 releases. Stale old E signing draft PRs remain separate parked backlog, not eight extra workers.
 6. **Android physical runtime proof** is not provided by static research. Label `DESIGNED`, `SOURCE CODED`, `TESTED SYNTHETIC`, `EMULATOR VERIFIED`, `S24+ EXPERIENCED` separately; do not describe a proposed feature as released until the owner actually installs an APK.
 7. **Major change to data flow** (face detection, GPS, media access revocation, backup/export) receives a targeted safety test before production, not a generic certification process. Restoring/migrating app-private new labels is more valuable than continuing to test fictional signatures.
 
@@ -171,10 +171,10 @@ These are intended for **separate ChatGPT conversations**, not autonomous proces
 > ATLAS new Lane V. Read roadmap and Claude/parity research Appendix C. Own GalleryViewer.kt and viewer helpers only. First evaluate tiled zoom (existing Telephoto test-only spike), memory/correct bounds, filmstrip↔pager continuous coupling and video lifecycle. Preserve editor/back semantics. Synthetic no-cost validation, no new Gradle dependency without I coordination; hand integration patch to I.
 
 **P — People engine**  
-> ATLAS new Lane P. Read roadmap, parity research People findings and existing #384 V5 PR. Own tools/identity_fusion/** and new featureface/**. Finish free exact-head validation of #384; research a fully on-device, resumable face detection index with optional bundled ML Kit, careful battery/storage/permission status and unknown-person review. Detection is NOT identity recognition. Preserve V4 DB, no private face/photo uploads, no paid CI. Publish real benchmark/protocol and API schema for U/I.
+> ATLAS new Lane P. Read roadmap, parity research People findings and existing #384 V5 PR. Own tools/identity_fusion/** and new featureface/**. Finish free exact-head validation of #384; research a fully on-device, resumable face detection index with optional bundled ML Kit, careful battery/storage/permission status and unknown-person review. Detection is NOT identity recognition. No private face/photo uploads, no paid CI. Publish real benchmark/protocol and API schema for U/I.
 
 **U — People and Search UX**  
-> ATLAS new Lane U. Read roadmap, parity research Appendix D and #372. Own tools/v4/** plus new featurepeopleui/** and featuresearch/**; Lane X solely owns PeopleRepository.kt; request API changes through I. Safely complete #395 if useful. Implement truthful, beautiful People onboarding and optional confirmed V4 interoperability, portrait sidecar compatibility, reviewer UI and intuitive search facets. No fake face indexing button. No private media or paid CI. Supply clean UI interfaces to I.
+> ATLAS new Lane U. Read roadmap, parity research Appendix D and #372. Own new featurepeopleui/** and featuresearch/**; Lane X solely owns PeopleRepository.kt; request API changes through I. Implement truthful, beautiful People onboarding, reviewer UI and intuitive search facets. No fake face indexing button. No private media or paid CI. Supply clean UI interfaces to I.
 
 **C — Photo DNA and Declutter**  
 > ATLAS new Lane C (curation), formerly Photo DNA B. Read roadmap and parity research Appendix E. Own tools/photo_lineage/** and new featurecuration/**; work on existing #391 exact-head full synthetic test + ci_gate via free route. Then build source-safe, explainable photo-family/keeper review contracts and reversible Declutter UX. Never delete or auto-trash originals. Avoid paid CI and real media uploads.
@@ -196,7 +196,7 @@ These are intended for **separate ChatGPT conversations**, not autonomous proces
 | M | Yes | Thumbnail benchmark + MediaKey | Need actual decoding measurements before cache choice |
 | V | Yes | Tiled-zoom / filmstrip spike | No-cost Android test route or deferred cost batch |
 | P | Yes | #384 green + detector feasibility | Full exact-head suite and model semantics |
-| U | Yes | V4 sidecar/People truthful UX | Schema contract with P/X |
+| U | Yes | People truthful UX | Schema contract with P/X |
 | C | Yes | #391 full test and quality deck | Demonstrably no-cost test runner |
 | D | Yes | Design system + Album cards | Integration hooks with I |
 | X | Yes | Forward migration and export contracts | PeopleRepository ownership negotiation |
