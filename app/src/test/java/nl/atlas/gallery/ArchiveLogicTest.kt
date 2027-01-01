@@ -14,33 +14,14 @@ class ArchiveLogicTest {
         assertEquals(500, selectAlbum(records, "DCIM/Black and White/").size)
         assertTrue(selectAlbum(records, "DCIM/Not this folder/").isEmpty())
     }
-    @Test fun blackAndWhitePersonAlbumPreservesExactMembershipAndOrder() {
-        val blackWhite = records[0]
-        val color = records[1]
-        val secondBlackWhite = records[2]
-        val confirmed = setOf(blackWhite.absolutePath, color.absolutePath, secondBlackWhite.absolutePath)
-        assertEquals(listOf(blackWhite, color, secondBlackWhite),
-            selectPersonPhotos(records, confirmed))
-        assertEquals(listOf(blackWhite, secondBlackWhite),
-            selectPersonPhotos(records, confirmed, blackAndWhiteFolderOnly = true))
+    @Test fun personAlbumPreservesExactMembershipAndOrder() {
+        val confirmed = setOf(records[2].absolutePath, records[0].absolutePath, records[1].absolutePath)
+        assertEquals(listOf(records[0], records[1], records[2]), selectPersonPhotos(records, confirmed))
         // Two people can independently link to the same image without copying it.
-        assertEquals(listOf(blackWhite),
-            selectPersonPhotos(records, setOf(blackWhite.absolutePath), true))
+        assertEquals(listOf(records[0]), selectPersonPhotos(records, setOf(records[0].absolutePath)))
     }
 
-    @Test fun blackAndWhiteFolderMatchRejectsLookalikePathsAndVideos() {
-        assertTrue(isInBlackAndWhiteFolder("DCIM/Black and White/"))
-        assertTrue(isInBlackAndWhiteFolder("DCIM/Black and White/scans/"))
-        assertFalse(isInBlackAndWhiteFolder("DCIM/Black and White-ish/"))
-        assertFalse(isInBlackAndWhiteFolder("Pictures/Black and White/"))
-        assertFalse(isInBlackAndWhiteFolder("DCIM/Other/"))
-        val photo = records[0]
-        val video = photo.copy(id = 999999L, name = "test.mp4", isVideo = true)
-        assertEquals(listOf(photo), selectPersonPhotos(listOf(video, photo),
-            setOf(video.absolutePath, photo.absolutePath), true))
-    }
-
-    @Test fun reviewedV4PhotoPathsDoNotAttributeCollidingVideos() {
+    @Test fun reviewedPhotoPathsDoNotAttributeCollidingVideos() {
         val photo = records[0]
         // MediaStore image/video IDs are independent. A malformed video row
         // may share a pathname without being the originally reviewed image.
@@ -91,27 +72,6 @@ class ArchiveLogicTest {
         assertEquals(1, countAccessiblePersonPhotos(setOf(original), accessible))
         assertEquals(0, countAccessiblePersonPhotos(setOf(moved), accessible))
         assertEquals(0, countAccessiblePersonPhotos(emptySet(), accessible))
-    }
-
-    @Test fun checksumSealedNativePeopleCsvAcceptsOnlyCompleteExport() {
-        val original = "person_id,person_name,image_path,face_id,confidence\r\n" +
-            "1,Existing Person,/storage/emulated/0/DCIM/example.jpg,17,0.99\r\n"
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
-            .digest(original.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it.toInt() and 255) }
-        val complete = original + "#ATLAS_SYNC_END,1,$digest\r\n"
-        assertEquals(original, validatedLiveV4Csv(complete))
-        for (incomplete in listOf(original,
-                original + "#ATLAS_SYNC_END,2,$digest\r\n",
-                original + "#ATLAS_SYNC_END,1,${"0".repeat(64)}\r\n",
-                complete.dropLast(20))) {
-            try {
-                validatedLiveV4Csv(incomplete)
-                fail("Accepted incomplete or corrupted V4 export")
-            } catch (_: IllegalArgumentException) {
-                // Existing, fully imported People records must be retained.
-            }
-        }
     }
 
     @Test fun asynchronousSortedSnapshotNeverExposesStaleSourceOrSeed() {
@@ -316,10 +276,8 @@ class ArchiveLogicTest {
         assertEquals(3, checkpointCount)
     }
 
-    @Test fun exactPeopleSearchAndCsv() {
+    @Test fun exactPeopleSearch() {
         val selectedPath = records[7].absolutePath
         assertEquals(listOf(records[7]), filterMedia(records, "Suus", setOf(selectedPath)))
-        val input = "a,b\n\"hello, again\",\"a\"\"b\""
-        assertEquals("a\"b", parseCsv(input)[1][1])
     }
 }

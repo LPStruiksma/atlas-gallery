@@ -3,7 +3,7 @@ package nl.atlas.gallery.featurepeopleui
 /**
  * The identity/provenance subset of P's AuthorizedUnknownFace. Lane I maps
  * ONLY the accepted P FaceUnknownInboxBridge rows to these values on IO.
- * Never construct these from unverified MediaStore names, V4 People or a
+ * Never construct these from unverified MediaStore names, imported People or a
  * raw detector result. URI and face box deliberately do not enter U state.
  */
 data class AuthorizedUnknownReviewEvidence(

@@ -13,7 +13,7 @@ for (const stage of 'declared subcomposed launching settled abandoned forgotten 
   assert.ok(source('StartupPhaseTrace').includes(stage.toUpperCase()), stage);
 // A remember whose result nobody takes is not kept, so its probe is never told that it applied.
 assert.match(source('featuregrid/AtlasRatioGallery'), /val entryAfter = if \(inputs == null\) null else remember\(/);
-const probes = ['StartupPhaseTrace', 'AtlasApplication', 'GalleryRepository', 'MainActivity', 'featureperf/PicturesPhotoWitness'].map(source).join('\n');
+const probes = ['StartupPhaseTrace', 'AtlasApplication', 'EarlyLibrary', 'GalleryRepository', 'MainActivity', 'featureperf/PicturesPhotoWitness'].map(source).join('\n');
 for (const phase of [...phases, ...'scan scanned fresh observed visible pictures witness applied decoded'.split(' ')]) assert.ok(probes.includes('StartupPhase.' + phase.toUpperCase()), phase);
 assert.match(host, /record_cold_attempt "\$proved_by" "\$ms"/);
 assert.match(host, /record_cold_attempt retry_reporter_stall/);
@@ -70,6 +70,12 @@ try {
   const prefix = replay(path());
   assert.match(prefix, /path_trace .*matched .*surface=day .*plan=prefix .*coverage=all/);
   assert.match(prefix, /competitor=1 .*worker_elapsed_ns=4000/);
+  // #603: the kept library read from Application on, and published before the first pass is done.
+  const at = (log, name, ns) => log.replace(new RegExp(`(phase=${name} .*elapsed_ns=)\\d+`), `$1${ns}`);
+  const early = at(at(at(raw, 'io', 1500000), 'read', 11500000), 'commit', 18500000);
+  const ahead = replay(early);
+  assert.match(ahead, /startup pid=42 outcome=metrics matched .*queue_ns=-10500000 io_ns=10000000 .*commit_to_publish_ns=-500000 /);
+  assert.match(replay(at(early, 'read', 16100000)), /startup pid=42 .*read=16100000 after check=16000000/);
   const computed = path().replace('stage=prefix', 'stage=complete');
   const extra = (stage, node, parent, ns, plan = 0) =>
     `event=path stage=${stage} pid=42 origin_ms=900 elapsed_ns=${ns} ticket=0 catalogue=0 node=${node} parent=${parent} count=0 total=6 plan=${plan}`;

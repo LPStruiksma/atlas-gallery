@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featureface.GalleryRowsByKey
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featureface.search.FaceMatchTier
 import nl.atlas.gallery.featureface.search.FaceQuery
@@ -59,6 +60,9 @@ interface FaceSearchPort {
 
     /** [record]'s key in the index, whether or not it is indexed; null without a stable identity. */
     fun mediaKey(record: MediaRecord): String? = record.indexKeyOrNull()
+
+    /** #2322: the gallery rows of [epoch] by their index key; null when it is not live or cannot tell. */
+    fun galleryRows(epoch: String): GalleryRowsByKey? = null
 
     /** The reviewed name of [person] in [epoch]'s snapshot, or null. */
     fun personName(epoch: String, person: PersonKey): String?

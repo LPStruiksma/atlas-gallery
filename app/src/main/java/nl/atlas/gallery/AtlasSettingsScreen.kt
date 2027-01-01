@@ -72,8 +72,6 @@ internal fun AtlasSettingsScreen(
     onVisualIndex: () -> Unit,
     onPeopleNumbers: () -> Unit,
     onPhotoDetails: () -> Unit,
-    onImportV4: () -> Unit,
-    onLinkV4: () -> Unit,
     onDiagnostics: () -> Unit,
     scanLoading: Boolean = false,
     scanHasSavedOptIn: Boolean = false,
@@ -285,10 +283,6 @@ internal fun AtlasSettingsScreen(
             SettingsActionRow("Advanced options", "atlas-settings-advanced",
                 onClick = { advanced = !advanced }, value = if (advanced) "Hide" else "Show")
             if (advanced) {
-                SettingsActionRow("Import from Monochrome Studio",
-                    "atlas-people-import-v4", onImportV4)
-                SettingsActionRow("Link Monochrome Studio export",
-                    "atlas-people-link-v4", onLinkV4)
                 if (showPhotoDetails) {
                     SettingsActionRow("Photo details", "atlas-people-details", onPhotoDetails)
                 }

@@ -1585,13 +1585,17 @@ try:
 
     for chain in (
         'origin app thumbnails grant granted installed exit activity content registered draw',
-        'content compose vm enqueue commit check checked published draw accepted complete',
-        'enqueue io read check',
+        'content compose vm enqueue check checked published draw accepted complete',
+        'compose commit draw',
+        'app io read check',
         'published refresh',
     ):
         keys = chain.split()
         for a, b in zip(keys, keys[1:]):
             span(a, b)
+    # #603: the kept library may be read before the screen asks for it, and be there before
+    # its first pass is done. These two are below zero then.
+    queue, commit_to_publish = t['io'] - t['enqueue'], t['published'] - t['commit']
     boundaries = ['published', *stages, 'draw']
     splits = [f"{a}_to_{b}_ns={span(a,b)}" for a, b in zip(boundaries, boundaries[1:])]
     overlap = max(0, min(scan['scanned'], t['applied']) - max(scan['scan'], t['witness']))
@@ -1603,9 +1607,9 @@ try:
           f"to_activity_ns={span('exit','activity')}", f"activity_to_content_ns={span('activity','content')}",
           f"registration_ns={span('content','registered')}", f"content_to_compose_ns={span('content','compose')}",
           f"compose_ns={span('compose','commit')}", f"vm_to_enqueue_ns={span('vm','enqueue')}",
-          f"queue_ns={span('enqueue','io')}", f"io_ns={span('io','read')}",
+          f"queue_ns={queue}", f"io_ns={span('io','read')}",
           f"resume_ns={span('read','check')}", f"live_grant_ns={span('check','checked')}",
-          f"publish_ns={span('checked','published')}", f"commit_to_publish_ns={span('commit','published')}",
+          f"publish_ns={span('checked','published')}", f"commit_to_publish_ns={commit_to_publish}",
           f"publish_to_draw_ns={span('published','draw')}", f"renderer_ns={span('accepted','complete')}",
           f"draw_to_accepted_ns={span('draw','accepted')}", *splits,
           f"first_ticket={first} accepted_ticket={accepted}",
@@ -2276,6 +2280,8 @@ CONFIG
       cat "$capture"
       echo "::error::PERF-A1A $phase instrumentation did not pass, or its test was skipped"
       timeout 30 adb logcat -d -b crash -t 200 || true
+      # A process that Android killed leaves nothing in the crash log; this says who ended it and why.
+      timeout 30 adb shell dumpsys activity exit-info "$pkg" 2>&1 | tee "${phase_record%.txt}-exit-info.txt" || true
       return 1
     fi
   }

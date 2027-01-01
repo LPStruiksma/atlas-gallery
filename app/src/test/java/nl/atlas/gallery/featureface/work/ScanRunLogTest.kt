@@ -15,8 +15,8 @@ class ScanRunLogTest {
 
     private val file by lazy { File(folder.root, "log") }
     private var now = Instant.parse("2027-01-01T01:12:03Z").toEpochMilli()
-    private val ms = LongArray(4)
-    private val items = LongArray(4)
+    private val ms = LongArray(ScanWork.entries.size)
+    private val items = LongArray(ScanWork.entries.size)
     private val charging = ScanPower(61, true, 2, 1)
 
     private var model: String? = null
@@ -99,6 +99,20 @@ class ScanRunLogTest {
         assertEquals(ScanRunLog.KEPT, log.lines().size)
         assertEquals(Instant.ofEpochMilli(now - 60 * 60_000).epochSecond, log.lines().first().first.epochSecond)
         assertEquals(ScanRunLog.KEPT, file.readLines().size)
+    }
+
+    /** #2539: a run that waits for the user says so, and a record from before that is still read. */
+    @Test fun theTimeItWaitedForTheUserIsNamed() {
+        val log = log()
+        log.begin(charging)
+        work(ScanWork.SCENES, 60_000, 90)
+        work(ScanWork.WAITS, 180_000, 2)
+        log.end(ScanEnd.TIME_USED, charging)
+        val line = log.lines().single().second
+        assertTrue(line, line.contains("scenes 90 in 60 s · waits while Atlas was used 2 in 3 min · other 0 s"))
+        file.writeText(file.readText().replace(" WAITS=180000/2", ""))
+        val older = log().lines().single().second
+        assertTrue(older, older.contains("scenes 90 in 60 s · other 3 min"))
     }
 
     @Test fun aDamagedLineIsLeftOut() {

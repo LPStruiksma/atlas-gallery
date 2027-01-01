@@ -153,6 +153,27 @@ class PeopleFaceCropsTest {
         assertNull(cache.get(key("e1", 1)))
     }
 
+    /** #2486: what a page shows in its first frame. It must never answer under another photo access. */
+    @Test fun theNewestCropOfAFaceIsFoundWithoutItsRevision() {
+        val cache = FaceCropCache<String>(maxEntries = 3)
+        cache.put(key("e1", 1), "old")
+        cache.put(key("e1", 1).copy(revision = "r2"), "new")
+        cache.put(key("e1", 2), "other")
+        assertEquals("new", cache.last("e1", key("e1", 1).faceUid))
+        assertNull(cache.last("e1", key("e1", 3).faceUid))
+        assertNull(cache.last("e2", key("e1", 1).faceUid))
+        // Asking under another access is no fence: it only gets nothing.
+        assertEquals(3, cache.size)
+        // Nor does asking keep a crop longer: the oldest one still goes first.
+        cache.put(key("e1", 3), "third")
+        cache.last("e1", key("e1", 2).faceUid)
+        cache.put(key("e1", 4), "fourth")
+        cache.put(key("e1", 5), "fifth")
+        assertNull(cache.last("e1", key("e1", 2).faceUid))
+        cache.clear()
+        assertNull(cache.last("e1", key("e1", 1).faceUid))
+    }
+
     @Test fun cacheIsBoundedLeastRecentlyUsed() {
         val cache = FaceCropCache<String>(maxEntries = 2)
         cache.put(key("e", 1), "1")

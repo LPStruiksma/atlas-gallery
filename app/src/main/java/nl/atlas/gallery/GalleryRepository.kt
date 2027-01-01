@@ -3,9 +3,7 @@ package nl.atlas.gallery
 import android.app.Application
 import android.content.Context
 import android.content.ContentResolver
-import android.content.Intent
 import android.net.Uri
-import java.security.MessageDigest
 import android.database.Cursor
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.CancellationException
@@ -24,6 +22,8 @@ import nl.atlas.gallery.featuremedia.SharpThumbnails
 import nl.atlas.gallery.featuremedia.ThumbnailPipeline
 import nl.atlas.gallery.featuremedia.WorkOverlap
 import nl.atlas.gallery.featureorganization.SelectionRotationState
+import nl.atlas.gallery.featureperf.StartStep
+import nl.atlas.gallery.featureperf.startSteps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineStart
@@ -627,9 +627,6 @@ internal suspend fun <T> refreshRead(hasInventory: Boolean, read: suspend () -> 
     return result
 }
 
-private const val V4_NOT_LINKED = "No V4 live export linked"
-private const val V4_LINKED = "V4 live export linked"
-
 class GalleryViewModel(application: Application): AndroidViewModel(application) {
     init { startupTrace?.mark(StartupPhase.VM) }
 
@@ -726,21 +723,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     internal val rotation = RotationRoutes()
     private val repo = GalleryRepository(application)
     private val peopleRepo = PeopleRepository(application)
-    // #435: opened and read on IO only; the first Photos grid never waits on its load.
-    private val v4LinkPrefs by lazy {
-        application.getSharedPreferences("atlas_v4_live_sync", Context.MODE_PRIVATE)
-    }
-    private val peopleCsvGate = PeopleCsvSyncCoordinator()
-    private var v4SyncRunning = false
-    private val _v4SyncState = MutableStateFlow(V4_NOT_LINKED)
-    val v4SyncState = _v4SyncState.asStateFlow()
-    init {
-        viewModelScope.launch(Dispatchers.IO) {
-            // Only the untouched initial text is replaced: a link or import
-            // that already finished has published the newer state itself.
-            if (v4LinkPrefs.contains("uri")) _v4SyncState.compareAndSet(V4_NOT_LINKED, V4_LINKED)
-        }
-    }
+    private var peopleSnapshotEpoch = 0L
     private val _people = MutableStateFlow<List<PersonEntry>>(emptyList())
     val people = _people.asStateFlow()
     private val _busy = MutableStateFlow(false)
@@ -771,9 +754,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     private val _failedInventoryEpoch = MutableStateFlow(0L)
     val failedInventoryEpoch = _failedInventoryEpoch.asStateFlow()
     // #505: cold start opens straight into the last catalogue from disk.
-    private val inventoryCache = GalleryInventoryCacheFile {
-        java.io.File(application.noBackupFilesDir, GALLERY_INVENTORY_CACHE_FILE)
-    }
+    private val inventoryCache = GalleryInventoryCacheFile { application.keptLibraryFile() }
     private var inventoryCacheWrite: Job? = null
     @Volatile private var inventoryDirty = true
     private val mediaChangeVersion = AtomicLong(0L)
@@ -974,7 +955,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         _publishedInventory.value = inventory
         SharpThumbnails.published(before, inventory)
         startupTrace?.inventory(if (inventory.fromCache) StartupPhase.PUBLISHED else StartupPhase.FRESH, inventory)
-        if (!inventory.fromCache) publicationAsked = false
+        if (inventory.fromCache) startSteps.reached(StartStep.HANDED) else publicationAsked = false
     }
 
     private fun cancelIncremental() {
@@ -1006,6 +987,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, mediaObserver
         )
         refreshPeople()
+        viewModelScope.launch(Dispatchers.IO) { forgetRetiredPeopleLink(application) }
         loadCachedInventory()
     }
 
@@ -1015,43 +997,21 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
      * flow starts the real scan in parallel, which then replaces it.
      */
     private fun loadCachedInventory() {
+        startupTrace?.mark(StartupPhase.ENQUEUE)
+        val early = EarlyLibrary.take()
+        // There in time, it is published right here, and the very first screen has its photos.
+        early?.waitShortly()
         cachedInventoryLoad = viewModelScope.launch {
-            var hidden: Set<String>? = null
-            var opening: OpeningLists? = null
-            val read = try {
-                startupTrace?.mark(StartupPhase.ENQUEUE)
-                withContext(Dispatchers.IO) {
-                    startupTrace?.mark(StartupPhase.IO)
-                    hidden = try {
-                        nl.atlas.gallery.featurepersistence.HiddenMediaStore(getApplication<Application>())
-                            .use { it.readOrNull() }
-                    } catch (_: Exception) { null }
-                    val readContext = currentCoroutineContext()
-                    startupStage("decode", { it?.items?.size ?: -1 }) {
-                        inventoryCache.read { readContext.ensureActive() }
-                    }.also { cached ->
-                        startupTrace?.mark(StartupPhase.READ)
-                        // The screen is being made meanwhile; what it is going to ask for first is ready then.
-                        val known = hidden
-                        if (cached != null && known != null) opening = getApplication<Application>()
-                            .openingPictures(cached.items, known) { readContext.ensureActive() }
-                    }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                android.util.Log.e("ATLAS_SCAN", "cache read failed", failure)
-                null
-            }
-            hiddenLive.seedFromDisk(hidden)
-            val cached = read ?: return@launch
+            val read = early?.libraryOrNull() ?: getApplication<Application>().readKeptLibrary(inventoryCache)
+            hiddenLive.seedFromDisk(read.hidden)
+            val cached = read.kept ?: return@launch
             val current = _publishedInventory.value
             startupTrace?.mark(StartupPhase.CHECK)
             val liveGrant = readGalleryMediaGrant(getApplication<Application>())
             startupTrace?.mark(StartupPhase.CHECKED)
             if (mayShowCachedGalleryInventory(current, liveGrant, mediaAccessRevoked,
                     cached.grant)) {
-                opening?.let(listsAhead::open)
+                read.opening?.let(listsAhead::open)
                 publish(GalleryPublishedInventory(
                     current.epoch, cached.items, liveGrant, fromCache = true))
                 cachedCheckpoint = cached.checkpoint?.takeIf {
@@ -1549,127 +1509,11 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     }
 
     private fun refreshPeople() {
-        // An earlier IO read must never paint over a later manual import.
-        val epoch = peopleCsvGate.nextPeopleSnapshotEpoch()
+        // An earlier IO read must never paint over a later one.
+        val epoch = ++peopleSnapshotEpoch
         viewModelScope.launch {
             val snapshot = withContext(Dispatchers.IO) { peopleRepo.people() }
-            if (peopleCsvGate.acceptsPeopleSnapshot(epoch)) _people.value = snapshot
-        }
-    }
-
-    private suspend fun readCsv(uri: Uri): String {
-        // Every manual and linked V4 import runs inside the exclusive IO
-        // worker. Stop a replaced read promptly, and never deserialize an
-        // unbounded cloud/SAF provider response into the People transaction.
-        val readContext = currentCoroutineContext()
-        val source = getApplication<Application>().contentResolver.openInputStream(uri)
-            ?: error("Unable to read V4 document")
-        return readBoundedV4Csv(source) { readContext.ensureActive() }
-    }
-
-    private fun contentDigest(csv: String): String =
-        MessageDigest.getInstance("SHA-256").digest(csv.toByteArray(Charsets.UTF_8))
-            .joinToString("") { b -> "%02x".format(b.toInt() and 255) }
-
-    /** One-time SAF document pairing. Never changes V4 source files. */
-    fun linkV4LiveCsv(uri: Uri, onResult: (String) -> Unit) {
-        val app = getApplication<Application>()
-        try {
-            app.contentResolver.takePersistableUriPermission(
-                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        } catch (ex: SecurityException) {
-            onResult(v4DocumentFailureMessage(V4DocumentOperation.LINK, ex))
-            return
-        }
-        viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    peopleCsvGate.exclusive {
-                        val body = validatedLiveV4Csv(readCsv(uri))
-                        val count = peopleRepo.replaceFromV4Export(body)
-                        v4LinkPrefs.edit()
-                            .putString("uri", uri.toString())
-                            .putString("sha256", contentDigest(body))
-                            .apply()
-                        count
-                    }
-                }
-            }
-            result.onSuccess {
-                _v4SyncState.value = "Linked V4 live export · updates on gallery resume"
-                refreshPeople()
-                onResult("Linked V4 export: imported $it confirmed face assignments")
-            }.onFailure {
-                onResult(v4DocumentFailureMessage(V4DocumentOperation.LINK, it))
-            }
-        }
-    }
-
-    /** Read-only SAF polling on resume, with checksum-sealed and transactional import. */
-    fun refreshLinkedV4Csv() {
-        if (v4SyncRunning) return
-        v4SyncRunning = true
-        viewModelScope.launch {
-            try {
-                val result = withContext(Dispatchers.IO) {
-                    // #435: the "is anything linked" check reads prefs, so it runs here.
-                    if (v4LinkPrefs.getString("uri", null) == null) return@withContext null
-                    runCatching {
-                        peopleCsvGate.exclusive {
-                            // IMPORTANT: Re-read the active link *after* obtaining
-                            // the lock. A completed manual import may have removed it.
-                            val target = v4LinkPrefs.getString("uri", null)
-                            if (target == null) null
-                            else {
-                                val body = validatedLiveV4Csv(readCsv(Uri.parse(target)))
-                                val digest = contentDigest(body)
-                                if (digest == v4LinkPrefs.getString("sha256", null)) false
-                                else {
-                                    peopleRepo.replaceFromV4Export(body)
-                                    v4LinkPrefs.edit().putString("sha256", digest).apply()
-                                    true
-                                }
-                            }
-                        }
-                    }
-                } ?: return@launch
-                result.onSuccess { changed ->
-                    if (changed == true) refreshPeople()
-                    _v4SyncState.value = when (changed) {
-                        true -> "V4 People refreshed from linked export"
-                        false -> "V4 live export linked · no changes"
-                        null -> "Manual V4 import · live linking disabled"
-                    }
-                }.onFailure {
-                    // NEVER clear the last successfully imported People records.
-                    _v4SyncState.value = "V4 link unavailable or incomplete · keeping last good People"
-                }
-            } finally {
-                // A cancelled refresh must never permanently disable future polls.
-                v4SyncRunning = false
-            }
-        }
-    }
-
-    fun importV4Csv(uri: android.net.Uri, onResult: (String) -> Unit) {
-        viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    peopleCsvGate.exclusive {
-                        val count = peopleRepo.replaceFromV4Export(readCsv(uri))
-                        // Replace assignments and disable old live link together,
-                        // so a queued stale refresh cannot overwrite this choice.
-                        v4LinkPrefs.edit().remove("uri").remove("sha256").apply()
-                        count
-                    }
-                }
-            }
-            result.onSuccess { count ->
-                _v4SyncState.value = "Manual V4 import · live linking disabled"
-                refreshPeople()
-                onResult("Imported $count confirmed face assignments")
-            }
-                .onFailure { onResult(v4DocumentFailureMessage(V4DocumentOperation.IMPORT, it)) }
+            if (epoch == peopleSnapshotEpoch) _people.value = snapshot
         }
     }
 }
