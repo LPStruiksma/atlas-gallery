@@ -98,6 +98,8 @@ class PeopleNavJvmTest {
         assertPlace("a rotation", scrolled, HOME)
         search("Synthetic 01")
         waitFor("only the matches") { onlyMatches(HOME, FOUND) }
+        // Off the end: the scan line comes a moment after a rotation and takes its height from the list.
+        scroll(HOME, -400f)
         val found = place(HOME)
         compose.activityRule.scenario.recreate()
         assertPlace("a rotation of the results", found, HOME)
@@ -107,8 +109,6 @@ class PeopleNavJvmTest {
 
     @Test fun theHiddenListKeepsItsPlaceAndItsSearch() {
         openPeople()
-        scroll(HOME, 3_000f)
-        val home = place(HOME)
         openHidden()
         scroll(HIDDEN, 900f)
         val before = place(HIDDEN)
@@ -125,7 +125,7 @@ class PeopleNavJvmTest {
         systemBack()
         waitFor("the search is closed") { !exists(hasTestTag(FIELD)) }
         systemBack()
-        assertPlace("Back from Hidden", home, HOME)
+        waitFor("the page Hidden") { exists(hasTestTag("atlas-hidden-people-open")) }
         assertFalse("the words of Hidden stay in Hidden", exists(hasTestTag(FIELD)))
     }
 
@@ -231,9 +231,15 @@ class PeopleNavJvmTest {
     }
 
     private fun openHidden() {
-        compose.onNodeWithTag("atlas-header-more").performClick()
-        waitFor("the menu") { exists(hasTestTag("atlas-people-hidden-open")) }
-        compose.onNodeWithTag("atlas-people-hidden-open").performClick()
+        // #1221: from Collections, Hidden.
+        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        waitFor("Collections") { exists(hasTestTag("atlas-collections-landing")) }
+        val hidden = hasTestTag("atlas-albums-hidden-row")
+        settle()
+        compose.onNodeWithTag("atlas-collections-list").performScrollToNode(hidden)
+        compose.onNode(hidden).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("the row of hidden people") { exists(hasTestTag("atlas-hidden-people-open")) }
+        compose.onNodeWithTag("atlas-hidden-people-open").performClick()
         waitFor("the hidden people") { exists(hasTestTag(HIDDEN)) && rows(HIDDEN).isNotEmpty() }
         settle()
     }

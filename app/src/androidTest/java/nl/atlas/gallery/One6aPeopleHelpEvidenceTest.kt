@@ -108,11 +108,7 @@ class One6aPeopleHelpEvidenceTest {
                             onOpenProfile = {},
                             currentPermissionEpoch = "synthetic-grant",
                             onStartDiscovery = { turnedOn++ },
-                            onScanNow = {},
                             onOpenReview = { opened = "new-faces" },
-                            menuItems = listOf(AtlasHeaderMenuItem("Hidden",
-                                "atlas-people-hidden-open", onClick = {})),
-                            onOpenLibraryStatus = {},
                             helpQueues = if (queues) PeopleHelpQueues(
                                 samePersonCount = 6, onSamePerson = { opened = "same" },
                                 newFaces = 38, mixedUpGroups = 2,
@@ -142,18 +138,13 @@ class One6aPeopleHelpEvidenceTest {
                 compose.waitForIdle()
                 saveUiEvidence("people-1806-scanning-queues-$suffix.png")
 
-                compose.onNodeWithTag("atlas-header-more").performClick()
-                compose.onNodeWithTag("atlas-people-hidden-open").assertIsDisplayed()
-                compose.onNodeWithTag("atlas-people-scan-now").assertIsDisplayed()
-                // More holds actions only: the queues stay on the card (one node each).
+                // #1221: no menu, and every question once.
+                compose.onNodeWithTag("atlas-header-more").assertDoesNotExist()
                 listOf("Show skipped", "Review unknown faces", "Discover faces").forEach {
-                    assertEquals("$it left More", 0, compose.onAllNodesWithText(it)
+                    assertEquals("$it is not on People", 0, compose.onAllNodesWithText(it)
                         .fetchSemanticsNodes().size)
                 }
                 assertEquals(1, compose.onAllNodesWithText("Same person?").fetchSemanticsNodes().size)
-                compose.waitForIdle()
-                saveUiEvidence("people-1806-more-menu-$suffix.png")
-                compose.onNodeWithTag("atlas-header-more").performClick()
 
                 compose.runOnIdle { scene = Scene.UP_TO_DATE_NO_QUEUES }
                 compose.onNodeWithText("Up to date").assertIsDisplayed()

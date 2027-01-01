@@ -83,7 +83,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -2808,7 +2807,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     var peopleReviewOpen by navFlags.peopleReviewOpen
     BackHandler(enabled = tab == 2 && peopleReviewOpen) { peopleReviewOpen = false }
-    // #584: People ⋮ → Hidden (Samsung). A person opened from it returns here.
+    // #584: Hidden people (Samsung). A person opened from it returns here.
     var hiddenPeopleOpen by navFlags.hiddenPeopleOpen
     // PEOPLE-NAV (#1646): a page opened over these lists gives their place back. One object with the
     // person page's own place: the app's Scaffold body takes nearly all the values one method can.
@@ -7817,6 +7816,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             onUnhide = { records, onDone -> changeHidden(records, hide = false, onResult = onDone) },
                             onClose = { hiddenOpen = false },
                             gridState = hiddenGrid,
+                            places = leftOutPeoplePlaces(discoveryHost, discoveryPeople, vm::openLeftOutPeople),
                             tileRenderer = { record, modifier ->
                                 MediaPreview(record, modifier, ContentScale.Crop, 256)
                             }
@@ -8517,17 +8517,6 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     discoveryHost.scopeCurrent(it.permissionEpoch)
                                 }).visible.size
                             }
-                            // ONE-6A (#1806): ⋮ holds actions only; Scan now is
-                            // added by the screen. Hidden stays until ONE-5 gives
-                            // it a home in Collections (no destination loses its
-                            // only entry, ONE_ATLAS §4).
-                            val peopleMenu = listOf(
-                                // #584: Samsung's People ⋮ → Hidden; Show this person
-                                // on a hidden person's page brings it back.
-                                AtlasHeaderMenuItem("Hidden", "atlas-people-hidden-open",
-                                    onClick = { hiddenPeopleOpen = true }),
-                                AtlasHeaderMenuItem("Ignored people", "atlas-people-ignored-open",
-                                    onClick = { vm.openIgnoredPeople() }))
                             // The review queues are the help card's rows (#580
                             // Same person?, #212 Mixed-up groups, #579 New faces
                             // to name). Same person? is scored only when it opens,
@@ -8543,7 +8532,6 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 mixedUpGroups = visibleSplits,
                                 onMixedUpGroups = { needsSplittingOpen = true })
                             Column(Modifier.fillMaxSize()) {
-                            AtlasCollectionsSections(AtlasCollectionsSection.PEOPLE, onSelectCollectionsSection)
                             val currentImportedRows = currentRowsOf(
                                 collectionCards, media, people,
                                 collectionsGrant, hiddenAlbums)
@@ -8552,6 +8540,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 tileDensity = nl.atlas.gallery.featurepeopleui.rememberPeopleTileDensity(),
                                 compactCover = { photo, coverModifier ->
                                     MediaPreview(photo, coverModifier, ContentScale.Crop, 400)
+                                },
+                                heroPreview = { photo, heroModifier ->
+                                    MediaPreview(photo, heroModifier, ContentScale.Crop, 1600)
                                 },
                                 search = overviewSearch,
                                 albumSearch = rememberPeopleAlbumSearch(overviewSearch.active, curationSource,
@@ -8582,7 +8573,6 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 // refresh: a refresh is not face discovery.
                                 currentPermissionEpoch = shownRoster?.permissionEpoch ?: discoveryEpoch,
                                 onStartDiscovery = discovery.onStart,
-                                onScanNow = discovery.onScanNow.takeIf { access },
                                 manualScanActive = discovery.status?.manualScanActive == true,
                                 manualScanStopping = discovery.status?.manualScanStopping == true,
                                 manualNotificationDenied = discovery.status?.manualNotificationDenied == true,
@@ -8612,9 +8602,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     else discoveryHost.liveHomePeopleForHidden(discoveryEpoch,
                                         peopleHiddenGeneration)
                                 },
-                                menuItems = peopleMenu,
                                 helpQueues = peopleHelp,
-                                onOpenLibraryStatus = { settingsOpen = true },
+                                // Opened from Collections: the arrow goes where Back goes.
+                                onBack = if (navigation.depth > 0) ({ vm.popNav(); Unit }) else null,
                                 onSearchWholeLibrary = { vm.jumpNav(); tab = 3 },
                                 portrait = { profile ->
                                     val record = profile.coverUri?.let {
@@ -8624,8 +8614,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         record.uri == profile.coverUri) {
                                         MediaPreview(record, Modifier.fillMaxSize(), ContentScale.Crop, 400)
                                     } else {
-                                        Icon(Icons.Filled.Person, "No verified portrait",
-                                            Modifier.fillMaxSize().padding(28.dp))
+                                        PersonPortraitFallback()
                                     }
                                 },
                                 nativePortrait = { face ->
@@ -8633,10 +8622,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         discoveryEpoch, face.localHex,
                                         "No verified portrait",
                                         imageModifier = Modifier.fillMaxSize(),
-                                        fallback = {
-                                            Icon(Icons.Filled.Person, "No verified portrait",
-                                                Modifier.fillMaxSize().padding(28.dp))
-                                        })
+                                        fallback = { PersonPortraitFallback() })
                                 }
                             )
                             }

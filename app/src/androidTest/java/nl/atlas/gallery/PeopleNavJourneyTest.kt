@@ -190,8 +190,7 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
         assertTops("Back from a group", groups, rowTops("atlas-people-unnamed", "atlas-people-home"))
 
         // Hidden: scrolled, then searched.
-        compose.tap(hasTestTag("atlas-header-more"))
-        compose.tap(hasTestTag("atlas-people-hidden-open"))
+        compose.openLeftOutPeople()
         compose.waitForNode(hasTestTag(HIDDEN_ROW), WAIT_MS, useUnmergedTree = true)
         compose.onNodeWithTag(HIDDEN_LIST).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 700f) }
         compose.awaitScreenStill("people-nav-1646")

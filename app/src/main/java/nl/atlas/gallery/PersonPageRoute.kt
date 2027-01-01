@@ -48,6 +48,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurealbums.HiddenPlace
 import nl.atlas.gallery.featurepeopleui.BirthDateDraft
 import nl.atlas.gallery.featurepeopleui.BirthDateSheet
 import nl.atlas.gallery.featurepeopleui.NativePersonAlbum
@@ -1151,10 +1152,29 @@ internal fun hiddenPortraitFace(
 ): NativeFaceObservationId? =
     personPagePortraitFace(faces, null, selectedUid, null)
 
+/** #1221: the rows Hidden people and Ignored people of Collections → Hidden; only what there is. */
+@Composable
+internal fun leftOutPeoplePlaces(
+    host: PeopleDiscoveryHost, people: PeopleHomeSummary?, onOpen: (ignored: Boolean) -> Unit
+): List<HiddenPlace> {
+    val version by host.changes.collectAsState()
+    val state = rememberReviewState(host, version, people)?.takeIf { host.scopeCurrent(it.permissionEpoch) }
+        ?: return emptyList()
+    val (hidden, ignored) = remember(state) {
+        fun count(ignored: Boolean) = peopleAlbumsForGrant(state, state.permissionEpoch, state.sourceGeneration,
+            hiddenOnly = !ignored, ignoredOnly = ignored).size
+        count(false) to count(true)
+    }
+    return buildList {
+        if (hidden > 0) add(HiddenPlace("Hidden people", hidden, "atlas-hidden-people-open") { onOpen(false) })
+        if (ignored > 0) add(HiddenPlace("Ignored people", ignored, "atlas-ignored-people-open") { onOpen(true) })
+    }
+}
+
 /**
- * People ⋮ → Hidden: the hidden named people of the live snapshot. Tapping
+ * Collections → Hidden → Hidden people: the hidden named people of the live snapshot. Tapping
  * one opens its page through [onOpen]. With [ignored] the same page is
- * People ⋮ → Ignored people (#586), hidden or not.
+ * Ignored people (#586), hidden or not.
  */
 @Composable
 internal fun HiddenPeopleRoute(

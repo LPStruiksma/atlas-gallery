@@ -1052,6 +1052,11 @@ fun atlasGroupTitleStyle(): TextStyle = TextStyle(
     fontFamily = funnelDisplay, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp,
     color = MaterialTheme.colorScheme.onBackground)
 
+/** A number that stands on its own above what it counts: Funnel Display 500, 22 sp, in ink. */
+@Composable
+@ReadOnlyComposable
+internal fun atlasFigureStyle(): TextStyle = atlasHeadlineSecondaryStyle().copy(color = MaterialTheme.colorScheme.onBackground)
+
 /** EDITORIAL.md §1: the year or count on the headline's baseline. */
 @Composable
 @ReadOnlyComposable

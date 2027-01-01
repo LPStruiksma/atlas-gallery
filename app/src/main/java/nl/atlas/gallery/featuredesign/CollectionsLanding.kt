@@ -190,7 +190,7 @@ internal fun CollectionsLanding(
             // HIDE-1 (#585): a name and a count, never a picture of what is hidden.
             if (onOpenHidden != null) item(key = "collections-hidden") {
                 CollectionPageRow("Hidden",
-                    hiddenCount?.let { if (it == 0) "Nothing hidden" else NumberFormat.getIntegerInstance().format(it) + " hidden" },
+                    hiddenCount?.let { if (it == 0) "No photos hidden" else NumberFormat.getIntegerInstance().format(it) + " hidden" },
                     emptyList(), onOpenHidden, Modifier.testTag("atlas-albums-hidden-row"), preview = preview)
             }
         }

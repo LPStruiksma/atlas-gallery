@@ -51,13 +51,16 @@ internal data class CollectionCategoryFacts(val countLabel: String?, val photos:
 /** Photos at the end of a row (EDITORIAL.md, page grammar 6). */
 internal const val COLLECTION_ROW_PHOTOS = 3
 private val RowPhoto = 48.dp
+/** Beside a portrait the photos are smaller, so a first and last name fit on one line. */
+private val RowPhotoByPortrait = 40.dp
 private val RowPhotoGap = 4.dp
+private val PersonPortrait = 56.dp
 
 /** From this text size on, the photos stand under the words: beside them no name would fit. */
 internal const val COLLECTION_ROW_STACKS_AT = 1.5f
 
 /**
- * ONE-5 (#1219): one row of Collections: a rule, the name, a plain count, and at the end up to
+ * ONE-5 (#1219): one row of Collections, and of People (#1221): a rule, the name, a plain count, and at the end up to
  * three real photos, or an arrow where there is nothing to picture. The whole row is one button;
  * the photos are decoration.
  */
@@ -71,27 +74,43 @@ internal fun CollectionPageRow(
     /** Quiet tiles while the photos are still being looked up (#1806). */
     placeholders: Int = 0,
     onClickLabel: String? = null,
+    /** The face of a person's row, before the name; an album has none. */
+    portrait: (@Composable () -> Unit)? = null,
+    /** False where the row may be read but not opened. */
+    enabled: Boolean = true,
+    /** Under the count, for an order that the count does not explain. */
+    detail: String? = null,
+    countTag: String? = null,
     preview: @Composable (MediaRecord, Modifier) -> Unit
 ) {
     val shown = photos.take(COLLECTION_ROW_PHOTOS)
     val pictured = shown.isNotEmpty() || placeholders > 0
     val stacked = pictured && LocalDensity.current.fontScale >= COLLECTION_ROW_STACKS_AT
     Column(modifier.fillMaxWidth()
-        .clickable(role = Role.Button, onClickLabel = onClickLabel, onClick = onOpen)) {
+        .clickable(enabled, role = Role.Button, onClickLabel = onClickLabel, onClick = onOpen)) {
         HorizontalDivider(thickness = 1.dp, color = atlasRuleColor())
         Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically) {
+            horizontalArrangement = Arrangement.spacedBy(if (portrait == null) 16.dp else 12.dp),
+            verticalAlignment = if (stacked && portrait != null) Alignment.Top else Alignment.CenterVertically) {
+            if (portrait != null) Box(Modifier.size(PersonPortrait)
+                .clip(RoundedCornerShape(AtlasTokens.Radii.PersonCover))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .clearAndSetSemantics { testTag = "atlas-row-portrait" },
+                contentAlignment = Alignment.Center) { portrait() }
             Column(Modifier.weight(1f)) {
                 Text(name, style = atlasGroupTitleStyle(), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (!countLabel.isNullOrBlank()) Text(countLabel, Modifier.padding(top = 2.dp),
+                if (!countLabel.isNullOrBlank()) Text(countLabel,
+                    Modifier.padding(top = 2.dp).then(if (countTag == null) Modifier else Modifier.testTag(countTag)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (stacked) RowPhotos(shown, placeholders, Modifier.padding(top = 10.dp), preview)
+                if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (stacked) RowPhotos(shown, placeholders, RowPhoto, Modifier.padding(top = 10.dp), preview)
             }
             when {
                 stacked -> Unit
-                pictured -> RowPhotos(shown, placeholders, Modifier, preview)
+                pictured -> RowPhotos(shown, placeholders, if (portrait == null) RowPhoto else RowPhotoByPortrait,
+                    Modifier, preview)
                 else -> Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
                     Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -101,10 +120,10 @@ internal fun CollectionPageRow(
 
 @Composable
 private fun RowPhotos(
-    photos: List<MediaRecord>, placeholders: Int, modifier: Modifier,
+    photos: List<MediaRecord>, placeholders: Int, size: Dp, modifier: Modifier,
     preview: @Composable (MediaRecord, Modifier) -> Unit
 ) {
-    val tile = Modifier.size(RowPhoto).clip(RoundedCornerShape(AtlasTokens.Radii.CollectionStrip))
+    val tile = Modifier.size(size).clip(RoundedCornerShape(AtlasTokens.Radii.CollectionStrip))
     if (photos.isEmpty()) Row(
         // The tag is set inside the cleared semantics: after them it would be cleared too.
         modifier.clearAndSetSemantics { testTag = "atlas-collection-strip-placeholder" },
@@ -126,31 +145,48 @@ internal fun CollectionGroupTitle(title: String, tag: String) = Text(title,
 @Composable
 private fun heroHeight(): Dp = minOf(228.dp, (LocalConfiguration.current.screenHeightDp / 2).dp)
 
-/**
- * The person or album pictured last, as one photo over the full width with the name on it. A tall
- * photo keeps its upper part, where faces are.
- */
-@OptIn(ExperimentalLayoutApi::class)
+/** The person or album pictured last, as one photo over the full width with the name on it. */
 @Composable
 internal fun CollectionHero(
     member: CollectionLandingMember,
     photo: MediaRecord,
     preview: @Composable (MediaRecord, Modifier) -> Unit
+) = PageHero(member.name, member.latestDateLabel?.let { "Latest photo $it" }, member.countLabel, photo,
+    Modifier.padding(top = 12.dp, bottom = 16.dp).clip(HeroShape)
+        .clickable(role = Role.Button, onClick = member.onOpen).testTag("atlas-collections-hero"),
+    preview)
+
+internal val HeroShape = RoundedCornerShape(AtlasTokens.Radii.PhotoTile)
+
+/**
+ * EDITORIAL.md, page grammar 3 and 6: the one large photo of a page, with [name] on it, [above] in
+ * small type and [count] at the end. A tall photo keeps its upper part, where faces are. Without a
+ * photo the words keep their place on a quiet tile.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PageHero(
+    name: String,
+    above: String?,
+    count: String?,
+    photo: MediaRecord?,
+    /** The caller's place and tap; the photo's corners and size are the hero's own. */
+    modifier: Modifier = Modifier,
+    preview: @Composable (MediaRecord, Modifier) -> Unit
 ) {
     val height = heroHeight()
-    BoxWithConstraints(Modifier.padding(top = 12.dp, bottom = 16.dp).fillMaxWidth().heightIn(min = height)
-        .clip(RoundedCornerShape(AtlasTokens.Radii.PhotoTile))
-        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-        .clickable(role = Role.Button, onClick = member.onOpen)
-        .testTag("atlas-collections-hero"),
+    BoxWithConstraints(modifier.fillMaxWidth().heightIn(min = height)
+        .clip(HeroShape)
+        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         contentAlignment = Alignment.BottomStart) {
-        val ratio = photo.displayAspectRatioOrNull() ?: 1f
-        val whole = maxWidth / ratio
-        Box(Modifier.matchParentSize(), contentAlignment = Alignment.TopStart) {
-            if (whole > height) preview(photo, Modifier.fillMaxWidth()
-                .wrapContentHeight(Alignment.Top, unbounded = true)
-                .offset(y = (whole - height) * -.25f).height(whole))
-            else preview(photo, Modifier.fillMaxSize())
+        if (photo != null) {
+            val whole = maxWidth / (photo.displayAspectRatioOrNull() ?: 1f)
+            Box(Modifier.matchParentSize(), contentAlignment = Alignment.TopStart) {
+                if (whole > height) preview(photo, Modifier.fillMaxWidth()
+                    .wrapContentHeight(Alignment.Top, unbounded = true)
+                    .offset(y = (whole - height) * -.25f).height(whole))
+                else preview(photo, Modifier.fillMaxSize())
+            }
         }
         // The dark under the words grows with them, so a bright sky never lies behind large text.
         FlowRow(Modifier.fillMaxWidth().drawBehind {
@@ -162,14 +198,14 @@ internal fun CollectionHero(
         }.padding(start = 16.dp, top = HERO_FADE, end = 16.dp, bottom = 16.dp),
             horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.Bottom) {
             Column(Modifier.padding(end = 12.dp)) {
-                member.latestDateLabel?.let {
-                    Text("Latest photo $it", style = MaterialTheme.typography.labelLarge, color = Color.White)
-                }
-                Text(member.name, style = MaterialTheme.typography.headlineLarge.copy(color = Color.White),
+                above?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = Color.White) }
+                Text(name, style = MaterialTheme.typography.headlineLarge.copy(color = Color.White),
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            Text(member.countLabel, Modifier.padding(bottom = 4.dp),
-                style = MaterialTheme.typography.bodySmall, color = Color.White)
+            count?.let {
+                Text(it, Modifier.padding(bottom = 4.dp),
+                    style = MaterialTheme.typography.bodySmall, color = Color.White)
+            }
         }
     }
 }

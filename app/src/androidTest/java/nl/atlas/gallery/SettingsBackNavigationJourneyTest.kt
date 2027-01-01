@@ -31,12 +31,12 @@ class SettingsBackNavigationJourneyTest {
         .around(fixtures).around(compose)
 
     @Test fun systemBackClosesSettingsOnEveryOriginTabWithoutChangingIt() {
-        for (tab in listOf("photos", "albums", "people", "search")) {
+        for (tab in listOf("photos", "albums", "search")) {
             select(tab)
             openSettings(tab)
             systemBack()
             assertReturnedTo(tab)
-            if (tab == "people" || tab == "search") {
+            if (tab == "search") {
                 // Capture the actual visible destination after dismissing Settings,
                 // not a Settings screenshot with the original tab hidden behind it.
                 saveUiEvidence("settings-back-79-$tab.png")
@@ -44,9 +44,9 @@ class SettingsBackNavigationJourneyTest {
         }
     }
 
-    @Test fun diagnosticsIsDismissedBeforeSettingsAndHeaderBackKeepsPeople() {
-        select("people")
-        openSettings("people")
+    @Test fun diagnosticsIsDismissedBeforeSettingsAndHeaderBackKeepsCollections() {
+        select("albums")
+        openSettings("albums")
         compose.openSettingsPages("atlas-settings-help", "atlas-settings-report", "atlas-settings-diagnostics")
         waitFor(hasTestTag("atlas-header-title") and hasText("Library status"))
         compose.onNodeWithTag("atlas-settings-report-screen").assertDoesNotExist()
@@ -60,12 +60,9 @@ class SettingsBackNavigationJourneyTest {
 
         // The header arrow is a second exit route with the same origin.
         compose.onNodeWithTag("atlas-header-back").performClick()
-        assertReturnedTo("people")
+        assertReturnedTo("albums")
 
-        // Outside Settings, People returns to Collections, then Photos.
-        systemBack()
-        waitFor(hasTestTag("atlas-collections-landing"))
-        compose.onNodeWithTag("atlas-nav-albums").assertIsSelected()
+        // Outside Settings, Collections returns to Photos.
         systemBack()
         compose.onNodeWithTag("atlas-nav-photos").assertIsSelected()
     }
@@ -80,12 +77,6 @@ class SettingsBackNavigationJourneyTest {
     }
 
     private fun select(tab: String) {
-        // BRAND-L4 (#657): People is a Collections section, not a slab place.
-        if (tab == "people") {
-            compose.openPeopleSection()
-            waitFor(hasTestTag("atlas-people-home"))
-            return
-        }
         waitFor(hasTestTag("atlas-nav-$tab"))
         // BRAND-L7 (#660): the sphere first opens the screen's own search
         // above the slab; Whole library is the handoff to the Search tab.
@@ -123,13 +114,6 @@ class SettingsBackNavigationJourneyTest {
 
     private fun assertReturnedTo(tab: String) {
         compose.onNodeWithTag("atlas-settings-screen").assertDoesNotExist()
-        if (tab == "people") {
-            // People keeps Collections current; its section pill is selected.
-            waitFor(hasTestTag("atlas-people-home"))
-            compose.onNodeWithTag("atlas-nav-albums").assertIsSelected()
-            compose.onNodeWithTag("atlas-collections-people").assertIsSelected()
-            return
-        }
         waitFor(hasTestTag("atlas-nav-$tab"))
         compose.onNodeWithTag("atlas-nav-$tab").assertIsSelected()
         compose.onNodeWithTag("atlas-nav-$tab").assertIsDisplayed()

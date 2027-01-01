@@ -312,8 +312,11 @@ internal fun GalleryViewModel.openHiddenFromSettings() {
     editNav { NavPageState(tab = 1, hiddenOpen = true) }
 }
 
-/** YEARS-1 (#586): People ⋮ → Ignored people. */
-internal fun GalleryViewModel.openIgnoredPeople() = editNav { it.copy(hiddenPeopleOpen = true, ignoredPeople = true) }
+/** #1221: Collections → Hidden → Hidden people, or Ignored people (#586), with the Hidden page under it. */
+internal fun GalleryViewModel.openLeftOutPeople(ignored: Boolean) {
+    jumpNav()
+    editNav { NavPageState(tab = 2, hiddenPeopleOpen = true, ignoredPeople = ignored) }
+}
 
 /** ONE-14A (#1898): People → Same person? starts a new round: no Undo of an earlier visit. */
 internal fun GalleryViewModel.openSamePerson() {
@@ -345,7 +348,7 @@ internal class NavFlags(vm: GalleryViewModel) {
     val albumVolume = NavField(vm, { it.albumVolume }) { s, v -> s.copy(albumVolume = v) }
     val albumSelectedFilter = NavField(vm, { it.albumSelectedFilter }) { s, v -> s.copy(albumSelectedFilter = v) }
     val peopleReviewOpen = NavField(vm, { it.peopleReviewOpen }) { s, v -> s.copy(peopleReviewOpen = v) }
-    /** People ⋮ → Hidden. Closing it closes Ignored people too, which is the same page ([openIgnoredPeople]). */
+    /** Hidden people. Closing it closes Ignored people too, which is the same page ([openLeftOutPeople]). */
     val hiddenPeopleOpen = NavField(vm, { it.hiddenPeopleOpen }) { s, v -> s.copy(hiddenPeopleOpen = v, ignoredPeople = false) }
     val needsSplittingOpen = NavField(vm, { it.needsSplittingOpen }) { s, v -> s.copy(needsSplittingOpen = v, samePersonOpen = false) }
     val hiddenNeedsSplittingOpen = NavField(vm, { it.hiddenNeedsSplittingOpen }) { s, v -> s.copy(hiddenNeedsSplittingOpen = v) }

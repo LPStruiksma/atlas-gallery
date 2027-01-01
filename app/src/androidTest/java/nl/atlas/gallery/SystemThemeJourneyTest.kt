@@ -243,8 +243,11 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
         compose.onNodeWithTag("atlas-header-back").performClick()
         compose.openPeopleSection()
         waitFor(hasTestTag("atlas-people-home"))
-        openMenuItem("atlas-header-more", "atlas-people-hidden-open")
-        waitFor(hasTestTag("atlas-people-hidden"))
+        // #1221: nobody is hidden here, so Hidden has no row for people; Back is the way out of People.
+        compose.onNodeWithTag("atlas-header-more").assertDoesNotExist()
+        compose.onNodeWithTag("atlas-header-back").performClick()
+        compose.openFromCollections("atlas-albums-hidden-row", hasTestTag("atlas-hidden"))
+        compose.onNodeWithTag("atlas-hidden-people-open").assertDoesNotExist()
         settle()
         saveUiEvidence("parity-24-people-hidden-$mode.png")
     }
@@ -342,10 +345,10 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
         saveUiEvidence("selection-679-page-$mode.png")
     }
 
-    /** Settings is reached from the gear of Collections (ONE-5, #1219) and, until its part 2, two ⋮ menus. */
-    @Test fun settingsFromPhotosAlbumsPeopleFollowSystemTheme() {
+    /** Settings is reached from the gear of Collections (ONE-5, #1219) and, until its part 2, the ⋮ of Pictures. */
+    @Test fun settingsFromPhotosAndCollectionsFollowSystemTheme() {
         waitFor(hasTestTag("atlas-nav-photos"))
-        listOf("photos", "albums", "people").forEach { tab ->
+        listOf("photos", "albums").forEach { tab ->
             openPlace(tab)
             val opener = if (tab == "albums") "atlas-collections-settings" else "atlas-header-more"
             waitFor(hasTestTag(opener))
@@ -398,7 +401,7 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
                 }
             }
             compose.onNodeWithTag("atlas-header-back").performClick()
-            waitFor(hasTestTag(if (tab == "people") "atlas-people-home" else "atlas-nav-$tab"))
+            waitFor(hasTestTag("atlas-nav-$tab"))
         }
     }
 
@@ -443,7 +446,7 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
                 "atlas-nav-albums",
                 "atlas-nav-people",
                 "atlas-collections-landing",
-                "atlas-collections-people"
+                "atlas-people-home"
             ).joinToString(" | ") { testTag ->
                 val found = compose.onAllNodes(hasTestTag(testTag), useUnmergedTree = true)
                     .fetchSemanticsNodes(atLeastOneRootRequired = false)

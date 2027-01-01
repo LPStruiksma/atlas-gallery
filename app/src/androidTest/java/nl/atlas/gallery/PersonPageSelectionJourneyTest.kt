@@ -380,8 +380,7 @@ abstract class PersonPageSelectionJourney(
             compose.tap(hasText("Discover faces"), timeoutMs = WAIT_MS) { scanShown() }
             return
         }
-        compose.tap(hasTestTag("atlas-header-more"))
-        compose.awaitThat("People ⋮ menu with Discover faces") {
+        compose.awaitThat("People scan line with Turn on") {
             compose.exists(hasTestTag("atlas-people-start"), useUnmergedTree = true)
         }
         compose.tap(hasTestTag("atlas-people-start"), timeoutMs = WAIT_MS) { scanShown() }

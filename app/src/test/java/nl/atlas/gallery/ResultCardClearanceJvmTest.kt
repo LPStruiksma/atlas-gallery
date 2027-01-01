@@ -194,7 +194,6 @@ class ResultCardClearanceJvmTest {
                     onOpenTrash = { opened = "trash" }, coverRenderer = { photo, m -> Still(photo, m) })
             }
             Page.PEOPLE -> Column(modifier) {
-                AtlasCollectionsSections(AtlasCollectionsSection.PEOPLE, {})
                 PeopleHomeScreen(
                     state = PeopleHomeUiState(discovery = FaceDiscoveryUiState(FaceDiscoveryPhase.FINISHED,
                         processed = 120, eligible = 120, observedPermissionEpoch = "synthetic-grant"),

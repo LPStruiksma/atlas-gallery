@@ -178,6 +178,24 @@ fun ComposeTestRule.openFromCollections(
     tap(wanted, timeoutMs = timeoutMillis) { exists(destination) }
 }
 
+/** Settings from the gear of Collections, the way there from People and Albums (#1219, #1221). */
+fun ComposeTestRule.openSettingsFromCollections(timeoutMillis: Long = 60_000L) {
+    val landing = androidx.compose.ui.test.hasTestTag("atlas-collections-landing")
+    val settings = androidx.compose.ui.test.hasTestTag("atlas-settings-screen")
+    if (!exists(landing))
+        tap(androidx.compose.ui.test.hasTestTag("atlas-nav-albums"), timeoutMs = timeoutMillis) { exists(landing) }
+    tap(androidx.compose.ui.test.hasTestTag("atlas-collections-settings"), timeoutMs = timeoutMillis) { exists(settings) }
+}
+
+/** #1221: who is hidden or ignored is a row of Collections, Hidden, once there is somebody. */
+fun ComposeTestRule.openLeftOutPeople(ignored: Boolean = false, timeoutMillis: Long = 60_000L) {
+    openFromCollections("atlas-albums-hidden-row", androidx.compose.ui.test.hasTestTag("atlas-hidden"), timeoutMillis)
+    val list = androidx.compose.ui.test.hasTestTag(if (ignored) "atlas-people-ignored" else "atlas-people-hidden")
+    val row = androidx.compose.ui.test.hasTestTag(if (ignored) "atlas-ignored-people-open" else "atlas-hidden-people-open")
+    waitForNode(row, timeoutMillis)
+    tap(row, timeoutMs = timeoutMillis) { exists(list) }
+}
+
 /** Exact copies and similar photos, from its row in Collections. */
 fun ComposeTestRule.openPhotoDna(timeoutMillis: Long = 60_000L) =
     openFromCollections("atlas-collections-copies", androidx.compose.ui.test.hasTestTag("atlas-photo-dna"), timeoutMillis)
