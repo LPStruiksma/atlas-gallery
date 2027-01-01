@@ -48,6 +48,7 @@ import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.recreateMidTask
 import nl.atlas.gallery.testkit.tap
+import nl.atlas.gallery.testkit.tapFavouriteOfSelection
 import nl.atlas.gallery.testkit.testShell
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -167,9 +168,7 @@ class LargeSelectionFavouriteCopyMoveJourneyTest {
         // Favourite. The test images approve this request without a dialog; other images may ask.
         steps.openFolder(BIG)
         steps.selectWholeFolder("1,200 selected")
-        compose.tap(hasTestTag("atlas-selection-more"))
-        steps.shown(hasTestTag("atlas-selection-more-favourite"))
-        compose.tap(hasTestTag("atlas-selection-more-favourite"))
+        compose.tapFavouriteOfSelection()
         steps.answerConsent(allow = true, unasked = { steps.resultSays("1,200 added to Favourites.") })
         steps.awaitResult("1,200 added to Favourites.")
         compose.awaitWindowSettled()

@@ -1405,7 +1405,7 @@ fun AtlasTimelineGallery(
         }
         if (header != null) {
             // #641, #2353: its bar stays, the rest leaves with the photos.
-            AtlasHeaderOverGrid(rememberAtlasHeaderMotion(gridState, openHeader), pinHeader) {
+            AtlasHeaderOverGrid(rememberAtlasHeaderMotion(gridState, openHeader), pinned = false, keepsRoom = pinHeader) {
                 Column {
                     Column(Modifier.zIndex(1f)) { header() } // Its bar lies over the hint that leaves.
                     // Measure the hint with the header, rather than overlaying

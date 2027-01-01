@@ -26,13 +26,16 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
+import nl.atlas.gallery.featureorganization.SELECTION_ADD_TO_ALBUM_TAG
 import nl.atlas.gallery.featureorganization.SamsungSelectionBottomBar
 import nl.atlas.gallery.featureorganization.SelectionMoreAction
+import nl.atlas.gallery.testkit.tap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -78,11 +81,11 @@ abstract class SelectionPillActivityJourney(private val dark: Boolean) {
         compose.onNodeWithTag("atlas-nav-photos").assertDoesNotExist()
         val outer = compose.onNodeWithTag("atlas-selection-bottom-bar")
             .getUnclippedBoundsInRoot()
-        val pill = compose.onNodeWithTag("atlas-selection-pill")
+        val actions = compose.onNodeWithTag("atlas-selection-pill")
             .getUnclippedBoundsInRoot()
-        assertTrue("Action pill must be narrower than the full-width bar",
-            (pill.right - pill.left) < (outer.right - outer.left))
-        assertTrue("Action pill must clear the bottom inset/margin", pill.bottom < outer.bottom)
+        assertTrue("The bar takes the page's whole width and its end",
+            outer.left.value <= 0.5f && (compose.onRoot().getUnclippedBoundsInRoot().right - outer.right).value <= 0.5f)
+        assertTrue("The actions must clear the bottom inset/margin", actions.bottom < outer.bottom)
         compose.onNodeWithTag("atlas-selection-share").assertIsEnabled()
         compose.onNodeWithTag("atlas-selection-trash").assertIsEnabled()
         compose.onNodeWithTag("atlas-selection-transfer").assertIsEnabled()
@@ -123,27 +126,31 @@ class SelectionPillActionsTest {
                         onTrash = { calls += "trash-consent-callback" },
                         onFavourite = { favourite = !favourite; calls += "favourite" },
                         moreActions = listOf(SelectionMoreAction(
-                            "Copy to album", "atlas-selection-copy-to-album") {
-                            calls += "copy"
-                        })
+                            "Add to album", SELECTION_ADD_TO_ALBUM_TAG) { calls += "add" },
+                            SelectionMoreAction("Copy to folder", "atlas-selection-copy-to-album") {
+                                calls += "copy"
+                            })
                     )
                 }
             }
         }
         compose.onNodeWithTag("atlas-selection-share").assertIsEnabled().performClick()
         compose.onNodeWithTag("atlas-selection-trash").assertIsEnabled().performClick()
-        compose.onNodeWithTag("atlas-selection-more").performClick()
-        compose.onNodeWithTag("atlas-selection-more-favourite")
+        compose.onNodeWithTag("atlas-selection-transfer")
+            .assert(hasText("Add to album")).performClick()
+        compose.onNodeWithTag("atlas-selection-favourite").assertIsOff()
             .assert(hasText("Favourite")).performClick()
-        compose.onNodeWithTag("atlas-selection-more").performClick()
-        compose.onNodeWithTag("atlas-selection-more-favourite")
+        compose.onNodeWithTag("atlas-selection-favourite").assertIsOn()
             .assert(hasText("Unfavourite"))
-        compose.onNodeWithTag("atlas-selection-copy-to-album").performClick()
-        assertEquals(listOf("share", "trash-consent-callback", "favourite", "copy"), calls)
+        compose.onNodeWithTag("atlas-selection-more").performClick()
+        compose.waitForNode(hasTestTag("atlas-selection-copy-to-album"))
+        compose.tap(hasTestTag("atlas-selection-copy-to-album"))
+        compose.waitForIdle()
+        assertEquals(listOf("share", "trash-consent-callback", "add", "favourite", "copy"), calls)
 
         compose.runOnIdle { count = 0 }
         for (tag in listOf("atlas-selection-share", "atlas-selection-trash",
-                "atlas-selection-transfer", "atlas-selection-more")) {
+                "atlas-selection-transfer", "atlas-selection-favourite", "atlas-selection-more")) {
             compose.onNodeWithTag(tag).assertIsNotEnabled()
         }
         compose.runOnIdle { count = 2; enabled = false }

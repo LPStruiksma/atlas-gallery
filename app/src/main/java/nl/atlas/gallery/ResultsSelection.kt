@@ -157,11 +157,11 @@ internal fun ReportShownResults(selection: ResultsSelection?, records: List<Medi
     DisposableEffect(Unit) { onDispose { report?.shown(null) } }
 }
 
-/** Photos' selection top bar ("All" and "N selected") for a result list. */
+/** Photos' selection top bar for a result list: one row, since the page keeps its own headline. */
 @Composable
 internal fun ResultsSelectionTopBar(selection: ResultsSelection, modifier: Modifier = Modifier) =
     SamsungSelectionTopBar(count = selection.count, allSelected = selection.allSelected,
-        onToggleAll = selection::toggleAll, modifier = modifier, enabled = selection.canChange)
+        onToggleAll = selection::toggleAll, modifier = modifier, enabled = selection.canChange, headline = false)
 
 /** The same bar over the bar of a page header that leaves with the photos ([atlasHeaderBar]). */
 @Composable

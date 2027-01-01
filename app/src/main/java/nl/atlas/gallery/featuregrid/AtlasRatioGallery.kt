@@ -1166,7 +1166,7 @@ fun AtlasRatioGallery(
         if (header != null) {
             // Above the pinch layers, which are raised while they cross.
             Box(Modifier.zIndex(2f)) { // #2353: its bar stays, the rest leaves with the rows.
-                AtlasHeaderOverGrid(rememberAtlasHeaderMotion(state, openHeader), pinHeader, header)
+                AtlasHeaderOverGrid(rememberAtlasHeaderMotion(state, openHeader), pinned = false, keepsRoom = pinHeader, header)
             }
         }
         // Last line of this subcomposition body: same keys as the effect, observed on apply.

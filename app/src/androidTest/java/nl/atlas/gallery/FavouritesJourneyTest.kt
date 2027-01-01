@@ -25,6 +25,7 @@ import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
+import nl.atlas.gallery.testkit.tapFavouriteOfSelection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -107,10 +108,8 @@ abstract class FavouritesJourney(dark: Boolean, private val fontScale: Float) {
         // Unfavourite one inside the page: it goes, the other stays.
         compose.onNodeWithTag("atlas-timeline-media-$outsideHeart").performTouchInput { longClick() }
         compose.waitForNode(hasTestTag("atlas-selection-count") and hasText("1 selected"), WAIT_MS)
-        compose.tap(hasTestTag("atlas-selection-more"))
-        val unfavourite = hasTestTag("atlas-selection-more-favourite") and hasText("Unfavourite")
-        compose.waitForNode(unfavourite, WAIT_MS)
-        compose.tap(unfavourite)
+        compose.waitForNode(hasTestTag("atlas-selection-favourite") and hasText("Unfavourite"), WAIT_MS)
+        compose.tapFavouriteOfSelection()
         allowUntil("Unfavourite") { !isFavourite(outsideHeart) }
         compose.awaitThat("one favourite is left on the page", WAIT_MS) {
             shownTiles() == setOf(viewerHeart) && compose.exists(hasText("1 photo")) &&

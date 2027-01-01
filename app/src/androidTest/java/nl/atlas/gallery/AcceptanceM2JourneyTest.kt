@@ -44,6 +44,7 @@ import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.keyboardInsetPx
 import nl.atlas.gallery.testkit.tap
+import nl.atlas.gallery.testkit.tapFavouriteOfSelection
 import nl.atlas.gallery.testkit.typeText
 import org.junit.Rule
 import org.junit.Test
@@ -120,9 +121,7 @@ class AcceptanceM2JourneyTest : AcceptanceJourney(traces = true) {
                 compose.onNode(tileMatcher(two[0])).performTouchInput { longClick() }
                 compose.waitForNode(hasText("1 selected"), WAIT_MS)
                 compose.tap(tileMatcher(two[1])) { compose.exists(hasText("2 selected")) }
-                compose.tap(hasTestTag("atlas-selection-more"))
-                compose.waitForNode(hasTestTag("atlas-selection-more-favourite"), WAIT_MS, useUnmergedTree = true)
-                compose.tap(hasTestTag("atlas-selection-more-favourite"), useUnmergedTree = true)
+                compose.tapFavouriteOfSelection()
                 allowConsent("favourite") { favourites().containsAll(two) }
                 compose.awaitThat("a heart on both photos $two", WAIT_MS) {
                     favourites().containsAll(two) && favouritesInAtlas().containsAll(two)

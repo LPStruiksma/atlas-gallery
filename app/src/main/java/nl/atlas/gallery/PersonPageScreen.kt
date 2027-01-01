@@ -292,6 +292,7 @@ internal fun PersonPageScreen(
                     val allSelected = shown.isNotEmpty() && chosen.size >= shown.size
                     SamsungSelectionTopBar(
                         modifier = Modifier.atlasHeaderBar(),
+                        headline = false, // The name stays the headline.
                         count = chosen.size,
                         allSelected = allSelected,
                         onToggleAll = {

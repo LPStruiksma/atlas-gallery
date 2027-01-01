@@ -148,8 +148,7 @@ class SearchLibraryChangeJvmTest {
         val chosen = app.photos()[2]
         app.holdPhoto(chosen)
         app.awaitSelection("1 selected")
-        app.tap("atlas-selection-more")
-        app.tap("atlas-selection-more-favourite")
+        app.tap("atlas-selection-favourite")
         app.waitFor("Android's dialog") { library.requests.isNotEmpty() }
         val shown = app.photos()
         whileTheLibraryChanges(still to place) { allowInAndroid() }
@@ -448,8 +447,7 @@ class SearchLibraryChangeJvmTest {
         }
         app.hold(app.node("${tile}1"))
         app.awaitSelection("1 selected")
-        app.tap("atlas-selection-more")
-        app.tap("atlas-selection-more-favourite")
+        app.tap("atlas-selection-favourite")
         app.waitFor("Android's dialog") { library.requests.size == 1 }
         change("a favourite", found, ::allowInAndroid)
         app.awaitSelection(null)

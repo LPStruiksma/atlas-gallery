@@ -50,6 +50,7 @@ import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
+import nl.atlas.gallery.testkit.tapFavouriteOfSelection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -169,8 +170,6 @@ abstract class PersonPageSelectionJourney(
         compose.tap(hasTestTag("atlas-selection-more"))
         compose.waitForNode(hasTestTag("atlas-selection-remove-from-person"), WAIT_MS,
             useUnmergedTree = true)
-        compose.waitForNode(hasTestTag("atlas-selection-more-favourite"), WAIT_MS,
-            useUnmergedTree = true)
         compose.waitForIdle()
         saveUiEvidence("person-select-1747-two-selected.png")
         dismissWithBack(compose, hasTestTag("atlas-selection-more-menu"))
@@ -207,8 +206,7 @@ abstract class PersonPageSelectionJourney(
         // 5. Favourite goes through Android's own consent and marks both photos.
         if (Build.VERSION.SDK_INT >= 30) {
             compose.waitForNode(hasTestTag("atlas-selection-count") and hasText("2 selected"), WAIT_MS)
-            compose.tap(hasTestTag("atlas-selection-more"))
-            compose.tap(hasTestTag("atlas-selection-more-favourite"), useUnmergedTree = true)
+            compose.tapFavouriteOfSelection()
             allowMediaConsentUnless { favourites(listOf(first, second)) }
             compose.awaitThat("both chosen photos are favourites", WAIT_MS) {
                 favourites(listOf(first, second))
