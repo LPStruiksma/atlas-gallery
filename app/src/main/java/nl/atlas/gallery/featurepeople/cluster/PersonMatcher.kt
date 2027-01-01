@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featurepeople.cluster
 
+import java.util.stream.IntStream
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 
 /**
@@ -107,6 +108,8 @@ internal object PersonMatcher {
     }
 
     /** Crowd-corrected mean cosine of a face (as [unit]) to person [k]'s confirmed faces. */
+    private const val AT_ONCE = 512
+
     private fun mean(people: People, k: Int, unit: FloatArray, crowd: Float, dim: Int, w: Float): Float {
         var dot = 0f
         val base = k * dim
@@ -247,20 +250,29 @@ internal object PersonMatcher {
         val held = held(faces, reviews, dim, policy.crowdWeight)
         val people = people(faces, reviews, dim, held)
         val out = HashMap<NativeFaceObservationId, PersonMatch>(matched.size * 2)
-        val unit = FloatArray(dim)
+        // Over all cores (#2389): tens of thousands of faces, each against its person.
+        val all = matched as? List ?: matched.toList()
+        val means = FloatArray(all.size)
+        if (people != null) IntStream.range(0, (all.size + AT_ONCE - 1) / AT_ONCE).parallel().forEach { page ->
+            val unit = FloatArray(dim)
+            for (i in page * AT_ONCE until minOf(all.size, (page + 1) * AT_ONCE)) {
+                val (face, person) = all[i]
+                val k = people.indexOf[person] ?: continue
+                face.unitInto(unit)
+                means[i] = mean(people, k, unit, face.crowd, dim, policy.crowdWeight)
+            }
+        }
         var kept = 0
-        for ((face, person) in matched) {
+        for ((i, match) in all.withIndex()) {
+            val (face, person) = match
             val id = face.observation
             if (reviews.placed.isNotEmpty() && id in reviews.placed) {
                 out[id] = held[id] ?: return null
                 kept++
                 continue
             }
-            val k = people?.indexOf?.get(person) ?: return null
-            face.unitInto(unit)
-            val mean = mean(people, k, unit, face.crowd, dim, policy.crowdWeight)
-            if (mean < floor) return null
-            out[id] = PersonMatch(person, mean)
+            if (people?.indexOf?.get(person) == null || means[i] < floor) return null
+            out[id] = PersonMatch(person, means[i])
         }
         return out.takeIf { kept == held.size }
     }

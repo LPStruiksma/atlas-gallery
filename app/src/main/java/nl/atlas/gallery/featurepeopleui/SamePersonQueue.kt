@@ -297,6 +297,24 @@ fun samePersonQueueMixedSides(
     return if (sides.isEmpty()) null else PeopleReviewAction.MarkMixedSides(sides)
 }
 
+/**
+ * #170: "Not this person" for [faces] of one side of [item]: they leave that group or person and are
+ * kept apart from it, as on its own page. Null when [state] asks something else now, when a face is
+ * not in that side, or when nothing would be left of it.
+ */
+internal fun samePersonRemove(
+    state: PeopleClusterReviewState, item: SamePersonQueueItem, subject: Boolean, faces: Set<NativeFaceObservationId>
+): PeopleReviewAction? {
+    if (!samePersonQueueStillAsks(state, item)) return null
+    val (first, second) = samePersonSideFaces(state, item) ?: return null
+    val own = (if (subject) first else second).toHashSet()
+    if (faces.isEmpty() || faces.size >= own.size || !own.containsAll(faces)) return null
+    val named = item.subject as? PersonPageTarget.Named
+    return if (subject && named != null) PeopleReviewAction.SplitPerson(named.person, faces)
+    else PeopleReviewAction.SplitUnknownCluster(
+        if (subject) (item.subject as PersonPageTarget.Unnamed).cluster else item.other, faces)
+}
+
 /** The owner's answer to [item]: the same action its person page would send. */
 fun samePersonQueueAnswer(item: SamePersonQueueItem, same: Boolean): PeopleReviewAction =
     samePersonAnswer(item.subject,

@@ -57,17 +57,21 @@ def picture(index: int) -> tuple[str, bytes, int]:
     return f"{PREFIX}{index:06d}.jpg", JPEG[:2] + exif_segment(stamp) + JPEG[2:], captured
 
 
-def write_library(path: str, count: int) -> None:
+def write_pictures(path: str, folder_name: str, pictures) -> None:
+    """[pictures] gives (file name, bytes, modification time in seconds) per file."""
     with tarfile.open(path, "w:gz", format=tarfile.USTAR_FORMAT, compresslevel=1) as tar:
-        folder = tarfile.TarInfo(FOLDER)
+        folder = tarfile.TarInfo(folder_name)
         folder.type, folder.mode, folder.uid, folder.gid = tarfile.DIRTYPE, 0o775, MEDIA_RW, MEDIA_RW
         tar.addfile(folder)
-        for index in range(count):
-            name, data, captured = picture(index)
-            entry = tarfile.TarInfo(f"{FOLDER}/{name}")
-            entry.size, entry.mtime, entry.mode = len(data), captured, 0o664
+        for name, data, modified in pictures:
+            entry = tarfile.TarInfo(f"{folder_name}/{name}")
+            entry.size, entry.mtime, entry.mode = len(data), modified, 0o664
             entry.uid = entry.gid = MEDIA_RW
             tar.addfile(entry, io.BytesIO(data))
+
+
+def write_library(path: str, count: int) -> None:
+    write_pictures(path, FOLDER, (picture(index) for index in range(count)))
 
 
 if __name__ == "__main__":

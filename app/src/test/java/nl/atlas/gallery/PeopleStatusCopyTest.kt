@@ -102,6 +102,9 @@ class PeopleStatusCopyTest {
             faceScanSettingsValue(FaceDiscoveryUiState(FaceDiscoveryPhase.PAUSED), false, true))
         assertEquals("Up to date",
             faceScanSettingsValue(FaceDiscoveryUiState(FaceDiscoveryPhase.FINISHED), false, true))
+        assertEquals("The on-device face model could not be loaded. No photo was changed. Turn it on to try again.",
+            faceScanSettingsValue(FaceDiscoveryUiState(FaceDiscoveryPhase.FAILED,
+                errorMessage = "The on-device face model could not be loaded. No photo was changed."), false, true))
     }
 
     @Test fun visualProgressRequiresItsOwnProgressAndRespectsHolds() {
