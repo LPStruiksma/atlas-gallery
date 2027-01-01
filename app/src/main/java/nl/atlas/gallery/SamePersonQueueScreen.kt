@@ -469,20 +469,26 @@ internal fun SamePersonQueueRoute(
         }
     }
     // The preview and candidates are no longer displayed when the grant or captured snapshot
-    // changes: then the page says so, and the only way is back to the question.
+    // changes: then the page says so, and the only way is back to the question. Until the people
+    // are read again (the phone was turned) nothing says that they changed: the name waits.
     val naming = nameRequest
     val namingCurrent = naming != null && naming.current(state, skipScope) &&
         host.scopeCurrent(naming.epoch) &&
         naming.current(host.liveReview(naming.epoch), host.stableSamePersonSkipScope(naming.epoch))
+    val namingWaits = naming != null && !namingCurrent && when {
+        people == null -> restoring
+        people.permissionEpoch != naming.epoch || !host.scopeCurrent(naming.epoch) -> false
+        else -> state == null || host.liveReview(naming.epoch) == null
+    }
     val notice = when {
         naming == null || namingCurrent -> null
-        !nameBusy -> SamePersonNotice.Changed(::closeName)
+        !nameBusy -> if (namingWaits) SamePersonNotice.Reading(::closeName) else SamePersonNotice.Changed(::closeName)
         // A write is in flight; don't expose captured labels or pixels.
         nameCandidate != null -> SamePersonNotice.Saving
         else -> null
     }
     PageBack(preview = naming == null && opened == null) {
-        if (notice is SamePersonNotice.Changed) closeName()
+        if (notice?.onReturn != null) closeName()
         else if (naming == null && !nameBusy && !sides.back(item)) onClose()
     }
     SamePersonQueueScreen(
@@ -990,10 +996,10 @@ internal fun SamePersonQueueScreen(
                     // ONE-14A (#1898): a page of People, so an arrow; from all faces of a side it
                     // leads back to the question.
                     onBack = {
-                        if (notice is SamePersonNotice.Changed) notice.onReturn()
+                        if (notice?.onReturn != null) notice.onReturn?.invoke()
                         else if (opening?.sides?.back(item) != true) onClose()
                     },
-                    backEnabled = !actionBusy || notice is SamePersonNotice.Changed,
+                    backEnabled = !actionBusy || notice?.onReturn != null,
                     backDescription = if (opened == null && notice == null) "Back" else "Back to the question",
                     backTag = "atlas-same-queue-close", headline = AtlasHeadline.Sub
                 ) {
@@ -1070,10 +1076,14 @@ internal fun SamePersonQueueScreen(
 
 /** What the page says instead of a question while a name is being given. */
 internal sealed interface SamePersonNotice {
+    /** Leaves the name for the question; null while there is no way back. */
+    val onReturn: (() -> Unit)?
     /** The people changed under the name: nothing was saved. */
-    class Changed(val onReturn: () -> Unit) : SamePersonNotice
+    class Changed(override val onReturn: () -> Unit) : SamePersonNotice
+    /** The people are being read; the name goes on when they turn out to be the same. */
+    class Reading(override val onReturn: () -> Unit) : SamePersonNotice
     /** The joined group is being written and may not be shown any more. */
-    data object Saving : SamePersonNotice
+    data object Saving : SamePersonNotice { override val onReturn = null }
 }
 
 @Composable
@@ -1087,6 +1097,7 @@ private fun BoxScope.SamePersonNoticeText(notice: SamePersonNotice) = when (noti
         Text("Return to the question and try again.", style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    is SamePersonNotice.Reading -> AtlasLoadingArc(null, tag = "atlas-same-queue-loading")
     SamePersonNotice.Saving -> Column(horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
