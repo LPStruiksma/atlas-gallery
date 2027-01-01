@@ -31,6 +31,6 @@ plus atomic normal-file substitution and symlink swap during SQLite
 index extraction. They assert no unexpected image decoding, no
 metadata/posting contamination, and no source mutation by ATLAS.
 
-Only `tools/photo_lineage/**` is touched. No Android/V4/V5 code,
+Only `tools/photo_lineage/**` is touched. No Android/V5 code,
 native APK, People DB, private photo directory, release pipeline,
 model, external network access, signing key or deletion is involved.

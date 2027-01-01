@@ -13,12 +13,12 @@ code does not yet extract, compare or infer identity from photographs.**
 ## Provenance and isolation
 
 `tools/identity_fusion/evidence_store.py` has no networking, image
-processing, MediaStore, Android, ML or V4 imports. It uses only Python's
+processing, MediaStore, Android or ML imports. It uses only Python's
 standard library and a **separate local SQLite evidence database**.
 `initialize()` detects and refuses existing non-ATLAS schemas, including
-the separate V4 database and native People assignments DB. It refuses
+the native People assignments DB. It refuses
 unsupported future schema versions. There is no general-purpose
-"attach a V4 database" path, no candidate confirmation write and no
+"attach another database" path, no candidate confirmation write and no
 automatic face/person reassignment operation.
 
 The caller must explicitly provide:
@@ -69,7 +69,7 @@ The fast GitHub job checks isolated schema creation/re-open/future-version
 refusal, foreign-key and duplicate-ID protection, exact path validation,
 bounded observation geometry, single-session correlated evidence,
 contradictions, always-valid Unknown and no accidental writes to an
-existing synthetic V4/Native SQLite database.
+existing synthetic native SQLite database.
 
 **Not yet implemented:** consistent backup snapshots
 and path-move evidence reconciliation; detector/body features;
@@ -254,10 +254,9 @@ the choice to reject suggestions or mark Unknown.
 
 ## Next safe measurable experiment
 
-1. Implement a read-only adapter *against a verified consistent copy* of
-   V4 (never a live WAL/main DB), restricted to already confirmed profile
-   IDs and precise face regions. Record crop/orientation and provenance
-   from the original source, and reject ambiguous path lineage.
+1. Work from people the owner has confirmed inside Atlas, with precise face
+   regions. Record crop/orientation and provenance from the original
+   source, and reject ambiguous path lineage.
 2. Benchmark a freely licensed person/body detector + re-ID feature
    extractor **locally**, not on the private GitHub runner. Use
    intentionally diverse reviewed pairs: front/back, winter/summer,
@@ -269,8 +268,7 @@ the choice to reject suggestions or mark Unknown.
    unattended automatic linking.
 4. Only after defensible evaluation: present transparent, reversible
    review suggestions inside the *same* People/Discover experience.
-   Confirmed identity remains V4's reviewed record; native ATLAS only
-   receives checksum-sealed confirmed memberships.
+   Confirmed identity remains what the owner reviewed inside Atlas.
 
 ## Joint visibility and hard-negative condition audits — 16 October 2026
 
@@ -634,7 +632,7 @@ The tests use **only fictional** 250-probe score data and verify
 cross-split exact-ID leakage, same lineage across different probe IDs,
 shared event and known subject groups, malformed/private token rejection,
 missing or duplicate rows, refusal of an absent required sidecar, and
-CLI redaction. No images, models, V4/Android files or on-device data are
+CLI redaction. No images, models, Android files or on-device data are
 processed. CI imports tests via the existing V5 score suite.
 
 
@@ -877,7 +875,7 @@ unaffected by earlier model suggestions. The code explicitly reports
 `per_probe_eligibility_verified=false`. Real-world gallery eligibility
 and probe provenance must be independently reviewed before using these
 results as a deployment gate. The builder never touches private images,
-V4/Android files, or People records.
+Android files, or People records.
 
 Five pure-stdlib synthetic tests cover stable ordering, empty eligible
 gallery, malformed/duplicate/cross-split IDs, row-budget overflow,
@@ -999,7 +997,7 @@ affected. Example: five back-facing wrong-known suggestions fixed by B,
 while four Unknown lookalikes are no longer falsely offered. These are
 **fictional synthetic scenarios**, not measured OSNet/FastReID quality.
 The tool never prints input paths, person/observation/group IDs or any
-embeddings and does not assign a person or modify the V4 People database.
+embeddings and does not assign a person or modify a People database.
 
 It deliberately does NOT declare an A/B winner or statistical
 significance: `source_gallery_exhaustiveness_proven=false` and
@@ -1334,7 +1332,7 @@ Nine pure-stdlib synthetic regression tests cover two people in one
 frame, overlapping and nested boxes, duplicates from separate detectors,
 two faces in one person box, frame mismatch, cropped/headless ambiguity,
 invalid coordinates and aggregate-only reporting. No private photos,
-Android/V4 schema, real People records or model inference are accessed.
+Android schema, real People records or model inference are accessed.
 
 
 ## Strict same-photo face source audit (2026-10-17)
@@ -1381,7 +1379,7 @@ treating a successful audit as even reliable geometry. Geometry cannot
 prove actual person identity, and a historical face-exemplar source
 from another photo is **not automatically a same-frame match**. Such
 cross-photo links require a separate versioned provenance protocol.
-This prototype makes no V4/native DB migration, private photo scan,
+This prototype makes no native DB migration, private photo scan,
 face model inference, name assignment, or confirmed People change.
 
 Eight entirely fictional SQLite and rectangle tests exercise correct
@@ -1474,7 +1472,7 @@ multi-box reversible geometry, malformed/private columns, unsafe
 crop parameters and unsupported arbitrary rotations. These tests do
 not run face inference, access actual phone photographs, claim
 orientation provenance, confirm identities, or touch the installed
-Android/V4 app. A later independent photo-lineage mapping for resized
+Android app. A later independent photo-lineage mapping for resized
 or arbitrary-angle derivative photos still requires coordination
 with Lane B and owner-approved sample review.
 
@@ -1531,7 +1529,7 @@ Six pure-synthetic regressions exercise original/crop/enhancement aliases,
 same-family/same-group validity, competing person hypotheses, missing or
 contradictory manifests, safe backward compatibility, and the explicit
 limitation that mislabeled distinct families can fool the declaration.
-No private V4/Android/People data or phone photos are accessed.
+No private Android/People data or phone photos are accessed.
 
 
 ## Sampled bounding-box jitter sensitivity (2026-10-17)

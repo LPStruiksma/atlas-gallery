@@ -17,7 +17,7 @@ Each linked plate puts light on the left, dark on the right and notes outside bo
 | [People and search](one4-preflight/scanning.md) | Automatic and manual scan, indexing and recovery |
 | [Help and diagnostics](one4-preflight/help.md) | Help 1a–b and 2a–c, usage, daily upload and keyboard |
 | [Traces](one4-preflight/traces.md) | Capture through sharing, including failure |
-| [Diagnostics](one4-preflight/diagnostics.md) | Report, crash, People counts, missing details and import |
+| [Diagnostics](one4-preflight/diagnostics.md) | Report, crash, People counts and missing details |
 | [Speed](one4-preflight/speed.md) | Metrics, Action details, test lifecycle and Copy result |
 | [Settings destinations](one4-preflight/destinations.md) | Names, Gestures, services, Swap person and release history |
 
