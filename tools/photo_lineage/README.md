@@ -42,7 +42,7 @@ Hard negative: separate synthetic photos sharing identical `ATLAS` lettering yie
 - Severe recoloring that changes image luminance, tiny crops, strong perspective changes, untextured backgrounds, overlays or large edits may be missed. HEIC, RAW and video decoding are **not** provided in this Python tool.
 - EXIF orientation is honored; EXIF GPS/person metadata isn't inspected. Symlinks and >95-megapixel images are rejected. Nothing is indexed or persisted by default.
 - Direct `compare_arrays` calls now reject non-NumPy, non-2D, non-uint8, undersized (<48px side), or oversized (>4096px side) arrays **before** pHash/OpenCV detection. `np.rot90` negative-stride views remain valid. This is a coarse finite host-side work bound, not an Android RAM/latency guarantee; the default 1100px file reader already operates well under it.
-- Thresholds are uncalibrated research heuristics, not probabilities. No facial identity model, native UI, V4/V5 code, signing state, phone database, or images were modified.
+- Thresholds are uncalibrated research heuristics, not probabilities. No facial identity model, native UI, V5 code, signing state, phone database, or images were modified.
 - **CI (October 2026):** `photo-lineage-safety.yml` now runs Python synthetic unittests and an available `ci_gate.py` on exact PR heads changing `tools/photo_lineage/**`. Only successful exact-head Photo DNA checks count as integration evidence; Android checks do not substitute.
 
 ## Next evidence-driven steps

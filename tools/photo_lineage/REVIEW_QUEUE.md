@@ -1,6 +1,6 @@
 # Review-only Photo DNA evidence queue
 
-**Scope:** Lane B / issue #83. This is a standalone *offline research preview*, not an Android/V4 UI, duplicate-cleaner, source-exposure certifier, or gallery scanner. It never reads/copies original photos. All suggestions remain unconfirmed.
+**Scope:** Lane B / issue #83. This is a standalone *offline research preview*, not an Android UI, duplicate-cleaner, source-exposure certifier, or gallery scanner. It never reads/copies original photos. All suggestions remain unconfirmed.
 
 ## Try it on synthetic evidence
 
