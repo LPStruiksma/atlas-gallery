@@ -57,15 +57,16 @@ internal fun viewerReturnShowsPhoto(
 /**
  * VIEW-R2 (#2241): waits until the current library's [rows] are laid out, then
  * tells whether the photo at [mediaIndex] is on screen ([opened]: it is the photo
- * the user tapped here, not one they swiped to). False when they never come: the
- * caller then seeks as soon as they do.
+ * the user tapped here, not one they swiped to). The rows of the first screens come
+ * before all others: a photo further on waits for its own row. False when they never
+ * come: the caller then seeks as soon as they do.
  */
 internal suspend fun LazyListState.showsMediaOnceLaidOut(
     mediaIndex: Int, opened: Boolean, rows: () -> RatioLayout?
 ): Boolean =
     withTimeoutOrNull(5_000L) {
         val ready = snapshotFlow {
-            rows()?.takeIf { it.rows.isNotEmpty() && it.rows.size == layoutInfo.totalItemsCount }
+            rows()?.takeIf { mediaIndex < it.mediaCount && it.rows.size == layoutInfo.totalItemsCount }
         }.filterNotNull().first()
         // The position restored together with new rows is measured in the next frame.
         withFrameNanos { }

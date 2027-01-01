@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -157,7 +158,7 @@ internal fun scopedLeft(
     val forAlbums = left(chosen.copy(albumLocations = emptySet()))
     val shown = if (chosen.albumLocations.isEmpty()) forAlbums else left(chosen)
     return ScopedLeft(forAlbums, if (chosen.normalizedPeopleMode().peopleMode != SearchPeopleMode.EITHER) shown
-        else left(chosen.copy(confirmedPersonIds = emptySet(), nativePersonKeys = emptySet(),
+        else left(chosen.copy(confirmedPersonIds = emptySet(), nativePersonKeys = emptySet(), groupIds = emptySet(),
             peopleMode = SearchPeopleMode.TOGETHER)), shown)
 }
 
@@ -181,8 +182,21 @@ internal class ScopedNamedPeople(
     val named: List<SearchPerson>,
     val photoUris: (String) -> Set<String>?,
     val awaitPhotoUris: suspend (String) -> Set<String>? = { photoUris(it) },
-    val roster: NamedRoster = NamedRoster.COMPLETE
+    val roster: NamedRoster = NamedRoster.COMPLETE,
+    /** #2519: what first names, roles and associations mean among [named]. */
+    val groups: SearchPeople = SearchPeople(named)
 ) {
+    /**
+     * The photos of everybody [facets] chose, and of each chosen group under its id. It waits as
+     * [awaitPhotoUris] does; People turned off, or a group of nobody, has no photos here.
+     */
+    suspend fun awaitPhotos(facets: LocalSearchFacets): Map<String, Set<String>> {
+        // Another list of people comes with the roles and associations once they are read.
+        if (!facets.groupIds.all(groups::knows)) awaitCancellation()
+        val photos = groups.needed(facets).associateWith { awaitPhotoUris(it).orEmpty() }
+        return facets.groupIds.associateWith { emptySet<String>() } + groups.withGroupPhotos(photos, facets.groupIds)
+    }
+
     /** Named people the typed words match, a name that starts with them first. */
     fun matching(typed: String, chosen: LocalSearchFacets, limit: Int = Int.MAX_VALUE): List<SearchPerson> {
         val words = admittedSearchQueryWordsOrNull(typed)?.takeIf { it.isNotEmpty() } ?: return emptyList()
@@ -297,6 +311,7 @@ internal fun LocalSearchFacets.withSuggestion(source: SearchSuggestionSource): L
             if (source.personKey != null) copy(nativePersonKeys = nativePersonKeys + source.personKey)
             else copy(confirmedPersonIds = confirmedPersonIds + source.personId!!)
         SearchSuggestionKind.DATE -> copy(dateWindow = source.dateWindow)
+        SearchSuggestionKind.PEOPLE_GROUP -> copy(groupIds = groupIds + source.groupId!!)
         // A file name is text for the field, never a chip.
         SearchSuggestionKind.FILE_NAME -> this
     }
@@ -386,7 +401,9 @@ internal fun scopedFacetChips(
     people: List<PersonEntry>,
     timeZone: TimeZone = TimeZone.getDefault(),
     /** #1920: names of the people named in Atlas itself. */
-    named: List<SearchPerson> = emptyList()
+    named: List<SearchPerson> = emptyList(),
+    /** #2519: what the chosen groups are called and who they are. */
+    groups: SearchPeople = SearchPeople.None
 ): List<ScopedFacetChip> {
     val chips = ArrayList<ScopedFacetChip>()
     val twins = albumTwins(facets.albumLocations)
@@ -411,6 +428,13 @@ internal fun scopedFacetChips(
             it.copy(nativePersonKeys = it.nativePersonKeys - key).normalizedPeopleMode()
         })
     }
+    facets.groupIds.sorted().forEach { id ->
+        val group = groups.group(id)
+        chips.add(ScopedFacetChip(group?.chip ?: groups.labelOf(id), "People",
+            group?.let { "${it.title}, ${it.count}" } ?: groups.labelOf(id)) {
+            it.copy(groupIds = it.groupIds - id).normalizedPeopleMode()
+        })
+    }
     facets.dateWindow?.let { window ->
         chips.add(ScopedFacetChip(describeSearchDateWindow(window, timeZone), "Date") {
             it.copy(dateWindow = null)
@@ -422,7 +446,7 @@ internal fun scopedFacetChips(
 /** The screen's own facets, with the typed text left to the search field. */
 internal fun LocalSearchFacets.hasScopedChips(): Boolean =
     albumLocations.isNotEmpty() || confirmedPersonIds.isNotEmpty() ||
-        nativePersonKeys.isNotEmpty() || dateWindow != null
+        nativePersonKeys.isNotEmpty() || groupIds.isNotEmpty() || dateWindow != null
 
 /**
  * #1919: pick the offered Date: one date chip (a new date replaces the old
@@ -467,9 +491,11 @@ internal fun ScopedFacetPanel(
     /** #1920: the people named in Atlas itself, for the names on their chips. */
     named: List<SearchPerson> = emptyList(),
     /** #1920: draws a suggestion's own picture; null keeps the rows text only. */
-    preview: (@Composable (MediaRecord, Modifier) -> Unit)? = null
+    preview: (@Composable (MediaRecord, Modifier) -> Unit)? = null,
+    /** #2519: what the chosen groups are called and who they are. */
+    groups: SearchPeople = SearchPeople.None
 ) {
-    val chips = scopedFacetChips(facets, people, named = named)
+    val chips = scopedFacetChips(facets, people, named = named, groups = groups)
     val dateSuggestion = remember(facets.dateWindow, typed, nowMillis / 60_000L) {
         typed?.let { scopedDateSuggestion(facets, it, nowMillis) }
     }
@@ -543,15 +569,16 @@ internal fun ScopedFacetPanel(
                 SearchSuggestionKind.CONFIRMED_PERSON -> "Person"
                 SearchSuggestionKind.DATE -> "Date"
                 SearchSuggestionKind.FILE_NAME -> "File name"
+                SearchSuggestionKind.PEOPLE_GROUP -> suggestion.subtitle
             }
             val detail = if (isName) kind else suggestion.inside?.let { "$kind, ${suggestionCount(it, locale)}" }
-                ?: "$kind · ${suggestion.subtitle}"
+                ?: if (source.groupId != null) kind else "$kind · ${suggestion.subtitle}"
             val cover = suggestion.inside?.cover
             Row(
                 Modifier.fillMaxWidth().heightIn(min = AtlasTokens.Spacing.MinimumTarget)
                     .clickable { if (isName) onTypedChange(source.title) else onPick(source) }
                     .semantics(mergeDescendants = true) {
-                        contentDescription = "$kind ${source.title}" +
+                        contentDescription = (if (source.groupId != null) source.title else "$kind ${source.title}") +
                             place?.let { ", ${it.folder()}, ${it.storage()}" }.orEmpty() +
                             if (isName) ", search for this" else ", add as filter"
                         if (!isName) stateDescription = detail
@@ -559,6 +586,7 @@ internal fun ScopedFacetPanel(
                     .testTag(when (source.kind) {
                         SearchSuggestionKind.DATE -> "atlas-scoped-month-suggestion"
                         SearchSuggestionKind.FILE_NAME -> "atlas-scoped-name-suggestion"
+                        SearchSuggestionKind.PEOPLE_GROUP -> "atlas-scoped-group-suggestion"
                         else -> "atlas-scoped-suggestion"
                     }),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -669,6 +697,9 @@ internal fun rememberScopedFacetSuggestions(
 /** The most people and albums under a screen's search field. */
 internal const val MAX_SCOPED_SUGGESTIONS = 6
 
+/** #2519: the most groups of people among them. */
+internal const val MAX_SCOPED_GROUPS = 2
+
 /**
  * The suggestions of one screen with its present chips, letter after letter.
  * All of it runs off the main thread; the next letter cancels the last one's
@@ -686,10 +717,12 @@ internal class ScopedSuggester(
     val monthsAndNamesRead: Boolean get() = monthsAndNames != null
     /** Everyone looked up since the field was last empty: their photos, or none when none is here. */
     private val read = ConcurrentHashMap<String, Set<String>>()
+    private val readGroups = ConcurrentHashMap<String, SuggestionInside>()
 
     suspend fun suggestions(typed: String): List<SearchSuggestion> {
         if (typed.isBlank() || screen.isEmpty()) {
             read.clear()
+            readGroups.clear()
             return emptyList()
         }
         val worker = currentCoroutineContext()
@@ -697,10 +730,38 @@ internal class ScopedSuggester(
         val left = readLeft(checkpoint)
         val here = if (named.named.isEmpty()) emptyList()
             else withContext(Dispatchers.IO) { namedHere(typed, left.forPeople, checkpoint) }
-        return withContext(Dispatchers.Default) {
-            scopedFacetSuggestions(screen, people, chosen, typed, cancellationCheckpoint = checkpoint,
-                named = here, own = own, left = left)
+        val groups = withContext(Dispatchers.IO) { groupsHere(typed, left.forPeople, checkpoint) }
+        return groups + withContext(Dispatchers.Default) {
+            scopedFacetSuggestions(screen, people, chosen, typed, MAX_SCOPED_SUGGESTIONS - groups.size,
+                cancellationCheckpoint = checkpoint, named = here, own = own, left = left)
         }
+    }
+
+    /** #2519: the groups all the typed words mean, with their photos in [rows]; one without any is not offered. */
+    private fun groupsHere(typed: String, rows: List<MediaRecord>, checkpoint: () -> Unit): List<SearchSuggestion> =
+        named.groups.suggest(typed, chosen.groupIds, MAX_SCOPED_GROUPS).filter { it.remainder.isEmpty() }.mapNotNull { (group, _) ->
+            val inside = readGroups[group.id] ?: groupInside(group, rows, checkpoint)?.also { readGroups[group.id] = it }
+            if (inside?.cover == null) null else SearchSuggestion(SearchSuggestionSource(SearchSuggestionKind.PEOPLE_GROUP,
+                group.title, groupId = group.id), group.count, inside)
+        }
+
+    /** Null while People cannot say it of all of them: the next letter asks again. */
+    private fun groupInside(group: PeopleGroup, rows: List<MediaRecord>, checkpoint: () -> Unit): SuggestionInside? {
+        val theirs = HashSet<String>()
+        for (person in group.members) {
+            checkpoint()
+            theirs.addAll(photosHere(person, rows) ?: return null)
+        }
+        var photos = 0
+        var videos = 0
+        var cover: MediaRecord? = null
+        rows.forEachIndexed { index, item ->
+            if ((index and 511) == 0) checkpoint()
+            if (item.uri !in theirs) return@forEachIndexed
+            if (item.isVideo) videos++ else photos++
+            if (cover == null) cover = item
+        }
+        return SuggestionInside(photos, videos, cover = cover)
     }
 
     /** #2364: at most two months or years and one file name of this screen with its chips, after [suggestions]. */
@@ -717,9 +778,15 @@ internal class ScopedSuggester(
     }
 
     private suspend fun readLeft(checkpoint: () -> Unit): ScopedLeft =
-        left ?: chosen.nativePersonKeys.associateWith { named.awaitPhotoUris(it).orEmpty() }.let { uris ->
+        left ?: named.awaitPhotos(chosen).let { uris ->
             withContext(Dispatchers.Default) { scopedLeft(screen, people, chosen, uris, checkpoint) }
         }.also { left = it }
+
+    /** The photos of [person], none when no photo in [rows] is theirs; null when People cannot say now. */
+    private fun photosHere(person: SearchPerson, rows: List<MediaRecord>): Set<String>? =
+        read[person.key] ?: named.photoUris(person.key)?.let { uris ->
+            (if (uris.isNotEmpty() && rows.any { it.uri in uris }) uris else emptySet()).also { read[person.key] = it }
+        }
 
     /**
      * The best matching people who have a photo in [rows], as many as can be
@@ -732,10 +799,7 @@ internal class ScopedSuggester(
         val here = ArrayList<Pair<SearchPerson, Set<String>>>()
         for (person in named.matching(typed, chosen)) {
             checkpoint()
-            val photos = read[person.key] ?: named.photoUris(person.key)?.let { uris ->
-                (if (uris.isNotEmpty() && rows.any { it.uri in uris }) uris else emptySet())
-                    .also { read[person.key] = it }
-            }
+            val photos = photosHere(person, rows)
             if (!photos.isNullOrEmpty()) here.add(person to photos)
             if (here.size == MAX_SCOPED_SUGGESTIONS) break
         }
