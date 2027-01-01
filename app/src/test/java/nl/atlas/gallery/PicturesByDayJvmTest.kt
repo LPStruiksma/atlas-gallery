@@ -152,6 +152,38 @@ class PicturesByDayJvmTest {
         screenshot("day-selecting-day")
     }
 
+    @Test fun theViewerGoesOnAsThePageReads_atMEDIUM() {
+        waitFor("the day rows") { tiles().size >= 3 }
+        val large = DAYS.first().second[1]
+        compose.onNodeWithTag("atlas-ratio-media-2-photo", useUnmergedTree = true).performClick()
+        waitFor("the large photo") { opened() == large }
+        assertEquals("the large photo is the first", 1, place())
+        // Under the large photo stand the others, in the order they were taken; after the first comes the third.
+        val day = DAYS.first().second
+        listOf(day[0], day[2], day[3]).forEachIndexed { turned, next ->
+            compose.onNodeWithTag("atlas-main-pager").performScrollToIndex(turned + 1)
+            waitFor("$next after $turned") { opened() == next }
+        }
+        compose.onNodeWithTag("atlas-main-pager").performScrollToIndex(1)
+        waitFor("back to ${day[0]}") { opened() == day[0] }
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitFor("the day rows again") { !exists(hasTestTag("atlas-viewer")) && tiles().size >= 3 }
+        frames(60)
+        assertEquals("the page did not move", "Sunday 14 June$YEAR, 23 photos and 1 video", ledes().first().first)
+    }
+
+    private fun place(): Int = compose.onNodeWithTag("atlas-photo-counter").fetchSemanticsNode()
+        .config[SemanticsProperties.Text].joinToString("").takeWhile(Char::isDigit).toInt()
+
+    /** The name of the photo that fills the screen. */
+    private fun opened(): String? = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ContentDescription),
+        useUnmergedTree = true).fetchSemanticsNodes()
+        .filter { it.boundsInRoot.left < 200f && it.boundsInRoot.right > 800f }
+        .firstNotNullOfOrNull { node ->
+            Regex("Photo viewer: IMG_[0-9-]{10}-(.*)\\.jpg").find(node.config[SemanticsProperties.ContentDescription].joinToString(""))
+                ?.groupValues?.get(1)
+        }
+
     @Test fun anAlbumKeepsItsTitleAndItsDaysNameTheMonth_atMEDIUM() {
         waitFor("the tabs") { exists(hasTestTag("atlas-nav-albums")) }
         compose.onNodeWithTag("atlas-nav-albums").performClick()

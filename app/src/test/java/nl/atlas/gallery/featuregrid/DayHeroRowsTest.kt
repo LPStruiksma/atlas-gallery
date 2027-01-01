@@ -73,6 +73,8 @@ class DayHeroRowsTest {
         val plain = planDayRows(day(1, 5), options(GalleryZoomStop.LARGE))
         val five = day(1, 5)
         assertSame(five, plain.inReadingOrder(five))
+        assertSame("the grid still knows its own list", items, order.inLibraryOrder())
+        assertSame(five, five.inLibraryOrder())
     }
 
     @Test fun theFirstScreensRowsNameTheSamePhotosAsTheWholePlan() {
