@@ -20,8 +20,8 @@ import nl.atlas.gallery.featurealbums.AlbumCoverPageSession
 import nl.atlas.gallery.featurealbums.AlbumCoverPreferences
 import nl.atlas.gallery.featurealbums.AlbumCovers
 import nl.atlas.gallery.featurealbums.AtlasAlbumCoverChooser
-import nl.atlas.gallery.featuresearch.PhotoMemoryChooser
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
+import nl.atlas.gallery.featuresearch.PhotoMemoryChooser
 
 /*
  * APP-SIZE (#2025): call sites lifted out of `AtlasApp()` in MainActivity.kt.

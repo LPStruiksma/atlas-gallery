@@ -40,7 +40,7 @@ Verdicts use **keep** for an overlay whose modality matches the job, **fold** fo
 | `featureidentity/ui/ReferencePhotosSheet.kt:135` | Swap person → photos used → Forget | Confirm forgetting references | **Keep/merge** into shared confirm; saved photos remain but learned references change. Done by #796. |
 | `featureidentity/ui/SwapPersonFlow.kt:330` | Close swap flow with generated versions | Confirm discarding versions | **Keep/merge** into shared confirm. Done by #796. |
 | `featureidentity/ui/TargetPickerScreen.kt:142` | Pick a face that is too small | Warn that output may be soft; Try anyway | **Keep** as a risk choice, but use the shared decision shape. Done by #796: a message on the photo, as the other messages of the flow. |
-| `featurepeopleui/UnknownFacesReviewScreen.kt:384` | Unknown group → See all faces | Browse all members | **Fold** into an expanded group/page; this is content, not confirmation. Done by #2009. |
+| `featurepeopleui/UnknownFacesReviewScreen.kt:384` | Unknown group → See all faces | Browse all members | **Fold** into an expanded group/page; this is content, not confirmation. Done by #1960. |
 | `featurepeopleui/UnknownFacesReviewScreen.kt:651` | Unknown group → named destination | Confirm adding group to person | **Keep/merge** until identity assignment has undo; preserve preview comparison. |
 
 ## Primitive occurrences: full-screen/custom dialogs and sheets
