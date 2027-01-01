@@ -25,7 +25,7 @@ class PeopleNamesBackupSettingsEvidenceTest {
                     visualIndexOn = null, showPhotoDetails = false,
                     versionName = "0.3.0",
                     onVisualIndex = {}, onPeopleNumbers = {}, onPhotoDetails = {},
-                    onImportV4 = {}, onLinkV4 = {}, onDiagnostics = {},
+                    onDiagnostics = {},
                     onExportNames = { exported++ },
                     onImportNames = { imported++ }
                 )

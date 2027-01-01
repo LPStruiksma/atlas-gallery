@@ -353,14 +353,11 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
                 compose.onNodeWithTag(it).assertExists()
             }
             // Advanced is collapsed until deliberately opened.
-            compose.onNodeWithTag("atlas-people-import-v4").assertDoesNotExist()
+            compose.onNodeWithTag("atlas-settings-diagnostics").assertDoesNotExist()
             settle()
             saveUiEvidence("settings-664-$tab-$mode.png")
             compose.onNodeWithTag("atlas-settings-advanced").performScrollTo().performClick()
-            listOf("atlas-people-import-v4", "atlas-people-link-v4",
-                "atlas-settings-diagnostics").forEach {
-                compose.onNodeWithTag(it).assertExists()
-            }
+            compose.onNodeWithTag("atlas-settings-diagnostics").assertExists()
             if (tab == "photos") {
                 settle()
                 saveUiEvidence("settings-664-advanced-$mode.png")

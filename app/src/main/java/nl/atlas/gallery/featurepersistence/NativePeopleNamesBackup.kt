@@ -12,7 +12,7 @@ import java.security.MessageDigest
 import java.time.LocalDate
 
 /**
- * #62: standalone native People BACKUP, not the older V4/path-bearing backup.
+ * #62: standalone native People BACKUP, not the older path-bearing backup.
  * Only human names, hidden and ignored flags, birth dates the owner typed, and
  * explicit human review facts belong to this People snapshot. The document
  * can also carry photo memories and person groups, separated on read.
