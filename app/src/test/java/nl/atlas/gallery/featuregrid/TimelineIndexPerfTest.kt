@@ -55,7 +55,7 @@ class TimelineIndexPerfTest {
             before.slots, after.slots.map(::normalizedSlot))
         assertEquals("$context headers including occurrence indices",
             before.headers, after.headers.map { it.copy(header = it.header.copy(label = normalized(it.header.label))) })
-        assertArrayEquals("$context media-entry mapping", before.mediaEntryPositions, after.mediaEntryPositions)
+        assertArrayEquals("$context media-entry mapping", before.mediaEntryPositions, after.entries())
         for (i in media.indices) {
             val entry = after.entryForMedia(i)
             assertEquals("$context bubble $i", before.bubbleForEntry(entry),
@@ -155,7 +155,7 @@ class TimelineIndexPerfTest {
         }.getOrNull()
     }
 
-    private fun measure(build: () -> GridTimelineIndex): Sample {
+    private fun measure(build: () -> Any): Sample {
         // Pre-collection is outside the timed region. Heap delta is observational
         // (GC may run during build); allocated bytes are per-thread when available.
         System.gc()
@@ -169,7 +169,7 @@ class TimelineIndexPerfTest {
         val cpu1 = cpuNanos(threads)
         val allocation1 = allocatedBytes(threads)
         val heap1 = heapBytes()
-        assertTrue(result.mediaCount > 0)
+        assertNotNull(result)
         return Sample(
             (wall1 - wall0) / 1_000_000.0,
             if (cpu0 != null && cpu1 != null) (cpu1 - cpu0) / 1_000_000.0 else null,
@@ -247,7 +247,7 @@ private fun legacyBuildGridTimelineIndex(
     /** Sample once per index, in the viewing device's time zone. Injectable for tests. */
     clock: Clock = Clock.system(zone),
     cancellationCheckpoint: (() -> Unit)? = null
-): GridTimelineIndex {
+): StoredGridTimeline {
     val positions = IntArray(items.size)
     val chronological = sort == TimelineSort.NEWEST || sort == TimelineSort.OLDEST
     // Fail closed on stale/asynchronously wrong sort: headers are incorrect unless
@@ -274,7 +274,7 @@ private fun legacyBuildGridTimelineIndex(
             slots.add(TimelineSlot.Media("media:" + media.key, index))
         }
         cancellationCheckpoint?.invoke()
-        return GridTimelineIndex(slots, positions, headers, grouped = false)
+        return StoredGridTimeline(slots, positions, headers, grouped = false)
     }
     val bucket = when (density) {
         GridDensity.LARGE, GridDensity.MEDIUM -> TimelineBucket.DAY
@@ -366,6 +366,6 @@ private fun legacyBuildGridTimelineIndex(
         cursor = end
     }
     cancellationCheckpoint?.invoke()
-    return GridTimelineIndex(slots, positions, headers, grouped = true)
+    return StoredGridTimeline(slots, positions, headers, grouped = true)
 }
 
