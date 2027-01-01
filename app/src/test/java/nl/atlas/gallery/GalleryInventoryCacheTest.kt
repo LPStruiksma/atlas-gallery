@@ -214,6 +214,64 @@ class GalleryInventoryCacheTest {
         }
     }
 
+    /** #603: every start of Atlas asks this on Main while the kept library is being read. */
+    @Test fun beginRestoreWaitsForNoRead() = whileBusy(
+        busy = { cache, hold -> assertEquals(listOf(record(1)), cache.read(hold)!!.items) },
+        meanwhile = { cache -> cache.beginRestore(full) },
+        afterwards = { cache, file ->
+            cache.settle()
+            assertTrue("the trusted bytes stay", file.isFile)
+            assertEquals(listOf(record(1)), cache.read()!!.items)
+        })
+
+    /** Access lost and given again while the library of before is being written: it is not published. */
+    @Test fun whatWasBeingWrittenBeforeAccessWasLostStaysAway() = whileBusy(
+        busy = { cache, hold -> cache.write(full, listOf(record(2)), checkActive = hold) },
+        meanwhile = { cache -> cache.invalidate(); cache.beginRestore(full) },
+        afterwards = { cache, file ->
+            assertEquals("still the older one, until the clean-up", listOf(record(1)),
+                GalleryInventoryCacheFile(file).read()!!.items)
+            cache.settle()
+            assertFalse(file.exists())
+            assertFalse(java.io.File(file.path + ".tmp").exists())
+            cache.write(full, listOf(record(3)))
+            assertEquals(listOf(record(3)), cache.read()!!.items)
+        })
+
+    /** Runs [meanwhile] while another is half way [busy], holding the file. */
+    private fun whileBusy(
+        busy: (GalleryInventoryCacheFile, hold: () -> Unit) -> Unit,
+        meanwhile: (GalleryInventoryCacheFile) -> Unit,
+        afterwards: (GalleryInventoryCacheFile, java.io.File) -> Unit
+    ) {
+        val dir = Files.createTempDirectory("atlas-cache-busy-").toFile()
+        val letGo = CountDownLatch(1)
+        try {
+            val file = java.io.File(dir, "inventory.bin")
+            val cache = GalleryInventoryCacheFile(file)
+            cache.write(full, listOf(record(1)))
+            val halfWay = CountDownLatch(1)
+            val failure = AtomicReference<Throwable?>()
+            val other = Thread {
+                try {
+                    busy(cache) { halfWay.countDown(); check(letGo.await(20, TimeUnit.SECONDS)) { "never let go" } }
+                } catch (t: Throwable) { failure.set(t) }
+            }.apply { start() }
+            assertTrue("never half way", halfWay.await(5, TimeUnit.SECONDS))
+            val done = CountDownLatch(1)
+            Thread { meanwhile(cache); done.countDown() }.start()
+            assertTrue("waited for the file", done.await(5, TimeUnit.SECONDS))
+            letGo.countDown()
+            other.join(5_000)
+            assertFalse("still busy", other.isAlive)
+            assertNull(failure.get())
+            afterwards(cache, file)
+        } finally {
+            letGo.countDown()
+            dir.deleteRecursively()
+        }
+    }
+
     @Test fun identicalSuccessfullyPersistedSnapshotSkipsRewriteButChangesPersist() {
         val dir = Files.createTempDirectory("atlas-cache-dedup-").toFile()
         try {
