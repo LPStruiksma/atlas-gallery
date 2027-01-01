@@ -124,8 +124,8 @@ class LibraryInsightsEvidenceTest {
     @Test fun firstViewRowsAndNavigation() {
         show()
         // Summary and the three largest folders are on the first screen.
-        compose.onNodeWithTag("atlas-insights-total-size").assertIsDisplayed()
-        compose.onNodeWithTag("atlas-insights-total-count").assertIsDisplayed()
+        compose.onNodeWithTag("atlas-insights-total-size", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("atlas-insights-total-count", useUnmergedTree = true).assertIsDisplayed()
         val rows = compose.onAllNodesWithTag("atlas-insights-row")
         // Folders are capped at 3 before "All folders"; every row is a >= 48 dp target.
         rows[0].assertHeightIsAtLeast(48.dp)
@@ -211,7 +211,7 @@ class LibraryInsightsEvidenceTest {
         compose.onAllNodesWithTag("atlas-insights-row").onFirst().assertHeightIsAtLeast(48.dp)
         both("font130")
         compose.runOnIdle { fontScale = 2f }
-        compose.onNodeWithTag("atlas-insights-total-size").assertIsDisplayed()
+        compose.onNodeWithTag("atlas-insights-total-size", useUnmergedTree = true).assertIsDisplayed()
         both("font200")
     }
 }
