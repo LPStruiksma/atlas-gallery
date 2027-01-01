@@ -52,7 +52,7 @@ class ReviewedPersonAlbumSelectionTest {
         assertFalse(isAuthorizedReviewedPrimaryImage(doubled))
     }
 
-    @Test fun crossVolumeAndVideoNeverInheritV4Identity() {
+    @Test fun crossVolumeAndVideoNeverInheritIdentity() {
         val original = record(1)
         val other = record(2, volume = "ABCD-1234")
         val video = record(3, video = true)
@@ -72,13 +72,6 @@ class ReviewedPersonAlbumSelectionTest {
         val a = record(1)
         assertEquals(listOf(a,a),
             selectAuthorizedReviewedPersonAlbum(listOf(a,a), setOf(a.absolutePath)))
-    }
-
-    @Test fun blackAndWhiteModeOnlyKeepsMatchingNonvideos() {
-        val mono = record(1, relative = "DCIM/Black and White/", name = "a.jpg")
-        val regular = record(2, name = "b.jpg")
-        assertEquals(listOf(mono), selectAuthorizedReviewedPersonAlbum(
-            listOf(regular,mono), setOf(regular.absolutePath,mono.absolutePath), true))
     }
 
     @Test fun largeCancelledOrRevokedSourceDoesNotInventNames() {

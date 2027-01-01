@@ -22,7 +22,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Uses only synthetic metadata; no images, phone MediaStore or private V4 DB.
+ * Uses only synthetic metadata; no images, phone MediaStore or private People DB.
  * The actual Compose producer must never publish stale ordering on a key flip.
  * Uses the v2 compose rule (issue #452, as #447 did for AsyncPeopleCoversTest):
  * its StandardTestDispatcher resumes the produceState write after

@@ -2,6 +2,8 @@ package nl.atlas.gallery
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import nl.atlas.gallery.featurepersistence.PeopleBackupRow
+import nl.atlas.gallery.testkit.keepPeople
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -21,11 +23,9 @@ class PeopleUpgradeTest {
     private val settingsName = "atlas-ci-upgrade-settings"
     private val settingsKey = "synthetic-selected-collection"
     private val settingsValue = "people"
-    // Existing production SharedPreferences contract in GalleryViewModel.
-    // Persist only the real digest key; do NOT create a fake SAF 'uri'.
-    private val realSettingsName = "atlas_v4_live_sync"
-    private val realSettingsKey = "sha256"
-    private val realSettingsValue = "fictional-digest-for-upgrade-proof"
+    // A choice the app itself keeps: "remove the place when sharing" (ViewerShareLocationSheet).
+    private val realSettingsName = "atlas_share_location"
+    private val realSettingsKey = "remove_location"
     private val mismatchRestoreKey = "synthetic-signer-mismatch-restored"
 
     @Test fun seedBeforeUpgrade() {
@@ -33,9 +33,8 @@ class PeopleUpgradeTest {
             InstrumentationRegistry.getArguments().getString("atlasUpgradePhase") == "seed")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         PeopleRepository(context).use { repository ->
-            val csv = "person_id,person_name,image_path,face_id,confidence\n" +
-                "$sentinelId,$sentinelName,$sentinelPath,9071,1.0\n"
-            assertEquals(1, repository.replaceFromV4Export(csv))
+            assertEquals(1, repository.keepPeople(listOf(
+                PeopleBackupRow(9071, sentinelId, sentinelName, sentinelPath))))
             val person = repository.people().single { it.id == sentinelId }
             assertEquals(sentinelName, person.name)
             assertTrue(person.imagePaths.contains(sentinelPath))
@@ -48,12 +47,9 @@ class PeopleUpgradeTest {
                 .putString(settingsKey, settingsValue)
                 .putBoolean(mismatchRestoreKey, false)
                 .commit())
-        // This is an actual ATLAS preference used by GalleryViewModel V4
-        // synchronization. Using the digest key alone avoids any fictitious
-        // SAF URI or attempted access to real documents.
-        assertTrue("Failed to persist the real ATLAS V4 sync setting",
+        assertTrue("Failed to persist a real ATLAS setting",
             context.getSharedPreferences(realSettingsName, android.content.Context.MODE_PRIVATE)
-                .edit().putString(realSettingsKey, realSettingsValue).commit())
+                .edit().putBoolean(realSettingsKey, true).commit())
     }
 
     /**
@@ -94,7 +90,12 @@ class PeopleUpgradeTest {
         PeopleRepository(InstrumentationRegistry.getInstrumentation().targetContext).use { repository ->
             assertTrue("New signer must start with an empty synthetic People DB",
                 repository.people().isEmpty())
-            assertEquals(1, repository.replaceFromV4Export(csv))
+            // The recovery file: a header, then person_id,person_name,image_path,face_id,confidence.
+            val rows = csv.lines().drop(1).filter { it.isNotBlank() }.map { line ->
+                val (person, name, path, face) = line.split(',')
+                PeopleBackupRow(face.toLong(), person.toLong(), name, path)
+            }
+            assertEquals(1, repository.keepPeople(rows))
             val person = repository.people().single { it.id == sentinelId }
             assertEquals(sentinelName, person.name)
             assertEquals(setOf(sentinelPath), person.imagePaths)
@@ -126,10 +127,9 @@ class PeopleUpgradeTest {
                 settingsValue, settings.getString(settingsKey, null))
             // Verify the existing application setting, not just the test-only
             // sentinel. No production values or documents are involved.
-            assertEquals("Existing ATLAS V4 sync digest setting lost across APK upgrade",
-                realSettingsValue,
+            assertTrue("Existing ATLAS setting lost across APK upgrade",
                 context.getSharedPreferences(realSettingsName, android.content.Context.MODE_PRIVATE)
-                    .getString(realSettingsKey, null))
+                    .getBoolean(realSettingsKey, false))
         }
         // The opt-in forced-uninstall/mismatched-signer path is NOT accepted as
         // settings-retaining; it is a separate synthetic People-only restoration.
@@ -155,16 +155,12 @@ class PeopleUpgradeTest {
             assertTrue("People evidence would inherit another test's confirmed people",
                 repository.people().isEmpty())
         }
-        // Remove only test-created settings. The real preference namespace may
-        // contain other fields, so remove its digest only if it is our fixture.
+        // Remove only what this test wrote.
         assertTrue("Synthetic upgrade settings cleanup failed",
             context.getSharedPreferences(settingsName, android.content.Context.MODE_PRIVATE)
                 .edit().clear().commit())
-        val live = context.getSharedPreferences(
-            realSettingsName, android.content.Context.MODE_PRIVATE)
-        if (live.getString(realSettingsKey, null) == realSettingsValue) {
-            assertTrue("Synthetic V4 digest cleanup failed",
-                live.edit().remove(realSettingsKey).commit())
-        }
+        assertTrue("Real setting cleanup failed",
+            context.getSharedPreferences(realSettingsName, android.content.Context.MODE_PRIVATE)
+                .edit().remove(realSettingsKey).commit())
     }
 }

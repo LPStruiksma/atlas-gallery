@@ -23,9 +23,9 @@ import org.junit.runner.RunWith
 class AsyncPersonAlbumTest {
     @get:Rule val rule = createComposeRule()
 
-    @Test fun switchingReviewedPersonAndBwFilterDropsSupersededSelections() {
-        // Reviewed V4 identities are admitted only for primary-volume
-        // MediaStore *image* URIs (mayAttributeReviewedV4Person). Use that
+    @Test fun switchingReviewedPersonDropsSupersededSelections() {
+        // Reviewed identities are admitted only for primary-volume
+        // MediaStore *image* URIs (mayAttributeReviewedPerson). Use that
         // exact synthetic shape; no provider is queried.
         val media = (0 until 12_000).map { index ->
             MediaRecord(index.toLong(), "content://media/external/images/media/$index",
@@ -40,14 +40,13 @@ class AsyncPersonAlbumTest {
         var sorted by mutableStateOf(media, referentialEqualityPolicy())
         var people by mutableStateOf(listOf(alice, homonym), referentialEqualityPolicy())
         var personId by mutableStateOf<Long?>(41L)
-        var bw by mutableStateOf(false)
         rule.setContent {
-            val snap = rememberAsyncPersonAlbum(sorted, people, personId, bw)
-            val valid = currentPersonAlbumOrNull(snap, sorted, people, personId, bw)
+            val snap = rememberAsyncPersonAlbum(sorted, people, personId)
+            val valid = currentPersonAlbumOrNull(snap, sorted, people, personId)
             MaterialTheme {
                 Text(
                     if (personId != null && valid == null) "Filtering People…" else
-                        "${personId ?: -1}:$bw:${valid?.size ?: 0}:" +
+                        "${personId ?: -1}:${valid?.size ?: 0}:" +
                         "${valid?.firstOrNull()?.id ?: -1}",
                     modifier = Modifier.testTag("atlas-async-person-album")
                 )
@@ -56,13 +55,9 @@ class AsyncPersonAlbumTest {
         fun visible(): String = rule.onNodeWithTag("atlas-async-person-album")
             .fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text]
             .joinToString("") { it.text }
-        rule.waitUntil(15_000) { visible() == "41:false:2:0" }
-        rule.runOnIdle { bw = true }
-        rule.waitUntil(15_000) { visible() == "41:true:1:0" }
+        rule.waitUntil(15_000) { visible() == "41:2:0" }
         rule.runOnIdle { personId = 42L }
-        rule.waitUntil(15_000) { visible() == "42:true:0:-1" }
-        rule.runOnIdle { bw = false }
-        rule.waitUntil(15_000) { visible() == "42:false:1:3" }
+        rule.waitUntil(15_000) { visible() == "42:1:3" }
 
         // A fresh equal-content database roster AND a new MediaStore list
         // must invalidate stale results even when their values match.
@@ -70,15 +65,15 @@ class AsyncPersonAlbumTest {
             people = people.toList()
             sorted = media.toList()
         }
-        rule.waitUntil(15_000) { visible() == "42:false:1:3" }
+        rule.waitUntil(15_000) { visible() == "42:1:3" }
 
         // User-confirmed membership changes on import; an old album cannot
         // persist just because the person display name remains identical.
         rule.runOnIdle {
             people = listOf(alice, homonym.copy(imagePaths = setOf(media[5].absolutePath)))
         }
-        rule.waitUntil(15_000) { visible() == "42:false:1:5" }
+        rule.waitUntil(15_000) { visible() == "42:1:5" }
         rule.onNodeWithTag("atlas-async-person-album")
-            .assertTextEquals("42:false:1:5")
+            .assertTextEquals("42:1:5")
     }
 }

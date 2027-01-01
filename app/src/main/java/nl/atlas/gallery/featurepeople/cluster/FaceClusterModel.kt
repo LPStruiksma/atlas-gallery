@@ -10,7 +10,7 @@ import kotlin.math.sqrt
  * Wave-2 unit D2-3 (#402): conservative, on-device face clustering.
  *
  * Everything in this package is pure Kotlin with no Android, storage, network
- * or model dependency. It never sees pixels, file paths or V4 face IDs: only a
+ * or model dependency. It never sees pixels, file paths or imported face IDs: only a
  * native observation ID plus the embedding vector D2-2 computed on the device.
  * The caller persists results; nothing here leaves the process.
  */

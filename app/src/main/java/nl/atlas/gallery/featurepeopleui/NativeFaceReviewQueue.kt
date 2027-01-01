@@ -5,8 +5,8 @@ const val MAX_NATIVE_REVIEW_PAGE = 50
 
 /**
  * A bounded, immutable face-detection review page. There are no identity
- * suggestions or V4 People assignments in this data structure. Do not pass
- * MediaStore or V4 rows from an uncommitted, inaccessible source.
+ * suggestions or imported People assignments in this data structure. Do not pass
+ * MediaStore or imported rows from an uncommitted, inaccessible source.
  */
 private fun freezeReviewPage(
     source: List<DetectedFaceReviewCandidate>
