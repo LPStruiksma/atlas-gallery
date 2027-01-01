@@ -268,7 +268,11 @@ class PeopleReviewRefusalTest {
             wait(what) { !open() || ready() }
         }
         compose.onNode(hasText("See all faces")).performSemanticsAction(SemanticsActions.OnClick)
-        compose.waitForIdle()
+        // A tap on another face takes back a picture that was not asked for yet: first the first one.
+        wait("the large picture of the first face is asked for") { synchronized(large) { large.size } == 1 }
+        wait("the faces are there") {
+            compose.onAllNodes(hasTestTag("atlas-all-faces-tile-1")).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNode(hasTestTag("atlas-all-faces-tile-1")).performSemanticsAction(SemanticsActions.OnClick)
         wait("the large picture of both faces is asked for") { synchronized(large) { large.size } == 2 }
         reload("a change elsewhere") { host.setHiddenMedia(setOf("synthetic/1")) }
