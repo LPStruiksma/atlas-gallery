@@ -62,7 +62,7 @@ class PerfA1CachedFirstFrameBenchmarkTest {
     private val picturesZoomKey = "photos.zoom.v1"
     private val fixtureCount: Int
         get() = (InstrumentationRegistry.getArguments().getString("atlasPerfA1FixtureCount") ?: "6")
-            .toInt().also { require(it in setOf(6, 150_000)) { "Unknown PERF-A1A fixture count: $it" } }
+            .toInt().also { require(it in setOf(6, 150_000, 250_000)) { "Unknown PERF-A1A fixture count: $it" } }
 
     private fun phase(expected: String) {
         assumeTrue(
@@ -139,7 +139,6 @@ class PerfA1CachedFirstFrameBenchmarkTest {
                 }
             } finally { bitmap.recycle() }
         }
-        android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "insert begin rows=$fixtureCount")
         for (index in 1..fixtureCount) {
             val uri = requireNotNull(target.contentResolver.insert(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
@@ -147,30 +146,13 @@ class PerfA1CachedFirstFrameBenchmarkTest {
                     put(MediaStore.Images.Media.MIME_TYPE, "image/png")
                     put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/$folder/")
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
-                    scaleTakenMillis(index)?.let { put(MediaStore.Images.Media.DATE_TAKEN, it) }
                 }))
             try {
                 requireNotNull(target.contentResolver.openOutputStream(uri)).use {
                     it.write(pngs[(index - 1) % pngs.size])
                 }
-                scaleTakenMillis(index)?.let { millis ->
-                    // DATE_TAKEN alone does not survive the publish scan of an
-                    // EXIF-less PNG (run 48246448286: every row read back as the
-                    // file time). Set the pending file's mtime too, as
-                    // MediaStoreAlbumTransfer does, so DATE_MODIFIED carries it.
-                    val path = target.contentResolver.query(uri,
-                        arrayOf(MediaStore.MediaColumns.DATA), null, null, null)
-                        ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
-                    assertNotNull("Pending fixture has no DATA path: $uri", path)
-                    assertTrue("Cannot set fixture mtime $millis on $path",
-                        java.io.File(requireNotNull(path)).setLastModified(millis))
-                }
-                // The publish-time scan replaces an insert-time DATE_TAKEN with its
-                // own fallback for these EXIF-less PNGs (run 48226523224: all 150k
-                // rows landed on one day); supply it again here as well as the mtime.
                 assertEquals(1, target.contentResolver.update(uri, ContentValues().apply {
                     put(MediaStore.MediaColumns.IS_PENDING, 0)
-                    scaleTakenMillis(index)?.let { put(MediaStore.Images.Media.DATE_TAKEN, it) }
                 }, null, null))
             } catch (error: Throwable) {
                 // A failed image write must not strand an IS_PENDING row that
@@ -178,16 +160,18 @@ class PerfA1CachedFirstFrameBenchmarkTest {
                 target.contentResolver.delete(uri, null, null)
                 throw error
             }
-            if (index % 5_000 == 0 || index == fixtureCount) {
-                android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "insert rows=$index/$fixtureCount")
-            }
         }
         assertEquals(fixtureCount, rows().size)
     }
 
-    /** Nine photos per day across decades for the scale arm, rather than one giant day. */
-    private fun scaleTakenMillis(index: Int): Long? =
-        if (fixtureCount > 6) 1_700_000_000_000L - ((index - 1) / 9) * 86_400_000L else null
+    /**
+     * The scale library is placed by the host (scripts/generate_perf_a1_library.py): nine photos per day across
+     * decades rather than one giant day, and from photo 150,001 on six more on the same days.
+     */
+    private fun scaleTakenMillis(index: Int): Long {
+        val day = if (index <= 150_000) (index - 1) / 9 else (index - 150_001) / 6
+        return 1_700_000_000_000L - day * 86_400_000L
+    }
 
     private fun assertFixtureAndCache() {
         val fixtures = rows()
@@ -235,11 +219,12 @@ class PerfA1CachedFirstFrameBenchmarkTest {
                 !densityPrefs.contains("photos") && !densityPrefs.contains(picturesZoomKey))
             // Mark ownership first: even a failed partial insert is removable
             // in the host's unconditional cleanup path.
-            assertEquals("Fixture folder must be empty before claiming ownership", 0, rows().size)
+            assertEquals("Fixture folder must be empty before claiming ownership, or hold the host's library",
+                if (fixtureCount > 6) fixtureCount else 0, rows().size)
             assertTrue(marker.createNewFile())
-            insertFixture()
+            if (fixtureCount == 6) insertFixture()
         }
-        if (fixtureCount == 150_000) {
+        if (fixtureCount > 6) {
             File(target.noBackupFilesDir, "atlas-pictures-startup-matrix").writeText("enabled")
         }
         val all = rows()
@@ -423,7 +408,8 @@ class PicturesScaleIndexJourneyTest {
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.getString("atlasPerfA1Phase") == "scale-index")
         val target = InstrumentationRegistry.getInstrumentation().targetContext
-        assertEquals("150000", args.getString("atlasPerfA1FixtureCount"))
+        val count = requireNotNull(args.getString("atlasPerfA1FixtureCount")).toInt()
+        assertTrue("Scale sizes only: $count", count in setOf(150_000, 250_000))
         assertTrue(File(target.noBackupFilesDir, "atlas-perf-a1-enabled").isFile)
         val snapshot = requireNotNull(GalleryInventoryCacheFile(
             File(target.noBackupFilesDir, "gallery-inventory.bin")).read())
@@ -431,7 +417,7 @@ class PicturesScaleIndexJourneyTest {
             it.relativePath == "Pictures/ATLAS-PerfA1A/" &&
                 it.name.startsWith("IMG_PERFA1A_")
         }
-        assertEquals(150_000, fixtures.size)
+        assertEquals(count, fixtures.size)
         val zone = java.time.ZoneId.systemDefault()
         val oldest = fixtures.minOf { it.takenAtMillis }
         val tailDay = requireNotNull(epochDayOrNull(oldest, zone))

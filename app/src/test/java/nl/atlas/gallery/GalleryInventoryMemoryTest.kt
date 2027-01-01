@@ -11,6 +11,7 @@ import nl.atlas.gallery.featuregrid.TimelineMedia
 import nl.atlas.gallery.featuregrid.TimelineSlot
 import nl.atlas.gallery.featuregrid.TimelineSort
 import nl.atlas.gallery.featuregrid.buildGridTimelineIndex
+import nl.atlas.gallery.featuregrid.entries
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -79,7 +80,7 @@ class GalleryInventoryMemoryTest {
                 val before = projectedIndex(items, sort, density, merge)
                 val after = catalogueIndex(items, sort, density, merge)
                 assertEquals(before.grouped, after.grouped)
-                assertArrayEquals(before.mediaEntryPositions, after.mediaEntryPositions)
+                assertArrayEquals(before.entries(), after.entries())
                 assertEquals(before.headers, after.headers)
                 assertEquals(before.slots.size, after.slots.size)
                 for (i in before.slots.indices) {

@@ -81,9 +81,13 @@ object SameSpotFinder {
         return 2 * EARTH_RADIUS_METERS * asin(min(1.0, sqrt(h)))
     }
 
+    /** The first, cheap part of [near]: false when two latitudes alone are further apart, or one is no number. */
+    fun sameLatitude(a: Double, b: Double, radiusMeters: Double = RADIUS_METERS): Boolean =
+        abs(a - b) <= LATITUDE_BOX_DEGREES * (radiusMeters / RADIUS_METERS)
+
     /** True when [b] is within [radiusMeters] of [a], including the edge. */
     fun near(a: SameSpotCoordinate, b: SameSpotCoordinate, radiusMeters: Double = RADIUS_METERS): Boolean {
-        if (abs(a.latitude - b.latitude) > LATITUDE_BOX_DEGREES * (radiusMeters / RADIUS_METERS)) return false
+        if (!sameLatitude(a.latitude, b.latitude, radiusMeters)) return false
         return distanceMeters(a, b) <= radiusMeters
     }
 

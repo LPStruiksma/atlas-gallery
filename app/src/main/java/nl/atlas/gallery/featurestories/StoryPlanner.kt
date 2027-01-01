@@ -18,8 +18,14 @@ data class StoryMedia(
     val latitude: Double? = null,
     val longitude: Double? = null,
     /** Width / height when the provider reported both, for real-shape rows. */
-    val aspect: Float? = null
+    val aspect: Float? = null,
+    /** What the time says: only a story about the hour needs more than the day. */
+    val date: StoryDate = StoryDate.TIME,
+    val isScreenshot: Boolean = false
 )
+
+/** The moment it was taken, only the day, or no more than when the file was written. */
+enum class StoryDate { TIME, DAY, FILE }
 
 /** Both strings must change when MediaStore or the current selected-media grant changes. */
 data class StoryCatalog(
@@ -32,7 +38,9 @@ data class StoryCatalog(
 data class StorySuggestionPolicy(
     val enabled: Boolean = true,
     val excludedDates: Set<LocalDate> = emptySet(),
-    val excludedUris: Set<String> = emptySet()
+    val excludedUris: Set<String> = emptySet(),
+    /** Photos of one moment give a story one photo. */
+    val onePerMoment: Boolean = true
 )
 
 data class ManualStory(
@@ -41,7 +49,10 @@ data class ManualStory(
     val orderedUris: List<String>
 )
 
-enum class StoryKind { ON_THIS_DAY, LAST_MONTH, FAVORITES, MANUAL, TRIP, PERSON_YEARS }
+enum class StoryKind {
+    ON_THIS_DAY, LAST_MONTH, FAVORITES, MANUAL, TRIP, PERSON_YEARS, TABLE_YEARS,
+    THIS_WEEK, SEASON, YEAR, BIG_DAY, PLACE, TIME_OF_DAY, VIDEOS
+}
 
 data class StoryCard(
     val key: String,
@@ -57,18 +68,27 @@ data class StoryCard(
      */
     val route: TripRoute? = null,
     /** YEARS-1 (#586): set only for a person through the years; [items] are then its photos in order. */
-    val years: PersonYears? = null
+    val years: PersonYears? = null,
+    /** TABLE-1 (#2413): set only for a gathering that comes back; [items] are then its photos, each once, by year. */
+    val table: TableYears? = null,
+    /** What the source says for its place on the page; null for the first kinds, which [arrangeStories] knows. */
+    val rank: StoryRank? = null,
+    /** Set when another story on the page already shows the usual cover. */
+    val otherCover: StoryMedia? = null
 ) {
-    /** A person's years show who they are now. */
+    /** A person's years, and a gathering's, show how it is now. */
     val cover: StoryMedia get() = years?.let { items[it.story.frames.indexOf(it.story.stops.last().best)] }
-        ?: items.firstOrNull { it.isFavorite } ?: items.first()
+        ?: table?.let { items.last() }
+        ?: otherCover ?: items.firstOrNull { it.isFavorite } ?: items.first()
 }
 
 /** A computed view, NOT an authorization token or a durable story database. */
 data class StoryDeck(
     val grantEpoch: String,
     val catalogRevision: String,
-    val cards: List<StoryCard>
+    val cards: List<StoryCard>,
+    /** TABLE-1 (#2413): the open gathering as it may be seen now, also when it is no longer among [cards]. */
+    val table: StoryCard? = null
 )
 
 /** A UI holding a stale projection must render nothing, never stale thumbnails. */
@@ -85,6 +105,9 @@ private const val MAX_PER_DAY = 3
 private const val MAX_MANUAL_STORIES = 24
 private const val MAX_MANUAL_URIS = 64
 
+/** A deck, and everything a suggested story may use: what the other sources go on with. */
+internal class StoryPlan(val deck: StoryDeck, val pool: List<StoryMedia>)
+
 /** Original, bounded offline recap selection; never implies machine-rated "best" memories. */
 fun planStories(
     catalog: StoryCatalog,
@@ -94,10 +117,21 @@ fun planStories(
     manualStories: List<ManualStory> = emptyList(),
     cancellationCheckpoint: (() -> Unit)? = null,
     suggestionPolicy: StorySuggestionPolicy = StorySuggestionPolicy()
-): StoryDeck {
+): StoryDeck = planStoriesWithPool(catalog, currentGrantEpoch, nowMillis, zone, manualStories, cancellationCheckpoint,
+    suggestionPolicy).deck
+
+internal fun planStoriesWithPool(
+    catalog: StoryCatalog,
+    currentGrantEpoch: String?,
+    nowMillis: Long,
+    zone: ZoneId,
+    manualStories: List<ManualStory> = emptyList(),
+    cancellationCheckpoint: (() -> Unit)? = null,
+    suggestionPolicy: StorySuggestionPolicy = StorySuggestionPolicy()
+): StoryPlan {
     if (catalog.grantEpoch.isBlank() || catalog.catalogRevision.isBlank() ||
         catalog.grantEpoch != currentGrantEpoch || nowMillis <= 0L
-    ) return StoryDeck(catalog.grantEpoch, catalog.catalogRevision, emptyList())
+    ) return StoryPlan(StoryDeck(catalog.grantEpoch, catalog.catalogRevision, emptyList()), emptyList())
 
     val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
     val lastMonth = YearMonth.from(today).minusMonths(1)
@@ -119,8 +153,11 @@ fun planStories(
         it.orderedUris.take(MAX_MANUAL_URIS)
     }.filter(::safeContentUri).toSet()
     val availableManual = HashMap<String, StoryMedia>()
-    // TRIP-ROUTE (#1786): everything that may be suggested, for the trip finder.
-    val tripPool = ArrayList<StoryMedia>()
+    // TRIP-ROUTE (#1786): everything that may be suggested, for the trip finder and the other sources.
+    val pool = ArrayList<StoryMedia>()
+    fun add(days: MutableMap<LocalDate, MutableList<StoryMedia>>, date: LocalDate, item: StoryMedia) {
+        if (suggestionPolicy.onePerMoment) days.getOrPut(date) { ArrayList() } += item else addBounded(days, date, item)
+    }
 
     catalog.media.forEachIndexed { index, item ->
         if ((index and 1023) == 0) cancellationCheckpoint?.invoke()
@@ -135,7 +172,7 @@ fun planStories(
         // Avoid calendar conversions for rows that can contribute to neither
         // suggestions nor a deliberate manual story.
         val requestedManually = item.uri in manualUris
-        val eligibleForSuggestion = suggestionPolicy.enabled &&
+        val eligibleForSuggestion = suggestionPolicy.enabled && !item.isScreenshot &&
             item.uri !in suggestionPolicy.excludedUris
         if (!eligibleForSuggestion && !requestedManually) return@forEachIndexed
         val date = runCatching {
@@ -143,20 +180,25 @@ fun planStories(
         }.getOrNull() ?: return@forEachIndexed
         if (requestedManually) availableManual[item.uri] = item
         if (eligibleForSuggestion && date !in suggestionPolicy.excludedDates) {
-            tripPool += item
+            pool += item
             if (date.isBefore(today) && date.month == today.month && date.dayOfMonth == today.dayOfMonth) {
-                addBounded(matchingDay, date, item)
+                add(matchingDay, date, item)
             }
             // Compare scalar fields instead of allocating a YearMonth per row.
             if (date.year == lastMonth.year && date.monthValue == lastMonth.monthValue) {
-                addBounded(lastMonthDays, date, item)
+                add(lastMonthDays, date, item)
             }
             if (item.isFavorite && !date.isBefore(recentStart) && !date.isAfter(today)) {
-                addBounded(favoriteDays, date, item)
+                add(favoriteDays, date, item)
             }
         }
     }
     cancellationCheckpoint?.invoke()
+
+    if (suggestionPolicy.onePerMoment) for (days in listOf(matchingDay, lastMonthDays, favoriteDays)) {
+        cancellationCheckpoint?.invoke()
+        days.replaceAll { _, items -> bestMomentsOf(items, MAX_PER_DAY) }
+    }
 
     val cards = mutableListOf<StoryCard>()
     val thisDay = balanced(matchingDay, 18)
@@ -179,8 +221,8 @@ fun planStories(
         items = favorites
     )
     // Without one known position there can be no trip; skip the finder (and its checkpoints).
-    val trips = if (tripPool.none { it.latitude != null }) emptyList()
-        else TripFinder.find(tripPool, zone) { cancellationCheckpoint?.invoke() }
+    val trips = if (pool.none { it.latitude != null }) emptyList()
+        else TripFinder.find(pool, zone) { cancellationCheckpoint?.invoke() }
     for (trip in trips) {
         val route = buildTripRoute(trip, zone) ?: continue
         cards += StoryCard(
@@ -206,10 +248,10 @@ fun planStories(
         )
     }
     cancellationCheckpoint?.invoke()
-    return StoryDeck(catalog.grantEpoch, catalog.catalogRevision, cards)
+    return StoryPlan(StoryDeck(catalog.grantEpoch, catalog.catalogRevision, cards), pool)
 }
 
-private fun safeContentUri(value: String): Boolean = value.startsWith("content://") &&
+internal fun safeContentUri(value: String): Boolean = value.startsWith("content://") &&
     value.length in 11..2048 && value.none { it == '\n' || it == '\r' || it == '\u0000' }
 
 /** Same total ordering as favorite-descending, time-descending, URI-ascending. */

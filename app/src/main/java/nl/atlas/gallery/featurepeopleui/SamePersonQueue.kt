@@ -34,6 +34,19 @@ data class SamePersonQueueItem(
     } + "|" + other.anchor.localHex
 }
 
+/** All faces of both sides of [item] in [state], the subject first; null when either is gone. */
+internal fun samePersonSideFaces(
+    state: PeopleClusterReviewState, item: SamePersonQueueItem
+): Pair<List<NativeFaceObservationId>, List<NativeFaceObservationId>>? {
+    fun group(id: FaceClusterId) = state.clusters.unknownClusters.firstOrNull { it.id == id }?.members
+    val subject = when (val side = item.subject) {
+        is PersonPageTarget.Unnamed -> group(side.cluster)
+        is PersonPageTarget.Named -> state.clusters.reviews.confirmed.entries
+            .filter { it.value == side.person && it.key in state.clusters }.map { it.key }.sortedBy { it.localHex }
+    }?.takeIf { it.isNotEmpty() } ?: return null
+    return subject to (group(item.other) ?: return null)
+}
+
 /**
  * HUB-1C: opaque Skip identity for this exact authorized scope and both actual
  * sets of faces. A same-sized membership edit on EITHER side invalidates it.
@@ -282,6 +295,24 @@ fun samePersonQueueMixedSides(
     if (subject) sides += item.subject
     if (other) sides += PersonPageTarget.Unnamed(item.other)
     return if (sides.isEmpty()) null else PeopleReviewAction.MarkMixedSides(sides)
+}
+
+/**
+ * #170: "Not this person" for [faces] of one side of [item]: they leave that group or person and are
+ * kept apart from it, as on its own page. Null when [state] asks something else now, when a face is
+ * not in that side, or when nothing would be left of it.
+ */
+internal fun samePersonRemove(
+    state: PeopleClusterReviewState, item: SamePersonQueueItem, subject: Boolean, faces: Set<NativeFaceObservationId>
+): PeopleReviewAction? {
+    if (!samePersonQueueStillAsks(state, item)) return null
+    val (first, second) = samePersonSideFaces(state, item) ?: return null
+    val own = (if (subject) first else second).toHashSet()
+    if (faces.isEmpty() || faces.size >= own.size || !own.containsAll(faces)) return null
+    val named = item.subject as? PersonPageTarget.Named
+    return if (subject && named != null) PeopleReviewAction.SplitPerson(named.person, faces)
+    else PeopleReviewAction.SplitUnknownCluster(
+        if (subject) (item.subject as PersonPageTarget.Unnamed).cluster else item.other, faces)
 }
 
 /** The owner's answer to [item]: the same action its person page would send. */

@@ -4,15 +4,18 @@ import nl.atlas.gallery.testkit.KeyboardRule
 import nl.atlas.gallery.testkit.KeyboardAfter
 import nl.atlas.gallery.testkit.tap
 import nl.atlas.gallery.testkit.typeText
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.featurealbums.AlbumPickerScreen
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
@@ -46,8 +49,10 @@ class AlbumPickerDesign10bTest {
         rule.onNodeWithTag("atlas-album-picker-create").assertIsDisplayed()
         rule.onNodeWithTag("atlas-album-picker-empty").assertIsDisplayed()
         rule.onNodeWithTag("atlas-album-picker-create").performClick()
-        rule.onNodeWithTag("atlas-create-album-confirm").assertIsNotEnabled()
-        rule.onNodeWithTag("atlas-create-album-cancel").performClick()
+        rule.onNodeWithTag("atlas-album-name-confirm").assertIsNotEnabled()
+        rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).onFirst()
+            .performSemanticsAction(SemanticsActions.Dismiss)
+        rule.waitUntil { rule.onAllNodes(hasTestTag("atlas-album-name-confirm")).fetchSemanticsNodes().isEmpty() }
         rule.onNodeWithTag("atlas-header-back").performClick()
         rule.runOnIdle { assertEquals(listOf("close"), events) }
     }
@@ -74,12 +79,12 @@ class AlbumPickerDesign10bTest {
         }
         rule.onNodeWithText("Move to album").assertIsDisplayed()
         rule.onNodeWithTag("atlas-album-picker-create").performClick()
-        rule.onNodeWithTag("atlas-create-album-confirm").assertIsNotEnabled()
-        rule.typeText(hasTestTag("atlas-create-album-name"), "Taken", KeyboardAfter.Hidden)
-        rule.onNodeWithTag("atlas-create-album-confirm").assertIsNotEnabled()
-        rule.typeText(hasTestTag("atlas-create-album-name"), " new", KeyboardAfter.Hidden)
-        rule.onNodeWithTag("atlas-create-album-confirm").assertIsEnabled()
-        rule.tap(hasTestTag("atlas-create-album-confirm"))
+        rule.onNodeWithTag("atlas-album-name-confirm").assertIsNotEnabled()
+        rule.typeText(hasTestTag("atlas-album-name-field"), "Taken", KeyboardAfter.Hidden)
+        rule.onNodeWithTag("atlas-album-name-confirm").assertIsNotEnabled()
+        rule.typeText(hasTestTag("atlas-album-name-field"), " new", KeyboardAfter.Hidden)
+        rule.onNodeWithTag("atlas-album-name-confirm").assertIsEnabled()
+        rule.tap(hasTestTag("atlas-album-name-confirm"))
         rule.runOnIdle { assertEquals(listOf("Taken new"), created) }
     }
 }
