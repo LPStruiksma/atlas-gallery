@@ -214,7 +214,9 @@ class FaceIndexStore(
     /** Faces grouping takes; a library above it keeps its groups (#2360). Injected low in tests only. */
     private val faceLimit: Int = FaceClusterState.MAX_FACES,
     /** Rows in a part of [ReviewCopy], when not as many as it says itself. Injected low in tests only. */
-    copyPartRows: Int? = null
+    copyPartRows: Int? = null,
+    /** The memory [FaceShelves] takes, for every single face too, when not what it takes itself. In tests only. */
+    shelfMemory: ((Int) -> java.nio.ByteBuffer?)? = null
 ) : SQLiteOpenHelper(context, "atlas_face_discovery.db", null, SCHEMA_VERSION) {
     companion object {
         /**
@@ -2509,7 +2511,8 @@ class FaceIndexStore(
     private var pendingPlacement: PlacementLog.Step? = null
 
     private val reviewCopy = ReviewCopy({ meteredStatements++ }, copyPartRows)
-    private val libraryRead = LibraryRead({ meteredStatements++ }, { meteredRowsRead++ }, copy = reviewCopy)
+    private val libraryRead = LibraryRead({ meteredStatements++ }, { meteredRowsRead++ }, copy = reviewCopy,
+        shelves = if (shelfMemory == null) FaceShelves() else FaceShelves(1, shelfMemory))
 
     /** #2389: whether the last whole read of the library had its faces from [fillReviewCopy]. For diagnostics. */
     val libraryReadCopied: Boolean get() = libraryRead.copied
@@ -4200,6 +4203,43 @@ class FaceIndexStore(
             }
         }
     }
+
+    /**
+     * PEOPLE-FILTER-1 (#2528): which named people have a face in each processed photo or video,
+     * by the same published faces as [servedPersonMedia]; hidden and ignored people are left out.
+     * With [on], only the media that hold a face of that person are read. Null while [epoch] is
+     * not the served one. Keys only: the host resolves each one against its current grant.
+     */
+    internal fun servedNamedPeople(epoch: String, on: PersonKey? = null): Map<IndexedMedia, Set<String>>? =
+        authorizedEmbeddingRead<Map<IndexedMedia, Set<String>>?>(epoch, null) { db, version ->
+            meteredStatements++
+            // The join order is fixed: one person's page starts at their own few photos.
+            fun members(table: String) = "SELECT q.person_key,c.media_key,c.revision FROM " +
+                (if (on == null) "$table q CROSS JOIN faces f ON f.face_uid=q.face_uid"
+                else "(SELECT own.media_key FROM people_confirmed p JOIN faces own ON own.face_uid=p.face_uid " +
+                    "WHERE p.person_key=?2 UNION SELECT own.media_key FROM people_matched p " +
+                    "JOIN faces own ON own.face_uid=p.face_uid WHERE p.person_key=?2) m " +
+                    "CROSS JOIN faces f ON f.media_key=m.media_key CROSS JOIN $table q ON q.face_uid=f.face_uid") +
+                """ JOIN people_names n ON n.person_key=q.person_key
+                    JOIN embeddings e ON e.face_uid=f.face_uid AND e.model_version=?1
+                    JOIN catalog c ON c.media_key=f.media_key AND c.state='processed'
+                        AND c.revision=e.source_revision
+                    WHERE NOT EXISTS (SELECT 1 FROM people_hidden h WHERE h.person_key=q.person_key)
+                        AND NOT EXISTS (SELECT 1 FROM people_ignored i WHERE i.person_key=q.person_key)"""
+            val out = HashMap<IndexedMedia, MutableSet<String>>()
+            // One text per person, however many photos they are on.
+            val keys = HashMap<String, String>()
+            db.rawQuery(members("people_confirmed") + " UNION ALL " + members("people_matched"),
+                listOfNotNull(version, on?.value).toTypedArray()).use { c ->
+                while (c.moveToNext()) {
+                    meteredRowsRead++
+                    val person = c.getString(0)
+                    out.getOrPut(IndexedMedia(c.getString(1), c.getString(2))) { HashSet(4) }
+                        .add(keys.getOrPut(person) { person })
+                }
+            }
+            out
+        }
 
     /**
      * YEARS-1 (#586): the faces of [person] in photos, with what picks and lines up the photos of

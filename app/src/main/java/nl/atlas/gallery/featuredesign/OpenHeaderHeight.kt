@@ -40,10 +40,12 @@ class OpenHeaderHeight internal constructor(
 
     /**
      * The photos come from a page whose header was [topPaddingPx] high (#1439). A header that stands
-     * here already, and has grown since, keeps its room: nothing would measure it again.
+     * here already, and has grown since, keeps its room: nothing would measure it again. [atTop]: they open
+     * at their very top, so there a header that has become lower since keeps its own height too (#2529).
      */
-    fun landOn(topPaddingPx: Int) {
+    fun landOn(topPaddingPx: Int, atTop: Boolean) {
         if (shownPx == 0) hasHint = false
+        else if (atTop) return
         px = maxOf(topPaddingPx, shownPx)
     }
 

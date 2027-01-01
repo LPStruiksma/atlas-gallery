@@ -70,7 +70,7 @@ class PicturesAtlasTimelineTest {
             .months[6].target)
         val timeline = buildGridTimelineIndex(source.size, { source[it].takenAtMillis },
             { source[it].uri }, TimelineSort.NEWEST, GridDensity.SMALL, zone)
-        val displayed = TimelineDisplayedSlots(source, 7L, timeline)
+        val displayed = TimelineDisplayedSlots(source, 7L, timeline, GridDensity.SMALL, TimelineSort.NEWEST)
         val actual = timeline.entryForMedia(1)
         assertTrue(actual > 1)
         assertEquals(actual, resolveAtlasTimelineSlot(target, displayed, source, 7L, true, timeline.slots.size))
@@ -78,7 +78,7 @@ class PicturesAtlasTimelineTest {
         assertNull(resolveAtlasTimelineSlot(target, displayed, source, 8L, true, timeline.slots.size))
         assertNull(resolveAtlasTimelineSlot(target, displayed, source.toList(), 7L, true, timeline.slots.size))
         assertNull(resolveAtlasTimelineSlot(target, displayed, source, 7L, true, timeline.slots.size - 1))
-        assertNull(resolveAtlasTimelineSlot(target, TimelineDisplayedSlots(source, 6L, timeline),
+        assertNull(resolveAtlasTimelineSlot(target, TimelineDisplayedSlots(source, 6L, timeline, GridDensity.SMALL, TimelineSort.NEWEST),
             source, 7L, true, timeline.slots.size))
     }
 }

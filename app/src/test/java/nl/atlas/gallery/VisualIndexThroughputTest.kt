@@ -57,6 +57,18 @@ class VisualIndexThroughputTest {
         assertEquals(1250.0, b.msPerItem!!, 1e-6)
     }
 
+    /** #2610: reading the picture and running the model, out of the same time. */
+    @Test fun anItemsTimeIsDividedOverPictureAndModel() {
+        val tracker = VisualIndexThroughput()
+        val four = VisualScanResult(claimed = 4, indexed = 4, held = false)
+        assertTrue(tracker.recordBatch(modelA, four, 1_000L, 3_000L, pictureMs = 1_200L, modelMs = 600L))
+        assertTrue(tracker.recordBatch(modelA, four, 4_000L, 6_000L, pictureMs = 1_000L, modelMs = 700L))
+        // A batch that kept nothing has no item to divide its time by.
+        tracker.recordBatch(modelA, VisualScanResult(4, 0, held = true), 7_000L, 9_000L, pictureMs = 1_900L)
+        assertEquals("120.0 items/min (8 items in 4000 ms, 500.0 ms/item, of which picture 275.0 and model 162.5, " +
+            "2 batches, 1 interrupted)", tracker.snapshot().single().formatValue())
+    }
+
     @Test fun invalidElapsedTimeNeverDividesByZeroOrCorruptsTotals() {
         val tracker = VisualIndexThroughput()
         // Zero elapsed time

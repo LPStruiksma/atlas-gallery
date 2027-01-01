@@ -34,10 +34,10 @@ import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 
 /**
- * BRAND-V14 (#800): the Lapis chrome of the external picker and the external
+ * BRAND-V14 (#800): the chrome of the external picker and the external
  * viewer's failure state, from the real stateless composables with synthetic
  * values, light, dark and font scale 2: 48 dp targets, tab roles and selection
- * for TalkBack, the quiet unusable-items surface and the Back slab.
+ * for TalkBack, the line about unusable items and the Back slab.
  */
 @RunWith(Parameterized::class)
 class ExternalEntryLapisEvidenceTest(private val dark: Boolean, private val fontScale: Float) {
@@ -67,7 +67,7 @@ class ExternalEntryLapisEvidenceTest(private val dark: Boolean, private val font
                         request = photos, hasAccess = true, tab = PickerTab.ALBUMS,
                         error = PickCopy.SOME_UNAVAILABLE, chosenCount = 2, resolving = false,
                         onAllowAccess = {}, onTab = {}, onCancel = {}, onDone = {}
-                    ) { PickerEmpty(photos.filter) }
+                    ) { PickerEmpty(photos, onCancel = {}) }
                 }
             }
         }
@@ -80,7 +80,7 @@ class ExternalEntryLapisEvidenceTest(private val dark: Boolean, private val font
             compose.onNodeWithTag(tag).assert(tab).assertIsNotSelected()
         }
         for (tag in listOf(ExternalPickerTags.TAB_PICTURES, ExternalPickerTags.TAB_ALBUMS,
-                ExternalPickerPeopleTags.TAB, ExternalPickerTags.TOP_CANCEL, ExternalPickerTags.CANCEL)) {
+                ExternalPickerPeopleTags.TAB, ExternalPickerTags.CANCEL)) {
             compose.onNodeWithTag(tag).assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
         }
         // No place may be clipped at the screen edge, even at 200% text.
