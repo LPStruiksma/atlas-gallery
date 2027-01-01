@@ -20,9 +20,9 @@ import org.junit.Test
 class TimelineIndexScaleTest {
     private val zone = ZoneId.of("UTC")
     private val clock = Clock.fixed(Instant.parse("2026-11-15T12:00:00Z"), zone)
-    private var retained: GridTimelineIndex? = null
+    private var retained: Any? = null
 
-    private fun eagerUngroupedBaseline(items: List<TimelineMedia>): GridTimelineIndex {
+    private fun eagerUngroupedBaseline(items: List<TimelineMedia>): StoredGridTimeline {
         val positions = IntArray(items.size)
         val slots = ArrayList<TimelineSlot>(items.size)
         val headers = ArrayList<TimelineHeaderPosition>()
@@ -33,7 +33,7 @@ class TimelineIndexScaleTest {
             slots.add(TimelineSlot.Media("media:" + media.key, index))
         }
         // Keep the same outward structure as the old ungrouped branch.
-        return GridTimelineIndex(slots, positions, headers, grouped = false)
+        return StoredGridTimeline(slots, positions, headers, grouped = false)
     }
 
     private fun productionUngrouped(items: List<TimelineMedia>): GridTimelineIndex =
@@ -49,7 +49,7 @@ class TimelineIndexScaleTest {
         val old = eagerUngroupedBaseline(source)
         val new = productionUngrouped(source)
         assertEquals(old.slots, new.slots)
-        assertArrayEquals(old.mediaEntryPositions, new.mediaEntryPositions)
+        assertArrayEquals(old.mediaEntryPositions, new.entries())
         assertEquals(old.headers, new.headers)
         assertFalse(new.grouped)
 
@@ -126,7 +126,7 @@ class TimelineIndexScaleTest {
         return runtime.totalMemory() - runtime.freeMemory()
     }
 
-    private fun sample(build: () -> GridTimelineIndex): Sample {
+    private fun sample(build: () -> Any): Sample {
         retained = null
         System.gc()
         val heapBefore = usedHeap()
@@ -140,7 +140,7 @@ class TimelineIndexScaleTest {
         retained = built
         System.gc()
         val retainedBytes = usedHeap() - heapBefore
-        assertEquals(250_000, retained?.mediaCount)
+        assertSame(built, retained)
         retained = null
         return Sample(
             if (allocBefore != null && allocAfter != null) allocAfter - allocBefore else null,

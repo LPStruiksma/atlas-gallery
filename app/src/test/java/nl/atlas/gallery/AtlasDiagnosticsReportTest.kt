@@ -8,6 +8,16 @@ import org.junit.Test
 
 /** #45: adversarial values must never leave the device in a diagnostics export. */
 class AtlasDiagnosticsReportTest {
+    /** #2610 */
+    @Test fun theBackgroundScansArePrintedNewestFirst() {
+        val snapshot = AtlasDiagnosticsSnapshot(version = "0.1.0", build = 1, androidApi = 36, deviceModel = "SM-TEST")
+        assertTrue("Background scan: none since this record began" in formatAtlasDiagnostics(snapshot).lines())
+        val lines = formatAtlasDiagnostics(snapshot.copy(backgroundScans = listOf(
+            java.time.Instant.parse("2027-01-02T01:12:03Z") to "45 min", java.time.Instant.parse("2027-01-01T23:00:00Z") to "2 min"
+        ))).lines().filter { it.startsWith("Background scan") }
+        assertEquals(listOf("Background scan 2027-01-02T01:12:03Z: 45 min", "Background scan 2027-01-01T23:00:00Z: 2 min"), lines)
+    }
+
     @Test fun injectedNamesPathsUrisAndArbitraryCodesAreAbsent() {
         val text = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
             version = "0.3 Jane Doe content://media/42",

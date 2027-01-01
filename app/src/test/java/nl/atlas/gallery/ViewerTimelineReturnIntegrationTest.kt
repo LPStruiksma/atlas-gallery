@@ -1,11 +1,15 @@
 package nl.atlas.gallery
 
 import nl.atlas.gallery.featuregrid.GridDensity
+import nl.atlas.gallery.featuregrid.TimelineDisplayedSlots
 import nl.atlas.gallery.featuregrid.TimelineMedia
 import nl.atlas.gallery.featuregrid.TimelineSort
 import nl.atlas.gallery.featuregrid.buildGridTimelineIndex
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneId
 import java.util.Locale
@@ -102,5 +106,20 @@ class ViewerTimelineReturnIntegrationTest {
         assertEquals(2_199, admittedTimelineReturnSlotOrNull(
             pending, list, 0, true, grant, "photos", list.last().uri, list.lastIndex,
             timeline, timeline.slots.size))
+    }
+
+    /** #2592: the grid's own slots are used only for exactly this list, size and sort: a pinch shows the old ones first. */
+    @Test fun theSlotsOnScreenCountOnlyForThisListSizeAndSort() {
+        val list = listOf(media(1, 1728000000000L), media(2, 1727913600000L))
+        val timeline = index(list)
+        val shown = TimelineDisplayedSlots(list, 7L, timeline, GridDensity.MEDIUM, TimelineSort.NEWEST)
+        assertSame(timeline, shown.slotsOf(list, 7L, GridDensity.MEDIUM, TimelineSort.NEWEST))
+        assertNull(shown.slotsOf(list.toMutableList(), 7L, GridDensity.MEDIUM, TimelineSort.NEWEST))
+        assertNull(shown.slotsOf(list, 8L, GridDensity.MEDIUM, TimelineSort.NEWEST))
+        assertNull(shown.slotsOf(list, 7L, GridDensity.YEAR, TimelineSort.NEWEST))
+        assertNull(shown.slotsOf(list, 7L, GridDensity.MEDIUM, TimelineSort.RANDOM))
+        assertNull(null.slotsOf(list, 7L, GridDensity.MEDIUM, TimelineSort.NEWEST))
+        assertTrue(shown.standsOn(list, 7L))
+        assertFalse(shown.standsOn(list, 8L) || shown.standsOn(list.toMutableList(), 7L) || null.standsOn(list, 7L))
     }
 }

@@ -20,10 +20,36 @@ data class AlbumSummary(
     /** Shown only when otherwise identical album names need distinguishing. */
     val locationLabel: String? = null,
     /** Newest four distinct stills from the same authorized publication, not a saved cover. */
-    val recentPhotos: List<MediaRecord> = emptyList()
+    val recentPhotos: List<MediaRecord> = emptyList(),
+    /** What the album's accessible photos and videos take together, for the Size order. */
+    val sizeBytes: Long = 0L
 )
 
-enum class AlbumSort { RECENT, NAME, COUNT, CUSTOM }
+/** What Albums are ordered by, as the order line lists it. */
+enum class AlbumSortKey { RECENT, NAME, COUNT, SIZE, RANDOM, CUSTOM }
+
+/**
+ * One order of the album list: a key and, except for Custom, its direction, as on every photo grid
+ * (#2527). [descending] follows the shared order line: newest, most, largest and Z to A. The name is
+ * what a phone keeps, so RECENT, NAME, COUNT and CUSTOM still mean what they meant before.
+ */
+enum class AlbumSort(val key: AlbumSortKey, val descending: Boolean) {
+    RECENT(AlbumSortKey.RECENT, true), OLDEST(AlbumSortKey.RECENT, false),
+    NAME(AlbumSortKey.NAME, false), NAME_REVERSED(AlbumSortKey.NAME, true),
+    COUNT(AlbumSortKey.COUNT, true), FEWEST(AlbumSortKey.COUNT, false),
+    LARGEST(AlbumSortKey.SIZE, true), SMALLEST(AlbumSortKey.SIZE, false),
+    /** Two shuffles that each stay the same, as in People: a tap shows the other one. */
+    SHUFFLED(AlbumSortKey.RANDOM, true), RESHUFFLED(AlbumSortKey.RANDOM, false),
+    CUSTOM(AlbumSortKey.CUSTOM, true);
+
+    /** The same key the other way around; Custom has one order. */
+    fun turned(): AlbumSort = entries.firstOrNull { it.key == key && it.descending != descending } ?: this
+
+    companion object {
+        /** [key] in the direction it starts with: newest, A to Z, most, largest. */
+        fun startingWith(key: AlbumSortKey): AlbumSort = entries.first { it.key == key }
+    }
+}
 
 /** A user-visible type filter, never inferred from a folder title or filename. */
 enum class AlbumMediaFilter {
@@ -100,6 +126,7 @@ fun currentAlbumProjectionOrNull(
 private class Accumulator(val key: AlbumBucketKey) {
     var photos = 0
     var videos = 0
+    var bytes = 0L
     var mostRecent: MediaRecord? = null
     var newestPhoto: MediaRecord? = null
     var requestedCover: MediaRecord? = null
@@ -122,6 +149,7 @@ private class Accumulator(val key: AlbumBucketKey) {
 
     fun include(media: MediaRecord, requestedUri: String?) {
         if (media.isVideo) videos++ else photos++
+        bytes += media.sizeBytes.coerceAtLeast(0L)
         if (newer(media, mostRecent)) mostRecent = media
         if (!media.isVideo) {
             if (newer(media, newestPhoto)) newestPhoto = media
@@ -146,7 +174,8 @@ private class Accumulator(val key: AlbumBucketKey) {
             latestAtMillis = mostRecent?.takenAtMillis ?: 0L,
             volumeName = key.volumeName,
             coverMedia = cover,
-            recentPhotos = recentPhotos?.toList().orEmpty()
+            recentPhotos = recentPhotos?.toList().orEmpty(),
+            sizeBytes = bytes
         )
     }
 }
@@ -207,30 +236,29 @@ fun buildAlbumSummaries(
             ?: a.album.relativePath.compareTo(b.album.relativePath).takeIf { it != 0 }
             ?: a.album.volumeName.compareTo(b.album.volumeName)
     }
+    // Equal albums stay A to Z whichever way the key runs.
+    fun <T : Comparable<T>> by(value: (SortableAlbum) -> T) = Comparator<SortableAlbum> { a, b ->
+        val order = value(a).compareTo(value(b))
+        (if (sort.descending) -order else order).takeIf { it != 0 } ?: byName.compare(a, b)
+    }
+    val byKey: Comparator<SortableAlbum> = when (sort.key) {
+        AlbumSortKey.RECENT -> by { it.album.latestAtMillis }
+        AlbumSortKey.NAME -> if (sort.descending) byName.reversed() else byName
+        AlbumSortKey.COUNT -> by { it.album.mediaCount }
+        AlbumSortKey.SIZE -> by { it.album.sizeBytes }
+        AlbumSortKey.RANDOM -> by { shuffleRank(it.album) }
+        AlbumSortKey.CUSTOM -> compareBy<SortableAlbum> {
+            customRanks[AlbumBucketKey(it.album.volumeName, it.album.relativePath)] ?: Int.MAX_VALUE
+        }.then(byName)
+    }
     // Check the *outer* comparison. Counting only name-tie comparisons would
     // never observe cancellation while sorting albums with unique dates/sizes.
-    val cancellable = Comparator<SortableAlbum> { a, b ->
-        when (sort) {
-            AlbumSort.RECENT ->
-                b.album.latestAtMillis.compareTo(a.album.latestAtMillis).takeIf { it != 0 }
-                    ?: byName.compare(a, b)
-            AlbumSort.NAME -> byName.compare(a, b)
-            AlbumSort.CUSTOM -> {
-                val rankA = customRanks[AlbumBucketKey(a.album.volumeName, a.album.relativePath)] ?: Int.MAX_VALUE
-                val rankB = customRanks[AlbumBucketKey(b.album.volumeName, b.album.relativePath)] ?: Int.MAX_VALUE
-                rankA.compareTo(rankB).takeIf { it != 0 } ?: byName.compare(a, b)
-            }
-            AlbumSort.COUNT ->
-                b.album.mediaCount.compareTo(a.album.mediaCount).takeIf { it != 0 }
-                    ?: byName.compare(a, b)
-        }
-    }
     val ordered = entries.sortedWith(Comparator { a, b ->
         if (((++comparisons) and 1023) == 0) checkActive?.invoke()
         val pinnedA = albumPinRank(a.album.title)
         val pinnedB = albumPinRank(b.album.title)
         if (pinnedA != pinnedB) pinnedA.compareTo(pinnedB)
-        else cancellable.compare(a, b)
+        else byKey.compare(a, b)
     })
     checkActive?.invoke()
     // Visually identical album names can refer to two distinct folders or
@@ -303,6 +331,10 @@ fun moveUnpinnedAlbum(order: List<AlbumSummary>, from: Int, to: Int): List<Album
 fun customAlbumOrder(order: List<AlbumSummary>): List<AlbumBucketKey> =
     order.filter { albumPinRank(it.title) == 3 }.map { AlbumBucketKey(it.volumeName, it.relativePath) }
 
+/** The same place on every start, and nothing to do with the name or the storage order. */
+private fun shuffleRank(album: AlbumSummary): Int =
+    ((album.volumeName + "\u0001" + album.relativePath).hashCode() * -0x61c88647).let { it xor (it ushr 15) }
+
 private class SortableAlbum(val album: AlbumSummary, val nameKey: String)
 
 /** Location is explanatory text only, never a lookup key or permission. */
@@ -331,10 +363,10 @@ internal fun albumStorageCaption(volumeName: String): String = when (volumeName)
  * Derived solely from the same authorized folder/volume as the card.
  */
 fun albumCoverRouteContext(route: AlbumRoute): String =
-    albumDisplayName(route.relativePath) + " · " +
+    albumDisplayName(route.relativePath) + ", " +
         albumLocationContext(
-            route.relativePath, route.volumeName, samePathAcrossVolumes = true
-        )
+            route.relativePath, route.volumeName, samePathAcrossVolumes = false
+        ) + ", " + albumStorageCaption(route.volumeName)
 
 /** Locale-stable, accent-insensitive, case-insensitive natural sorting. */
 fun naturalAlbumCompare(left: String, right: String): Int =
