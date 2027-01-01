@@ -64,7 +64,7 @@ class SettingsStatesEvidenceTest {
                             visualStatus = VisualIndexStatus(true, true, 11_020, 12_305),
                             versionName = "synthetic", onVisualIndex = {}, onDiagnostics = {},
                             scanHasSavedOptIn = true, state = state,
-                            photoAccess = "All photos and videos", onLibraryInsights = {}, onHidden = {},
+                            photoAccess = "All photos and videos", onHidden = {},
                             swapPerson = SwapPersonSetup(swap, 590_000_000L,
                                 { calls += "download" }, { calls += "cancel" }),
                             searchHistoryOn = true, onScanNow = {})
