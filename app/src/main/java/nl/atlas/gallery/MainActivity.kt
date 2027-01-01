@@ -101,6 +101,7 @@ import coil3.compose.AsyncImagePainter
 import coil3.memory.MemoryCache
 import nl.atlas.gallery.featuremedia.FileMarkStore
 import nl.atlas.gallery.featuremedia.MicroThumbnails
+import nl.atlas.gallery.featuremedia.SharpThumbnails
 import nl.atlas.gallery.featuremedia.microThumbnailsAllowed
 import nl.atlas.gallery.featuremedia.MicroThumbnailWarmer
 import nl.atlas.gallery.featuremedia.MicroThumbnailWarmScheduler
@@ -9286,6 +9287,9 @@ internal fun mediaPreviewRequest(
             // The external editor can update content before MediaStore's
             // generation catches up. Bypass disk on its first return.
             if (forceFresh) diskCachePolicy(coil3.request.CachePolicy.DISABLED)
+            // #1229: Atlas's own sharp copy may serve the photo as the library knows it, nothing else.
+            else if (cacheKey != null && imageRevision == 0L && mediaUri == media.uri)
+                SharpThumbnails.copyFor(media, pixels)?.let { extras[SharpThumbnails.extra] = it }
         }
         .crossfade(false).build()
 }
