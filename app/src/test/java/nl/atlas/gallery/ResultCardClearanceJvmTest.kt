@@ -124,7 +124,7 @@ class ResultCardClearanceJvmTest {
     private enum class Page(val list: String, val lastRow: String, val opens: Any, val ownDp: Int) {
         COLLECTIONS("atlas-collections-list", "atlas-albums-hidden-row", "hidden", 28),
         ALBUMS("atlas-album-grid", "atlas-albums-trash-row", "trash", 28),
-        PEOPLE("atlas-people-home", "atlas-people-profile-12", 12L, 12 + 20),
+        PEOPLE("atlas-people-home", "atlas-people-profile-12", 12L, 12),
         PICTURES_TIMELINE("atlas-timeline-grid", "atlas-timeline-media-119", 119L, 0),
         PICTURES_DAYS("atlas-ratio-gallery", "atlas-ratio-media-119-photo", 119L, 0),
         PICTURES_GRID("atlas-feature-grid", "atlas-grid-media-119-photo", 119L, 0)
