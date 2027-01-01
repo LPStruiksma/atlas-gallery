@@ -132,21 +132,26 @@ class PeopleNavJvmTest {
     /** ONE-14A (#1898): Same person? is a page over People, kept when the phone turns. */
     @Test fun samePersonIsAPageThatARotationKeepsAndBackGivesThePlaceBack() {
         openPeople()
-        compose.onNodeWithTag(HOME).performScrollToNode(hasTestTag(SAME))
+        // #1221: with the number its own page gives.
+        waitFor("the number of questions") {
+            runCatching { compose.onNodeWithTag(HOME).performScrollToNode(hasTestTag(SAME)) }.isSuccess &&
+                compose.onAllNodes(hasTestTag("$SAME-count") and hasText("1"), useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+        }
         settle()
         val before = place(HOME)
         fun open() {
             val row = compose.onNodeWithTag(SAME, useUnmergedTree = true).fetchSemanticsNode()
             val click = checkNotNull(row.config[SemanticsActions.OnClick].action)
             compose.runOnUiThread { click() }
-            waitFor("the page") { exists(hasTestTag("atlas-same-queue")) && exists(hasText("No open questions.")) }
+            waitFor("the page") { exists(hasTestTag("atlas-same-queue")) && exists(hasText("1 open question")) }
             settle()
         }
         open()
         assertFalse("the page has the screen to itself", exists(hasTestTag("atlas-nav-albums")))
         compose.activityRule.scenario.recreate()
         waitFor("the page after a rotation") {
-            exists(hasTestTag("atlas-same-queue")) && exists(hasText("No open questions."))
+            exists(hasTestTag("atlas-same-queue")) && exists(hasText("1 open question"))
         }
         assertFalse(exists(hasTestTag(HOME)))
         systemBack()
@@ -364,7 +369,10 @@ private class NavPeople(private val people: FakePeople) {
     fun unnamedSizes(): List<Int> = people.home().unnamed.map { it.faceCount }
 
     fun seed() {
-        people.scan { n -> if (n < NAMED + HIDDEN) n else NAMED + HIDDEN + (n - NAMED - HIDDEN) / GROUP }
+        // The last two groups look alike: the one question of Same person?.
+        people.scan(alike = mapOf(NAMED + HIDDEN + GROUPS - 1 to NAMED + HIDDEN + GROUPS - 2)) { n ->
+            if (n < NAMED + HIDDEN) n else NAMED + HIDDEN + (n - NAMED - HIDDEN) / GROUP
+        }
         val singles = people.unknown().filter { it.members.size == 1 }
         check(singles.size == NAMED + HIDDEN) { "${singles.size} single faces" }
         singles.forEachIndexed { n, group ->

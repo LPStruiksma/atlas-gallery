@@ -163,6 +163,8 @@ internal object AnswerPlacement {
         private val policy = state.policy
         private val dimension = state.dimension
         private val count = state.unknownClusters.size
+        /** Of a group of one face that face, of another one the steps of its sum. */
+        private val lone = arrayOfNulls<FaceEmbedding>(count)
         private val steps = arrayOfNulls<ByteArray>(count)
         private val step = FloatArray(count)
         private val off = FloatArray(count)
@@ -175,7 +177,7 @@ internal object AnswerPlacement {
                 sizes[i] = group.members.size
                 if (group.members.size == 1) {
                     val face = state.faces.getValue(group.members[0])
-                    steps[i] = face.quantized
+                    lone[i] = face
                     step[i] = face.scale
                     length[i] = 1f
                     crowd[i] = face.crowd
@@ -214,7 +216,7 @@ internal object AnswerPlacement {
             val out = ArrayList<Int>()
             val far = lengthOf(probe.vector)
             for (group in 0 until count) {
-                val most = dot(steps[group]!!, probe.vector) * step[group] + off[group] * far
+                val most = dotOf(group, probe.vector) * step[group] + off[group] * far
                 val score = most / (probe.faces.toFloat() * sizes[group]) - policy.crowdWeight * (probe.crowd + crowd[group]) / 2f
                 if (score >= GroupSums.cut(policy, probe.faces, sizes[group], joining) - FaceClusterer.FILTER_SLACK) out += group
             }
@@ -237,10 +239,15 @@ internal object AnswerPlacement {
                 val far = lengthOf(sum)
                 for (group in 0 until count) {
                     if (near[group]) continue
-                    val most = dot(steps[group]!!, sum) * step[group] + off[group] * far
+                    val most = dotOf(group, sum) * step[group] + off[group] * far
                     if (most >= cut * far * length[group]) near[group] = true
                 }
             }
+        }
+
+        private fun dotOf(group: Int, vector: FloatArray): Float {
+            val face = lone[group]
+            return if (face != null) face.dot(vector) else dot(steps[group]!!, vector)
         }
 
         private fun lengthOf(vector: FloatArray): Float {

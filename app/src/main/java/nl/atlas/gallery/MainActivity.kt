@@ -235,7 +235,6 @@ import nl.atlas.gallery.featuregrid.awaitReadyUnlessUserDrags
 import nl.atlas.gallery.featuregrid.AtlasTimelineGallery
 import nl.atlas.gallery.featuregrid.GridDensity
 import nl.atlas.gallery.featuregrid.TimelineDisplayedSlots
-import nl.atlas.gallery.featuregrid.TimelineMedia
 import nl.atlas.gallery.featuregrid.TimelineSort
 import nl.atlas.gallery.featuregrid.buildGridTimelineIndex
 import nl.atlas.gallery.featuregrid.AtlasRatioGallery
@@ -3568,7 +3567,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     // BRAND-L7 (#660): above every early return below, so the open bar outlives them.
     val bottomSearch = rememberBottomSearch(vm.rotation,
-        "$overviewRoute:${navigation.depth}:${navigation.current.page}:$trashOpen:${storyPlayback.route?.storyKey}",
+        "$overviewRoute:${navigation.depth}:${navigation.current.page}:$trashOpen:${storyPlayback.openPage}",
         grants, photoOpen = viewerUri != null)
     // SELECT-2 (#1187): the result list on screen, and none while a page covers it.
     val resultsPlace = ResultsPlace.of(faceStep != null, faceResults != null,
@@ -3977,18 +3976,19 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                     if (sort.direction == SortDirection.DESCENDING) TimelineSort.LARGEST else TimelineSort.SMALLEST
                 MediaSortKey.FILE_NAME, MediaSortKey.RANDOM, MediaSortKey.ALBUM -> TimelineSort.RANDOM
             }
-            val timeline = withContext(Dispatchers.Default) {
-                val worker = currentCoroutineContext()
-                val projection = ArrayList<TimelineMedia>(visible.size)
-                visible.forEachIndexed { i, item ->
-                    if ((i and 511) == 0) worker.ensureActive()
-                    projection.add(TimelineMedia(item.uri, if (sort.key == MediaSortKey.DATE_MODIFIED && item.modifiedAtSeconds > 0L && item.modifiedAtSeconds <= Long.MAX_VALUE / 1000L) item.modifiedAtSeconds * 1000L else item.takenAtMillis))
+            // #2592: the grid on screen has the slots of this very list. Worked out again they were a hundred
+            // megabytes of new objects at 270,000 photos, after every swipe in the viewer.
+            val timeline = timelineDisplayed.slotsOf(visible, publishedGallery.epoch, density, timelineSort)
+                ?: withContext(Dispatchers.Default) {
+                    val worker = currentCoroutineContext()
+                    buildGridTimelineIndex(visible.size, { i ->
+                        val item = visible[i]
+                        if (sort.key == MediaSortKey.DATE_MODIFIED && item.modifiedAtSeconds > 0L && item.modifiedAtSeconds <= Long.MAX_VALUE / 1000L) item.modifiedAtSeconds * 1000L else item.takenAtMillis
+                    }, { i -> visible[i].uri }, timelineSort, density,
+                        ZoneId.systemDefault(), Locale.getDefault()) {
+                        worker.ensureActive()
+                    }
                 }
-                buildGridTimelineIndex(projection, timelineSort, density,
-                    ZoneId.systemDefault(), Locale.getDefault()) {
-                    worker.ensureActive()
-                }
-            }
             val slot = timeline.entryForMedia(index)
             // The mounted count is measured from the ACTUAL G grid; the
             // model's matching count alone is never a permission check.
@@ -3997,8 +3997,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             // for the displayed plan of this list. On the same list (pinch, view
             // switch) seek as soon as the count matches, inside the handover.
             val republished = request.source !== visible
-            fun shown() = timelineDisplayed?.let {
-                it.source === visible && it.catalogueEpoch == publishedGallery.epoch } == true
+            fun shown() = timelineDisplayed.standsOn(visible, publishedGallery.epoch)
             val ready = awaitReturnGrid(shown = ::shown) {
                 val mounted = timelineGridState.layoutInfo.totalItemsCount
                 (!republished || shown()) && mounted == timeline.slots.size && mounted > slot
@@ -8519,15 +8518,12 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             }
                             // The review queues are the help card's rows (#580
                             // Same person?, #212 Mixed-up groups, #579 New faces
-                            // to name). Same person? is scored only when it opens,
-                            // so the card shows it without a number while unnamed
-                            // groups exist; Show skipped lives inside its queue.
+                            // to name). Show skipped lives inside the first one's queue.
                             val currentSplitState = splitState?.takeIf {
                                 discoveryHost.scopeCurrent(it.permissionEpoch)
                             }
                             val peopleHelp = PeopleHelpQueues(
-                                samePersonCount = if (currentSplitState?.clusters
-                                        ?.unknownClusters.isNullOrEmpty()) 0 else null,
+                                samePersonCount = rememberSamePersonCount(discoveryHost, currentSplitState),
                                 onSamePerson = vm::openSamePerson,
                                 mixedUpGroups = visibleSplits,
                                 onMixedUpGroups = { needsSplittingOpen = true })

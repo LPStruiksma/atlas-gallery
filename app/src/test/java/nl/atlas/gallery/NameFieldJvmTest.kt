@@ -10,9 +10,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.TextRange
 import nl.atlas.gallery.featurealbums.AlbumPickerScreen
-import nl.atlas.gallery.featurealbums.CreateAlbumDialog
 import nl.atlas.gallery.featurecollections.AlbumNameCheck
 import nl.atlas.gallery.featurecollections.NameSheet
 import nl.atlas.gallery.featurecollections.NewAlbumKind
@@ -317,29 +318,39 @@ class NameFieldJvmTest {
         replaces(ALBUM, "Ada · Beach · Photos")
     }
 
+    private val picker: @Composable () -> Unit = {
+        AlbumPickerScreen(title = "Move to folder", albums = emptyList(), onPick = {}, onCreate = { saved += it },
+            nameProblem = { if (it == "Taken") "There is a folder with this name" else null }, onClose = {})
+    }
+
     /** What the picker starts is a copy or a move: Done and Create together start one. */
-    @Test fun doneAndCreateTogetherMakeOneFolder() = open({
-        AlbumPickerScreen(title = "Move to", albums = emptyList(), onPick = {},
-            onCreate = { saved += it }, nameProblem = { null }, onClose = {})
-    }) {
+    @Test fun doneAndCreateTogetherMakeOneFolder() = open(picker) {
         click("atlas-album-picker-create")
-        val field = "atlas-create-album-name"
-        type(field, "Trips")
-        done(field, settled = false)
-        click("atlas-create-album-confirm")
+        type(ALBUM, "Trips")
+        done(ALBUM, settled = false)
+        click("atlas-album-name-confirm")
         assertEquals(listOf("Trips"), saved)
     }
 
-    @Test fun doneCreatesANewFolderFromThePicker() = open({
-        CreateAlbumDialog({ if (it == "Taken") "There is a folder with this name" else null }, { closed++ }) { saved += it }
-    }) {
-        val field = "atlas-create-album-name"
-        assertEquals(TextRange.Zero, selection(field))
-        type(field, "Taken")
-        done(field)
+    @Test fun leavingTheNewFolderSheetCreatesNothing() = open(picker) {
+        click("atlas-album-picker-create")
+        type(ALBUM, "Trips")
+        nodes().first { it.config.getOrNull(SemanticsActions.Dismiss) != null }
+            .config[SemanticsActions.Dismiss].action!!.invoke()
+        settle()
+        assertNull("the sheet is gone", find(ALBUM))
+        assertNotNull("the folders are still there", find("atlas-album-picker-create"))
+        assertEquals(emptyList<String>(), saved)
+    }
+
+    @Test fun doneCreatesANewFolderFromThePicker() = open(picker) {
+        click("atlas-album-picker-create")
+        assertEquals(TextRange.Zero, selection(ALBUM))
+        type(ALBUM, "Taken")
+        done(ALBUM)
         assertEquals("a refused name is not created", emptyList<String>(), saved)
-        type(field, " too")
-        done(field)
+        type(ALBUM, " too")
+        done(ALBUM)
         assertEquals(listOf("Taken too"), saved)
     }
 
