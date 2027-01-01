@@ -185,6 +185,16 @@ class SearchPeople(
             named.filter { it.key in keys }.distinctBy { it.key }.sortedBy { plainSearchText(it.name) })
     }
 
+    /** The same roles and associations, among these people only. */
+    fun among(people: List<SearchPerson>): SearchPeople = SearchPeople(people, groups, unreadable, places)
+
+    /** Whom a list of people shows for a role or an association: "fam" and "my family" are all in Family. */
+    fun withLabelLike(typed: String): Set<String> {
+        val words = plainSearchText(typed).split(blank).filter { it.isNotEmpty() && it !in MINE }.joinToString(" ")
+        if (words.length < 2) return emptySet()
+        return (labels.filter { " $words" in " ${it.folded}" } + labelled(words)).flatMapTo(HashSet()) { it.members }
+    }
+
     /** Who [id] means now; null when that is nobody (any more), or cannot be known ([knows]). */
     fun group(id: String): PeopleGroup? = when {
         id.startsWith(NAME) -> phrase(id.removePrefix(NAME).split(' '))?.let { phrase ->

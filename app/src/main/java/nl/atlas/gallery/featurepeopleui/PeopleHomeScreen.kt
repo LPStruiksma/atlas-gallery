@@ -47,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,6 +85,9 @@ import nl.atlas.gallery.featuresearch.atlasBarSaysNoMatch
 import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featuresearch.hasScopedChips
 import nl.atlas.gallery.featuresearch.scopedNameMatches
+import nl.atlas.gallery.featuresearch.PeopleGroupChip
+import nl.atlas.gallery.featuresearch.SearchPeople
+import nl.atlas.gallery.featuresearch.SearchPerson
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
@@ -234,7 +238,11 @@ fun PeopleHomeScreen(
     /** #1920: what album and date chips work on; null offers no chips. */
     albumSearch: PeopleAlbumSearch? = null,
     /** #181: the photos of the people shown now, as a place to search in by face or with a picture. */
-    inside: (() -> SearchInside?)? = null
+    inside: (() -> SearchInside?)? = null,
+    /** #2519: the roles and associations of these people; none offers nothing to narrow by. */
+    peopleWords: SearchPeople = SearchPeople.None,
+    /** #2519: the association shown alone, held by the host like [gridState]. */
+    group: PeopleGroupChoice = rememberPeopleGroupChoice()
 ) {
     val coverPreview = compactCover ?: photoPreview
     val discovery = state.discovery.restrictedToGrant(currentPermissionEpoch)
@@ -246,7 +254,7 @@ fun PeopleHomeScreen(
     val chipsActive = albumSearch != null && chips.hasScopedChips()
     val photoIndex = (albumSearch as? PeopleAlbumSearch.Ready)?.index
     val peopleInChips by producePeoplePresent(photoIndex, chips.takeIf { chipsActive })
-    val chipsPending = chipsActive && peopleInChips == null
+    val albumPending = chipsActive && peopleInChips == null
     // The native review snapshot is grant-scoped and never mixed with imported
     // V4 numeric IDs. Its confirmed names appear in the same People grid.
     val currentNative = nativePeopleReview?.takeIf {
@@ -264,6 +272,13 @@ fun PeopleHomeScreen(
                 NativePersonTile(entry.person, entry.name, cover)
             }
     }
+    // #2519: read among the people on this page, so that both always speak of the same ones.
+    val named = remember(nativeTiles) { nativeTiles.map { SearchPerson(it.person.value, it.name) } }
+    val words = remember(named, peopleWords) { peopleWords.among(named) }
+    val shownGroup = remember(words, group.id) { group.id?.let(words::group) }
+    val groupPending = group.id?.let { !words.knows(it) } == true
+    if (group.id != null && shownGroup == null && !groupPending && named.isNotEmpty())
+        LaunchedEffect(words) { group.choose(null, gridState) }
     // #579: unnamed groups of 3+ faces follow the named people, largest
     // first, like Samsung's "Add name" circles. Smaller groups stay in review
     // behind "Show all".
@@ -301,25 +316,31 @@ fun PeopleHomeScreen(
         }
         orderPeopleEntries(keyed, sortChoice).map { all[it.id] }
     }
+    val inGroup = remember(tiles, shownGroup, groupPending) {
+        val members = shownGroup?.members?.mapTo(HashSet()) { it.key }
+        if (groupPending) emptyList() else if (members == null) tiles else tiles.filter { it is PeopleGridTile.Native && it.tile.person.value in members }
+    }
     // #1920: chips keep the people on the photos they leave. Which photos show
     // an unnamed group is not known here, so chips never claim one is among them.
-    val inChips = if (!chipsActive) tiles else tiles.filter { tile ->
+    val inChips = if (!chipsActive) inGroup else inGroup.filter { tile ->
         when (tile) {
             is PeopleGridTile.Imported -> peopleInChips?.imported?.contains(tile.profile.personId) == true
             is PeopleGridTile.Native -> peopleInChips?.named?.contains(tile.tile.person.value) == true
             is PeopleGridTile.Unnamed -> false
         }
     }
+    val labelled = remember(words, searchText) { words.withLabelLike(searchText) }
     val filteredTiles = inChips.filter { tile ->
         if (searchText.isBlank()) true
         else when (tile) {
             is PeopleGridTile.Imported -> tile.profile.name.isNotBlank() &&
                 scopedNameMatches(tile.profile.name, searchText)
             is PeopleGridTile.Native -> tile.tile.name.isNotBlank() &&
-                scopedNameMatches(tile.tile.name, searchText)
+                (scopedNameMatches(tile.tile.name, searchText) || tile.tile.person.value in labelled)
             is PeopleGridTile.Unnamed -> false
         }
     }
+    val chipsPending = albumPending || groupPending
     val scan = peopleScanControls(discovery, actions, onStartDiscovery,
         onPauseDiscovery, onResumeDiscovery, onOpenReview)
     val overflow = buildList {
@@ -361,7 +382,8 @@ fun PeopleHomeScreen(
                     historyScope = SearchHistoryScope.PEOPLE,
                     barNoMatchText = steadyNoMatchText(
                         if (filteredTiles.isEmpty() && tiles.isNotEmpty() && !chipsPending)
-                            "No people match ${tabSearch.described}" else null,
+                            (shownGroup?.let { "Nobody in ${it.label} matches " } ?: "No people match ") + tabSearch.described
+                        else null,
                         pending = chipsPending, page = tabSearch),
                     onScopeChange = { scope ->
                         if (scope == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
@@ -384,6 +406,11 @@ fun PeopleHomeScreen(
             onStopManualScan = onStopManualScan
         )
         if (restoring && tiles.isEmpty()) return@Column
+        if (shownGroup != null) Box(Modifier.padding(horizontal = 16.dp)) {
+            PeopleGroupChip(shownGroup, shownGroup.label, avatar = null,
+                onRemove = { group.choose(null, gridState) }, onOnly = {},
+                onOpen = { viewOpen = true })
+        }
         if (filteredTiles.isEmpty()) {
             if (chipsPending) {
                 PeopleChipsProgress()
@@ -423,7 +450,7 @@ fun PeopleHomeScreen(
             // as its scroll anchor). Review of #1816. Gaps are each item's own
             // bottom padding, so the empty head adds no space.
             item(key = TileDensitySkip("people-head"), span = { GridItemSpan(maxLineSpan) }) {
-                if (searchText.isBlank() && !chipsActive && helpRows.isNotEmpty()) {
+                if (searchText.isBlank() && !chipsActive && shownGroup == null && helpRows.isNotEmpty()) {
                     Box(Modifier.padding(bottom = 20.dp)) { PeopleHelpCard(helpRows, locale) }
                 }
             }
@@ -499,7 +526,11 @@ fun PeopleHomeScreen(
         }
     }
     if (viewOpen && tileDensity != null) AtlasViewSheet(
-        listOf(tileDensitySection(tileDensity, PEOPLE_TILE_HINTS) { density.select(it, null) }),
+        listOf(tileDensitySection(tileDensity, PEOPLE_TILE_HINTS) { density.select(it, null) },
+            peopleShownSection(words.associations, shownGroup?.id) {
+                viewOpen = false
+                group.choose(it, gridState)
+            }),
         onDismiss = { viewOpen = false })
 }
 

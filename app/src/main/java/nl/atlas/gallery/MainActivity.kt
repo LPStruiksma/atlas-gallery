@@ -8673,7 +8673,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 search = overviewSearch,
                                 albumSearch = rememberPeopleAlbumSearch(overviewSearch.active, curationSource,
                                     people, scopedPeople, discoveryPeople, grants, discoveryHost.changes),
-                                inside = { searchInsidePeople(overviewSearch.query, overviewSearch.facets) },
+                                inside = { searchInsidePeople(overviewSearch.query, overviewSearch.facets, peoplePlaces.group.id) },
+                                peopleWords = searchPeople.words,
+                                group = peoplePlaces.group,
                                 importedPhotoRows = currentImportedRows.orEmpty()
                                     .associate { it.personId to it.photos },
                                 nativePhotoRows = shownStrips,

@@ -109,15 +109,22 @@ internal fun withScenes(page: List<MediaRecord>, theirs: List<MediaRecord>, scen
  * yet is not somebody in the list, so its photos are not either, and neither are
  * those in an album hidden from Pictures: the list does not count them.
  */
-internal fun searchInsidePeople(words: String, facets: LocalSearchFacets): SearchInside = SearchInside(
-    SearchInsidePlace("these people", PICTURES_ORDER, narrowedBy(words, facets.hasScopedChips())),
+internal fun searchInsidePeople(
+    words: String, facets: LocalSearchFacets,
+    /** #2519: the association the list shows alone. */
+    group: String? = null
+): SearchInside = SearchInside(
+    SearchInsidePlace("these people", PICTURES_ORDER, narrowedBy(words, facets.hasScopedChips() || group != null)),
     again = { from ->
         val listed = { name: String -> words.isBlank() || name.isNotBlank() && scopedNameMatches(name, words) }
+        val shown = group?.let { from.named.groups.group(it)?.members.orEmpty().mapTo(HashSet()) { person -> person.key } }
+        val labelled = from.named.groups.withLabelLike(words)
         // Names that cannot be read yet are not "nobody": the page waits for them.
         val pictures = from.pictures
         val photos = if (pictures == null || from.named.roster == NamedRoster.PENDING) null else {
             val byPerson = HashMap<String, Set<String>>()
-            for (person in from.named.named) if (listed(person.name))
+            for (person in from.named.named)
+                if ((shown == null || person.key in shown) && (listed(person.name) || person.key in labelled))
                 from.named.awaitPhotoUris(person.key)?.let { byPerson[person.key] = it }
             byPerson
         }
@@ -125,7 +132,7 @@ internal fun searchInsidePeople(words: String, facets: LocalSearchFacets): Searc
             val worker = currentCoroutineContext()
             // The whole roster is needed to judge a photo path; the names only choose among it.
             buildPeoplePhotoIndex(pictures, from.people, photos) { worker.ensureActive() }
-                .photosOf(facets, from.people.filter { listed(it.name) }.mapTo(HashSet()) { it.id }, photos.keys) {
+                .photosOf(facets, from.people.filter { group == null && listed(it.name) }.mapTo(HashSet()) { it.id }, photos.keys) {
                     worker.ensureActive()
                 }
         }
