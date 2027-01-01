@@ -187,6 +187,9 @@ fun AtlasRatioGallery(
     val selectionCurrent by rememberUpdatedState(selectedMediaUris)
     val selectionChangeCurrent by rememberUpdatedState(onSelectionChange)
     val toggleCurrent by rememberUpdatedState(onMediaToggle)
+    // #2592: the callbacks are new after every run of the host; read inside the list they ran all its tiles again.
+    val canSelect = onSelectionChange != null
+    val canToggle = onMediaToggle != null
     val haptics = LocalHapticFeedback.current
     val currentOpen by rememberUpdatedState(onOpen)
     val currentAspect by rememberUpdatedState(aspectRatioOf)
@@ -1030,7 +1033,7 @@ fun AtlasRatioGallery(
                             millis = dateOfCurrent?.invoke(first) ?: 0L,
                             relativeDayRevision = relativeDayRevision,
                             heightDp = with(density) { row.headerPx.toDp() },
-                            selecting = completePlan && selectedMediaUris != null && onSelectionChange != null,
+                            selecting = completePlan && selectedMediaUris != null && canSelect,
                             daySelected = completePlan && selectedMediaUris != null && run {
                                 val range = ready.dayMediaRange(rowIndex)
                                 range.all { items.getOrNull(it)?.uri in selectedMediaUris }
@@ -1056,7 +1059,7 @@ fun AtlasRatioGallery(
                             val cell = rowPath?.step(PathStage.CELL)
                             val media = items[row.firstMediaIndex + inRow]
                             val mediaUri = remember(media) { media.uri }
-                            val selecting = selectedMediaUris != null && onMediaToggle != null
+                            val selecting = selectedMediaUris != null && canToggle
                             val isSelected = selecting && mediaUri in selectedMediaUris.orEmpty()
                             val cellWidth = with(density) { row.cellWidthsPx[inRow].toDp() }
                             val cellHeight = with(density) { row.heightPx.toDp() }
@@ -1090,7 +1093,7 @@ fun AtlasRatioGallery(
                                             handleClick()
                                             true
                                         }
-                                        if (onSelectionChange != null && !selecting) {
+                                        if (canSelect && !selecting) {
                                             onLongClick("Select ${media.name}") {
                                                 selectionChangeCurrent?.invoke(
                                                     selectionCurrent.orEmpty() + mediaUri)

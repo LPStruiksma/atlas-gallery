@@ -336,6 +336,12 @@ fun AtlasTimelineGallery(
     val haptics = LocalHapticFeedback.current
     val frameScope = rememberCoroutineScope()
     val toggleCurrent by rememberUpdatedState(onMediaToggle)
+    val declutterCurrent by rememberUpdatedState(onDeclutterMonth)
+    // #2592: what the tiles need to know of the host's callbacks. The callbacks themselves are new after every
+    // run of the host; read inside the list they ran all its tiles again, also out of sight under the viewer.
+    val canSelect = onSelectionChange != null
+    val canToggle = onMediaToggle != null
+    val canDeclutter = onDeclutterMonth != null
     // Never leave a host holding slots of a timeline that is no longer mounted.
     DisposableEffect(Unit) { onDispose { displayedSlotsSink?.invoke(null) } }
     var latestPlan by remember { mutableStateOf<TimelinePlan?>(null, androidx.compose.runtime.referentialEqualityPolicy()) }
@@ -1251,8 +1257,8 @@ fun AtlasTimelineGallery(
                             // PERF-FLING-2 (#2158): a named, timed frame-path part while a grid scrolls.
                             is TimelineSlot.Header -> nl.atlas.gallery.featureperf.GridFramePath.measureComposition(
                                 nl.atlas.gallery.featureperf.GridFramePath.HEADER) {
-                                val selectingNow = selectedMediaUris != null && onSelectionChange != null
-                                val reviewableMonth = !selectingNow && onDeclutterMonth != null &&
+                                val selectingNow = selectedMediaUris != null && canSelect
+                                val reviewableMonth = !selectingNow && canDeclutter &&
                                     slot.stableKey.startsWith("header:MONTH:")
                                 // T6: the circle fills by itself once every item is selected.
                                 val groupChecked = selectingNow && groupFullySelected(
@@ -1315,7 +1321,7 @@ fun AtlasTimelineGallery(
                                                     val end = slot.firstMediaIndex + slot.mediaCount
                                                     if (slot.firstMediaIndex >= 0 && slot.mediaCount > 0 &&
                                                         end <= items.size) {
-                                                        onDeclutterMonth?.invoke(
+                                                        declutterCurrent?.invoke(
                                                             slot, items.subList(slot.firstMediaIndex, end))
                                                     }
                                                 }
@@ -1335,7 +1341,7 @@ fun AtlasTimelineGallery(
                                 nl.atlas.gallery.featureperf.GridFramePath.TILE) {
                                 val media = items[slot.mediaIndex]
                                 val mediaUri = remember(media) { media.uri }
-                                val selecting = selectedMediaUris != null && onMediaToggle != null
+                                val selecting = selectedMediaUris != null && canToggle
                                 val isSelected = selecting && mediaUri in selectedMediaUris.orEmpty()
                                 val tileCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
                                 val handleClick = {
@@ -1362,7 +1368,7 @@ fun AtlasTimelineGallery(
                                             handleClick()
                                             true
                                         }
-                                        if (onSelectionChange != null && !selecting) {
+                                        if (canSelect && !selecting) {
                                             onLongClick("Select ${media.name}") {
                                                 selectionChangeCurrent?.invoke(
                                                     selectionCurrent.orEmpty() + mediaUri)

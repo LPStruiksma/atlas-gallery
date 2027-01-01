@@ -3154,7 +3154,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     var viewerGrantAtOpen by remember { mutableStateOf(restoredViewer?.grants) }
     val viewerReturn = remember { ViewerReturnMemory() }
     // ROT-1: keep the open viewer route in the Activity-retained ViewModel.
-    SideEffect {
+    fun keepViewerOverRotation() {
         val items = viewerItems
         val focused = viewerFocusedUri ?: viewerUri
         val kept = vm.rotation.viewer
@@ -3179,6 +3179,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             vm.rotation.captureDetailsLayers(parent, detailsLayers, viewerDetailsOpen, nestedDetailsOpen)
         }
     }
+    SideEffect { keepViewerOverRotation() }
     // #23 ephemeral, grant-scoped visual handoff only. No thumbnail bitmap or URI
     // survives a route close, permission transition or Activity recreation.
     var returnPreparation by remember(viewerUri) { mutableStateOf<MeasuredViewerReturn?>(null) }
@@ -3977,6 +3978,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         Triple(searchTab.access to searchChoicesEnabled, CatalogSourceKey(people), searchFacets.text),
         rememberAsyncSearchChoices(searchableAlbums, people, searchFacets.text,
             publishedGallery.epoch, active = searchChoicesEnabled && searchableAlbumCards != null))
+    // #2592: where the viewer goes back to is read in here. Every photo it comes to rest on has its own way
+    // back, and read in AtlasApp() itself each of them ran the whole app again.
+    RunsAlone {
     // For original proportions, the URI lookup is also off-main; the
     // GalleryViewer callback must never linearly scan 150k photos on touch.
     LaunchedEffect(pendingRatioReturn, viewerUri, returnPreparation, CatalogSourceKey(visible),
@@ -4186,6 +4190,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             } else if (ready) outcome = "not_admitted"
         }
         end(outcome)
+    }
     }
 
     // Reset only when the CONTENT of a context intentionally changes, not on Back/tab switches.
@@ -5565,16 +5570,19 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     val contextItems = viewerSnapshot?.first
     val currentUri = viewerSnapshot?.second?.takeIf { viewerAllowed }
-    val preparation = returnPreparation
     val returnRoute = when {
         personFilter != null -> 2
         tab == 3 -> 1
         else -> 0
     }
-    val returnAuthorized = preparation != null && viewerAllowed && !preparation.lacksTile && tab != 1 &&
-        faceStep == null && similarStep == null &&
-        viewerReturnMatchesSamePublication(preparation.request, visible, returnRoute, grants,
-            grants.hasAny && publishedGallery.showable(grants), viewerReturnScope, publishedGallery.epoch)
+    // #2592: every photo the viewer comes to rest on has its own preparation, and under it this stays true.
+    val returnAuthorized by rememberAnswer {
+        val preparation = returnPreparation
+        preparation != null && viewerAllowed && !preparation.lacksTile && tab != 1 &&
+            faceStep == null && similarStep == null &&
+            viewerReturnMatchesSamePublication(preparation.request, visible, returnRoute, grants,
+                grants.hasAny && publishedGallery.showable(grants), viewerReturnScope, publishedGallery.epoch)
+    }
     // VIEW-R4 (#2310): the grid of the library as it is now can stand under the open photo.
     val returnGridReady = tab == 0 && viewerReturnGrantLive(grants) &&
         !(busy || sortPending || scopedPending || albumSelectionPending)
@@ -5676,6 +5684,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     // Await both the existing URI seek and the actual requested tile layout.
     // One overall deadline bounds missing tiles and slow projection/measurement.
+    RunsAlone {
+    val preparation = returnPreparation
     LaunchedEffect(preparation, returnAuthorized, returnCommitted, viewerExitShared) {
         // #2301: Back may have replaced the preparation since this was composed; its return stands.
         if (preparation == null || returnPreparation !== preparation) return@LaunchedEffect
@@ -5713,9 +5723,10 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
         }
     }
+    }
     // Do not expose a speculative grid until its seek and actual tile
     // measurement are complete. The viewer also checks its current settled URI.
-    val revealTargetUri = preparation?.measured?.media?.uri?.takeIf {
+    fun revealTargetUri(): String? = returnPreparation?.measured?.media?.uri?.takeIf {
         returnAuthorized && pendingViewerReturn == null && pendingRatioReturn == null &&
             pendingRatioAnchor == null
     }
@@ -6086,10 +6097,10 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                     it.media.uri == currentUri
             },
             exiting = viewerExitShared,
-            allowUnderlay = revealTargetUri != null,
-            exitWithoutUnderlay = returnCommitted && preparation == null,
+            allowUnderlay = { revealTargetUri() != null },
+            exitWithoutUnderlay = returnCommitted && returnPreparation == null,
             returnOrigin = measuredReturnOrigin?.takeIf {
-                returnAuthorized && preparation?.measured?.bounds == it.bounds &&
+                returnAuthorized && returnPreparation?.measured?.bounds == it.bounds &&
                     (committedGestureFrame == null ||
                         (committedGestureFrame?.first == it.media.uri && committedGestureFrame?.second != null))
             },
@@ -6152,7 +6163,11 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 }
             },
             onFocusedUriChanged = { uri ->
-                if (viewerRoute === renderedRoute && viewerUri != null) viewerFocusedUri = uri
+                // #2592: a swipe does not run the app, so the SideEffect above would not see it.
+                if (viewerRoute === renderedRoute && viewerUri != null) {
+                    viewerFocusedUri = uri
+                    keepViewerOverRotation()
+                }
             },
             hiddenMode = renderedHiddenMode,
             onPrint = { photo ->
@@ -6190,7 +6205,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 launchResult != PhotoEditorHandoff.Result.UNAVAILABLE
             },
             onPrepareSettledUri = { uri -> prepareViewerReturn(uri) },
-            returnRevealUri = revealTargetUri,
+            returnRevealUri = { revealTargetUri() },
             onCommitGestureFrame = { uri, frame ->
                 if (!returnCommitted && !viewerExitShared) committedGestureFrame = uri to frame
             },
@@ -6836,7 +6851,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     Box(Modifier.fillMaxSize()) {
     if (currentUri == null || returnAuthorized) {
-    CompositionLocalProvider(LocalMeasuredViewerReturn provides preparation) {
+    MeasuresViewerReturn({ returnPreparation }) {
     Box(Modifier.fillMaxSize().then(if (currentUri != null)
         Modifier.clearAndSetSemantics {} else Modifier)) {
     CompositionLocalProvider(LocalSearchHistory provides searchHistory,
