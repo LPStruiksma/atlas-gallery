@@ -3,7 +3,6 @@ package nl.atlas.gallery
 import nl.atlas.gallery.featurenotes.PhotoMemoryMessages
 import nl.atlas.gallery.featurenotes.and
 import nl.atlas.gallery.featuresearch.PhotoMemoriesOrPhotos
-import nl.atlas.gallery.featuresearch.PhotoMemoryChooser
 import nl.atlas.gallery.featuresearch.PhotoMemoryQuestion
 import nl.atlas.gallery.featuresearch.PhotoMemoryResults
 import nl.atlas.gallery.featurecreate.CollagePage
@@ -6591,10 +6590,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
         return
     }
-    vm.memories.choosing?.let { memory ->
-        PageLayer(pageMotion) { PhotoMemoryChooser(vm.memories, memory, sorted) }
-        return
-    }
+    if (shownAlone(vm, pageMotion, sorted, discoveryHost, discovery, access)) return
     val similarRoute = similarStep
     if (similarRoute != null) {
         PageLayer(pageMotion) {
@@ -8661,7 +8657,6 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             // #516/#643: People is the plain Samsung grid. ⋮ holds
                             // People actions only; the visual index, People numbers,
                             // photo details and the V4 import sit in Settings.
-                            var samePersonQueueOpen by remember { mutableStateOf(false) }
                             val splitVersion by discoveryHost.changes.collectAsState()
                             val splitState = rememberReviewState(
                                 discoveryHost, splitVersion, discoveryPeople)
@@ -8692,13 +8687,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             val peopleHelp = PeopleHelpQueues(
                                 samePersonCount = if (currentSplitState?.clusters
                                         ?.unknownClusters.isNullOrEmpty()) 0 else null,
-                                onSamePerson = { samePersonQueueOpen = true },
+                                onSamePerson = vm::openSamePerson,
                                 mixedUpGroups = visibleSplits,
                                 onMixedUpGroups = { needsSplittingOpen = true })
-                            if (samePersonQueueOpen) SamePersonQueueRoute(
-                                discoveryHost, discoveryPeople) {
-                                samePersonQueueOpen = false
-                            }
                             Column(Modifier.fillMaxSize()) {
                             AtlasCollectionsSections(AtlasCollectionsSection.PEOPLE, onSelectCollectionsSection)
                             val currentImportedRows = currentRowsOf(

@@ -129,6 +129,33 @@ class PeopleNavJvmTest {
         assertFalse("the words of Hidden stay in Hidden", exists(hasTestTag(FIELD)))
     }
 
+    /** ONE-14A (#1898): Same person? is a page over People, kept when the phone turns. */
+    @Test fun samePersonIsAPageThatARotationKeepsAndBackGivesThePlaceBack() {
+        openPeople()
+        compose.onNodeWithTag(HOME).performScrollToNode(hasTestTag(SAME))
+        settle()
+        val before = place(HOME)
+        fun open() {
+            val row = compose.onNodeWithTag(SAME, useUnmergedTree = true).fetchSemanticsNode()
+            val click = checkNotNull(row.config[SemanticsActions.OnClick].action)
+            compose.runOnUiThread { click() }
+            waitFor("the page") { exists(hasTestTag("atlas-same-queue")) && exists(hasText("No open questions.")) }
+            settle()
+        }
+        open()
+        assertFalse("the page has the screen to itself", exists(hasTestTag("atlas-nav-albums")))
+        compose.activityRule.scenario.recreate()
+        waitFor("the page after a rotation") {
+            exists(hasTestTag("atlas-same-queue")) && exists(hasText("No open questions."))
+        }
+        assertFalse(exists(hasTestTag(HOME)))
+        systemBack()
+        assertPlace("Back from Same person?", before, HOME)
+        open()
+        compose.onNodeWithTag("atlas-same-queue-close").performClick()
+        assertPlace("the header's Back", before, HOME)
+    }
+
     @Test fun anAddNameCircleOpensThatGroupAndBackKeepsThePlace() {
         openPeople()
         compose.onNodeWithTag(HOME).performScrollToNode(hasTestTag(UNNAMED))
@@ -311,6 +338,7 @@ class PeopleNavJvmTest {
         const val HIDDEN = "atlas-people-hidden-list"
         const val PERSON = "atlas-native-person-album"
         const val HIDDEN_PERSON = "atlas-people-hidden-person"
+        const val SAME = "atlas-people-same-open"
         const val UNNAMED = "atlas-people-unnamed"
         const val FIELD = "atlas-scoped-search-field"
         /** Every word of the search is somewhere in the name: "01" also finds 001. */
