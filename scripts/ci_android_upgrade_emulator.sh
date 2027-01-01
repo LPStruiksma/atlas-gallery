@@ -527,7 +527,7 @@ fi
 # signer-mismatch job keeps its own full suite.
 if [[ -f scripts/ci-opt-in/thumbnail-fling && "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" ]]; then
   # Throwaway (#1229): one emulator for access and decoding, two for scrolling, one ends at once.
-  if [[ "$SHARD_INDEX" == "2" ]]; then
+  if [[ "$SHARD_INDEX" == "2" || "$SHARD_INDEX" == "0" ]]; then
     echo "NOTICE: throwaway measurement head; this emulator is not needed"; exit 0
   fi
   if [[ "$run_upgrade" != "1" ]]; then
@@ -548,12 +548,47 @@ if [[ -f scripts/ci-opt-in/thumbnail-fling && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !
     echo "::endgroup::"
     grep -Eq '^OK \([0-9]+ tests?\)' "$out" || { echo "::error::$name did not pass"; proof_status=1; }
   }
-  if [[ "$SHARD_INDEX" == "0" ]]; then
-  for round in 1 2 3; do measure "access-$round" -e class nl.atlas.gallery.SharpThumbnailGrantTest; done
-  measure decode -e atlas_media_benchmark_opt_in true -e class nl.atlas.gallery.MediaThumbnailBenchmarkTest
-  else
-  measure fling -e atlas_thumbnail_fling_opt_in true \
+  reps=3
+  if [[ "$SHARD_INDEX" == "3" ]]; then
+    # One round with a system trace: where the time between the end of a scroll and sharp tiles goes.
+    reps=1
+    cat > /tmp/fling.config <<CONFIG
+write_into_file: true
+file_write_period_ms: 1000
+max_file_size_bytes: 900000000
+duration_ms: 1500000
+buffers { size_kb: 65536 }
+data_sources { config { name: "linux.process_stats" process_stats_config { scan_all_processes_on_start: true } } }
+data_sources { config { name: "linux.ftrace" ftrace_config {
+  ftrace_events: "sched/sched_switch"
+  ftrace_events: "sched/sched_process_exit"
+  ftrace_events: "task/task_newtask"
+  ftrace_events: "task/task_rename"
+  ftrace_events: "ftrace/print"
+  atrace_categories: "view"
+  atrace_categories: "gfx"
+  atrace_categories: "res"
+  atrace_apps: "nl.atlas.gallery"
+} } }
+CONFIG
+    (
+      # Only the two arms to compare, each at four columns: start when the copies are there.
+      for _ in $(seq 1 1500); do
+        if adb logcat -d -s ATLAS_SCALE:I 2>/dev/null < /dev/null | grep -q '"bench":"sharp_copies"'; then break; fi
+        sleep 1
+      done
+      sed -i 's/duration_ms: 1500000/duration_ms: 150000/' /tmp/fling.config
+      adb shell perfetto --txt -c - -o /data/misc/perfetto-traces/fling.pftrace < /tmp/fling.config || echo "perfetto exit=$?"
+    ) & tracer=$!
+  fi
+  measure fling -e atlas_thumbnail_fling_opt_in true -e atlas_thumbnail_fling_photo 12mp -e atlas_thumbnail_fling_reps "$reps" \
     -e class nl.atlas.gallery.featuregrid.GridThumbnailFlingBenchmarkTest#flingAndScrubPlaceholderFramesBeforeAndAfter
+  if [[ "$SHARD_INDEX" == "3" ]]; then
+    wait "$tracer" || true
+    mkdir -p ui-evidence
+    adb shell ls -l /data/misc/perfetto-traces/
+    timeout 120 adb pull /data/misc/perfetto-traces/fling.pftrace ui-evidence/fling.pftrace && gzip -1 ui-evidence/fling.pftrace
+    ls -l ui-evidence | head
   fi
   adb shell df -h /data
   exit "$proof_status"
