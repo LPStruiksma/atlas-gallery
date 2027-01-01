@@ -69,10 +69,3 @@ Light | Dark | Missing photo details
 [![missing-1a-light](missing-1a-light.webp)](missing-1a-light.webp) | [![missing-1a-dark](missing-1a-dark.webp)](missing-1a-dark.webp) | **missing 1a** · 100%<br>Top · Photos checked: 1,000 → 2 photos skipped because Android gave them no fixed ID.<br>Only for missing fields or ignored rows. Keep counts, source, effects and skipped rows read-only.
 [![missing-2a-light](missing-2a-light.webp)](missing-2a-light.webp) | [![missing-2a-dark](missing-2a-dark.webp)](missing-2a-dark.webp) | **missing 2a** · 200%<br>Top · Photos checked: 1,000 → Width/height unknown<br>Only for missing fields or ignored rows. Keep counts, source, effects and skipped rows read-only.
 [![missing-2b-light](missing-2b-light.webp)](missing-2b-light.webp) | [![missing-2b-dark](missing-2b-dark.webp)](missing-2b-dark.webp) | **missing 2b** · 200%<br>End +229 dp · Android photo records → 2 photos skipped because Android gave them no fixed ID.<br>Only for missing fields or ignored rows. Keep counts, source, effects and skipped rows read-only.
-
-## studio
-
-Light | Dark | Import from Monochrome Studio
----|---|---
-[![studio-1a-light](studio-1a-light.webp)](studio-1a-light.webp) | [![studio-1a-dark](studio-1a-dark.webp)](studio-1a-dark.webp) | **studio 1a** · 100%<br>Top · Import from Monochrome Studio → Link Monochrome Studio export<br>Open the document picker in one-time import or linked export mode. Both continue to the existing review before applying.
-[![studio-2a-light](studio-2a-light.webp)](studio-2a-light.webp) | [![studio-2a-dark](studio-2a-dark.webp)](studio-2a-dark.webp) | **studio 2a** · 200%<br>Top · Import from Monochrome Studio → Link Monochrome Studio export<br>Open the document picker in one-time import or linked export mode. Both continue to the existing review before applying.
