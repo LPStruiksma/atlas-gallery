@@ -75,6 +75,25 @@ class DayHeroRowsTest {
         assertSame(five, plain.inReadingOrder(five))
     }
 
+    @Test fun theFirstScreensRowsNameTheSamePhotosAsTheWholePlan() {
+        // The large photo is among the first rows' own, and far past them in the library.
+        for (hero in listOf(5, 250)) {
+            val library = day(300, 300, landscapeAt = hero) + day(299, 300, landscapeAt = 7)
+            val full = planDayRows(library, options(GalleryZoomStop.MEDIUM))
+            val first = planDayRowsFirstViewport(library, options(GalleryZoomStop.MEDIUM))
+            assertTrue("only part of the library", first.mediaCount < 250 && first.hasHeroes)
+            val order = first.inReadingOrder(library)
+            assertEquals("300/$hero", order[0].key)
+            for (place in 0 until first.mediaCount) {
+                assertEquals(full.inReadingOrder(library)[place], order[place])
+                assertEquals(full.rowIndexOf(full.mediaAtPlace(place)), first.rowIndexOf(first.mediaAtPlace(place)))
+            }
+            assertEquals("every photo once", library.toSet(), order.toSet())
+            assertTrue(first.holds(hero))
+            assertFalse(first.holds(if (hero > first.mediaCount) first.mediaCount - 1 else first.mediaCount))
+        }
+    }
+
     @Test fun videosDoNotMakeADayBigAndAreNeverItsHero() {
         fun heroOf(day: List<DayMedia>) =
             planDayRows(day, options(GalleryZoomStop.LARGE)).rows.first().takeIf { it.isHero }?.mediaIndexAt(0)
