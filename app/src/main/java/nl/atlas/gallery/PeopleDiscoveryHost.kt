@@ -2663,6 +2663,7 @@ internal class PeopleDiscoveryHost(
                 // in finally even when publication is cancelled or fails.
                 groupingEpoch = owned.epoch
                 changed()
+                Thread.sleep(120) // PROBE ONLY: a library whose grouping takes this long
                 val publicationStarted = clockElapsedMs()
                 // #1546: a part of a split publication can take minutes at
                 // library scale; record it so a kill mid-part is visible.
