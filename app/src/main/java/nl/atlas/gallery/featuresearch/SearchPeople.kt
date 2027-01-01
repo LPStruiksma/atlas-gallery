@@ -63,11 +63,15 @@ class SearchPeople(
     private val groups: PersonGroupState? = PersonGroupState(),
     private val unreadable: Boolean = false,
     /** PLACE-SEARCH (#2553): the places the library has photos of. */
-    val places: SearchPlaces = SearchPlaces.None
+    val places: SearchPlaces = SearchPlaces.None,
+    who: Any? = null
 ) {
+    /** The same object as long as only [places] differ. */
+    val who: Any = who ?: this
+
     /** The same people beside other [places]. */
     fun with(places: SearchPlaces): SearchPeople =
-        if (places === this.places) this else SearchPeople(named, groups, unreadable, places)
+        if (places === this.places) this else SearchPeople(named, groups, unreadable, places, who)
 
     /** One word of a name: as written, folded, and the small words that stand before it ("van", "de"). */
     private class NameWord(val from: Int, val to: Int, val folded: String, val before: List<Pair<Int, String>>)

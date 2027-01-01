@@ -185,8 +185,12 @@ internal class ScopedNamedPeople(
     val awaitPhotoUris: suspend (String) -> Set<String>? = { photoUris(it) },
     val roster: NamedRoster = NamedRoster.COMPLETE,
     /** #2519: what first names, roles and associations mean among [named]. */
-    val groups: SearchPeople = SearchPeople(named)
+    val groups: SearchPeople = SearchPeople(named),
+    who: Any? = null
 ) {
+    /** The same object as long as only the places in [groups] differ: these are still the same people. */
+    val who: Any = who ?: this
+
     /**
      * The photos of everybody [facets] chose, and of each chosen group under its id. It waits as
      * [awaitPhotoUris] does; People turned off, or a group of nobody, has no photos here.
@@ -675,8 +679,9 @@ internal fun SearchPeopleModeSwitch(
 /**
  * Suggestions for the words typed in this screen's search field, computed off
  * the main thread and dropped as soon as the screen, people or chips change.
- * While only the words change the last ones stay until the next are ready, so
- * the list above the keyboard does not collapse on every letter.
+ * While only the words change, or the places Atlas is still reading, the last
+ * ones stay until the next are ready, so the list above the keyboard does not
+ * collapse on every letter, nor under a finger that is choosing from it.
  */
 @Composable
 internal fun rememberScopedFacetSuggestions(
@@ -690,11 +695,12 @@ internal fun rememberScopedFacetSuggestions(
     // Identity keys: comparing two 150,000-row lists by content is main-thread work.
     val source = CatalogSourceKey(screen ?: emptyList<MediaRecord>())
     val roster = CatalogSourceKey(people)
-    val state = remember(source, roster, facets, named, own) {
+    val state = remember(source, roster, facets, named.who, own) {
         mutableStateOf<List<SearchSuggestion>>(SuggestionsFor(null, emptyList()))
     }
     val suggester = remember(state) { ScopedSuggester(screen.orEmpty(), people, facets, named, own) }
-    LaunchedEffect(state, typed) {
+    LaunchedEffect(state, named, typed) {
+        suggester.follow(named)
         val found = suggester.suggestions(typed)
         // #2364: people and albums do not wait for the first reading of a large page's months and names.
         if (!suggester.monthsAndNamesRead) state.value = SuggestionsFor(null, found)
@@ -721,7 +727,7 @@ internal class ScopedSuggester(
     private val screen: List<MediaRecord>,
     private val people: List<PersonEntry>,
     private val chosen: LocalSearchFacets,
-    private val named: ScopedNamedPeople,
+    @Volatile private var named: ScopedNamedPeople,
     private val own: ScopedOwn = ScopedOwn()
 ) {
     private companion object { const val MOST_PLACES_COUNTED = 20 }
@@ -732,6 +738,13 @@ internal class ScopedSuggester(
     /** Everyone looked up since the field was last empty: their photos, or none when none is here. */
     private val read = ConcurrentHashMap<String, Set<String>>()
     private val readGroups = ConcurrentHashMap<String, SuggestionInside>()
+
+    /** The same people with what is known of the places by now. */
+    fun follow(now: ScopedNamedPeople) {
+        if (now === named) return
+        named = now
+        readGroups.clear()
+    }
 
     suspend fun suggestions(typed: String): List<SearchSuggestion> {
         if (typed.isBlank() || screen.isEmpty()) {

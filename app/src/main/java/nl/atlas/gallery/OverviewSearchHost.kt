@@ -265,13 +265,14 @@ internal fun rememberScopedNamedPeople(
 ): ScopedNamedPeople {
     val roster = namedRoster(status)
     val named = groups.named
-    return remember(host, galleryGrant, groups, roster) {
+    val who = remember(host, galleryGrant, groups.who, roster) { Any() }
+    return remember(who, groups) {
         val photos = { key: String -> host.personAlbumUris(galleryGrant, PersonKey(key)) }
         ScopedNamedPeople(named, photos, { key ->
             // Without a readable library there is no answer to wait for: its next publication asks again.
             if (galleryGrant == null) awaitCancellation()
             host.readWhenPeopleFollows(keepWaiting = true) { photos(key) }
-        }, roster, groups)
+        }, roster, groups, who)
     }
 }
 
