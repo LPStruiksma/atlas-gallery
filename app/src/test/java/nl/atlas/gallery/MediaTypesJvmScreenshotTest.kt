@@ -101,7 +101,7 @@ class MediaTypesJvmScreenshotTest {
             listOf(record(3), record(4), record(6)), onOpen = {})
         CollectionsLanding(
             members = listOf(album), access = CollectionAccess.FULL, load = CollectionLoad.READY,
-            listState = rememberLazyListState(first), onCategory = {}, onSettings = {}, onPhotoDna = {},
+            listState = rememberLazyListState(first), onCategory = {}, onSettings = {}, onCleanUp = {},
             onRetry = {}, hiddenCount = 3, onOpenHidden = {}, onOpenTrash = {},
             types = types.band {}
         ) { media, modifier -> Image(bitmaps[(media.id - 1).toInt()], null, modifier, contentScale = ContentScale.Fit) }

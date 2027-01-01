@@ -45,7 +45,7 @@ class CollectionsLandingTouchHoldJvmTest {
                 members = members, access = CollectionAccess.FULL, load = load,
                 listState = rememberLazyListState(),
                 onCategory = { opened += it.name },
-                onSettings = {}, onPhotoDna = {}, onRetry = {}
+                onSettings = {}, onCleanUp = {}, onRetry = {}
             ) { _, modifier -> Box(modifier) }
         }
     }

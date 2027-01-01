@@ -84,7 +84,7 @@ class TrashRowAfterMoveJvmTest {
                                 },
                                 access = CollectionAccess.FULL, load = CollectionLoad.READY,
                                 listState = rememberLazyListState(),
-                                onCategory = {}, onSettings = {}, onPhotoDna = {},
+                                onCategory = {}, onSettings = {}, onCleanUp = {},
                                 onRetry = {}, hiddenCount = 1, onOpenHidden = { openedHidden++ },
                                 onOpenTrash = { opened++ }
                             ) { _, _ -> }

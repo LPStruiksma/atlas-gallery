@@ -76,6 +76,8 @@ import nl.atlas.gallery.featurecuration.PhotoDnaReviewScreen
 import nl.atlas.gallery.featureaiedit.save.AiEditLineageStore
 import nl.atlas.gallery.featureaiedit.save.AiEditProvenanceGroup
 import nl.atlas.gallery.featureaiedit.save.aiEditProvenanceGroups
+import nl.atlas.gallery.featurecuration.PairsLook
+import nl.atlas.gallery.featurecuration.PhotoDnaPart
 import nl.atlas.gallery.featurecuration.curationDHash
 import nl.atlas.gallery.featurecuration.findCurationVisualPairs
 import nl.atlas.gallery.featurecuration.hashCurationBytes
@@ -664,7 +666,9 @@ internal fun planPhotoDnaVisual(
     decode: (MediaRecord) -> CurationVisualHash?,
     stillAuthorized: () -> Boolean,
     budget: PhotoDnaVisualBudget = PhotoDnaVisualBudget(),
-    checkpoint: () -> Unit = {}
+    checkpoint: () -> Unit = {},
+    /** ONE-7 (#1222): how many of the photos have an answer so far, and how many there are. */
+    onProgress: (checked: Int, total: Int) -> Unit = { _, _ -> }
 ): PhotoDnaVisualPass {
     val none = PhotoDnaVisualPass(emptyList(), emptyList(), emptyMap(), 0, 0, 0, 0L, false)
     if (plan.scopeEpoch != tokens.scopeEpoch) return none
@@ -678,11 +682,13 @@ internal fun planPhotoDnaVisual(
     var deferred = 0
     images.forEachIndexed { index, record ->
         if ((index and 255) == 0) checkpoint()
+        if ((index and 1023) == 0) onProgress(index - deferred, images.size)
         val hash = cache.get(record) ?: if (cache.failed(record)) {
             null
         } else if (decoded < budget.maxDecodes) {
             checkpoint()
             decoded++
+            if (decoded % PHOTO_DNA_PROGRESS_STEP == 0) onProgress(index - deferred, images.size)
             decode(record)?.also { cache.put(record, it) } ?: run {
                 failed.add(record)
                 null
@@ -696,6 +702,7 @@ internal fun planPhotoDnaVisual(
             values.add(hash.value)
         }
     }
+    onProgress(images.size - deferred, images.size)
     checkpoint()
     if (!stillAuthorized()) return none
     failed.forEach(cache::putFailure)
@@ -744,6 +751,9 @@ internal fun photoDnaVisualChainContinues(
     maxPassesPerOpening: Int = PHOTO_DNA_MAX_PASSES_PER_OPENING
 ): Boolean = pass.deferredFiles > 0 && passesThisOpening < maxPassesPerOpening &&
     (previousDeferred == null || pass.deferredFiles < previousDeferred)
+
+/** A count that moves about once a second while thumbnails are read. */
+private const val PHOTO_DNA_PROGRESS_STEP = 32
 
 /** 10 x 2,000 decodes per opening; an unfinished library resumes on the next one. */
 internal const val PHOTO_DNA_MAX_PASSES_PER_OPENING = 10
@@ -1087,11 +1097,41 @@ internal class PhotoDnaPlanning {
     internal var attempt: Int by mutableIntStateOf(0)
         private set
 
+    /** ONE-7 (#1222): the plan is on screen, but looking for pairs stopped on an error. */
+    var pairsFailed: Boolean by mutableStateOf(false)
+        internal set
+
+    /** How many of the library's photos were looked at, of how many; null before the first count. */
+    var progress: PhotoDnaProgress? by mutableStateOf(null)
+        internal set
+
+    /** An earlier look left its results on the phone; null until that is known. */
+    var checkedBefore: Boolean? by mutableStateOf(null)
+        internal set
+
+    /** Somebody asked for a look since the app started. */
+    var asked: Boolean by mutableStateOf(false)
+        private set
+
+    // The one run that may end "running": a cancelled one can end after its successor began.
+    private var run: Any? by mutableStateOf(null, referentialEqualityPolicy())
+    val running: Boolean get() = run != null
+    internal fun begin(): Any = Any().also { run = it }
+    internal fun end(begun: Any) { if (run === begun) run = null }
+
+    fun start() { asked = true }
+
+    fun look(grant: GalleryMediaGrant): (PhotoDnaResult) -> PairsLook =
+        { pairsLook(it, running, pairsFailed, grant.somePhotos) }
+
     fun retry() {
         failed = false
+        pairsFailed = false
         attempt++
     }
 }
+
+internal data class PhotoDnaProgress(val checked: Int, val total: Int)
 
 /**
  * Plans off main, only while [enabled], and only when the tokens or source
@@ -1107,40 +1147,79 @@ internal fun rememberPhotoDna(
     enabled: Boolean,
     /** True only for a real grant-matched MediaStore publication, not the startup disk inventory. */
     freshScan: Boolean = false,
+    /**
+     * ONE-7 (#1222): Clean up is open. It looks by itself once there was a look before; the very
+     * first one waits for "Start checking".
+     */
+    onCleanUp: Boolean = false,
     hash: (MediaRecord, () -> Unit) -> CurationByteDigest?
 ): PhotoDnaPlanning {
     val context = LocalContext.current.applicationContext
     val state = remember { PhotoDnaPlanning() }
-    LaunchedEffect(tokens, CatalogSourceKey(source), enabled, freshScan, state.attempt) {
+    val active = enabled || onCleanUp && (state.asked || state.checkedBefore == true)
+    // Opening a review is asking too: Back to Clean up in the middle of the first look goes on with it.
+    LaunchedEffect(enabled) { if (enabled) state.start() }
+    LaunchedEffect(tokens, CatalogSourceKey(source), active, freshScan, state.attempt) {
         // A lightweight grant-header check only; no ordinary startup reads hashes.
-        withContext(Dispatchers.IO) {
-            PhotoDnaVisualHashes.store(context).purgeUnlessGrant(readGalleryMediaGrant(context))
+        state.checkedBefore = withContext(Dispatchers.IO) {
+            PhotoDnaVisualHashes.store(context).run {
+                purgeUnlessGrant(readGalleryMediaGrant(context))
+                diskBytes() > 0L
+            }
         }
         if (tokens == null) {
             state.result = null
             state.failed = false
+            state.pairsFailed = false
+            state.progress = null
             PhotoDnaVisualHashes.cache.clear()
             return@LaunchedEffect
         }
         val current = currentPhotoDna(state.result, tokens)
-        if (!enabled || current?.needsVisualPass == false) return@LaunchedEffect
+        if (!active || current?.needsVisualPass == false) return@LaunchedEffect
         state.failed = false
+        state.pairsFailed = false
+        if (current == null) state.progress = null
+        val run = state.begin()
         // #42: any failure in the byte plan or a visual pass (a `require` in
         // CurationReviewPlan, an OOM on a large library, a provider error)
         // ends here: recorded as Last crash, shown as Retry when no plan is
         // on screen, never thrown into the main looper.
-        val outcome = photoDnaOutcome {
-            planAndChainVisualPasses(context, source, tokens, current, hash, freshScan,
-                latest = { state.result }) { state.result = it }
+        val outcome = try {
+            photoDnaOutcome {
+                planAndChainVisualPasses(context, source, tokens, current, hash, freshScan,
+                    latest = { state.result },
+                    // A later pass starts at the first photo again; the count never goes back.
+                    onProgress = { checked, total ->
+                        val last = state.progress
+                        if (last?.total != total || checked > last.checked)
+                            state.progress = PhotoDnaProgress(checked, total)
+                    }) { state.result = it }
+            }
+        } finally {
+            state.end(run)
         }
         if (outcome is PhotoDnaOutcome.Failed) {
-            if (currentPhotoDna(state.result, tokens) == null) state.failed = true
+            if (currentPhotoDna(state.result, tokens) == null) state.failed = true else state.pairsFailed = true
             withContext(NonCancellable + Dispatchers.IO) {
                 LastCrashRecorder.recordHandled(context, outcome.error)
             }
         }
     }
     return state
+}
+
+/** ONE-7 (#1222): what may be said about pairs; "none" only after every photo was looked at. */
+internal fun pairsLook(
+    result: PhotoDnaResult, running: Boolean, failed: Boolean,
+    /** False with access to videos alone: there are no photos to compare. */
+    photos: Boolean
+): PairsLook = when {
+    failed -> PairsLook.FAILED
+    !photos -> PairsLook.NO_PHOTOS
+    running || !result.visualPlanned -> PairsLook.RUNNING
+    result.visualDeferred > 0 -> PairsLook.PARTIAL
+    else -> PairsLook.DONE
 }
 
 /** The body of [rememberPhotoDna]'s effect; it may throw, the caller catches. */
@@ -1152,6 +1231,7 @@ private suspend fun planAndChainVisualPasses(
     hash: (MediaRecord, () -> Unit) -> CurationByteDigest?,
     freshScan: Boolean,
     latest: () -> PhotoDnaResult?,
+    onProgress: (Int, Int) -> Unit,
     publish: (PhotoDnaResult) -> Unit
 ) {
     // Show the byte plan first; visual pairs follow when their pass ends.
@@ -1161,7 +1241,7 @@ private suspend fun planAndChainVisualPasses(
             keepReceipts = { PhotoDnaKeepStore.get(context).resolveCurrentlyValid(it) })
     }.also(publish)
     val grant = readGalleryMediaGrant(context)
-    if (!grant.images) return
+    if (!grant.somePhotos) return
     val authorized = { readGalleryMediaGrant(context) == grant }
     val diskAllowed = freshScan && PhotoDnaVisualCacheStore.diskAllowed(grant)
     if (diskAllowed) withContext(Dispatchers.IO) {
@@ -1187,7 +1267,7 @@ private suspend fun planAndChainVisualPasses(
             val visual = planPhotoDnaVisual(source, tokens, basePlan, PhotoDnaVisualHashes.cache,
                 decode = { record -> visualHashAuthorizedImage(context.contentResolver,
                     record, authorized, check, onOverBudget = { skipped++ }) },
-                stillAuthorized = authorized, checkpoint = check)
+                stillAuthorized = authorized, checkpoint = check, onProgress = onProgress)
             visual to skipped
         }
         passes++
@@ -1269,6 +1349,8 @@ internal fun PhotoDnaRoute(
     /** #42: planning failed before a plan could be shown; offer [onRetry]. */
     failed: Boolean = false,
     onRetry: () -> Unit = {},
+    /** ONE-7 (#1222): what may be said about pairs. */
+    look: (PhotoDnaResult) -> PairsLook = { pairsLook(it, running = false, failed = false, photos = true) },
     /** Tests only: replaces the fresh full-byte read under the grant held at the Keep tap. */
     hashForKeep: ((MediaRecord, () -> Unit) -> CurationByteDigest?)? = null,
     unchanged: (Context, List<MediaRecord>) -> Boolean = { context, records ->
@@ -1276,9 +1358,11 @@ internal fun PhotoDnaRoute(
     },
     keepStore: (Context) -> CurationKeepStore = PhotoDnaKeepStore::get,
     onComparePhotos: (String, String) -> Unit = { _, _ -> },
-    listState: LazyListState = rememberLazyListState()
+    listState: LazyListState = rememberLazyListState(),
+    /** ONE-7 (#1222): the row of Clean up that opened it; null shows both parts (Albums ⋮). */
+    part: PhotoDnaPart? = null
 ) {
-    // System Back closes Photo DNA and lands on the Albums tab itself.
+    // System Back closes Photo DNA and lands on the page that opened it.
     BackHandler(onBack = onBack)
     val shown = result?.takeIf { accessible }
     val context = LocalContext.current
@@ -1351,9 +1435,9 @@ internal fun PhotoDnaRoute(
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, modifier = Modifier.testTag("atlas-photo-dna-back")) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to Albums")
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = if (part == null) "Back to Albums" else "Back to Clean up")
             }
-            Text(PhotoDnaCopy.TITLE,
+            Text(part?.title ?: PhotoDnaCopy.TITLE,
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f).testTag("atlas-photo-dna-title"))
             // Only show a status when the route genuinely needs attention.
@@ -1428,7 +1512,10 @@ internal fun PhotoDnaRoute(
                 onKeeperChosen = { group, keeper ->
                     if (!verifying) keep(group, keeper) else resetKeeper(group)
                 },
-                keeperResets = keeperResets
+                keeperResets = keeperResets,
+                part = part,
+                pairsLook = look(shown),
+                moreCopies = shown.deferredFiles > 0
             )
         }
     }

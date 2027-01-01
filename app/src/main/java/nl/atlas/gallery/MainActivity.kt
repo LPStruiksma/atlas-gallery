@@ -139,10 +139,6 @@ import nl.atlas.gallery.featurealbums.AlbumBucketKey
 import nl.atlas.gallery.featurealbums.AlbumShortcuts
 import nl.atlas.gallery.featureinsights.InsightsRow
 import nl.atlas.gallery.featureinsights.InsightsScope
-import nl.atlas.gallery.featureinsights.InsightsUiState
-import nl.atlas.gallery.featureinsights.LibraryInsights
-import nl.atlas.gallery.featureinsights.LibraryInsightsScreen
-import nl.atlas.gallery.featureinsights.computeLibraryInsights
 import nl.atlas.gallery.featureinsights.insightsScopeTitle
 import nl.atlas.gallery.featureinsights.matches as insightsMatches
 import nl.atlas.gallery.featurealbums.AlbumCoverPageSession
@@ -1715,11 +1711,14 @@ internal fun matchesAlbumRoute(record: MediaRecord, route: AlbumRoute): Boolean 
         route.mediaFilter.accepts(record)
 }
 
+/** ONE-7 (#1222): Clean up → Largest files, which has no Storage under it. */
+internal fun isLargestFilesRoute(path: String?): Boolean = path?.startsWith(INSIGHTS_ROUTE_PREFIX) == true &&
+    InsightsScope.decode(path.removePrefix(INSIGHTS_ROUTE_PREFIX)) is InsightsScope.Largest
+
 /** Not a MediaStore path (NUL cannot occur in one), so it never equals a real folder. */
 internal const val INSIGHTS_ROUTE_PREFIX = "\u0000insights:"
 internal const val INSIGHTS_ROUTE_VOLUME = "\u0000insights"
 
-internal class InsightsHolder(val source: List<MediaRecord>, val insights: LibraryInsights)
 
 /**
  * #2303: how far the photos of an open folder may stay on screen while the library changes: the same
@@ -2302,14 +2301,14 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     val tipSession = rememberGestureTipSession()
     fun completeGesture(kind: GestureTips.Kind) = tipSession.complete(kind)
     BackHandler(enabled = statusOpen) { statusOpen = false }
-    // INSIGHT-1 (#587): Library insights opens over Settings; Back returns to Settings.
+    // ONE-7 (#1222): Collections → Clean up, and Storage over it (INSIGHT-1 #587).
+    var cleanUpOpen by navFlags.cleanUpOpen
     var insightsOpen by navFlags.insightsOpen
-    // A row's grid was opened from Insights: Back returns there, scroll position kept.
+    // A grid was opened from Clean up or Storage: Back returns there, scroll position kept.
     var insightsReturn by navFlags.insightsReturn
-    val insightsListState = rememberLazyListState()
+    val cleanUpPlaces = rememberCleanUpPlaces(vm.navView.value)
     BackHandler(enabled = insightsOpen && !statusOpen) { insightsOpen = false }
     BackHandler(enabled = settingsOpen && !statusOpen && !insightsOpen) { settingsOpen = false }
-    LaunchedEffect(settingsOpen) { if (!settingsOpen) insightsOpen = false }
     var albumReturnToAlbums by navFlags.albumReturnToAlbums
     val host = context as? MainActivity
     val requestedShortcut = host?.pendingShortcut
@@ -2610,7 +2609,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     val latestPhotoDnaTokens = rememberUpdatedState(photoDnaTokens)
     val photoDnaGrant = grants
     val photoDnaPlanning = rememberPhotoDna(curationRecords, photoDnaTokens,
-        enabled = tab == 1 && photoDnaOpen,
+        enabled = tab == 1 && photoDnaOpen, onCleanUp = tab == 1 && cleanUpOpen,
         // #604: an on-disk inventory shown before the first real scan is NOT
         // authorization to restore hashes, even if its grant bits still match.
         freshScan = photoDnaPersistentPublicationAllowed(grants, publishedGallery)) { record, check ->
@@ -3003,7 +3002,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         settingsOpen -> UsageScreen.D17
         viewerUri != null -> UsageScreen.D2
         storiesOpen -> UsageScreen.D15
-        photoDnaOpen -> UsageScreen.D18
+        photoDnaOpen || tab == 1 && cleanUpOpen -> UsageScreen.D18
         navigation.state.personKey != null -> UsageScreen.D8
         else -> when (tab) {
             1 -> UsageScreen.D5
@@ -3444,30 +3443,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
     }
 
-    // INSIGHT-1 (#587): one off-main-thread pass over the catalogue already in memory,
-    // only while Insights (or a grid it opened) needs it. The last good result stays
-    // on screen while a newer snapshot is read; a failure keeps it as "last known".
-    LaunchedEffect(CatalogSourceKey(media), insightsOpen, insightsReturn, insightsRetry) {
-        if (!insightsOpen && !insightsReturn) {
-            insightsResult = null
-            insightsFailed = false
-            return@LaunchedEffect
-        }
-        if (insightsResult?.source === media) return@LaunchedEffect
-        insightsFailed = false
-        val worker = currentCoroutineContext()
-        try {
-            val computed = withContext(Dispatchers.Default) {
-                computeLibraryInsights(media, java.time.ZoneId.systemDefault()) { worker.ensureActive() }
-            }
-            worker.ensureActive()
-            insightsResult = InsightsHolder(media, computed)
-        } catch (cancelled: java.util.concurrent.CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            insightsFailed = true
-        }
-    }
+    ReadLibraryTotals(media, wanted = insightsOpen || insightsReturn || tab == 1 && cleanUpOpen)
 
     val openListUid = collectionUidOfRoute(album, albumVolume)
     val openListAlbum: AlbumEntry? = openListUid?.let { uid -> currentListAlbums.firstOrNull { it.uid == uid } }
@@ -4958,16 +4934,19 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     LaunchedEffect(batchSelection == null) {
         if (batchSelection == null) albumPicker = null
     }
-    // Leaving an album route: back to Insights when a row opened it, else Albums.
+    // Leaving an album route: back to Clean up or its Storage when a row there opened it, else Albums.
     fun closeAlbumRoute() {
-        val toInsights = insightsReturn
+        val toCleanUp = insightsReturn
+        val toStorage = toCleanUp && !isLargestFilesRoute(album)
         album = null
         albumVolume = null
         if (albumReturnToAlbums) tab = 1
         albumReturnToAlbums = false
-        if (toInsights) {
-            settingsOpen = true
-            insightsOpen = true
+        if (toCleanUp) {
+            tab = 1
+            collectionsLandingOpen = true
+            cleanUpOpen = true
+            insightsOpen = toStorage
         }
     }
     fun openTrashPage() {
@@ -4976,6 +4955,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         personFilter = null
         if (album != null) closeAlbumRoute()
         settingsOpen = false
+        insightsOpen = false
         tab = 1
         trashOpen = true
     }
@@ -5021,8 +5001,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         onOpenTrash = ::openTrashPage)
     // A row opens the existing grid scoped to exactly what the row counted, largest first.
     fun openInsightsRow(row: InsightsRow) {
-        // NAV-1: a row's grid replaces Settings → Insights on screen, but it is
-        // a page on top of them: Back returns to Insights.
+        // NAV-1: a row's grid is a page on top of Clean up or Storage: Back returns there.
         vm.jumpNav()
         pageSorts.openInsights()
         when (val scope = row.scope) {
@@ -5040,6 +5019,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         insightsReturn = true
         // Close both in this event, so a later effect can't read as a close.
         insightsOpen = false
+        cleanUpOpen = false
         settingsOpen = false
         tab = 0
     }
@@ -5076,6 +5056,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             tab == 1 && hideAlbumsOpen -> hideAlbumsOpen = false
             tab == 1 && photoDnaOpen -> photoDnaOpen = false
             tab == 1 && storiesOpen -> storiesOpen = false
+            tab == 1 && cleanUpOpen -> cleanUpOpen = false
             tab == 1 && !collectionsLandingOpen -> collectionsLandingOpen = true
             // People is a Collections category, not a slab place: its Back is
             // the landing (a People opened from the landing pops there anyway).
@@ -5245,7 +5226,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         return
     }
 
-    LaunchedEffect(settingsOpen) { if (!settingsOpen) createStorageDetour = false }
+    // It lasts while Storage is open or lies under a grid of its own.
+    val storageInStack = vm.navView.value.pages.any { it.pageState.insightsOpen }
+    LaunchedEffect(storageInStack) { if (!storageInStack) createStorageDetour = false }
     val createRequestKind = createKind
     val createRequestUris = createUris?.split('\n')?.filter { it.isNotBlank() }
     if (createRequestKind != null && createRequestUris != null && !createStorageDetour) {
@@ -5278,9 +5261,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 }
                 val freeUpSpace: () -> Unit = {
                     createStorageDetour = true
+                    // ONE-7 (#1222): Storage alone, over this tab and its selection; one Back returns.
                     settingsOpen = true
-                    // NAV-1: two pages, two steps: Back closes Insights, then Settings.
-                    vm.settleNav()
                     insightsOpen = true
                 }
                 createPageState.SaveableStateProvider(createStateKey) {
@@ -6811,6 +6793,10 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         storiesOpen = false
                         storyPlayback.position = null
                         photoDnaOpen = false
+                        cleanUpOpen = false
+                        insightsOpen = false
+                        // Another place was chosen: the collage or GIF under Storage is left too.
+                        if (createStorageDetour) createKind = null
                         hideAlbumsOpen = false
                         hiddenOpen = false
                         trashOpen = false
@@ -7028,7 +7014,6 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             val galleryHeader: @Composable () -> Unit = {
                 val pageTitle = when {
                         statusOpen -> "Library status"
-                        insightsOpen -> "Library insights"
                         settingsOpen -> "Settings"
                         personFilter != null -> people.firstOrNull { it.id == personFilter }?.name ?: "Person"
                         tab == 0 && listUid != null ->
@@ -7051,8 +7036,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 AtlasGalleryHeader(
                     title = pageTitle,
                     // EDITORIAL-0B (#2044): places, albums, people and Settings take
-                    // the 52 sp headline; Library status and insights are sub-screens.
-                    headline = if (statusOpen || insightsOpen) AtlasHeadline.Sub else AtlasHeadline.Page,
+                    // the 52 sp headline; Library status is a sub-screen.
+                    headline = if (statusOpen) AtlasHeadline.Sub else AtlasHeadline.Page,
                     // Album detail swaps only the final count wording: Settings still
                     // hides the subtitle and pending sort/filter still say so.
                     subtitle = if (photosControls && !settingsOpen && !statusOpen) {
@@ -7073,16 +7058,14 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                     } else null,
                     onBack = when {
                         statusOpen -> ({ statusOpen = false })
-                        insightsOpen -> ({ insightsOpen = false })
                         settingsOpen -> ({ settingsOpen = false })
                         photosControls && album != null -> ({ closeAlbumRoute() })
                         else -> null
                     },
                     backDescription = when {
                         statusOpen -> "Back to Settings"
-                        insightsOpen -> "Back to Settings"
                         settingsOpen -> "Close Settings"
-                        insightsReturn -> "Library insights"
+                        insightsReturn -> if (isLargestFilesRoute(album)) "Clean up" else "Storage"
                         filledPage != null -> "Collections"
                         else -> "All albums"
                     },
@@ -7237,8 +7220,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             val searchOwnsTop = tab == 3 && personFilter == null && !statusOpen && !settingsOpen
             if (((tab != 1 && tab != 2) || personFilter != null || statusOpen || settingsOpen) &&
                 !headerScrollsWithGrid && !ratioHeaderScrollsWithGrid && !searchOwnsTop &&
-                // ONE-4 (#1213): Settings and its pages draw their own bar and headline.
-                (!settingsOpen || statusOpen || insightsOpen)) {
+                // ONE-4 (#1213): Settings, its pages and Storage draw their own bar and headline.
+                (!settingsOpen || statusOpen)) {
                 val ratioSelection = batchSelection?.takeIf {
                     (photosControls || personFilter != null) && !settingsOpen
                 }
@@ -7279,22 +7262,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         // Report a problem > Diagnostic status: same read-only library facts.
                         ActivityScreen(media.size, people.size, busy, error, vm::refreshEverything)
                     }
-                    insightsOpen -> {
-                        val holder = insightsResult
-                        LibraryInsightsScreen(
-                            state = when {
-                                insightsFailed -> InsightsUiState.Failed(holder?.insights)
-                                holder == null -> InsightsUiState.Checking
-                                else -> InsightsUiState.Ready(holder.insights,
-                                    updating = holder.source !== media || busy)
-                            },
-                            listState = insightsListState,
-                            onRetry = { insightsRetry++ },
-                            onOpenRow = { row ->
-                                openInsightsRow(row)
-                            }
-                        )
-                    }
+                    insightsOpen && access -> StorageRoute(media, busy, cleanUpPlaces,
+                        if (createStorageDetour) "Back" else "Back to Clean up",
+                        onBack = { insightsOpen = false }, onOpenRow = ::openInsightsRow)
                     settingsOpen -> {
                         DiscoveryReadScope {
                         val visualStatus = discovery.status?.visual
@@ -7312,7 +7282,6 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             onClose = { settingsOpen = false },
                             photoAccess = photoAccessWords(grants),
                             onPhotoAccess = ::openLocationSettings,
-                            onLibraryInsights = { insightsOpen = true },
                             onHidden = vm::openHiddenFromSettings,
                             onStartScan = discovery.onStart,
                             onDeleteVisualIndex = discovery.onDeleteVisualIndex,
@@ -7931,9 +7900,18 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             accessible = photoDnaTokens != null,
                             // #42: a planning error is a Retry, not a quit.
                             failed = photoDnaPlanning.failed,
-                            onRetry = photoDnaPlanning::retry
+                            onRetry = photoDnaPlanning::retry,
+                            look = photoDnaPlanning.look(grants),
+                            part = navigation.state.photoDnaPart
                         )
                     }
+                    tab == 1 && cleanUpOpen -> CleanUpRoute(curationRecords, grants, busy,
+                        photoDnaPlanning, photoDnaTokens, pageSorts, cleanUpPlaces,
+                        onBack = { cleanUpOpen = false }, onPart = vm::openPhotoDnaPart,
+                        onStorage = { insightsOpen = true }, onOpenRow = ::openInsightsRow,
+                        onDeck = { openDeclutter(it.label, it.source, it.kind, it.id, it.filter, it.sourceSort) },
+                        onManageAccess = ::openLocationSettings,
+                        onAllowAccess = { permissionLauncher.launch(necessaryPermissions()) })
                     tab == 1 && collectionsLandingOpen -> {
                         ResultsGiveWayToTheirRows(selectionResults, hiddenResults)
                         val renderedPeople = people
@@ -8086,7 +8064,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         nativeRowsShown)),
                             onCategory = onSelectCollectionsSection,
                             onSettings = { settingsOpen = true },
-                            onPhotoDna = { photoDnaOpen = true },
+                            onCleanUp = { cleanUpOpen = true },
                             hiddenCount = hiddenKeys?.let { allMedia.size - media.size },
                             onOpenHidden = { hiddenOpen = true },
                             onOpenTrash = if (trashSupported) ({ trashOpen = true }) else null,

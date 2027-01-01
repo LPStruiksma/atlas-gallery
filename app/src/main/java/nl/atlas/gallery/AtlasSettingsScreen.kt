@@ -58,8 +58,6 @@ internal fun AtlasSettingsScreen(
     // Library
     photoAccess: String? = null,
     onPhotoAccess: () -> Unit = {},
-    /** INSIGHT-1 (#587): opens Library insights. */
-    onLibraryInsights: (() -> Unit)? = null,
     onHidden: (() -> Unit)? = null,
     // People and search
     onStartScan: (() -> Unit)? = null,
@@ -127,7 +125,7 @@ internal fun AtlasSettingsScreen(
             SettingsPlace.MAIN -> SettingsPage("Settings", onClose, "atlas-settings-screen",
                 headline = AtlasHeadline.Page, scroll = state.mainScroll,
                 backDescription = "Close Settings") {
-                LibraryRows(photoAccess, onPhotoAccess, onLibraryInsights, onHidden)
+                LibraryRows(photoAccess, onPhotoAccess, onHidden)
                 SettingsGroup("People and search", "atlas-library-people-tools") {
                     FaceGroupingRow(scan, scanLoading, scanHasSavedOptIn, scanPhotoAccess,
                         onStartScan, onPauseScan, onResumeScan)
@@ -206,16 +204,13 @@ private fun KeepScreenOnForSpeedTest() {
 }
 
 @Composable
-private fun LibraryRows(photoAccess: String?, onPhotoAccess: () -> Unit,
-                        onLibraryInsights: (() -> Unit)?, onHidden: (() -> Unit)?) {
+private fun LibraryRows(photoAccess: String?, onPhotoAccess: () -> Unit, onHidden: (() -> Unit)?) {
     // #1648: Android 12 and newer; null while the phone has no screen for it.
     val media = currentMediaManagement().takeIf { it.state != MediaManagementState.UNAVAILABLE }
-    if (photoAccess == null && onLibraryInsights == null && onHidden == null && media == null) return
+    if (photoAccess == null && onHidden == null && media == null) return
     SettingsGroup("Library", "atlas-settings-library") {
         if (photoAccess != null) SettingsPageRow("Photo access", "atlas-settings-photo-access",
             onPhotoAccess, photoAccess)
-        if (onLibraryInsights != null) SettingsPageRow("Storage", "atlas-settings-library-insights",
-            onLibraryInsights)
         if (onHidden != null) SettingsPageRow("Hidden albums and people", "atlas-settings-hidden", onHidden)
         if (media != null) {
             // A tap only opens Android's own screen for Atlas. The switch shows what Android says,

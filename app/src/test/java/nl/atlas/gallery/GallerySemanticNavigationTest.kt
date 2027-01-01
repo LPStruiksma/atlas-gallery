@@ -14,7 +14,7 @@ class GallerySemanticNavigationTest {
         val pages = listOf(
             GalleryPage.Album("volume:bucket"), GalleryPage.Person("person-1"),
             GalleryPage.Settings, GalleryPage.LibraryStatus, GalleryPage.LibraryInsights,
-            GalleryPage.SettingsDetail("privacy"), GalleryPage.Stories, GalleryPage.PhotoDna,
+            GalleryPage.SettingsDetail("privacy"), GalleryPage.Stories, GalleryPage.PhotoDna, GalleryPage.CleanUp,
             GalleryPage.Declutter, GalleryPage.HideAlbums, GalleryPage.CollectionsLanding,
             GalleryPage.PeopleReview, GalleryPage.HiddenPeople, GalleryPage.IgnoredPeople,
             GalleryPage.NeedsSplitting, GalleryPage.HiddenNeedsSplitting,

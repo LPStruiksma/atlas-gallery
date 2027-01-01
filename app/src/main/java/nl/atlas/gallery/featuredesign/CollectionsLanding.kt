@@ -85,8 +85,8 @@ internal fun CollectionsLanding(
     listState: LazyListState,
     onCategory: (AtlasCollectionsSection) -> Unit,
     onSettings: () -> Unit,
-    /** Exact copies and similar photos. */
-    onPhotoDna: () -> Unit,
+    /** ONE-7 (#1222): Clean up. */
+    onCleanUp: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     /** HIDE-1 (#585): visible hidden count (null while unknown) and its collection. */
@@ -160,6 +160,7 @@ internal fun CollectionsLanding(
                     }
                 }
                 categoryRows(emptyMap(), onCategory, preview)
+                careRow(onCleanUp, preview)
                 return@LazyColumn
             }
             if (frame.access == CollectionAccess.PARTIAL) item {
@@ -175,13 +176,7 @@ internal fun CollectionsLanding(
             categoryRows(frame.categories, onCategory, preview)
             recentRows(frame, hero, onRetry, preview)
             typeRows(frame.types, onRetry, preview)
-            item(key = "collections-care") {
-                CollectionGroupTitle("Look after your library", "atlas-collections-care")
-            }
-            item(key = "collections-copies") {
-                CollectionPageRow("Exact copies and similar photos", null, emptyList(), onPhotoDna,
-                    Modifier.testTag("atlas-collections-copies"), preview = preview)
-            }
+            careRow(onCleanUp, preview)
             if (onOpenTrash != null) item(key = "collections-trash") {
                 CollectionPageRow("Trash", null, emptyList(), onOpenTrash,
                     Modifier.testTag("atlas-collections-trash-row"),
@@ -194,6 +189,19 @@ internal fun CollectionsLanding(
                     emptyList(), onOpenHidden, Modifier.testTag("atlas-albums-hidden-row"), preview = preview)
             }
         }
+    }
+}
+
+/** What keeps the library in order begins with Clean up, also while Atlas may not see the photos. */
+private fun LazyListScope.careRow(
+    onCleanUp: () -> Unit, preview: @Composable (MediaRecord, Modifier) -> Unit
+) {
+    item(key = "collections-care") {
+        CollectionGroupTitle("Look after your library", "atlas-collections-care")
+    }
+    item(key = "collections-clean-up") {
+        CollectionPageRow("Clean up", null, emptyList(), onCleanUp,
+            Modifier.testTag("atlas-collections-clean-up"), preview = preview)
     }
 }
 

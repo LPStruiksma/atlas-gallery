@@ -108,7 +108,7 @@ class FavouritesPageJvmTest {
                     emptyList(), onOpen = {})),
                 access = CollectionAccess.FULL, load = CollectionLoad.READY,
                 listState = rememberLazyListState(),
-                onCategory = {}, onSettings = {}, onPhotoDna = {}, onRetry = { retry++ },
+                onCategory = {}, onSettings = {}, onCleanUp = {}, onRetry = { retry++ },
                 favourites = favouritesLandingMember(favourites.projection) { opened++ },
                 favouritesState = favourites.state, favouritesFailure = favourites.failure
             ) { _, modifier -> Box(modifier) }

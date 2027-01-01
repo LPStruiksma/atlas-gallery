@@ -11,6 +11,8 @@ internal data class GalleryMediaGrant(
     val selected: Boolean
 ) {
     val hasAny: Boolean get() = images || videos || selected
+    /** Some photos may be seen: all of them, or those somebody picked. False with access to videos alone. */
+    val somePhotos: Boolean get() = images || selected
     val selectionScoped: Boolean get() = selected && !(images && videos)
 }
 

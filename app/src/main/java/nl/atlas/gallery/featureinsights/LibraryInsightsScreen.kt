@@ -1,60 +1,48 @@
 package nl.atlas.gallery.featureinsights
 
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import nl.atlas.gallery.featurecuration.cleanupSize
 import java.text.NumberFormat
 import java.util.Locale
-import kotlin.math.max
+import nl.atlas.gallery.featurecollections.albumCountWords
+import nl.atlas.gallery.featurecuration.cleanupSize
+import nl.atlas.gallery.featuredesign.AtlasLoadingArc
+import nl.atlas.gallery.featuredesign.AtlasQuietAction
+import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featuredesign.AtlasToolGroup
+import nl.atlas.gallery.featuredesign.AtlasToolPage
+import nl.atlas.gallery.featuredesign.AtlasToolRow
+import nl.atlas.gallery.featuredesign.AtlasToolRule
+import nl.atlas.gallery.featuredesign.AtlasToolTotals
+import nl.atlas.gallery.featuredesign.atlasToolNameStyle
 
 /** What the screen shows; the host computes it off the main thread from the catalogue snapshot. */
 sealed interface InsightsUiState {
@@ -71,258 +59,124 @@ sealed interface InsightsUiState {
 /** How many folders the first view lists before "All folders". */
 internal const val INSIGHTS_TOP_FOLDERS = 3
 
+/**
+ * ONE-7 (#1222): Storage, the fifth way in of Clean up (INSIGHT-1 #587 gave it its numbers). What
+ * the library takes by folder, type and year. A row opens exactly the files it counted, largest
+ * first.
+ */
 @Composable
 fun LibraryInsightsScreen(
     state: InsightsUiState,
+    onBack: () -> Unit,
     onOpenRow: (InsightsRow) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
-    /** Estimate from a completed Photo DNA scan of this same catalogue; null hides the row. */
-    possibleDuplicateBytes: Long? = null,
-    onReviewDuplicates: (() -> Unit)? = null,
+    backDescription: String = "Back to Clean up",
     listState: LazyListState = rememberLazyListState(),
+    /** Whether every folder is listed; the host keeps it while a folder's grid is open. */
+    allFolders: MutableState<Boolean> = rememberSaveable { mutableStateOf(false) },
     locale: Locale = Locale.getDefault()
 ) {
-    var allFolders by rememberSaveable { mutableStateOf(false) }
+    var all by allFolders
     val shown = when (state) {
-        is InsightsUiState.Ready -> state.insights
+        is InsightsUiState.Ready -> state.insights.takeUnless { state.updating && it.isEmpty }
         is InsightsUiState.Failed -> state.lastKnown
         InsightsUiState.Checking -> null
     }
-    Box(modifier.fillMaxSize().testTag("atlas-insights-screen")) {
-        when {
-            state is InsightsUiState.Checking ||
-                (state is InsightsUiState.Ready && state.updating && state.insights.isEmpty) -> InsightsNotice(
-                "Checking your library", held = true, tag = "atlas-insights-checking")
-            shown != null && shown.isEmpty && state is InsightsUiState.Ready && !state.updating ->
-                InsightsNotice("No photos or videos in your library yet.", held = false,
-                    tag = "atlas-insights-empty")
-            state is InsightsUiState.Failed && shown == null -> InsightsFailure(null, onRetry)
-            shown != null -> LazyColumn(
-                Modifier.fillMaxSize().navigationBarsPadding().testTag("atlas-insights-list"),
-                state = listState,
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)
-            ) {
-                if (state is InsightsUiState.Failed) item(key = "failed") {
-                    InsightsFailure(shown, onRetry)
-                }
-                if (state is InsightsUiState.Ready && state.updating) item(key = "updating") {
-                    InsightsStatusLine("Updating library", "atlas-insights-updating")
-                }
-                summary(shown, locale)
-                if (shown.folders.isNotEmpty()) {
-                    sectionHeading("Folders")
-                    val folders = if (allFolders) shown.folders else shown.folders.take(INSIGHTS_TOP_FOLDERS)
-                    val largest = shown.folders.first().bytes
-                    items(folders, key = { "folder:" + it.scope.encode() }) {
-                        InsightsRowItem(it, largest, onOpenRow, locale)
-                    }
-                    if (shown.folders.size > INSIGHTS_TOP_FOLDERS) item(key = "all-folders") {
-                        AllFoldersRow(allFolders, shown.folders.size, locale) {
-                            allFolders = !allFolders
-                        }
-                    }
-                }
-                section("Types", shown.types, "type", onOpenRow, locale)
-                section("Years", shown.years, "year", onOpenRow, locale)
-                if (possibleDuplicateBytes != null && possibleDuplicateBytes > 0L &&
-                    onReviewDuplicates != null) item(key = "duplicates") {
-                    DuplicateSpaceRow(possibleDuplicateBytes, onReviewDuplicates, locale)
-                }
-            }
+    AtlasToolPage("Storage", onBack, listState, "atlas-insights-list", modifier.testTag("atlas-insights-screen"),
+        backDescription = backDescription) {
+        if (shown == null && state !is InsightsUiState.Failed) {
+            working("Checking your library", "atlas-insights-checking")
+            return@AtlasToolPage
         }
-    }
-}
-
-private fun LazyListScope.summary(insights: LibraryInsights, locale: Locale) {
-    item(key = "summary") {
-        Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp)
-            .testTag("atlas-insights-summary")) {
-            Text(cleanupSize(insights.totalBytes, locale),
-                Modifier.testTag("atlas-insights-total-size"),
-                style = MaterialTheme.typography.headlineLarge,
-                color = MaterialTheme.colorScheme.onBackground)
-            Text(countText(insights.totalCount, "photo or video", "photos and videos", locale),
-                Modifier.testTag("atlas-insights-total-count"),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            insightsDuration(insights.videoDurationMillis)?.let { duration ->
-                Text((if (insights.videoDurationExact) "Video duration " else "Video duration at least ") +
-                    duration,
-                    Modifier.testTag("atlas-insights-duration"),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+        if (shown != null) item(key = "summary") {
+            val size = cleanupSize(shown.totalBytes, locale)
+            val count = if (shown.isEmpty) "0 photos and 0 videos"
+                else albumCountWords(shown.photos?.count ?: 0, shown.videos?.count ?: 0)
+            AtlasToolTotals(size, count, "${spokenSize(size)}, $count", "atlas-insights")
         }
+        item(key = "summary-rule") { AtlasToolRule() }
+        if (state is InsightsUiState.Failed) item(key = "failed") { InsightsFailure(shown != null, onRetry) }
+        if (shown == null) return@AtlasToolPage
+        if (state is InsightsUiState.Ready && state.updating) working("Updating library", "atlas-insights-updating")
+        if (shown.isEmpty) {
+            item(key = "empty") {
+                Text("No photos or videos yet", Modifier.padding(horizontal = AtlasSpace.Gutter, vertical = 28.dp)
+                    .testTag("atlas-insights-empty"), style = atlasToolNameStyle())
+            }
+            return@AtlasToolPage
+        }
+        heading("Folders")
+        val folders = if (all) shown.folders else shown.folders.take(INSIGHTS_TOP_FOLDERS)
+        items(folders, key = { "folder:" + it.scope.encode() }) { InsightsRowItem(it, onOpenRow, locale) }
+        if (shown.folders.size > INSIGHTS_TOP_FOLDERS) item(key = "all-folders") {
+            AllFoldersRow(all, shown.folders.size, locale) { all = !all }
+        }
+        heading("Types")
+        items(shown.types, key = { "type:" + it.scope.encode() }) {
+            InsightsRowItem(it, onOpenRow, locale, more = if (it === shown.videos) shown.playingTime else null)
+        }
+        heading("Years")
+        items(shown.years, key = { "year:" + it.scope.encode() }) { InsightsRowItem(it, onOpenRow, locale) }
     }
 }
 
-private fun LazyListScope.sectionHeading(title: String) {
-    item(key = "heading:$title") {
-        Text(title,
-            Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp)
-                .semantics { heading() }.testTag("atlas-insights-heading-$title"),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground)
-    }
+/** "19 h 24 min", or "at least 19 h 24 min" when some videos have no length. */
+private val LibraryInsights.playingTime: String? get() =
+    insightsDuration(videoDurationMillis)?.let { if (videoDurationExact) it else "at least $it" }
+
+private fun LazyListScope.heading(title: String) = item(key = "heading:$title") {
+    AtlasToolGroup(title, "atlas-insights-heading-$title")
 }
 
-private fun LazyListScope.section(
-    title: String, rows: List<InsightsRow>, keyPrefix: String,
-    onOpenRow: (InsightsRow) -> Unit, locale: Locale
-) {
-    if (rows.isEmpty()) return
-    sectionHeading(title)
-    // Each section scales its bars to its own largest row.
-    val largest = rows.maxOf { it.bytes }
-    items(rows, key = { "$keyPrefix:" + it.scope.encode() }) {
-        InsightsRowItem(it, largest, onOpenRow, locale)
+private fun LazyListScope.working(text: String, tag: String) = item(key = tag) {
+    Row(Modifier.fillMaxWidth().heightIn(min = AtlasSpace.MinimumTarget).padding(horizontal = AtlasSpace.Gutter)
+        .semantics(mergeDescendants = true) {}.testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+        AtlasLoadingArc(progress = null, size = 28.dp, tag = "$tag-arc")
+        Spacer(Modifier.width(10.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
-private fun InsightsRowItem(
-    row: InsightsRow, largest: Long, onOpen: (InsightsRow) -> Unit, locale: Locale
-) {
-    val count = countText(row.count, "item", "items", locale)
+private fun InsightsRowItem(row: InsightsRow, onOpen: (InsightsRow) -> Unit, locale: Locale, more: String? = null) {
+    val count = row.countWords(locale)
     val size = cleanupSize(row.bytes, locale)
-    val spoken = "${row.fullPath?.trimEnd('/') ?: row.label}, ${spokenSize(size)}, $count"
-    Column(
-        Modifier.fillMaxWidth().heightIn(min = 72.dp)
-            .testTag("atlas-insights-row")
-            .clickable(onClickLabel = "Open largest files first") { onOpen(row) }
-            // One TalkBack stop per row: the spoken form replaces the visual pieces.
-            .clearAndSetSemantics {
-                contentDescription = "$spoken, opens largest files first"
-                role = Role.Button
-                onClick(label = "Open largest files first") { onOpen(row); true }
-            }
-            .padding(vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(row.label, Modifier.weight(1f).testTag("atlas-insights-row-label"),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.width(12.dp))
-            Text(size, style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onBackground)
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        InsightsBar(insightsBarFraction(row.bytes, largest))
-        Text(count, style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+    val tail = if (more == null) "" else ", $more"
+    AtlasToolRow(row.label, "$count, $size$tail", { onOpen(row) },
+        // One TalkBack stop per row, with the whole path of a folder.
+        Modifier.testTag("atlas-insights-row").clearAndSetSemantics {
+            contentDescription = "${row.fullPath?.trimEnd('/') ?: row.label}, $count, ${spokenSize(size)}$tail, " +
+                "opens largest files first"
+            role = Role.Button
+            onClick(label = "Open largest files first") { onOpen(row); true }
+        }, nameTag = "atlas-insights-row-label", nameMaxLines = 2)
 }
 
-/** Supporting visual only: the size and count beside it carry the meaning. */
-@Composable
-private fun InsightsBar(fraction: Float) {
-    BoxWithConstraints(Modifier.fillMaxWidth().height(8.dp)
-        .clip(RoundedCornerShape(4.dp))
-        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-        .testTag("atlas-insights-bar")) {
-        if (fraction > 0f) {
-            // A positive row always shows at least 2 dp of fill.
-            Box(Modifier.width(max(2.dp.value, maxWidth.value * fraction).dp).height(8.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(MaterialTheme.colorScheme.primary))
-        }
-    }
+/** "42 photos", "3 videos", or "9,020 files" where there are both. */
+internal fun InsightsRow.countWords(locale: Locale): String = when (videos) {
+    0 -> countText(count, "photo", "photos", locale)
+    count -> countText(count, "video", "videos", locale)
+    else -> countText(count, "file", "files", locale)
 }
 
 @Composable
-private fun AllFoldersRow(expanded: Boolean, folderCount: Int, locale: Locale, onToggle: () -> Unit) {
-    val label = if (expanded) "Fewer folders" else "All folders"
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp)
-            .clickable(onClick = onToggle).testTag("atlas-insights-all-folders")
-            .semantics { role = Role.Button },
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.primary)
-        Text(NumberFormat.getIntegerInstance(locale).format(folderCount),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun AllFoldersRow(expanded: Boolean, folderCount: Int, locale: Locale, onToggle: () -> Unit) = Column {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
+        .clickable(role = Role.Button, onClick = onToggle).testTag("atlas-insights-all-folders")
+        .padding(horizontal = AtlasSpace.Gutter), verticalAlignment = Alignment.CenterVertically) {
+        Text(if (expanded) "Fewer folders" else "All ${NumberFormat.getIntegerInstance(locale).format(folderCount)} folders",
+            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     }
+    AtlasToolRule()
 }
 
 @Composable
-private fun DuplicateSpaceRow(bytes: Long, onReview: () -> Unit, locale: Locale) {
-    Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
-        Text("Possible duplicate space: ${cleanupSize(bytes, locale)}",
-            Modifier.testTag("atlas-insights-duplicate-space"),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onBackground)
-        TextButton(onClick = onReview, modifier = Modifier.heightIn(min = 48.dp)
-            .testTag("atlas-insights-duplicate-review")) { Text("Review") }
-    }
-}
-
-@Composable
-private fun InsightsStatusLine(text: String, tag: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag(tag),
-        verticalAlignment = Alignment.CenterVertically) {
-        HeldSphereMark(Modifier.size(20.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(text, style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun InsightsNotice(text: String, held: Boolean, tag: String) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 32.dp).testTag(tag),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        if (held) HeldSphereMark(Modifier.size(56.dp))
-        if (held) Spacer(Modifier.height(16.dp))
-        Text(text, style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground)
-    }
-}
-
-@Composable
-private fun InsightsFailure(lastKnown: LibraryInsights?, onRetry: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 16.dp, horizontal = if (lastKnown == null) 32.dp else 0.dp)
-        .then(if (lastKnown == null) Modifier.fillMaxSize() else Modifier)
-        .testTag("atlas-insights-error"),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Couldn't read library insights.", style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground)
-        if (lastKnown != null) Text("Showing the last known numbers.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)
-            .testTag("atlas-insights-retry")) { Text("Retry") }
-    }
-}
-
-/**
- * A still sphere resting on an arc: the loading cue. It never moves, so it is
- * already the reduced-motion form, and it carries no progress it does not know.
- */
-@Composable
-private fun HeldSphereMark(modifier: Modifier) {
-    val track = MaterialTheme.colorScheme.surfaceContainerHigh
-    val brand = MaterialTheme.colorScheme.primary
-    Canvas(modifier) {
-        val stroke = size.minDimension * 0.1f
-        val inset = stroke / 2f + size.minDimension * 0.1f
-        val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
-        drawArc(track, startAngle = 180f, sweepAngle = 180f, useCenter = false,
-            topLeft = Offset(inset, inset + size.height * 0.15f), size = arcSize,
-            style = Stroke(stroke, cap = StrokeCap.Round))
-        drawCircle(brand, radius = size.minDimension * 0.14f,
-            center = Offset(size.width / 2f, inset + size.height * 0.15f))
-    }
+private fun InsightsFailure(lastKnown: Boolean, onRetry: () -> Unit) = Column(
+    Modifier.fillMaxWidth().padding(horizontal = AtlasSpace.Gutter, vertical = 14.dp).testTag("atlas-insights-error")) {
+    Text("Atlas couldn't add up the sizes." + if (lastKnown) " These are the last known numbers." else "",
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    AtlasQuietAction("Try again", onRetry, Modifier.fillMaxWidth().padding(top = 12.dp), tag = "atlas-insights-retry")
 }
 
 internal fun countText(count: Int, one: String, many: String, locale: Locale): String =

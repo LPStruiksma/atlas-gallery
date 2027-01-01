@@ -5,6 +5,7 @@ import nl.atlas.gallery.featurealbums.AlbumMediaFilter
 import nl.atlas.gallery.featuredesign.GalleryNavigation
 import nl.atlas.gallery.featuredesign.GalleryNavigationCodec
 import nl.atlas.gallery.featuredesign.GalleryPage
+import nl.atlas.gallery.featurecuration.PhotoDnaPart
 import nl.atlas.gallery.featuredesign.GalleryRoute
 import nl.atlas.gallery.featuredesign.GalleryTab
 import nl.atlas.gallery.featuresearch.face.FaceSearchStep
@@ -37,6 +38,10 @@ internal data class NavPageState(
     val albumReturnToAlbums: Boolean = false,
     val storiesOpen: Boolean = false,
     val photoDnaOpen: Boolean = false,
+    /** The row of Clean up that opened it; null shows both parts (Albums ⋮). */
+    val photoDnaPart: PhotoDnaPart? = null,
+    /** ONE-7 (#1222): Collections → Clean up. Its tools open on top of it. */
+    val cleanUpOpen: Boolean = false,
     val hideAlbumsOpen: Boolean = false,
     /** HIDE-1 (#585): the Hidden collection. */
     val hiddenOpen: Boolean = false,
@@ -73,8 +78,8 @@ internal data class NavPageState(
         get() = nativePersonAlbum != null || personFilter != null || faceStep != null ||
             similarStep != null || declutterFolder != null
 
-    /** The slab place this entry belongs to: a Collections album lights Collections. */
-    val slabTab: Int get() = if (tab == 0 && album != null && albumReturnToAlbums) 1 else tab
+    /** The slab place this entry belongs to: a Collections album or a list from Clean up lights Collections. */
+    val slabTab: Int get() = if (tab == 0 && album != null && (albumReturnToAlbums || insightsReturn)) 1 else tab
 
     /** Semantic page of this entry, for Back and the page motion (FLOW-7A #1592). */
     fun page(nested: Boolean): GalleryPage = if (!nested) GalleryPage.Root(galleryTabOf(slabTab)) else when {
@@ -97,6 +102,7 @@ internal data class NavPageState(
         tab == 1 && hiddenOpen -> GalleryPage.Album("hidden")
         photoDnaOpen -> GalleryPage.PhotoDna
         storiesOpen -> GalleryPage.Stories
+        tab == 1 && cleanUpOpen -> GalleryPage.CleanUp
         // Collections' root is its landing; a category (Albums) is a page on it.
         tab == 1 && !collectionsLandingOpen -> GalleryPage.Album("collections-category")
         else -> GalleryPage.SearchResults("tab:$tab")
@@ -112,14 +118,18 @@ internal data class NavPageState(
         hiddenNeedsSplittingOpen.toString(), hiddenOpen.toString(),
         // 18 was "People numbers is open"; its place stays, so a state saved before #1213 is still read.
         false.toString(),
-        needsMemory.toString(), ignoredPeople.toString())
+        needsMemory.toString(), ignoredPeople.toString(),
+        cleanUpOpen.toString(), photoDnaPart?.name ?: NONE)
 
     companion object {
         private const val NONE = "\u0000none"
 
         /** Throws, with the reason, when [saved] is not a state this version wrote. */
         fun decode(saved: List<String>): Pair<NavPageState, Boolean> {
-            require(saved.size == 21) { "saved page state has ${saved.size} fields, this version writes 21" }
+            // 21: written before Clean up (#1222) was there.
+            require(saved.size == 23 || saved.size == 21) {
+                "saved page state has ${saved.size} fields, this version writes 23"
+            }
             fun b(i: Int) = saved[i].toBooleanStrict()
             fun s(i: Int) = saved[i].takeUnless { it == NONE }
             return NavPageState(
@@ -130,7 +140,9 @@ internal data class NavPageState(
                 albumSelectedFilter = AlbumMediaFilter.valueOf(saved[12]),
                 peopleReviewOpen = b(13), hiddenPeopleOpen = b(14), needsSplittingOpen = b(15),
                 hiddenNeedsSplittingOpen = b(16), hiddenOpen = b(17),
-                ignoredPeople = b(20)) to b(19)
+                ignoredPeople = b(20),
+                cleanUpOpen = saved.size > 21 && b(21),
+                photoDnaPart = if (saved.size > 21) s(22)?.let(PhotoDnaPart::valueOf) else null) to b(19)
         }
     }
 }
@@ -212,7 +224,7 @@ internal val NavPageState.level: Int
     get() = listOf(declutterFolder != null, faceStep != null, similarStep != null, statusOpen,
         insightsOpen, settingsOpen, album != null, personFilter != null, nativePersonAlbum != null,
         hiddenNeedsSplittingOpen, needsSplittingOpen, hiddenPeopleOpen, peopleReviewOpen,
-        hideAlbumsOpen, photoDnaOpen, storiesOpen, tab == 1 && !collectionsLandingOpen,
+        hideAlbumsOpen, photoDnaOpen, storiesOpen, tab == 1 && cleanUpOpen, tab == 1 && !collectionsLandingOpen,
         tab == 1 && hiddenOpen).count { it }
 
 /** How a batch of page-flag writes enters the stack. */
@@ -309,6 +321,10 @@ internal fun GalleryViewModel.openHiddenFromSettings() {
     editNav { NavPageState(tab = 1, hiddenOpen = true) }
 }
 
+/** ONE-7 (#1222): Clean up → Exact copies, or Similar photos. */
+internal fun GalleryViewModel.openPhotoDnaPart(part: PhotoDnaPart) =
+    editNav { it.copy(photoDnaOpen = true, photoDnaPart = part) }
+
 /** YEARS-1 (#586): People ⋮ → Ignored people. */
 internal fun GalleryViewModel.openIgnoredPeople() = editNav { it.copy(hiddenPeopleOpen = true, ignoredPeople = true) }
 
@@ -322,7 +338,8 @@ internal class NavFlags(vm: GalleryViewModel) {
     val insightsReturn = NavField(vm, { it.insightsReturn }) { s, v -> s.copy(insightsReturn = v) }
     val albumReturnToAlbums = NavField(vm, { it.albumReturnToAlbums }) { s, v -> s.copy(albumReturnToAlbums = v) }
     val storiesOpen = NavField(vm, { it.storiesOpen }) { s, v -> s.copy(storiesOpen = v) }
-    val photoDnaOpen = NavField(vm, { it.photoDnaOpen }) { s, v -> s.copy(photoDnaOpen = v) }
+    val photoDnaOpen = NavField(vm, { it.photoDnaOpen }) { s, v -> s.copy(photoDnaOpen = v, photoDnaPart = null) }
+    val cleanUpOpen = NavField(vm, { it.cleanUpOpen }) { s, v -> s.copy(cleanUpOpen = v) }
     val hiddenOpen = NavField(vm, { it.hiddenOpen }) { s, v -> s.copy(hiddenOpen = v) }
     val hideAlbumsOpen = NavField(vm, { it.hideAlbumsOpen }) { s, v -> s.copy(hideAlbumsOpen = v) }
     val album = NavField(vm, { it.album }) { s, v -> s.copy(album = v) }

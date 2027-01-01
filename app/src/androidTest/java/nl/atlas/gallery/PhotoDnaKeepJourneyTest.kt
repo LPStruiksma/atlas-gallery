@@ -56,8 +56,8 @@ class PhotoDnaKeepJourneyTest {
 
         // Leave and reopen: still decided.
         compose.onNodeWithTag("atlas-photo-dna-back").performClick()
-        waitFor("back on Collections", hasTestTag("atlas-collections-landing"))
-        compose.openPhotoDna()
+        waitFor("back on Clean up", hasTestTag("atlas-clean-up"))
+        compose.openCleanUpRow("exact", hasTestTag("atlas-photo-dna"))
         logKeepSnapshot("after-reopen")
         waitFor("decided after reopen", hasTestTag("photo-dna-keeper") and
             hasText("ATLAS_DNA_KEEP_B.png") and isSelected())
@@ -67,7 +67,7 @@ class PhotoDnaKeepJourneyTest {
         fixtures.insertUnrelatedPair()
         // The app rescans a changed MediaStore when it comes back to the front.
         waitAfterResume("re-planned with the new pair") {
-            exists(hasText("Duplicates · 2 groups", substring = true))
+            exists(hasText("2 groups"))
         }
         waitFor("decided after re-plan", hasTestTag("photo-dna-keeper") and
             hasText("ATLAS_DNA_KEEP_B.png") and isSelected())
@@ -98,8 +98,8 @@ class PhotoDnaKeepJourneyTest {
      * (largest potential), so it can never pass this.
      */
     private fun isPlanWithoutThreeCopyFamily(texts: List<String>) =
-        texts.any { it == "Photo DNA" } &&
-            texts.any { it.contains("Duplicates · 2 groups") } &&
+        texts.any { it == "Exact copies" } &&
+            texts.any { it == "2 groups" } &&
             texts.any { it.startsWith("2 copies") } &&
             texts.none { it.contains("3 copies") }
 

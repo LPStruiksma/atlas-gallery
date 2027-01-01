@@ -35,6 +35,9 @@ data class CurationReviewRequest(
     val explicitlySelectedUris: Set<String>
 )
 
+/** What the host says about the look for pairs, for a page that would otherwise claim there are none. */
+internal enum class PairsLook { DONE, PARTIAL, RUNNING, FAILED, NO_PHOTOS }
+
 /**
  * Photo-first, independent Samsung-style cleanup surface. Its thumbnail slot
  * leaves decoding/access control with the host. No files or permissions are
@@ -64,15 +67,22 @@ internal fun PhotoDnaReviewScreen(
     provenance: List<AiEditProvenanceGroup> = emptyList(),
     provenanceThumbnail: @Composable (String, Modifier) -> Unit = { _, _ -> },
     onOpenProvenancePhoto: (String) -> Unit = {},
-    listState: LazyListState = rememberLazyListState()
+    listState: LazyListState = rememberLazyListState(),
+    /** ONE-7 (#1222): only this part, without the other's heading; null shows both. */
+    part: PhotoDnaPart? = null,
+    pairsLook: PairsLook = PairsLook.DONE,
+    /** More files wait for another time, so there can be more exact copies. */
+    moreCopies: Boolean = false
 ) {
+    val exact = part != PhotoDnaPart.SIMILAR
+    val similar = part != PhotoDnaPart.EXACT
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("photo-dna-list"),
         state = listState, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (provenance.isNotEmpty()) item(key = "ai-heading") {
+        if (similar && provenance.isNotEmpty()) item(key = "ai-heading") {
             Text("AI edits (${provenance.size})", style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.testTag("photo-dna-provenance-heading"))
         }
-        items(provenance, key = { "ai:" + it.originalUri }) { family ->
+        if (similar) items(provenance, key = { "ai:" + it.originalUri }) { family ->
             Card(
                 modifier = Modifier.fillMaxWidth().testTag("photo-dna-provenance-group"),
                 shape = RoundedCornerShape(22.dp),
@@ -108,11 +118,13 @@ internal fun PhotoDnaReviewScreen(
                 }
             }
         }
-        item {
-            Text(PhotoDnaCopy.duplicatesHeader(plan.exactGroups.size),
+        if (exact) item {
+            Text((if (part == null) PhotoDnaCopy.duplicatesHeader(plan.exactGroups.size)
+                else if (plan.exactGroups.isEmpty()) part.nothing
+                else countOf(plan.exactGroups.size, "group", "groups")) + if (moreCopies) PhotoDnaCopy.SO_FAR else "",
                 style = MaterialTheme.typography.titleMedium)
         }
-        items(plan.exactGroups, key = { "exact:" + it.key }) { group ->
+        if (exact) items(plan.exactGroups, key = { "exact:" + it.key }) { group ->
             var keeperUri by remember(plan.scopeEpoch, group.key, keeperResets[group.key] ?: 0) {
                 mutableStateOf(group.suggestedKeeperUri)
             }
@@ -211,11 +223,26 @@ internal fun PhotoDnaReviewScreen(
                 }
             }
         }
-        item {
-            Text(PhotoDnaCopy.similarHeader(plan.visualPairs.size),
-                style = MaterialTheme.typography.titleMedium)
+        if (similar) item {
+            Column {
+                // While the look goes on or stopped, "none" would not be true.
+                val said = when (pairsLook) {
+                    PairsLook.RUNNING -> PhotoDnaCopy.PAIRS_RUNNING
+                    PairsLook.FAILED -> PhotoDnaCopy.PAIRS_FAILED
+                    PairsLook.NO_PHOTOS -> PhotoDnaCopy.PAIRS_NO_PHOTOS
+                    PairsLook.PARTIAL, PairsLook.DONE -> null
+                }
+                if (said == null || plan.visualPairs.isNotEmpty()) Text(
+                    (if (part == null) PhotoDnaCopy.similarHeader(plan.visualPairs.size)
+                        else if (plan.visualPairs.isEmpty()) part.nothing
+                        else countOf(plan.visualPairs.size, "pair", "pairs")) +
+                        if (pairsLook == PairsLook.DONE) "" else PhotoDnaCopy.SO_FAR,
+                    Modifier.testTag("photo-dna-pairs-count"), style = MaterialTheme.typography.titleMedium)
+                if (said != null) Text(said, Modifier.testTag("photo-dna-pairs-look"),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
-        items(plan.visualPairs, key = { "pair:" + it.left.uri + ":" + it.right.uri }) { pair ->
+        if (similar) items(plan.visualPairs, key = { "pair:" + it.left.uri + ":" + it.right.uri }) { pair ->
             Card(
                 modifier = Modifier.fillMaxWidth().testTag("photo-dna-visual-pair"),
                 shape = RoundedCornerShape(22.dp),

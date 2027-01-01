@@ -117,22 +117,26 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
     }
 
     /**
-     * The "before" pictures come from the app as it was, where Photo DNA may still be in the menu
-     * of Collections (until #1219) and not among its rows.
+     * The "before" pictures come from the app as it was, where Photo DNA may be elsewhere: behind
+     * Clean up (#1222), in a row of Collections (#1219), or still in the menu of Collections.
      */
     private fun openPhotoDnaInEitherApp() {
         waitFor(hasTestTag("atlas-collections-list"))
-        val isRow = try {
-            compose.onNodeWithTag("atlas-collections-list").performScrollToNode(hasTestTag("atlas-collections-copies"))
+        fun isRow(tag: String) = try {
+            compose.onNodeWithTag("atlas-collections-list").performScrollToNode(hasTestTag(tag))
             true
         } catch (notThere: AssertionError) {
-            android.util.Log.i("BRAND-L2", "no row for copies in this app", notThere)
+            android.util.Log.i("BRAND-L2", "no row $tag in this app", notThere)
             false
         }
-        if (isRow) compose.openPhotoDna()
-        else {
-            compose.onNodeWithTag("atlas-collections-list").performScrollToIndex(0)
-            openMenuItem("atlas-header-more", "atlas-albums-menu-photo-dna")
+        when {
+            isRow("atlas-collections-clean-up") -> compose.openPhotoDna()
+            isRow("atlas-collections-copies") ->
+                compose.openFromCollections("atlas-collections-copies", hasTestTag("atlas-photo-dna"))
+            else -> {
+                compose.onNodeWithTag("atlas-collections-list").performScrollToIndex(0)
+                openMenuItem("atlas-header-more", "atlas-albums-menu-photo-dna")
+            }
         }
     }
 
@@ -187,7 +191,7 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
         compose.openPhotoDna()
         waitFor(hasTestTag("photo-dna-exact-group"))
         settle()
-        compose.onNodeWithTag("atlas-photo-dna-title").assertTextEquals("Photo DNA")
+        compose.onNodeWithTag("atlas-photo-dna-title").assertTextEquals("Exact copies")
         check(compose.onAllNodes(hasText("None selected")).fetchSemanticsNodes().isEmpty())
         saveUiEvidence("theme-662-photo-dna-$mode.png")
         saveUiEvidence("theme-681-photo-dna-$mode.png")

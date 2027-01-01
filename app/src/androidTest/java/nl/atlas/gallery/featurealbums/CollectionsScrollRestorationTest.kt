@@ -47,7 +47,7 @@ class CollectionsScrollRestorationTest {
                         listState = scroll.forContent(
                             access.value != CollectionAccess.OFF &&
                                 load.value == CollectionLoad.READY),
-                        onCategory = {}, onSettings = {}, onPhotoDna = {}, onRetry = {}
+                        onCategory = {}, onSettings = {}, onCleanUp = {}, onRetry = {}
                     ) { _, modifier -> Box(modifier.testTag("synthetic-strip")) }
                 }
             }

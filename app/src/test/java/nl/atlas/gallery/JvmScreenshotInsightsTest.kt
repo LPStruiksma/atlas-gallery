@@ -79,13 +79,15 @@ class JvmScreenshotInsightsTest {
         const val GB = 1_000_000_000L
 
         fun folder(name: String, bytes: Long, count: Int) =
-            InsightsRow(InsightsScope.Folder("external_primary", "Pictures/$name/"), name, "Pictures/$name/", bytes, count)
+            InsightsRow(InsightsScope.Folder("external_primary", "Pictures/$name/"), name, "Pictures/$name/", bytes, count,
+                videos = count / 9)
 
         fun type(type: InsightsType, bytes: Long, count: Int) =
-            InsightsRow(InsightsScope.Type(type), type.label, null, bytes, count)
+            InsightsRow(InsightsScope.Type(type), type.label, null, bytes, count,
+                videos = if (type == InsightsType.VIDEOS) count else 0)
 
         fun year(year: Int?, bytes: Long, count: Int) =
-            InsightsRow(InsightsScope.Year(year), year?.toString() ?: "Unknown date", null, bytes, count)
+            InsightsRow(InsightsScope.Year(year), year?.toString() ?: "Unknown date", null, bytes, count, videos = count / 9)
 
         /**
          * Coherent synthetic snapshot: folders, Photos + Videos, and years each sum to the total
@@ -113,5 +115,5 @@ class JvmScreenshotInsightsTest {
 
 @androidx.compose.runtime.Composable
 private fun Screen(state: InsightsUiState) {
-    LibraryInsightsScreen(state = state, onOpenRow = {}, onRetry = {}, locale = Locale.US)
+    LibraryInsightsScreen(state = state, onBack = {}, onOpenRow = {}, onRetry = {}, locale = Locale.US)
 }

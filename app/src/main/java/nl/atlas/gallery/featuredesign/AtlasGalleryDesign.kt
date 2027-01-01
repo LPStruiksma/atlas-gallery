@@ -977,7 +977,9 @@ fun AtlasPageHeadline(
     headline: AtlasHeadline = AtlasHeadline.Page,
     titleTag: String = "atlas-header-title",
     /** ONE-4 (#1213): two lines at the [AtlasHeadline.Page] size, when no word is cut ("Help and diagnostics"). */
-    twoLinePage: Boolean = false
+    twoLinePage: Boolean = false,
+    /** False where more stands under the headline, above the rule (ONE-7 #1222). */
+    rule: Boolean = true
 ) {
     if (atlasShortWindow(LocalConfiguration.current.screenHeightDp) || atlasImeUp()) return
     Column(modifier.fillMaxWidth()) {
@@ -990,7 +992,7 @@ fun AtlasPageHeadline(
             titleTag = titleTag,
             twoLinePage = twoLinePage
         )
-        AtlasHeadlineRule()
+        if (rule) AtlasHeadlineRule()
     }
 }
 
@@ -1055,7 +1057,7 @@ fun atlasGroupTitleStyle(): TextStyle = TextStyle(
 /** EDITORIAL.md §1: the year or count on the headline's baseline. */
 @Composable
 @ReadOnlyComposable
-private fun atlasHeadlineSecondaryStyle(): TextStyle = TextStyle(
+internal fun atlasHeadlineSecondaryStyle(): TextStyle = TextStyle(
     fontFamily = funnelDisplay, fontWeight = FontWeight.Medium,
     fontSize = AtlasTokens.Type.HeadlineSecondarySize, lineHeight = 28.sp,
     color = MaterialTheme.colorScheme.onSurfaceVariant)

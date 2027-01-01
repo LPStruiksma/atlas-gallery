@@ -71,9 +71,9 @@ test('the headline folds while the keyboard is up', () => {
   assert.match(d, /if \(atlasShortWindow\(LocalConfiguration\.current\.screenHeightDp\) \|\| atlasImeUp\(\)\) return/);
 });
 
-test('Pictures, Settings and album pages are Page; status and insights are Sub', () => {
+test('Pictures, Settings and album pages are Page; status is Sub', () => {
   assert.match(read('MainActivity.kt'),
-    /headline = if \(statusOpen \|\| insightsOpen\) AtlasHeadline\.Sub else AtlasHeadline\.Page/);
+    /headline = if \(statusOpen\) AtlasHeadline\.Sub else AtlasHeadline\.Page/);
 });
 
 test('the headline folds above the original-proportion rows while they scroll', () => {

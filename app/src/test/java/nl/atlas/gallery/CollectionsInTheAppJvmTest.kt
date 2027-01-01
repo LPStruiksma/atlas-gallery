@@ -60,7 +60,7 @@ class CollectionsInTheAppJvmTest {
         back()
         landing()
         open("atlas-collections-category-stories", "atlas-stories-back")
-        open("atlas-collections-copies", "atlas-photo-dna")
+        open("atlas-collections-clean-up", "atlas-clean-up")
         open("atlas-collections-trash-row", "atlas-trash")
 
         app.node("atlas-collections-list").performScrollToNode(hasTestTag("atlas-collections-hero"))

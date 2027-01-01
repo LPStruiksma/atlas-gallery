@@ -85,7 +85,7 @@ class CollectionsGrantEvidenceTest {
                     access = access, load = load,
                     listState = scroll.forContent(access != CollectionAccess.OFF &&
                         load == CollectionLoad.READY),
-                    onCategory = {}, onSettings = {}, onPhotoDna = {}, onRetry = {}
+                    onCategory = {}, onSettings = {}, onCleanUp = {}, onRetry = {}
                 ) { record, modifier ->
                     Box(modifier.testTag("grant-preview-${record.id}")
                         .background(if (record.id == 1L) Color.Cyan else Color.Magenta))

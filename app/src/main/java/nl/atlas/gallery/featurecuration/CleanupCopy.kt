@@ -36,6 +36,12 @@ fun cleanupSize(bytes: Long, locale: Locale = Locale.getDefault()): String {
     }
 }
 
+/** ONE-7 (#1222): the two things Clean up looks for; each has its own page. */
+enum class PhotoDnaPart(val title: String, val nothing: String) {
+    EXACT("Exact copies", "No exact copies"),
+    SIMILAR("Similar photos", "No similar photos")
+}
+
 /** Every Photo DNA string a person reads, so tests and screens share them. */
 object PhotoDnaCopy {
     const val TITLE = "Photo DNA"
@@ -82,5 +88,10 @@ object PhotoDnaCopy {
     const val PAIR_RELATED = "Looks related"
     const val PAIR_REVIEW = "Worth a closer look"
     const val PAIR_UNKNOWN = "Might be related"
+    const val PAIRS_RUNNING = "Checking pairs…"
+    const val PAIRS_FAILED = "Atlas couldn't check for pairs."
+    /** Access to videos alone. */
+    const val PAIRS_NO_PHOTOS = "No access to photos"
+    const val SO_FAR = " so far"
     const val COMPARE = "Compare photos"
 }

@@ -26,6 +26,7 @@ sealed interface GalleryPage {
     data class SettingsDetail(val key: String) : GalleryPage
     data object Stories : GalleryPage
     data object PhotoDna : GalleryPage
+    data object CleanUp : GalleryPage
     data object Declutter : GalleryPage
     data object HideAlbums : GalleryPage
     data object CollectionsLanding : GalleryPage
@@ -212,6 +213,7 @@ object GalleryNavigationCodec {
             is GalleryPage.SettingsDetail -> { tag = "settings-detail"; args = listOf(page.key) }
             GalleryPage.Stories -> { tag = "stories"; args = emptyList() }
             GalleryPage.PhotoDna -> { tag = "dna"; args = emptyList() }
+            GalleryPage.CleanUp -> { tag = "clean-up"; args = emptyList() }
             GalleryPage.Declutter -> { tag = "declutter"; args = emptyList() }
             GalleryPage.HideAlbums -> { tag = "hide"; args = emptyList() }
             GalleryPage.CollectionsLanding -> { tag = "collections"; args = emptyList() }
@@ -258,6 +260,7 @@ object GalleryNavigationCodec {
                 "settings-detail" -> GalleryPage.SettingsDetail(arg(0))
                 "stories" -> GalleryPage.Stories
                 "dna" -> GalleryPage.PhotoDna
+                "clean-up" -> GalleryPage.CleanUp
                 "declutter" -> GalleryPage.Declutter
                 "hide" -> GalleryPage.HideAlbums
                 "collections" -> GalleryPage.CollectionsLanding

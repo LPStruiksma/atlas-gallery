@@ -84,7 +84,7 @@ class CollectionsLoadStatesEvidenceTest {
                             CollectionsLanding(
                                 members = members, access = CollectionAccess.FULL,
                                 load = v.page, listState = rememberLazyListState(),
-                                onCategory = {}, onSettings = {}, onPhotoDna = {}, onRetry = { retries += Unit },
+                                onCategory = {}, onSettings = {}, onCleanUp = {}, onRetry = { retries += Unit },
                                 albumsState = v.albums, peopleState = v.people
                             ) { record, modifier ->
                                 Box(modifier.background(swatches[(record.id % 4).toInt()]))
