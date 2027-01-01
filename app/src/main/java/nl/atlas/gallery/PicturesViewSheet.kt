@@ -103,7 +103,9 @@ internal fun picturesStopLabel(stop: GalleryZoomStop): String = when (stop) {
 internal fun picturesViewSections(
     state: PicturesViewState,
     onMove: (PicturesViewMove) -> Unit,
-    onToggleTimeline: () -> Unit
+    onToggleTimeline: () -> Unit,
+    /** An album's photos, videos or both (#2529); null without that choice. */
+    show: AtlasViewSection? = null
 ): List<AtlasViewSection> {
     val sizes = state.stops.map { stop ->
         AtlasViewChoice.Radio("atlas-view-" + stop.name.lowercase(), picturesStopLabel(stop),
@@ -123,21 +125,25 @@ internal fun picturesViewSections(
             if (state.dateSort) "Show dates" else "Timeline layout",
             checked = state.timelineEnabled, onChange = { onToggleTimeline() }))
     }
-    return listOf(AtlasViewSection("Tile size", sizes), AtlasViewSection(null, layout))
+    return listOfNotNull(AtlasViewSection("Tile size", sizes), AtlasViewSection(null, layout), show)
 }
 
 /**
  * The square grid's remembered density, read where AtlasTimelineGallery and
  * AtlasFeatureGrid write it (same file, same "photos" key, same default).
  */
-internal fun picturesSquareDensity(context: Context): GridDensity = GridDensity.fromColumns(
+internal fun picturesSquareDensity(context: Context): GridDensity = gridDensity(context, "photos")
+
+/** The square density a grid last wrote under [viewKey]. */
+internal fun gridDensity(context: Context, viewKey: String): GridDensity = GridDensity.fromColumns(
     context.applicationContext.getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE)
-        .getInt("photos", GridDensity.MEDIUM.columns))
+        .getInt(viewKey, GridDensity.MEDIUM.columns))
 
 @Composable
 internal fun PicturesViewSheet(
     state: PicturesViewState,
     onMove: (PicturesViewMove) -> Unit,
     onToggleTimeline: () -> Unit,
+    show: AtlasViewSection? = null,
     onDismiss: () -> Unit
-) = AtlasViewSheet(picturesViewSections(state, onMove, onToggleTimeline), onDismiss)
+) = AtlasViewSheet(picturesViewSections(state, onMove, onToggleTimeline, show), onDismiss)

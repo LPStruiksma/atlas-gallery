@@ -14,12 +14,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -167,16 +169,20 @@ internal fun viewerSameTime(
     return if (near.isEmpty()) null else ViewerSameTime("More from this ${here.third}", near)
 }
 
-/** "More from this evening": 72 dp photo tiles; a tap shows that item in this viewer. */
+/**
+ * "More from this evening": 72 dp photo tiles; a tap shows that item in this viewer. #2592: the next photo of that
+ * evening has nearly the same row, so its tiles stay; only where the row is scrolled to belongs to one [photo].
+ */
 @Composable
-internal fun ViewerSameTimeRow(items: List<MediaRecord>, sameTime: ViewerSameTime, onSelect: (Int) -> Unit) {
+internal fun ViewerSameTimeRow(items: List<MediaRecord>, sameTime: ViewerSameTime, photo: String, onSelect: (Int) -> Unit) {
+    val place = key(photo) { rememberLazyListState() }
     Column(Modifier.fillMaxWidth().testTag("atlas-viewer-same-time")) {
         Text(sameTime.title, style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(10.dp))
-        LazyRow(Modifier.toSheetEdges(), contentPadding = PaddingValues(horizontal = VIEWER_SHEET_MARGIN),
+        LazyRow(Modifier.toSheetEdges(), place, contentPadding = PaddingValues(horizontal = VIEWER_SHEET_MARGIN),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(sameTime.indices) { index ->
+            items(sameTime.indices, key = { it }) { index ->
                 val media = items[index]
                 val time = remember(media) {
                     DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(media.takenAtMillis)) }

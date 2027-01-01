@@ -18,6 +18,7 @@ class SortCoverageStaticTest {
         "HideAlbumsScreen.kt:HideAlbumsScreen", // Album visibility settings.
         "PersonFaceCoverChooser.kt:PersonCoverPage", // Portrait picker.
         "UnknownFacesReviewScreen.kt:UnknownGroupFacesPage", // Faces of one unnamed group, to judge who it is.
+        "SamePersonFaces.kt:AllFaces", // Faces of one side of Same person?, to judge who it is.
         "PersonPageScreen.kt:PersonMergePicker", // Merge target picker.
         "QueryFacePickerScreen.kt:QueryFacePickerScreen", // Query face picker.
         "FaceSearchResultsScreen.kt:FaceReferenceChooser", // Reference picker, separate from results.
