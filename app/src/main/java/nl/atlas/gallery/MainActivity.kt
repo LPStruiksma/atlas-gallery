@@ -5719,6 +5719,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             })
     }
     val detailsPersonResults = remember { SelectionResultMessages() }
+    val detailsResultRoom = rememberAtlasResultClearance()
     /** One layer of [detailsLayers]: an album-style page or a viewer. */
     @Composable
     fun DetailsLayerPage(layer: DetailsLayer, phoneDark: Boolean, barsDark: Boolean) {
@@ -5780,7 +5781,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                     val gridState = rememberLazyGridState()
                     ObserveGridScrollFrames(gridState, UsageAction.A10)
                     ObservePageEntries(vm.pageEntries, layer.request.opening, searching = false, covered = false)
-                    NativePersonAlbumRoute(
+                    CompositionLocalProvider(LocalAtlasResultClearance provides detailsResultRoom) { NativePersonAlbumRoute(
                         host = discoveryHost,
                         galleryGrant = searchGrant,
                         request = layer.request,
@@ -5799,7 +5800,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         // Undo stay up after the person layer closes.
                         messages = detailsPersonResults,
                         search = vm.rotation.rememberPersonSearch(layer.request.opening, grants)
-                    )
+                    ) }
                 }
             }
             is DetailsLayer.Day -> {
@@ -6240,7 +6241,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
       }
       // #1649: person-page lines from a Details layer, above every layer.
       SelectionResultSnackbarHost(detailsPersonResults,
-          Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+          Modifier.align(Alignment.BottomCenter).navigationBarsPadding().reportsResultCards(detailsResultRoom))
       }
     }
     }

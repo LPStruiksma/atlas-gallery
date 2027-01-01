@@ -212,7 +212,7 @@ abstract class Habit1RetapJourney(private val dark: Boolean, fontScale: Float) {
         saveUiEvidence("habit1-insights-album-middle-$mode.png")
         compose.tap(hasTestTag("atlas-nav-photos")) { !compose.exists(albumTitle) }
         compose.awaitThat("Pictures root after leaving Storage's list", timeoutMs = 15_000L) {
-            compose.exists(hasTestTag("atlas-header-title") and hasText("Pictures"))
+            compose.exists(headlineCount) && !compose.exists(hasTestTag("atlas-header-back")) && !compose.exists(albumTitle)
         }
         compose.tap(hasTestTag("atlas-nav-albums")) {
             compose.exists(hasTestTag("atlas-collections-landing"))

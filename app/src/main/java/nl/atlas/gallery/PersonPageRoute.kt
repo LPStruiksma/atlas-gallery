@@ -9,6 +9,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import nl.atlas.gallery.featuredesign.LocalAtlasResultClearance
+import nl.atlas.gallery.featuredesign.rememberAtlasResultClearance
+import nl.atlas.gallery.featuredesign.reportsResultCards
+import androidx.compose.runtime.CompositionLocalProvider
 import nl.atlas.gallery.featureorganization.SelectionResultAction
 import nl.atlas.gallery.featureorganization.SelectionResultDuration
 import nl.atlas.gallery.featureorganization.SelectionResultMessages
@@ -823,7 +827,9 @@ internal fun NativePersonAlbumRoute(
     /** As on People; null for who is not on it (hidden, ignored). */
     fun photosOf(person: PersonKey): String? = people?.people?.get(person)?.takeIf { it.mediaCount > 0 }
         ?.let { personPageCount(it.photoCount, it.videoCount) }
-    Box(Modifier.fillMaxSize()) {
+    // A page that shows its own result line keeps its buttons above that line, as the app's pages do.
+    val cardRoom = if (messages == null) rememberAtlasResultClearance() else LocalAtlasResultClearance.current
+    CompositionLocalProvider(LocalAtlasResultClearance provides cardRoom) { Box(Modifier.fillMaxSize()) {
     PersonPageScreen(
         ui = PersonPageUi(
             name = facts?.name ?: (request.target as? PersonPageTarget.Named)?.let { request.name },
@@ -1053,9 +1059,10 @@ internal fun NativePersonAlbumRoute(
         // page's own Remove bar while selecting.
         SelectionResultSnackbarHost(localMessages, Modifier.align(Alignment.BottomCenter)
             .navigationBarsPadding()
-            .padding(bottom = if (actionableSelected != null && hosted == null) 64.dp else 0.dp))
+            .padding(bottom = if (actionableSelected != null && hosted == null) 64.dp else 0.dp)
+            .reportsResultCards(cardRoom))
     }
-    }
+    } }
     val draft = request.birthDate
     val bornPerson = request.person
     if (draft != null && bornPerson != null) BirthDateSheet(facts?.name ?: request.name, draft, LocalDate.now(),

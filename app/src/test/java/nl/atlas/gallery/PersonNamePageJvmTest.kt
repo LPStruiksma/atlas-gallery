@@ -371,6 +371,23 @@ class PersonNamingJvmTest {
         wait("their page") { request?.person == sanne && says("Sanne") }
     }
 
+    /** "Named Mila" with its Undo is still up when the question comes: it lay on Cancel and took its tap. */
+    @Test fun theResultOfTheFirstNameDoesNotLieOnTheQuestion() {
+        open(null)
+        screen.click("atlas-person-name")
+        screen.type(FIELD, "Mila")
+        screen.done(FIELD)
+        wait("the result") { request?.person != null && screen.find("atlas-selection-result") != null }
+        screen.click("atlas-person-name")
+        screen.type(FIELD, "Sanne")
+        screen.done(FIELD)
+        val card = screen.node("atlas-selection-result").boundsInRoot
+        val cancel = screen.node("atlas-person-merge-cancel").boundsInRoot
+        assertTrue("Cancel $cancel stands above the result $card", cancel.bottom <= card.top)
+        screen.click("atlas-person-merge-cancel")
+        assertNull(screen.find(QUESTION))
+    }
+
     @Test fun anUnnamedGroupIsAddedOrGetsItsOwnPerson() {
         open(null)
         screen.click("atlas-person-name")
