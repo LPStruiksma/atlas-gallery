@@ -697,8 +697,11 @@ class FaceIndexStoreScaleAndroidTest {
     private companion object {
         /** currentEpoch, matches, model, delete, 2 inserts, 2 updates, 2 checks. */
         const val PHOTO_STATEMENTS = 10
-        /** faces + embeddings insert, generation + catalog update. */
-        const val PHOTO_ROWS_WRITTEN = 4L
+        /**
+         * faces + embeddings insert, generation + catalog update. And the one row of the kept counts three
+         * times (#1218): the face that came, the photo's new state, and its faces that are shown from now on.
+         */
+        const val PHOTO_ROWS_WRITTEN = 7L
         /** #508: photos of the 300k run that take the real claim/complete path. */
         const val REAL_PHOTOS = 500
         /** #532: People named on the 300k fixture before People home is timed. */
