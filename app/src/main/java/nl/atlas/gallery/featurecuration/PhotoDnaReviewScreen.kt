@@ -35,6 +35,9 @@ data class CurationReviewRequest(
     val explicitlySelectedUris: Set<String>
 )
 
+/** What the host says about the look for pairs, for a page that would otherwise claim there are none. */
+internal enum class PairsLook { DONE, PARTIAL, RUNNING, FAILED, NO_PHOTOS }
+
 /**
  * Photo-first, independent Samsung-style cleanup surface. Its thumbnail slot
  * leaves decoding/access control with the host. No files or permissions are
@@ -66,7 +69,10 @@ internal fun PhotoDnaReviewScreen(
     onOpenProvenancePhoto: (String) -> Unit = {},
     listState: LazyListState = rememberLazyListState(),
     /** ONE-7 (#1222): only this part, without the other's heading; null shows both. */
-    part: PhotoDnaPart? = null
+    part: PhotoDnaPart? = null,
+    pairsLook: PairsLook = PairsLook.DONE,
+    /** More files wait for another time, so there can be more exact copies. */
+    moreCopies: Boolean = false
 ) {
     val exact = part != PhotoDnaPart.SIMILAR
     val similar = part != PhotoDnaPart.EXACT
@@ -113,9 +119,9 @@ internal fun PhotoDnaReviewScreen(
             }
         }
         if (exact) item {
-            Text(if (part == null) PhotoDnaCopy.duplicatesHeader(plan.exactGroups.size)
+            Text((if (part == null) PhotoDnaCopy.duplicatesHeader(plan.exactGroups.size)
                 else if (plan.exactGroups.isEmpty()) part.nothing
-                else countOf(plan.exactGroups.size, "group", "groups"),
+                else countOf(plan.exactGroups.size, "group", "groups")) + if (moreCopies) PhotoDnaCopy.SO_FAR else "",
                 style = MaterialTheme.typography.titleMedium)
         }
         if (exact) items(plan.exactGroups, key = { "exact:" + it.key }) { group ->
@@ -218,10 +224,23 @@ internal fun PhotoDnaReviewScreen(
             }
         }
         if (similar) item {
-            Text(if (part == null) PhotoDnaCopy.similarHeader(plan.visualPairs.size)
-                else if (plan.visualPairs.isEmpty()) part.nothing
-                else countOf(plan.visualPairs.size, "pair", "pairs"),
-                style = MaterialTheme.typography.titleMedium)
+            Column {
+                // While the look goes on or stopped, "none" would not be true.
+                val said = when (pairsLook) {
+                    PairsLook.RUNNING -> PhotoDnaCopy.PAIRS_RUNNING
+                    PairsLook.FAILED -> PhotoDnaCopy.PAIRS_FAILED
+                    PairsLook.NO_PHOTOS -> PhotoDnaCopy.PAIRS_NO_PHOTOS
+                    PairsLook.PARTIAL, PairsLook.DONE -> null
+                }
+                if (said == null || plan.visualPairs.isNotEmpty()) Text(
+                    (if (part == null) PhotoDnaCopy.similarHeader(plan.visualPairs.size)
+                        else if (plan.visualPairs.isEmpty()) part.nothing
+                        else countOf(plan.visualPairs.size, "pair", "pairs")) +
+                        if (pairsLook == PairsLook.DONE) "" else PhotoDnaCopy.SO_FAR,
+                    Modifier.testTag("photo-dna-pairs-count"), style = MaterialTheme.typography.titleMedium)
+                if (said != null) Text(said, Modifier.testTag("photo-dna-pairs-look"),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         if (similar) items(plan.visualPairs, key = { "pair:" + it.left.uri + ":" + it.right.uri }) { pair ->
             Card(

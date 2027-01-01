@@ -48,6 +48,8 @@ internal class AtlasAppState(
     // INSIGHT-1 (#587): the last good result, whether the newest read failed, and Retry.
     var insightsResult by mutableStateOf<InsightsHolder?>(null, referentialEqualityPolicy())
     var insightsFailed by mutableStateOf(false)
+    /** False while [insightsResult] is that of an earlier library. */
+    var insightsCurrent by mutableStateOf(false)
     var insightsRetry by mutableIntStateOf(0)
 
     // The way from an open photo back to its place in the grid (#23, VIEW-R1 #1840).

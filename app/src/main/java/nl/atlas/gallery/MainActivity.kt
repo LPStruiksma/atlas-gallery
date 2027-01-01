@@ -7888,6 +7888,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             // #42: a planning error is a Retry, not a quit.
                             failed = photoDnaPlanning.failed,
                             onRetry = photoDnaPlanning::retry,
+                            look = photoDnaPlanning.look(grants),
                             part = navigation.state.photoDnaPart
                         )
                     }

@@ -6,10 +6,12 @@ import java.time.ZoneOffset
 import java.util.Locale
 import nl.atlas.gallery.featurecuration.CurationByteDigest
 import nl.atlas.gallery.featurecuration.CurationVisualHash
+import nl.atlas.gallery.featurecuration.PairsLook
 import nl.atlas.gallery.featuredesign.CopiesCheck
 import nl.atlas.gallery.featuredesign.CopiesPhase
 import nl.atlas.gallery.featureinsights.computeLibraryInsights
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -94,8 +96,30 @@ class CleanUpTest {
                 .copiesLine(Locale.UK))
     }
 
-    @Test fun withVideosAloneThereAreNoPhotosToWaitFor() =
-        assertEquals(CopiesPhase.DONE, check(result(0, same = 0), photos = false).phase)
+    @Test fun withVideosAloneThereAreNoPhotosToWaitForAndNoneAreCounted() = check(result(0, same = 0), photos = false).let {
+        assertEquals(CopiesPhase.DONE, it.phase)
+        assertEquals("0 extra copies" to "No access to photos", lines(it))
+    }
+
+    @Test fun somebodyWhoPickedPhotosHasPhotosToCompare() {
+        fun grant(images: Boolean, videos: Boolean, selected: Boolean) = GalleryMediaGrant(images, videos, selected).somePhotos
+        assertTrue(grant(images = false, videos = false, selected = true))
+        assertTrue(grant(images = true, videos = false, selected = false))
+        assertFalse("videos alone", grant(images = false, videos = true, selected = false))
+    }
+
+    @Test fun noPairsIsOnlySaidAfterEveryPhotoWasLookedAt() {
+        fun look(result: PhotoDnaResult, running: Boolean = false, failed: Boolean = false, photos: Boolean = true) =
+            pairsLook(result, running, failed, photos)
+        val fresh = result(6, same = 1)
+        assertEquals("the copies are there, the pairs are not", PairsLook.RUNNING, look(fresh))
+        assertEquals(PairsLook.NO_PHOTOS, look(fresh, photos = false))
+        assertEquals(PairsLook.PARTIAL, look(result(6, same = 1).look(6, decodes = 2)))
+        val whole = result(6, same = 1).look(6, decodes = 100)
+        assertEquals(PairsLook.DONE, look(whole))
+        assertEquals(PairsLook.RUNNING, look(whole, running = true))
+        assertEquals(PairsLook.FAILED, look(whole, running = true, failed = true))
+    }
 
     @Test fun theTotalsAreThoseOfStorage() {
         val totals = computeLibraryInsights(listOf(record(1, size = 2_000_000_000L), record(2, size = 500_000_000L),

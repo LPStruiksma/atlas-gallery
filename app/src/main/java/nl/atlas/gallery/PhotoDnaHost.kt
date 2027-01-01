@@ -76,6 +76,7 @@ import nl.atlas.gallery.featurecuration.PhotoDnaReviewScreen
 import nl.atlas.gallery.featureaiedit.save.AiEditLineageStore
 import nl.atlas.gallery.featureaiedit.save.AiEditProvenanceGroup
 import nl.atlas.gallery.featureaiedit.save.aiEditProvenanceGroups
+import nl.atlas.gallery.featurecuration.PairsLook
 import nl.atlas.gallery.featurecuration.PhotoDnaPart
 import nl.atlas.gallery.featurecuration.curationDHash
 import nl.atlas.gallery.featurecuration.findCurationVisualPairs
@@ -1120,6 +1121,9 @@ internal class PhotoDnaPlanning {
 
     fun start() { asked = true }
 
+    fun look(grant: GalleryMediaGrant): (PhotoDnaResult) -> PairsLook =
+        { pairsLook(it, running, pairsFailed, grant.somePhotos) }
+
     fun retry() {
         failed = false
         pairsFailed = false
@@ -1203,6 +1207,19 @@ internal fun rememberPhotoDna(
     return state
 }
 
+/** ONE-7 (#1222): what may be said about pairs; "none" only after every photo was looked at. */
+internal fun pairsLook(
+    result: PhotoDnaResult, running: Boolean, failed: Boolean,
+    /** False with access to videos alone: there are no photos to compare. */
+    photos: Boolean
+): PairsLook = when {
+    failed -> PairsLook.FAILED
+    !photos -> PairsLook.NO_PHOTOS
+    running || !result.visualPlanned -> PairsLook.RUNNING
+    result.visualDeferred > 0 -> PairsLook.PARTIAL
+    else -> PairsLook.DONE
+}
+
 /** The body of [rememberPhotoDna]'s effect; it may throw, the caller catches. */
 private suspend fun planAndChainVisualPasses(
     context: Context,
@@ -1222,7 +1239,7 @@ private suspend fun planAndChainVisualPasses(
             keepReceipts = { PhotoDnaKeepStore.get(context).resolveCurrentlyValid(it) })
     }.also(publish)
     val grant = readGalleryMediaGrant(context)
-    if (!grant.images) return
+    if (!grant.somePhotos) return
     val authorized = { readGalleryMediaGrant(context) == grant }
     val diskAllowed = freshScan && PhotoDnaVisualCacheStore.diskAllowed(grant)
     if (diskAllowed) withContext(Dispatchers.IO) {
@@ -1330,6 +1347,8 @@ internal fun PhotoDnaRoute(
     /** #42: planning failed before a plan could be shown; offer [onRetry]. */
     failed: Boolean = false,
     onRetry: () -> Unit = {},
+    /** ONE-7 (#1222): what may be said about pairs. */
+    look: (PhotoDnaResult) -> PairsLook = { pairsLook(it, running = false, failed = false, photos = true) },
     /** Tests only: replaces the fresh full-byte read under the grant held at the Keep tap. */
     hashForKeep: ((MediaRecord, () -> Unit) -> CurationByteDigest?)? = null,
     unchanged: (Context, List<MediaRecord>) -> Boolean = { context, records ->
@@ -1492,7 +1511,9 @@ internal fun PhotoDnaRoute(
                     if (!verifying) keep(group, keeper) else resetKeeper(group)
                 },
                 keeperResets = keeperResets,
-                part = part
+                part = part,
+                pairsLook = look(shown),
+                moreCopies = shown.deferredFiles > 0
             )
         }
     }
