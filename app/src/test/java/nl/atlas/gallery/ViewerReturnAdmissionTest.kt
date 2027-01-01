@@ -2,6 +2,8 @@ package nl.atlas.gallery
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
+import kotlin.math.abs
+import kotlin.random.Random
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -10,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import nl.atlas.gallery.perf.threadAllocatedBytes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -346,5 +349,43 @@ class ViewerReturnAdmissionTest {
     private fun change(write: () -> Unit) {
         write()
         Snapshot.sendApplyNotifications()
+    }
+
+    /** #2592: what the return did before it stopped building a table of the whole library, said as plainly as possible. */
+    @Test fun anyLibraryGivesThePhotoOrItsNearestNeighbour() {
+        val random = Random(2592)
+        repeat(3_000) {
+            val opened = List(1 + random.nextInt(9)) { media(random.nextLong(12)) }
+            val current = when (random.nextInt(4)) {
+                0 -> opened
+                else -> opened.filter { random.nextInt(3) > 0 }.shuffled(random) + List(random.nextInt(3)) { media(20L + it) }
+            }
+            val at = opened.indices.random(random)
+            val first = opened.indexOfFirst { it.uri == opened[at].uri }
+            val near = opened.indices.sortedWith(compareBy({ abs(it - first) }, { -it }))
+                .firstOrNull { o -> current.any { it.uri == opened[o].uri } }
+            assertEquals("$opened at $at in $current",
+                near?.let { o -> current.indexOfFirst { it.uri == opened[o].uri } },
+                resolveViewerReturnIndexOrNull(PendingViewerReturn(opened, opened[at].uri, 0, grant, "photos"),
+                    current, 0, grant, true, "photos"))
+        }
+    }
+
+    /** #2592: asked after every swipe. An address for every photo was 30 MB a time in a library of 270,000. */
+    @Test fun aPhotoThatIsThereIsFoundWithoutAnObjectPerPhoto() {
+        val opened = List(150_000) { media(it.toLong()) }
+        val republished = opened.toList().toMutableList()
+        val person = NativePersonViewerReturn(opened.last().uri, opened)
+        fun look(current: List<MediaRecord>) {
+            val request = PendingViewerReturn(opened, opened.last().uri, 0, grant, "photos")
+            assertEquals(opened.lastIndex, resolveViewerReturnIndexOrNull(request, current, 0, grant, true, "photos"))
+            assertEquals(opened.lastIndex, nativePersonReturnIndex(person, current))
+        }
+        look(republished)
+        val before = threadAllocatedBytes() ?: return
+        look(opened)
+        look(republished)
+        val used = threadAllocatedBytes()!! - before
+        assertTrue("$used bytes", used < 100_000)
     }
 }
