@@ -33,7 +33,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.platform.LocalContext
 import nl.atlas.gallery.featureplaces.SameSpotService
@@ -222,32 +223,36 @@ internal fun rememberStoryDeck(
     // have settled for a while, never per batch.
     val context = LocalContext.current
     val places = remember(context) { SameSpotService.create(context) }
-    val placesRevision by places.revision.collectAsState()
-    var settledPlaces by remember { mutableLongStateOf(0L) }
+    // Read in the effects only: this function gives a value back, so a read here recomposes the whole app body
+    // on every batch of positions (AtlasAppRecompositionJvmTest).
+    val settledPlaces = remember { mutableLongStateOf(0L) }
     var plannedPlaces by remember { mutableLongStateOf(-1L) }
     LaunchedEffect(enabled, CatalogSourceKey(source)) {
         if (enabled && tokens != null) places.prepareIfIdle(source)
     }
-    LaunchedEffect(placesRevision) {
-        delay(PLACES_SETTLE_MILLIS)
-        settledPlaces = placesRevision
+    LaunchedEffect(places) {
+        places.revision.collectLatest { revision ->
+            delay(PLACES_SETTLE_MILLIS)
+            settledPlaces.longValue = revision
+        }
     }
-    LaunchedEffect(tokens, CatalogSourceKey(source), enabled, settledPlaces) {
+    LaunchedEffect(tokens, CatalogSourceKey(source), enabled) {
         if (tokens == null) {
             deck = null
             return@LaunchedEffect
         }
         if (!enabled) return@LaunchedEffect
-        if (!storyDeckNeedsPlan(deck, tokens) && plannedPlaces == settledPlaces) return@LaunchedEffect
-        val revision = settledPlaces
-        val planned = withContext(Dispatchers.Default) {
-            planStoryDeck(source, tokens, System.currentTimeMillis(),
-                ZoneId.systemDefault(), location = { record ->
-                    places.knownLocation(record)?.let { it.latitude to it.longitude }
-                }) { ensureActive() }
+        snapshotFlow { settledPlaces.longValue }.collectLatest { revision ->
+            if (!storyDeckNeedsPlan(deck, tokens) && plannedPlaces == revision) return@collectLatest
+            val planned = withContext(Dispatchers.Default) {
+                planStoryDeck(source, tokens, System.currentTimeMillis(),
+                    ZoneId.systemDefault(), location = { record ->
+                        places.knownLocation(record)?.let { it.latitude to it.longitude }
+                    }) { ensureActive() }
+            }
+            deck = planned
+            plannedPlaces = revision
         }
-        deck = planned
-        plannedPlaces = revision
     }
     return deck
 }

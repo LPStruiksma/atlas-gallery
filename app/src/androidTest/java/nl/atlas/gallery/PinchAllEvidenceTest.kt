@@ -208,7 +208,7 @@ class PinchAllPeopleEvidenceTest {
             pinchOn(7, inward = false)
             assertEquals(0, storedStop("people"))
 
-            // The View sheet offers the same two stops and makes the same change.
+            // The View sheet offers the same stops and makes the same change.
             compose.onNodeWithTag("atlas-people-view").performClick()
             compose.awaitThat("View sheet open") { compose.exists(hasTestTag("atlas-view-people-1")) }
             compose.waitForIdle()
@@ -219,10 +219,27 @@ class PinchAllPeopleEvidenceTest {
             compose.awaitThat("sheet closed") { !compose.exists(hasTestTag("atlas-view-people-1")) }
             assertEquals(1, storedStop("people"))
         }
+        // #2527: three and four people across, one size further each time.
+        for (theme in listOf(false, true)) for (font in listOf(1f, 2f)) {
+            val look = "${if (theme) "dark" else "light"}-${(font * 100).toInt()}"
+            compose.runOnIdle { dark = theme; scale = font }
+            for ((stop, name) in listOf(2 to "medium", 3 to "small")) {
+                compose.runOnIdle { control!!.select(stop) }
+                compose.waitForIdle()
+                grid().performScrollToIndex(0)
+                compose.waitForIdle()
+                val across = compose.onAllNodesWithTag("atlas-people-compact-cover", useUnmergedTree = true)
+                    .fetchSemanticsNodes().map { it.boundsInRoot.top }.let { tops -> tops.count { abs(it - tops[0]) < 2f } }
+                assertEquals("people across at $name", stop + 1, across)
+                saveUiEvidence("people-2527-$name-$look.png")
+            }
+        }
+        compose.runOnIdle { control!!.select(1) }
+        compose.waitForIdle()
         // TalkBack twin of the pinch: a custom action on the list.
         val actions = grid().fetchSemanticsNode().config
             .getOrNull(SemanticsActions.CustomActions).orEmpty().map { it.label }
-        assertEquals(listOf("Make tiles larger"), actions)
+        assertEquals(listOf("Make tiles larger", "Make tiles smaller"), actions)
         compose.waitForIdle()
         assertTrue("live region for the stop change",
             compose.exists(hasTestTag("atlas-tile-density-announce"), useUnmergedTree = true))

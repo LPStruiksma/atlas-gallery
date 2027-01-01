@@ -16,6 +16,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -162,14 +164,22 @@ abstract class TableYearsEvidence(private val look: String, dark: Boolean = fals
     protected fun open() {
         seedPeople()
         back()
-        val stories = hasTestTag("atlas-collections-category-stories")
-        compose.waitForNode(hasTestTag("atlas-collections-list"), WAIT_MS, useUnmergedTree = true)
-        compose.onNodeWithTag("atlas-collections-list").performScrollToNode(stories)
+        val stories = hasTestTag("atlas-stories-grid")
+        val card = hasTestTag(CARD)
+        val row = hasTestTag("atlas-stories-row-people")
+        compose.openCollectionsCategory("stories", stories, WAIT_MS)
+        compose.awaitThat("the gathering among the stories", WAIT_MS) {
+            compose.exists(card) || runCatching { compose.onNode(stories).performScrollToNode(card) }.isSuccess ||
+                // A page that has moved keeps its places (#792): what is found later stands at the end of its row.
+                runCatching {
+                    compose.onNode(stories).performScrollToNode(row)
+                    compose.onNode(hasScrollToNodeAction() and hasAnyAncestor(row)).performScrollToNode(card)
+                }.isSuccess
+        }
         compose.awaitScreenStill(LOG)
-        compose.tap(stories)
-        compose.waitForNode(hasTestTag(CARD), WAIT_MS, useUnmergedTree = true)
+        compose.liftAboveNavPill(card, "atlas-stories-grid")
         evidence("stories")
-        compose.tap(hasTestTag(CARD))
+        compose.tap(card)
         compose.waitForNode(hasTestTag("atlas-table-names"), WAIT_MS, useUnmergedTree = true)
         compose.awaitThat("the first year", WAIT_MS) { shown(2016, 0) }
     }

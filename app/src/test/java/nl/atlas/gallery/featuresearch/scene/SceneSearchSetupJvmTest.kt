@@ -183,6 +183,56 @@ class SceneSearchSetupJvmTest {
         assertEquals(SceneSearchState.Idle, host.session.state.value)
     }
 
+    /** #2322: the model takes two seconds to load; most of a sentence is still to be typed then. */
+    @Test fun typingLoadsTheTextModelBeforeTheSearchKey() {
+        val loads = AtomicInteger()
+        val finish = CompletableDeferred<Unit>()
+        val port = object : SceneSearchPort {
+            override fun liveScope() = "s"
+            override fun scopeCurrent(scope: String) = scope == "s"
+            override fun source(scope: String) = NoVectors()
+            override fun mediaKey(record: MediaRecord) = record.uri
+            override fun authorizedUri(scope: String, media: VisualMedia) = media.key
+            override fun tokenizerReady() = true
+            override val encoder = object : SceneTextEncoder {
+                override fun encode(normalized: String, isCancelled: () -> Boolean) = FloatArray(768)
+                override fun prepare(isCancelled: () -> Boolean) { loads.incrementAndGet(); runBlocking { finish.await() } }
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val host = SceneSearchHost(scope, SceneSearchSession(port),
+            GemmaTokenizerSetup(Files.createTempDirectory("tok").toFile(), 10L, "0".repeat(64)) { _: File, _: (Long) -> Unit -> },
+            SceneFeedbackLedger(MemoryPersistence()))
+        var words by mutableStateOf("cat")
+        var active by mutableStateOf(true)
+        compose.setContent {
+            SceneSearchEffects(host, submits = 0, active = active, facets = LocalSearchFacets(text = words),
+                media = emptyList(), people = emptyList(), epoch = "1", nativePersonUris = emptyMap())
+        }
+        fun type(text: String) {
+            compose.runOnIdle { words = text }
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.waitForIdle()
+        }
+        fun nothingLoads(why: String) { Thread.sleep(200); assertEquals(why, 0, loads.get()) }
+        compose.mainClock.advanceTimeBy(1_000)
+        nothingLoads("words that were there already")
+        type("do")
+        nothingLoads("two letters")
+        compose.runOnIdle { active = false }
+        type("dog")
+        nothingLoads("a page behind another one")
+        compose.runOnIdle { active = true }
+        type("dog on")
+        compose.waitUntil(5_000) { loads.get() == 1 }
+        type("dog on the beach")
+        Thread.sleep(200)
+        assertEquals("one load at a time", 1, loads.get())
+        assertEquals("nothing on screen changes", SceneSearchState.Idle, host.session.state.value)
+        finish.complete(Unit)
+        scope.cancel()
+    }
+
     private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onAllNodesWithTagExists(tag: String) =
         onAllNodes(androidx.compose.ui.test.hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
 }
