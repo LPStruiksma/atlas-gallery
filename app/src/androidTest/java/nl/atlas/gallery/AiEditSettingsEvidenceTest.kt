@@ -397,7 +397,7 @@ class AiEditSettingsEvidenceTest {
                                 scanPhase = null, onPauseScan = null, onResumeScan = null,
                                 visualIndexOn = null, showPhotoDetails = false, versionName = "synthetic",
                                 onVisualIndex = {}, onPeopleNumbers = {}, onPhotoDetails = {},
-                                onImportV4 = {}, onLinkV4 = {}, onDiagnostics = {}
+                                onDiagnostics = {}
                             )
                         }
                     }

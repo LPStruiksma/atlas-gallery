@@ -55,7 +55,7 @@ internal fun findPeopleForSearch(
 /**
  * Present reviewed People as visual destinations above matching photos.
  * Cover images are already-accessible MediaStore content URIs, not face
- * crops, raw V4 paths or predictions. A moved/inaccessible photo cannot
+ * crops, raw imported paths or predictions. A moved/inaccessible photo cannot
  * become a cover by matching its filename to another photo.
  */
 @Composable
@@ -74,7 +74,7 @@ internal fun PeopleSearchShortcuts(
     Column(Modifier.fillMaxWidth().testTag("atlas-search-people")) {
         SearchSectionHeader("People · reviewed labels", Modifier.padding(top = 8.dp))
         matches.forEach { person ->
-            // Identity remains the stable person ID. Only confirmed V4
+            // Identity remains the stable person ID. Only confirmed imported
             // photo paths that resolve to this catalogue are counted.
             val cover = person.imagePaths.firstNotNullOfOrNull { byPath[it] }
             val accessible = person.imagePaths.count { it in byPath }

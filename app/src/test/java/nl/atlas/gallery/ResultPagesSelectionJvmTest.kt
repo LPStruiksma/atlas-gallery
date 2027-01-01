@@ -11,12 +11,14 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
+import nl.atlas.gallery.featurepersistence.PeopleBackupRow
 import nl.atlas.gallery.featuresearch.visual.FindSimilarSession
 import nl.atlas.gallery.testkit.AppDriver
 import nl.atlas.gallery.testkit.FakeMediaLibrary
 import nl.atlas.gallery.testkit.FakePeople
 import nl.atlas.gallery.testkit.FakePicture
 import nl.atlas.gallery.testkit.InventedVisualIndex
+import nl.atlas.gallery.testkit.keepPeople
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -48,15 +50,14 @@ class ResultPagesSelectionJvmTest {
     private val people = FakePeople()
     private val app = AppDriver(compose)
 
-    /** Bea was imported from the old app, on photos 2, 5, 7, 8 and 11. */
+    /** Bea was kept from an earlier list, on photos 2, 5, 7, 8 and 11. */
     private val imported = object : ExternalResource() {
         override fun before() {
             PeopleRepository(RuntimeEnvironment.getApplication()).use { store ->
-                store.replaceFromV4Export("person_id,person_name,image_path,face_id,confidence\n" +
-                    BEA.joinToString("\n") { id ->
-                        val picture = pictures[id.toInt() - 1]
-                        "7,Bea,/storage/emulated/0/${picture.folder}${picture.name},$id,1.0"
-                    })
+                store.keepPeople(BEA.map { id ->
+                    val picture = pictures[id.toInt() - 1]
+                    PeopleBackupRow(id.toLong(), 7, "Bea", "/storage/emulated/0/${picture.folder}${picture.name}")
+                })
             }
         }
     }

@@ -610,19 +610,17 @@ private const val PEOPLE_DETAILS_TAG = "AtlasPeople"
 /**
  * The native person album: the permission-gated gallery list, in its own
  * order, narrowed to [authorizedUris] (photos the host resolved through the
- * current grant) and optionally to the B&W folder, like a V4 person album.
+ * current grant).
  */
 internal fun selectNativePersonAlbum(
     sorted: List<MediaRecord>,
     authorizedUris: Set<String>,
-    blackAndWhiteFolderOnly: Boolean = false,
     cancellationCheckpoint: () -> Unit = {}
 ): List<MediaRecord> {
     if (authorizedUris.isEmpty()) return emptyList()
     return sorted.filterIndexed { index, record ->
         if ((index and 511) == 0) cancellationCheckpoint()
-        !record.isVideo && record.uri in authorizedUris &&
-            (!blackAndWhiteFolderOnly || isInBlackAndWhiteFolder(record.relativePath))
+        !record.isVideo && record.uri in authorizedUris
     }.also { cancellationCheckpoint() }
 }
 
@@ -1465,7 +1463,7 @@ internal class PeopleDiscoveryHost(
     /**
      * Photo access lost or the user turned discovery off: stop the worker,
      * refuse new sessions and hide every observation in the same store call.
-     * Keeps the private index for reconciliation; never touches V4 People.
+     * Keeps the private index for reconciliation; never touches imported People.
      */
     fun revoke() {
         accessEnded.incrementAndGet()
@@ -3517,7 +3515,7 @@ internal class PeopleDiscoveryHost(
     }
 
     /**
-     * #62: scoped native names backup, distinct from the old V4 path-bearing
+     * #62: scoped native names backup, distinct from the old path-bearing
      * format. Both calls are blocking and must run on Dispatchers.IO.
      */
     fun exportNamesBackup(galleryGrant: String?): ByteArray {

@@ -22,7 +22,7 @@ import java.util.concurrent.CancellationException
  * I supplies an immutable, complete, permission-authorized MediaRecord list,
  * a pure projection via MediaRecord.toFaceVisibleMedia(), fresh epoch/provider
  * checks, and a cancellation callback. No permission request, media read,
- * network access, biometric embedding or V4 People write happens here.
+ * network access, biometric embedding or imported People write happens here.
  *
  * VS-V1b (#468): videos are resolvable too, under their own "video" key. A
  * video whose provenance is incomplete is left out here exactly as

@@ -92,8 +92,8 @@ class UsageSharingEvidenceTest {
                                 scanPhase = null, onPauseScan = null, onResumeScan = null,
                                 visualIndexOn = null, showPhotoDetails = false,
                                 versionName = "0.0.0-test", onVisualIndex = {},
-                                onPeopleNumbers = {}, onPhotoDetails = {}, onImportV4 = {},
-                                onLinkV4 = {}, onDiagnostics = {},
+                                onPeopleNumbers = {}, onPhotoDetails = {},
+                                onDiagnostics = {},
                                 usageEnabled = recordingUsage, usageHasData = true,
                                 onUsageEnabled = { recordingUsage = it }, usageSharing = sharing)
                         }

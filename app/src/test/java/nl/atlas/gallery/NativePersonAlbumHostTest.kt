@@ -64,10 +64,4 @@ class NativePersonAlbumHostTest {
         assertEquals(listOf(sorted[0], sorted[2]), selectNativePersonAlbum(sorted, uris))
         assertEquals(emptyList<MediaRecord>(), selectNativePersonAlbum(sorted, emptySet()))
     }
-
-    @Test fun blackAndWhiteFilterNarrowsToThatFolder() {
-        val sorted = listOf(record(1), record(2, "DCIM/Black and White/"), record(3))
-        val all = sorted.map { it.uri }.toSet()
-        assertEquals(listOf(sorted[1]), selectNativePersonAlbum(sorted, all, true))
-    }
 }

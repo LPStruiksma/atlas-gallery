@@ -19,14 +19,5 @@ fun main() {
     check(filterMedia(a, "Sophia", setOf(a[5].absolutePath)).single().id == 5L)
     check(selectionIndex(a, "content://image/80") == 80)
     check(selectionIndex(a, "not-present") == -1)
-    val csv = "person_id,person_name,image_path,face_id,confidence\r\n" +
-        "1,\"Suus, Jr.\",\"/storage/emulated/0/DCIM/Photo 1.jpg\",12,0.8\r\n" +
-        "2,\"Sophia \"\"S\"\"\",\"/storage/emulated/0/DCIM/another.jpg\",13,0.9\r\n"
-    val rows = parseCsv(csv)
-    check(rows.size == 3)
-    check(rows[1][1] == "Suus, Jr.")
-    check(rows[2][1] == "Sophia \"S\"")
-    check(parseCsv("a,b\n1,\"line1\nline2\"")[1][1] == "line1\nline2")
-    runCatching { parseCsv("x,\"not closed") }.onSuccess { error("Expected malformed CSV") }
-    println("PASS: deterministic random/album/search/index/CSV cases")
+    println("PASS: deterministic random/album/search/index cases")
 }
