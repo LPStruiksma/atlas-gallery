@@ -46,6 +46,9 @@ class GalleryPagedReadTest {
         val queries = ArrayList<Bundle>()
         val opened = ArrayList<Cursor>()
         var generation = 10L
+        var version = "v1"
+        /** Rows answered with their name, size, folder and dates: the costly ones. */
+        var fullRows = 0
         var ignoreIdOrder = false
         var ignoreLimit = false
         var denyVideo = false
@@ -73,11 +76,14 @@ class GalleryPagedReadTest {
             val selection = args.getString(ContentResolver.QUERY_ARG_SQL_SELECTION)
             var order = args.getString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER)
             if (ignoreIdOrder && order == "_id ASC") order = "_id DESC"
+            val volume = uri.pathSegments.first().takeUnless { it == MediaStore.VOLUME_EXTERNAL }
             return db.query("files", projection,
-                "video = ${if (video) 1 else 0}" + if (selection == null) "" else " AND ($selection)",
+                "video = ${if (video) 1 else 0}" + volume?.let { " AND volume_name = '$it'" }.orEmpty() +
+                    uri.lastPathSegment?.toLongOrNull()?.let { " AND _id = $it" }.orEmpty() +
+                    if (selection == null) "" else " AND ($selection)",
                 args.getStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS), null, null, order,
                 if (ignoreLimit) null else args.getString(ContentResolver.QUERY_ARG_SQL_LIMIT)
-            ).also { opened += it }
+            ).also { opened += it; if ("_display_name" in projection.orEmpty()) fullRows += it.count }
         }
 
         override fun query(u: Uri, p: Array<String>?, s: String?, a: Array<String>?, o: String?): Cursor =
@@ -88,7 +94,7 @@ class GalleryPagedReadTest {
             }, null)
 
         override fun call(method: String, arg: String?, extras: Bundle?): Bundle = Bundle().apply {
-            putString(Intent.EXTRA_TEXT, "v1")
+            putString(Intent.EXTRA_TEXT, version)
             putLong(Intent.EXTRA_INDEX, generation)
         }
         override fun getType(uri: Uri): String? = null
