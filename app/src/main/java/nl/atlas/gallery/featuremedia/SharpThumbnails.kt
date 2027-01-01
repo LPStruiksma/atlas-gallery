@@ -273,7 +273,7 @@ internal object SharpThumbnails {
      * goes on from there the next time.
      */
     suspend fun fill(
-        source: MicroWarmMediaSource, gate: () -> Boolean,
+        source: MicroWarmRows, gate: () -> Boolean,
         yieldWhile: () -> Boolean = { ThumbnailPipeline.gridScrolling }
     ): SharpFillLog.Fill? = withContext(worker) {
         val store = store ?: return@withContext null

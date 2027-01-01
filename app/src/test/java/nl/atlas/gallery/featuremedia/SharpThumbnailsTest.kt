@@ -60,6 +60,7 @@ import org.robolectric.shadows.ShadowMediaMetadataRetriever
 import org.robolectric.shadows.ShadowStatFs
 import org.robolectric.shadows.util.DataSource
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -511,6 +512,47 @@ class SharpThumbnailsTest {
         assertEquals(0, opened.get())
         assertEquals("the tile", 400, min(shown.width, shown.height))
         assertTrue(Color.green(shown.getPixel(200, 300)) > 200)
+    }
+
+    /** #2630: on the charger the copies come newest first, and what the user looks at meanwhile goes before the rest. */
+    @Test fun aChargeMakesTheCopiesNewestFirstAndWhatIsLookedAtGoesBefore() {
+        val library = (36L downTo 31L).map(::photo)
+        val rows = object : MicroWarmRows {
+            override val totalItems = library.size
+            override fun openNewest() = pages(library)
+            override fun openOldest() = pages(library.asReversed())
+            private fun pages(of: List<MediaRecord>) = object : MicroWarmPageReader {
+                private var left = of
+                override fun nextPage() = left.also { left = emptyList() }
+                override fun close() = Unit
+            }
+        }
+        val edited = library[4]
+        SharpThumbnails.forget(edited)
+        worked()
+        val looked = photo(40)
+        val there = CopyOnWriteArrayList<List<Long>>()
+        opened.set(0)
+        MicroThumbnailMakeTest.PictureProvider.onOpen = {
+            there += (library + looked).filter(::has).map { it.id }
+            if (opened.incrementAndGet() == 2)
+                SharpThumbnails.shown(SharpThumbnails.copyFor(looked, 400)!!, coil3.decode.DataSource.DISK, 1_000L)
+        }
+        assertTrue(SharpThumbnails.fillDue())
+        val fill = CoroutineScope(Dispatchers.Default).async { SharpThumbnails.fill(rows, { true }) }
+        waitFor("the charge") { fill.isCompleted }
+        val said = runBlocking { fill.await() }!!
+        assertEquals(listOf(listOf(), listOf(36L), listOf(36L, 35L), listOf(36L, 35L, 40L), listOf(36L, 35L, 34L, 40L),
+            listOf(36L, 35L, 34L, 33L, 40L)), there.toList())
+        assertEquals(listOf(5, 1, SharpFillLog.End.ALL), listOf(said.made, said.failed, said.end))
+        assertFalse("the edited one", has(edited))
+        assertFalse(SharpThumbnails.fillDue())
+        picture(library.last(), 400)
+        assertEquals("read from the copy", 6, opened.get())
+
+        grant(images = false, videos = false)
+        grant(images = true, videos = true)
+        assertTrue("the copies went with the access", SharpThumbnails.fillDue())
     }
 
     private fun solid(color: Int, width: Int, height: Int) =

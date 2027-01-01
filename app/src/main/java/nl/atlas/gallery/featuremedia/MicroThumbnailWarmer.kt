@@ -359,6 +359,13 @@ internal interface MicroWarmPageReader : java.io.Closeable {
     fun nextPage(): List<MediaRecord>
 }
 
+/** What there is to warm, read from both ends. */
+internal interface MicroWarmRows {
+    val totalItems: Int
+    fun openNewest(): MicroWarmPageReader
+    fun openOldest(): MicroWarmPageReader
+}
+
 internal const val MICRO_WARM_PAGE_SIZE = 128
 
 /**
