@@ -1,0 +1,16 @@
+# NOTE-1 (#2414): a memory on a photo: none, being typed over the keyboard, written, found in Search, removed with Undo; light, dark, 200% text.
+photo-note-light-none
+photo-note-light-typing
+photo-note-light-written
+photo-note-light-found
+photo-note-light-removed
+photo-note-dark-none
+photo-note-dark-typing
+photo-note-dark-written
+photo-note-dark-found
+photo-note-dark-removed
+photo-note-font200-none
+photo-note-font200-typing
+photo-note-font200-written
+photo-note-font200-found
+photo-note-font200-removed
