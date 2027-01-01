@@ -642,7 +642,7 @@ private fun StoryTile(story: StoryCard, momentUri: String?, onClick: () -> Unit)
         Spacer(Modifier.height(8.dp))
         // The date is all a gathering is called by: whole, also on a narrow phone or in large text.
         Text(story.title, style = MaterialTheme.typography.titleMedium,
-            maxLines = if (story.table != null) 2 else 1, overflow = TextOverflow.Ellipsis)
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(story.caption, style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2, overflow = TextOverflow.Ellipsis)

@@ -230,10 +230,6 @@ fun withEmptyFolders(albums: List<AlbumSummary>, empty: List<EmptyFolder>): List
     return if (shown.isEmpty()) albums else shown.map { it.toAlbumSummary() } + albums
 }
 
-fun emptyFolderProblemText(problem: AlbumNameProblem): String =
-    if (problem == AlbumNameProblem.EXISTS) "A folder with this name already exists"
-    else albumNameProblemText(problem)
-
 /** Live check for the New folder / Rename folder sheet; the registry has the last word. */
 fun emptyFolderNameCheck(
     typed: String,
@@ -244,7 +240,7 @@ fun emptyFolderNameCheck(
     val name = typed.trim()
     if (name.isEmpty() || name == current) return AlbumNameCheck.Blank
     return albumNameProblem(name, existing, volumeName)
-        ?.let { AlbumNameCheck.Problem(emptyFolderProblemText(it)) } ?: AlbumNameCheck.Ok
+        ?.let { AlbumNameCheck.Problem(albumNameProblemText(it)) } ?: AlbumNameCheck.Ok
 }
 
 /** The registry in Atlas's own private preferences, next to hidden albums and the album order. */

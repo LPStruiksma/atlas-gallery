@@ -4,6 +4,7 @@ import android.os.Looper
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import nl.atlas.gallery.featureplaces.SameSpotService
 import nl.atlas.gallery.testkit.ChangingMediaLibrary
 import nl.atlas.gallery.testkit.ChangingPicture
 import nl.atlas.gallery.testkit.FakePeople
@@ -88,5 +89,24 @@ class AtlasAppRecompositionJvmTest {
         }
         awaitCountsAtRest()
         assertEquals("app body and Pictures grid after 20 scan steps", before, app.get() to grid.get())
+    }
+
+    /**
+     * Stories waits until the positions of the photos are read (#1786). They arrive in batches while the app is
+     * open, and nothing but Stories shows them. In a run of several classes one of these came from the class before.
+     */
+    @Test fun morePositionsOfPhotosRecomposeNeitherTheAppBodyNorThePicturesGrid() {
+        shadowOf(compose.activity.application).grantPermissions(android.Manifest.permission.ACCESS_MEDIA_LOCATION)
+        awaitThat("Pictures is on screen") { grid.get() > 0 }
+        compose.mainClock.advanceTimeBy(10_000)
+        awaitCountsAtRest()
+        val before = app.get() to grid.get()
+        val places = SameSpotService.create(compose.activity)
+        val known = places.revision.value
+        places.prepare(ArrayList())
+        awaitThat("the positions are read") { places.revision.value > known }
+        compose.mainClock.advanceTimeBy(10_000)
+        awaitCountsAtRest()
+        assertEquals("app body and Pictures grid after more positions", before, app.get() to grid.get())
     }
 }

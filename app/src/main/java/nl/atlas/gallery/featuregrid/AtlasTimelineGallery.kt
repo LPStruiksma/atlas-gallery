@@ -27,6 +27,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.MutableState
 import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
 import kotlin.math.roundToInt
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -62,7 +63,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -515,7 +515,7 @@ fun AtlasTimelineGallery(
     // scrolled (header folded) after a photo or another tab.
     val openHeader = rememberOpenHeaderHeight(gridState,
         if (picturesAtlasAccess != null) "pictures" else viewKey)
-    remember(landing) { landing?.let { openHeader.landOn(it.topPaddingPx) } }
+    remember(landing) { landing?.let { openHeader.landOn(it.topPaddingPx, it.plan.atTop) } }
     val shellHeaderPx = openHeader.px
     // The atlas hint makes the header taller: after a pinch from the rows it waits
     // for the first scroll, so it never pushes away the photo under the fingers.
@@ -761,7 +761,7 @@ fun AtlasTimelineGallery(
             // instance (null while replanning), never once per frame.
             LaunchedEffect(ready) {
                 displayedSlotsSink?.invoke(ready?.let {
-                    TimelineDisplayedSlots(it.source, catalogueEpoch, it.geometry.timeline)
+                    TimelineDisplayedSlots(it.source, catalogueEpoch, it.geometry.timeline, it.density, it.sort)
                 })
             }
             // A Slider drag is a single navigation command. An effect scoped to
@@ -1236,15 +1236,16 @@ fun AtlasTimelineGallery(
                                 lookAt(crossNow, crossNow.baseLevel, v))
                         } })
                 ) {
-                    itemsIndexed(ready.geometry.timeline.slots,
-                        key = { index, _ -> gridLazySaveablePositionKey(index) },
-                        span = { _, slot -> if (slot is TimelineSlot.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
-                        contentType = { _, slot ->
-                            if (slot is TimelineSlot.Header) TIMELINE_HEADER_CONTENT_TYPE
+                    val timeline = ready.geometry.timeline
+                    items(timeline.slotCount,
+                        key = { gridLazySaveablePositionKey(it) },
+                        span = { if (timeline.isHeader(it)) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
+                        contentType = {
+                            if (timeline.isHeader(it)) TIMELINE_HEADER_CONTENT_TYPE
                             else TIMELINE_MEDIA_CONTENT_TYPE
                         }
-                    ) { _, slot ->
-                        when (slot) {
+                    ) { index ->
+                        when (val slot = timeline.slots[index]) {
                             // PERF-FLING-2 (#2158): a named, timed frame-path part while a grid scrolls.
                             is TimelineSlot.Header -> nl.atlas.gallery.featureperf.GridFramePath.measureComposition(
                                 nl.atlas.gallery.featureperf.GridFramePath.HEADER) {
@@ -1290,8 +1291,14 @@ fun AtlasTimelineGallery(
                                         SelectionCheckCircle(groupChecked, size = 20, onPage = true)
                                         Spacer(Modifier.width(8.dp))
                                     }
-                                    Text(slot.label, modifier = Modifier.weight(1f),
-                                        style = MaterialTheme.typography.titleSmall)
+                                    val detail = slot.detail
+                                    Text(slot.label, modifier = Modifier.weight(1f, fill = detail == null),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = if (detail == null) Int.MAX_VALUE else 1,
+                                        overflow = TextOverflow.Ellipsis)
+                                    if (detail != null) Text(detail, modifier = Modifier.padding(start = 8.dp, end = 16.dp),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                                     if (reviewableMonth) {
                                         // Only this label opens Declutter, so a stray tap on the
                                         // month row never starts a review. The row keeps its 42 dp
@@ -1452,7 +1459,7 @@ fun AtlasTimelineGallery(
                             it.bounds.matchesMeasuredViewport(info.viewportSize.width, info.viewportSize.height)
                     }
                     val displayed = plan?.let {
-                        TimelineDisplayedSlots(items, catalogueEpoch, it.geometry.timeline)
+                        TimelineDisplayedSlots(items, catalogueEpoch, it.geometry.timeline, it.density, it.sort)
                     }
                     val authorized = atlasAccess?.invoke() == true
                     val slot = resolveAtlasTimelineSlot(target, displayed, items,

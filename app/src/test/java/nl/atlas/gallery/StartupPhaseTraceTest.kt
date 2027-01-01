@@ -6,11 +6,33 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StartupPhaseTraceTest {
-    @Test fun onlyMarkedDebugEmulatorEnablesTracing() {
-        assertFalse(perfA1Enabled(false, { error("release") }, { error("release") }))
-        assertFalse(perfA1Enabled(true, { false }, { error("handset") }))
-        assertFalse(perfA1Enabled(true, { true }, { false }))
-        assertTrue(perfA1Enabled(true, { true }, { true }))
+    @Test fun onlyAMarkedEmulatorEnablesTracing() {
+        assertFalse(perfA1Enabled({ false }, { error("handset") }))
+        assertFalse(perfA1Enabled({ true }, { false }))
+        assertTrue(perfA1Enabled({ true }, { true }))
+    }
+
+    /** #603: one line per finished step, with the time its thread worked beside the time it took. */
+    @Test fun aStepOverTheLibraryIsOneLine() {
+        val records = mutableListOf<String>()
+        var time = 1_000_000_000L
+        var worked = 7_000_000L
+        val trace = StartupPhaseTrace(42, 900, { time }, { worked }) { records.add(it) }
+        val sorted = trace.stage("sort", { it: List<Int> -> it.size }) {
+            time += 12_345_678L
+            worked += 10_000_000L
+            listOf(3, 1, 2).sorted()
+        }
+        assertEquals(listOf(1, 2, 3), sorted)
+        assertEquals(listOf("event=stage stage=sort pid=42 rows=3 elapsed_ms=12.346 cpu_ms=10.000 began_ms=100.000"),
+            records)
+        runCatching { trace.stage<Int>("decode", { it }) { error("cancelled") } }
+        assertEquals("a step that did not finish has no time", 1, records.size)
+    }
+
+    @Test fun withoutATracedStartAStepJustRuns() {
+        assertEquals(null, startupTrace)
+        assertEquals(5, startupStage("sort", { error("rows") }) { 5 })
     }
 
     @Test fun retainsFirstDrawAndConvertedCompletionWithoutSamplingCallbackTime() {
@@ -51,7 +73,7 @@ class StartupPhaseTraceTest {
     }
 
     @Test fun disabledProbeDoesNotReadInventoryOrSampleTime() {
-        val trace = if (perfA1Enabled(true, { true }, { false })) {
+        val trace = if (perfA1Enabled({ true }, { false })) {
             StartupPhaseTrace(42, 900, { error("clock") }) { error("log") }
         } else null
         trace?.inventory(StartupPhase.OBSERVED, error("inventory"))

@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.geometry.Offset
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -252,6 +253,22 @@ class PhotoNoteJvmTest {
         app.tap("atlas-memory-more")
         app.waitFor("all of it") { app.node("atlas-memory-text").fetchSemanticsNode().size.height > short }
         assertFalse(app.exists("atlas-memory-more"))
+    }
+
+    /** #2592: Details keeps its rows from photo to photo, but what was opened on one photo is not open on the next. */
+    @Test fun aMemoryOpenedInFullIsNotOpenOnTheNextPhoto() {
+        // The same words on both: only the photo tells them apart.
+        open(2)
+        write(LONG)
+        closeViewer()
+        open(1)
+        write(LONG)
+        app.tap("atlas-memory-more")
+        app.waitFor("all of it") { !app.exists("atlas-memory-more") }
+        app.node("atlas-viewer").performTouchInput {
+            swipe(Offset(width * .9f, height * .2f), Offset(width * .1f, height * .2f), 200)
+        }
+        app.waitFor("the next photo's memory, in six lines") { app.exists("atlas-memory-more") }
     }
 
     @Test fun wordsFindTheMemoryUnderItsOwnHeading() {
