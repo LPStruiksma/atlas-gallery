@@ -2,9 +2,10 @@
 """THROWAWAY (#2574, never a PR): the shipped start profile against one that names all of Atlas, on one emulator.
 
 Both release APKs come from the same commit and get the same throwaway key. Order A-B-B-A-A-B-B-A. Every block
-starts in the state right after an update: `cmd package compile --reset` clears what Android learned and compiles
-the app as an install does, with the profile inside the APK. Every trial is a new process, so code that is not
-compiled is slow again in each of them. Per trial: a cold start, opening a photo, eight swipes, Details, and three
+starts without anything Android learned (`cmd package compile --reset`); then the profile inside the APK is handed to
+Android and the app is compiled by it, as the nightly round does. The first run of this script (53054929443) left that
+out: both arms ran with nothing compiled. Every trial is a new process, so code that is not compiled is slow again in
+each of them. Per trial: a cold start, opening a photo, eight swipes, Details, and three
 flings of the grid. Numbers per step: main-thread work per drawn frame (gfxinfo framestats, input handling to
 handover to the render thread), main-thread CPU time and the CPU time of the whole process.
 Invented pictures only.
@@ -111,7 +112,7 @@ def trial(place, proof):
     pid = sh(f"pidof {PKG}").strip()
     out = {"open": [measured(pid, lambda: sh(f"input tap {place[0]} {place[1]}"), 1.5)]}
     if proof: picture(f"{proof}-open")
-    out["swipe"] = [measured(pid, lambda: sh("input swipe 900 1200 150 1200 120"), 1.0) for _ in range(8)]
+    out["swipe"] = [measured(pid, lambda: sh("input swipe 900 700 150 700 120"), 1.0) for _ in range(8)]
     if proof: picture(f"{proof}-swiped")
     out["details"] = [measured(pid, lambda: sh("input swipe 540 1700 540 700 200"), 1.5)]
     if proof: picture(f"{proof}-details")
@@ -147,12 +148,19 @@ def block(index, arm, apks):
     sh(f"am force-stop {PKG}")
     began = time.time()
     answer = sh(f"cmd package compile --reset {PKG}", check=False).strip()
+    given = sh("am broadcast --include-stopped-packages -a androidx.profileinstaller.action.INSTALL_PROFILE "
+               f"{PKG}/androidx.profileinstaller.ProfileInstallReceiver", check=False).split()
+    sh(f"am force-stop {PKG}")
+    began = time.time()
+    answer += " | " + " ".join(given) + " | " + sh(f"cmd package compile -f -m speed-profile {PKG}", check=False).strip()
     compiling = time.time() - began
     dexopt = [l.strip() for l in sh(f"dumpsys package dexopt | grep -A6 '\\[{PKG}\\]'", check=False).splitlines()]
     apk = sh(f"pm path {PKG}").splitlines()[0].replace("package:", "")
     files = sh(f"ls -l {apk.rsplit('/', 1)[0]}/oat/*/", check=False)
     print(f"block={index} arm={arm} install_s={installed:.1f} reset={answer} reset_s={compiling:.1f} place={place}\n"
           f"  dexopt={dexopt}\n  files={files.split()}", flush=True)
+    if "status=speed-profile" not in str(dexopt[:3]):
+        raise SystemExit("not compiled by the profile, so there is nothing to compare")
     sh(f"rm -f {PREFS} {PREFS}.bak")
     totals, steps, pss = [], [], []
     for i in range(TRIALS):
