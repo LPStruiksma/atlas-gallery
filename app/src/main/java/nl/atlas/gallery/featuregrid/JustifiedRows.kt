@@ -126,9 +126,12 @@ class RatioLayout(
         }
     }
 
+    /** Whether photo [mediaIndex] is in these rows; the first screens' rows hold not all of the library. */
+    fun holds(mediaIndex: Int): Boolean = mediaIndex >= 0 && placeOf(mediaIndex) < mediaCount
+
     /** Exact position mapping without a 150k-entry reverse index. O(log number of rows). */
     fun rowIndexOf(mediaIndex: Int): Int {
-        require(mediaIndex in 0 until mediaCount)
+        require(holds(mediaIndex))
         val place = placeOf(mediaIndex)
         var low = 0
         var high = rows.lastIndex

@@ -48,9 +48,10 @@ internal fun LazyListState.ratioHitMedia(layout: RatioLayout, x: Float, y: Float
 /**
  * [items] in the order these rows show them: a drag from a day's hero to the photo under it takes
  * those two, not every photo between their times. The list itself where no day has a hero.
+ * The first screens' rows, there before the whole library's, hold for their own photos too.
  */
 internal fun <T> RatioLayout.inReadingOrder(items: List<T>): List<T> =
-    if (!hasHeroes || mediaCount != items.size) items else object : AbstractList<T>() {
+    if (!hasHeroes || mediaCount > items.size) items else object : AbstractList<T>() {
         override val size: Int get() = items.size
         override fun get(index: Int): T = items[mediaAtPlace(index)]
     }

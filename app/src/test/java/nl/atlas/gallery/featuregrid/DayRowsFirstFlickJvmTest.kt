@@ -42,10 +42,12 @@ class DayRowsFirstFlickJvmTest {
     @After fun letGo() = theRest.countDown()
 
     /** Photos after the first screens are only there once [theRest] is open. */
-    private val items = object : AbstractList<MediaRecord>() {
+    private val items = Library(perDay = 9) { 1500 }
+
+    private inner class Library(perDay: Int, width: (Int) -> Int) : AbstractList<MediaRecord>() {
         private val all = List(PHOTOS) { i ->
             MediaRecord(i.toLong(), "content://atlas.test/1641/$i", "Flick $i", "DCIM/ATLAS-TEST/", 1_000L + i,
-                1_700_000_000_000L - (i / 9) * 86_400_000L, isVideo = false, widthPixels = 1500, heightPixels = 1000)
+                1_700_000_000_000L - (i / perDay) * 86_400_000L, isVideo = false, widthPixels = width(i), heightPixels = 1000)
         }
         override val size get() = PHOTOS
         override fun get(index: Int): MediaRecord {
@@ -88,13 +90,24 @@ class DayRowsFirstFlickJvmTest {
         list.performTouchInput { up(0) }
     }
 
-    @Test fun aSelectionDragGoesOnWhenTheWholeLibraryArrives() {
+    @Test fun aSelectionDragGoesOnWhenTheWholeLibraryArrives() =
+        dragAcrossTheArrival(items, press = 0, early = 2, late = 5, earlySelection = setOf(0, 1, 2), lateSelection = (0..5).toSet())
+
+    /** #2028: photo 5 opens its big day large, above photo 0. */
+    @Test fun aPressOnTheLargePhotoSelectsThatPhotoBeforeAndAfterTheWholeLibraryArrives() =
+        dragAcrossTheArrival(Library(perDay = 30) { if (it == 5) 1500 else 750 }, press = 5, early = 0, late = 2,
+            earlySelection = setOf(5, 0), lateSelection = setOf(5, 0, 1, 2))
+
+    private fun dragAcrossTheArrival(
+        items: List<MediaRecord>, press: Int, early: Int, late: Int, earlySelection: Set<Int>, lateSelection: Set<Int>
+    ) {
+        fun uris(ids: Set<Int>) = ids.map { items[it].uri }.toSet()
         var rows = 0
         var selected by mutableStateOf<Set<String>?>(null)
         compose.setContent {
             MaterialTheme {
                 CompositionLocalProvider(LocalGalleryPublicationEpoch provides 1641L) {
-                    AtlasRatioGallery(items = items, aspectRatioOf = { 1.5f }, onOpen = {},
+                    AtlasRatioGallery(items = items, aspectRatioOf = { it.widthPixels / 1000f }, onOpen = {},
                         modifier = Modifier.fillMaxSize(), onLayoutReady = { rows = it.rows.size },
                         catalogueEpoch = 1641L, dayStop = GalleryZoomStop.MEDIUM,
                         dateMillisOf = { it.takenAtMillis }, allowFirstViewportPrefix = true,
@@ -111,17 +124,18 @@ class DayRowsFirstFlickJvmTest {
             repeat(4) { list.performTouchInput { moveTo(0, to - origin + Offset(it.toFloat(), 0f)) } }
             compose.waitForIdle()
         }
-        val from = compose.onNodeWithTag("atlas-ratio-media-0-photo").fetchSemanticsNode().boundsInRoot.center
+        val from = compose.onNodeWithTag("atlas-ratio-media-$press-photo").fetchSemanticsNode().boundsInRoot.center
         list.performTouchInput { down(0, from) }
         compose.mainClock.advanceTimeBy(700L)
         compose.waitForIdle()
-        slideTo(2)
+        assertEquals("the photo under the finger", uris(setOf(press)), selected)
+        slideTo(early)
         assertEquals("only the first rows so far", first, rows)
-        assertEquals(3, selected?.size)
+        assertEquals(uris(earlySelection), selected)
         theRest.countDown()
         compose.waitUntil(20_000L) { rows > first }
-        slideTo(5)
-        assertEquals("the same finger goes on selecting", (0..5).map { items[it].uri }.toSet(), selected)
+        slideTo(late)
+        assertEquals("the same finger goes on selecting", uris(lateSelection), selected)
         list.performTouchInput { up(0) }
     }
 

@@ -148,7 +148,8 @@ class SamePersonQueueUndoTest {
         wait("the reason") { shows(hasText("The people changed in the meantime. Please answer again.")) }
         assertFalse(shows(UNDO))
         assertSamePeople(changed, live())
-        wait("the next question") { shows(hasTestTag("atlas-same-queue-yes")) }
+        // From the list read after that change: a tap while it replaces the old one is meant for neither.
+        wait("the next question") { shows(hasText("Ada")) && shows(hasTestTag("atlas-same-queue-yes")) }
         tap("atlas-same-queue-no")
         wait("the message goes with the next answer") { !shows(hasText("The people changed", substring = true)) }
     }

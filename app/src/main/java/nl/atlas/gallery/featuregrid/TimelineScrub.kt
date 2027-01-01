@@ -4,25 +4,14 @@ import kotlin.math.roundToInt
 
 /**
  * Keep the scrubber's domain as media positions, not mixed grid slots: headers
- * are layout, not images. All lookup is O(log mediaCount); no per-drag scans.
+ * are layout, not images. All lookup is O(log number of headers); no per-drag scans.
  */
 fun GridTimelineIndex.mediaIndexAtOrBeforeSlot(slotIndex: Int): Int? {
     if (mediaCount == 0) return null
-    val target = slotIndex.coerceIn(0, slots.lastIndex)
-    var low = 0
-    var high = mediaEntryPositions.lastIndex
-    while (low <= high) {
-        val middle = (low + high) ushr 1
-        val position = mediaEntryPositions[middle]
-        when {
-            position < target -> low = middle + 1
-            position > target -> high = middle - 1
-            else -> return middle
-        }
-    }
+    val target = slotIndex.coerceIn(0, slotCount - 1)
     // A header should be attributed to the next image in that group, not to
     // the end of yesterday. For a trailing header or malformed slot fall back.
-    return low.coerceIn(0, mediaEntryPositions.lastIndex)
+    return (target - headersBefore(target)).coerceIn(0, mediaCount - 1)
 }
 
 fun GridTimelineIndex.fractionForSlot(slotIndex: Int): Float {
@@ -59,6 +48,6 @@ data class TimelineScrubTarget(
  * Null unless the mounted grid has exactly this timeline's slot count.
  */
 fun GridTimelineIndex.liveScrubSlotOrNull(fraction: Float, mountedSlotCount: Int): Int? {
-    if (mountedSlotCount <= 0 || mountedSlotCount != slots.size) return null
+    if (mountedSlotCount <= 0 || mountedSlotCount != slotCount) return null
     return scrubTarget(fraction)?.slotIndex?.takeIf { it in 0 until mountedSlotCount }
 }
