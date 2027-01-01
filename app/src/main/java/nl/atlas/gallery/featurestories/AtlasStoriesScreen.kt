@@ -616,7 +616,7 @@ private fun StoryTile(story: StoryCard, momentUri: String?, onClick: () -> Unit)
         }
         Spacer(Modifier.height(8.dp))
         Text(story.title, style = MaterialTheme.typography.titleMedium,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(story.caption, style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2, overflow = TextOverflow.Ellipsis)

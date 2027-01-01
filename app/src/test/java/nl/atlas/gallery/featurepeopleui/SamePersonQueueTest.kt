@@ -214,4 +214,24 @@ class SamePersonQueueTest {
         assertTrue(hiddenRequest.suggestions(hidden, "scope", "Hidden").isEmpty())
         assertEquals(PersonNaming.Invalid, hiddenRequest.naming(hidden, "scope", "Hidden synthetic"))
     }
+
+    /** #170: strangers are taken out of one side, never all of it, and only while it is what was shown. */
+    @Test fun facesAreTakenOutOfTheSideTheyAreIn() {
+        val state = state()
+        val item = samePersonQueue(state).items.first()
+        val (first, second) = checkNotNull(samePersonSideFaces(state, item))
+        assertEquals(item.subjectFaces to item.otherFaces, first.size to second.size)
+        val two = second.take(2).toSet()
+        assertEquals(PeopleReviewAction.SplitUnknownCluster(item.other, two), samePersonRemove(state, item, false, two))
+        val left = checkNotNull(reviewPeopleCluster(state,
+            checkNotNull(samePersonRemove(state, item, false, two))))
+        // What is left may join another group at once, those taken out never come back to it.
+        for (group in left.clusters.unknownClusters)
+            assertTrue(group.members.none { it in two } || group.members.none { it in second.toSet() - two })
+
+        assertNull("of the other side", samePersonRemove(state, item, true, two))
+        assertNull("nothing", samePersonRemove(state, item, false, emptySet()))
+        assertNull("all of it", samePersonRemove(state, item, false, second.toSet()))
+        assertNull("no longer asked", samePersonRemove(left, item, false, second.takeLast(1).toSet()))
+    }
 }

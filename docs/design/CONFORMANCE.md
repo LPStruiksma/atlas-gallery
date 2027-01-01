@@ -31,7 +31,7 @@ This map gives each component its owning unit for each part. A component without
 | Atlas overlay (pull down) | BRAND-L6 [#659](https://github.com/LPStruiksma/atlas-gallery/issues/659), next:dev | BRAND-L6 #659 (amended) |
 | Collections home, Trash, Hidden, Favourites, Settings gear | ONE-5 [#1219](https://github.com/LPStruiksma/atlas-gallery/issues/1219), hold | ONE-5 #1219 (amended) |
 | Albums list and album detail | ONE-10 [#1227](https://github.com/LPStruiksma/atlas-gallery/issues/1227), hold | ONE-10 #1227 (amended); BRAND-V16 #802, Lapis done |
-| Album picker, hidden and cover utilities | ONE-10 #1227 | BRAND-V09 [#793](https://github.com/LPStruiksma/atlas-gallery/issues/793), hold |
+| Album picker, hidden and cover utilities | ONE-10 #1227 | done on C with BRAND-V09 [#793](https://github.com/LPStruiksma/atlas-gallery/issues/793): New folder asks for its name in the one name sheet, Hide albums counts what is hidden in its headline, choosing a cover is a page of photos |
 | Living albums | ORG-LIVE [#1788](https://github.com/LPStruiksma/atlas-gallery/issues/1788), PR #1964 | ORG-LIVE, frames passed on C (#1917) |
 | People home | ONE-6 [#1221](https://github.com/LPStruiksma/atlas-gallery/issues/1221), hold | ONE-6 #1221 (amended) |
 | Person page | ONE-6 #1221 | BRAND-V04 [#788](https://github.com/LPStruiksma/atlas-gallery/issues/788), draft PR #2019 |
