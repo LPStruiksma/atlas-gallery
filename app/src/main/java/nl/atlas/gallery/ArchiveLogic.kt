@@ -13,6 +13,8 @@ internal object MediaUriPrefixes {
     /** The shared prefix when [uri] is exactly that prefix followed by [id]; else null. */
     fun prefixOf(uri: String, id: Long): String? {
         if (id < 0L) return null
+        // #603: a reader that has the prefix itself, from [shared], does not put the whole URI together first.
+        if (uri.endsWith('/')) return table[uri]?.takeIf { it === uri }
         var digits = 0
         var rest = id
         do { digits++; rest /= 10 } while (rest != 0L)
@@ -24,9 +26,13 @@ internal object MediaUriPrefixes {
             if (uri[i] != ('0' + (value % 10).toInt())) return null
             value /= 10
         }
-        val prefix = uri.substring(0, cut)
+        return shared(uri.substring(0, cut))
+    }
+
+    /** The one copy of [prefix], which may stand for the whole URI of a new [MediaRecord]; null when it cannot. */
+    fun shared(prefix: String): String? {
         table[prefix]?.let { return it }
-        if (table.size >= MAX) return null
+        if (prefix.length < 2 || !prefix.endsWith('/') || table.size >= MAX) return null
         return table.putIfAbsent(prefix, prefix) ?: prefix
     }
 }
