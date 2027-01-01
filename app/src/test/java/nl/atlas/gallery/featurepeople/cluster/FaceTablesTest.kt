@@ -55,6 +55,19 @@ class FaceTablesTest {
         assertEquals(listOf(one, other), listOf(one, other).map { table[it]?.observation })
     }
 
+    /** #2392: also from as many faces as several threads look through. */
+    @Test fun theFacesATestSaysYesToAreFoundOnceEach() {
+        for (count in listOf(0, 1, 40, 30_000)) {
+            val table = FaceTable(count)
+            repeat(count) { table.add(face(it)) }
+            for (some in listOf(table, table.toMap())) for (every in listOf(1, 3, count + 1)) {
+                val expected = (0 until count step every).map(::id)
+                val found = FaceTable.observations(some) { it.observation.localHex.toInt(16) % every == 0 }
+                assertEquals("$count, every $every", expected, found.sortedBy { it.localHex })
+            }
+        }
+    }
+
     @Test fun aCopyLeavesTheOriginalAsItWas() {
         val original = FaceTable(3)
         val faces = List(100, ::face).onEach { original.add(it) }

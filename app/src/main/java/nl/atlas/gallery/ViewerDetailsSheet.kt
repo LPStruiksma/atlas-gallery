@@ -161,6 +161,8 @@ internal fun ViewerDetailsContent(
     onOpenAlbum: ((ViewerAlbumLink) -> Unit)? = null,
     /** DESIGN-8 (#142): a known place name; null leaves the headline to the date. */
     place: String? = null,
+    /** NOTE-1 (#2414): what the person wrote about it, or the way to do so; null has none. */
+    memory: (@Composable () -> Unit)? = null,
     /** DESIGN-8 (#142): the named actions and "More from this evening", between People and the facts. */
     actions: (@Composable () -> Unit)? = null,
     sameTime: (@Composable () -> Unit)? = null
@@ -251,7 +253,8 @@ internal fun ViewerDetailsContent(
                 Spacer(Modifier.height(12.dp))
                 ViewerPhotoPeopleSection(media, people.found, photoPeople)
             }
-            Spacer(Modifier.height(16.dp))
+            memory?.invoke()
+            Spacer(Modifier.height(if (memory == null) 16.dp else 8.dp))
             actions?.let { it(); Spacer(Modifier.height(20.dp)) }
             sameTime?.let { it(); Spacer(Modifier.height(24.dp)) }
             // SAME-SPOT (#1774): above the file rows; it may arrive late, so nothing
@@ -364,6 +367,9 @@ internal fun ViewerDetailsSurface(
     inAlbums: List<ViewerAlbumLink> = emptyList(),
     onOpenAlbum: ((ViewerAlbumLink) -> Unit)? = null,
     place: String? = null,
+    memory: (@Composable () -> Unit)? = null,
+    /** NOTE-1 (#2414): the memory being typed; it has the sheet to itself. */
+    typing: (@Composable (Modifier) -> Unit)? = null,
     actions: (@Composable () -> Unit)? = null,
     sameTime: (@Composable () -> Unit)? = null,
     /** Null (a surface that cannot be hidden) draws no grab bar. */
@@ -391,14 +397,15 @@ internal fun ViewerDetailsSurface(
                 // One photo's facts, people and scroll position never show under the next.
                 key(media.uri) {
                     val scroll = rememberScrollState()
-                    Box(Modifier.weight(1f).graphicsLayer { alpha = contentAlpha() }) {
+                    if (typing != null) typing(Modifier.weight(1f).padding(horizontal = VIEWER_SHEET_MARGIN))
+                    else Box(Modifier.weight(1f).graphicsLayer { alpha = contentAlpha() }) {
                         ViewerDetailsContent(media, photoPeople, loadMetadata, scroll,
                             modifier = Modifier.testTag("atlas-details-content"),
                             actionsEnabled = actionsEnabled, onOpenFolder = onOpenFolder,
                             fullScreen = fullScreen, onOpenDay = onOpenDay, onRename = onRename,
                             sameSpot = sameSpot, onOpenSameSpotVisit = onOpenSameSpotVisit,
                             inAlbums = inAlbums, onOpenAlbum = onOpenAlbum,
-                            place = place, actions = actions, sameTime = sameTime)
+                            place = place, memory = memory, actions = actions, sameTime = sameTime)
                         // More below: the last rows fade into the page.
                         if (scroll.canScrollForward) Box(Modifier.align(Alignment.BottomCenter)
                             .fillMaxWidth().height(28.dp)

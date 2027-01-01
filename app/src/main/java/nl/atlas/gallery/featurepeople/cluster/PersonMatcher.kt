@@ -145,14 +145,19 @@ internal object PersonMatcher {
         return resolve(out)
     }
 
-    /** Per face: the one person it fits, before the one-face-per-picture rule. */
+    /**
+     * Per face: the one person it fits, before the one-face-per-picture rule. [known] (#2392): a match that this
+     * gave the face when only [moved] were other than they are now; it fitted nobody else then, so nor does it now.
+     */
     private fun score(
         people: People, faces: Map<NativeFaceObservationId, FaceEmbedding>,
         candidates: Iterable<NativeFaceObservationId>, reviews: ClusterReviewFacts,
-        dim: Int, w: Float, floor: Float
+        dim: Int, w: Float, floor: Float,
+        moved: Set<PersonKey> = emptySet(), known: (NativeFaceObservationId) -> PersonMatch? = { null }
     ): List<Tentative> {
         val barred = barred(people, reviews)
-        val p = people.keys.size
+        val everybody = people.keys.indices
+        val some = everybody.filter { people.keys[it] in moved }
         val unit = FloatArray(dim)
         val out = ArrayList<Tentative>()
         for (id in candidates) {
@@ -162,7 +167,13 @@ internal object PersonMatcher {
             var best = -1
             var bestMean = Float.NEGATIVE_INFINITY
             var reaching = 0
-            for (k in 0 until p) {
+            val had = known(id)
+            if (had != null && had.person !in moved) {
+                best = people.indexOf.getValue(had.person)
+                bestMean = had.mean
+                reaching = 1
+            }
+            for (k in if (had == null) everybody else some) {
                 val mean = mean(people, k, unit, face.crowd, dim, w)
                 if (mean < floor) continue
                 // A person a human answer bars still counts as "also fits".
@@ -280,17 +291,19 @@ internal object PersonMatcher {
         val left = held(faces, after, dim, w)
         val near = named.toHashSet()
         for (examples in listOf(before, after).mapNotNull { people(faces, it, dim, only = people) }) {
-            for (face in faces.values) if ((0 until examples.keys.size).any { k ->
-                    dot(face.quantized, examples.sums, k * dim) * face.scale / examples.counts[k] -
-                        w * (face.crowd + examples.crowd[k]) / 2f >= policy.personMatchFloor - FaceClusterer.FILTER_SLACK
-                }) near += face.observation
+            near += FaceTable.observations(faces) { face -> examples.keys.indices.any { k ->
+                dot(face.quantized, examples.sums, k * dim) * face.scale / examples.counts[k] -
+                    w * (face.crowd + examples.crowd[k]) / 2f >= policy.personMatchFloor - FaceClusterer.FILTER_SLACK
+            } }
         }
         val pictures = FrameKeys(near.size)
         for (id in near) faces[id]?.let { pictures.add(it.frame) }
-        if (pictures.any { true }) for (face in faces.values) if (face.frame in pictures) near += face.observation
+        if (pictures.any { true }) near += FaceTable.observations(faces) { it.frame in pictures }
 
         val fresh = people(faces, after, dim, left)
-            ?.let { resolve(score(it, faces, near, after, dim, w, policy.personMatchFloor)) }.orEmpty()
+            ?.let { resolve(score(it, faces, near, after, dim, w, policy.personMatchFloor, people) { id ->
+                old[id]?.takeIf { id !in before.placed }
+            }) }.orEmpty()
         if (left == leftBefore && near.all { it in leftBefore || old[it] == fresh[it] }) return old
         val out = HashMap(old)
         out.keys.removeAll(leftBefore.keys)
