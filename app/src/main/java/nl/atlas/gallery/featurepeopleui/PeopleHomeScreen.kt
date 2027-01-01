@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featurepeopleui
 
+import nl.atlas.gallery.LocalPortraitOfGroup
 import nl.atlas.gallery.SearchInside
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuredesign.CollectionPhotoStrip
@@ -44,6 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -471,7 +473,7 @@ fun PeopleHomeScreen(
                         val open = openGroup(tile)
                         CompactPersonTile("", null, description = null, tag = "atlas-people-unnamed",
                             onOpen = open, onAddName = open) { m ->
-                            Box(m) { nativePortrait(tile.face) }
+                            Box(m) { GroupPortrait(tile.face, nativePortrait) }
                         }
                     }
                 } } else Box(Modifier.padding(bottom = 20.dp)) { when (tile) {
@@ -605,6 +607,12 @@ private sealed interface PeopleGridTile {
     data class Unnamed(val face: NativeFaceObservationId, val faceCount: Int) : PeopleGridTile
 }
 
+/** #170: the group is filed under one of its faces, which is any of them; the host draws a clear one. */
+@Composable
+private fun GroupPortrait(
+    group: NativeFaceObservationId, nativePortrait: @Composable (NativeFaceObservationId) -> Unit
+) = CompositionLocalProvider(LocalPortraitOfGroup provides true) { nativePortrait(group) }
+
 /** #579, #1646: an unnamed group; tapping opens its own page, where it can be named. */
 @Composable
 private fun UnnamedGroupTile(
@@ -621,7 +629,7 @@ private fun UnnamedGroupTile(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.width(64.dp)) { PortraitCircle { nativePortrait(tile.face) } }
+        Box(Modifier.width(64.dp)) { PortraitCircle { GroupPortrait(tile.face, nativePortrait) } }
         Text("Add name", style = MaterialTheme.typography.titleMedium, maxLines = 1,
             overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

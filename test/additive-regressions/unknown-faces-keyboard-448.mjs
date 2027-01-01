@@ -37,7 +37,7 @@ test('Unknown faces list uses atlasImePadding, keeps 16 dp under Create, compact
   assert.match(screen, /nameFormView\.bringIntoView\(Rect\(/);
   // #1890 (Lukas 2026-12-11): with the keyboard form needing the room, the faces header
   // is an ordinary list item, pinned (stickyHeader) only otherwise.
-  assert.match(screen, /val faces = @Composable \{\s*key\(selectionScope\) \{\s*UnknownGroupHeader\(group, clusterFacePreview, compact = false\) \{[^}]*\}\s*\}\s*\}\s*if \(compactHeader\) \{/);
+  assert.match(screen, /val faces = @Composable \{\s*key\(selectionScope\) \{\s*UnknownGroupHeader\(group, clearFaces\(group\), clusterFacePreview, compact = false\) \{[^}]*\}\s*\}\s*\}\s*if \(compactHeader\) \{/);
   assert.match(screen, /if \(compactHeader\) \{[^{}]*?item\("faces \$place"\) \{ faces\(\) \}\s*\} else \{\s*stickyHeader\("faces \$place"\) \{\s*Box\([^\n]*\) \{ faces\(\) \}/);
   assert.match(screen, /stickyHeaderPx = \{ if \(compactHeader\) 0 else stickyHeaderPx\.intValue \}/);
   assert.match(screen, /derivedStateOf \{[\s\S]*?reviewImeInsets\.getBottom\(reviewDensity\) > 0/);
@@ -159,7 +159,7 @@ test('eligible suggestion compacts the sticky header before obscuring the title'
   assert.match(screen, /eligibleScoredGroupSuggestions\(/);
   assert.match(screen, /remember\(reviewDensity, hasEligibleSuggestion\)/);
   assert.match(screen, /listHeightPx < with\(reviewDensity\) \{ COMPACT_HEADER_BELOW\.roundToPx\(\) \} \|\|[\s\S]*?hasEligibleSuggestion/);
-  assert.match(screen, /group\.members\.take\(6\)\.forEachIndexed/);
+  assert.match(screen, / members\.take\(6\)\.forEachIndexed/);
   assert.match(screen, /screenWidthDp < 420\) 32\.dp else 44\.dp/);
 });
 
