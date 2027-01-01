@@ -34,7 +34,7 @@ test("return still uses the settled Viewer URI, and never shrinks to a different
   assert.match(main, /returnPreparation = MeasuredViewerReturn\(request\)/);
   assert.match(main, /viewerReturnMatchesSamePublication\(preparation\.request, visible, returnRoute,/);
   assert.match(main, /measuredReturnOrigin = target/);
-  assert.match(main, /returnOrigin = measuredReturnOrigin\?\.takeIf\s*\{\s*returnAuthorized && preparation\?\.measured\?\.bounds == it\.bounds/);
+  assert.match(main, /returnOrigin = measuredReturnOrigin\?\.takeIf\s*\{\s*returnAuthorized && returnPreparation\?\.measured\?\.bounds == it\.bounds/);
   assert.match(motion, /media\.uri != request\.uri \|\| epoch != request\.accessEpoch/);
   assert.match(motion, /val movingOrigin = if \(exiting\) returnOrigin else origin/);
   assert.match(motion, /sharedPhotoReturnCrop\(it, movingOrigin\.bounds, progress\.value\)/);
@@ -88,21 +88,21 @@ test("idle settled photo prepositions without committing or freezing viewer inpu
   assert.match(viewer, /latestPrepareCallback\?\.invoke\(media\.uri\)/);
   assert.match(main, /if \(currentUri == null \|\| returnAuthorized\) \{/);
   assert.match(main, /onPrepareSettledUri = \{ uri -> prepareViewerReturn\(uri\) \}/);
-  assert.match(main, /if \(!returnCommitted\) return@LaunchedEffect/);
+  assert.match(main, /if \(!returnCommitted\) return@LaunchedOn/);
   assert.match(main, /if \(currentUri != null && returnCommitted\)/);
   assert.match(main, /existing\.uri == uri &&\s*viewerReturnMatchesSamePublication/);
 });
 
 test("direct manipulation reveals only a measured settled return and fades chrome separately from the image", () => {
   const viewer = readFileSync(new URL("../../app/src/main/java/nl/atlas/gallery/GalleryViewer.kt", import.meta.url), "utf8");
-  assert.match(main, /val revealTargetUri = preparation\?\.measured\?\.media\?\.uri\?\.takeIf/);
-  assert.match(main, /allowUnderlay = revealTargetUri != null/);
-  assert.match(main, /returnRevealUri = revealTargetUri/);
-  assert.match(viewer, /returnRevealUri == items\[pagerState\.settledPage\.coerceIn\(items\.indices\)\]\.uri/);
+  assert.match(main, /fun revealTargetUri\(\): String\? = returnPreparation\?\.measured\?\.media\?\.uri\?\.takeIf/);
+  assert.match(main, /allowUnderlay = \{ revealTargetUri\(\) != null \}/);
+  assert.match(main, /returnRevealUri = \{ revealTargetUri\(\) \}/);
+  assert.match(viewer, /returnRevealUri\(\) == items\[pagerState\.settledPage\.coerceIn\(items\.indices\)\]\.uri/);
   assert.match(viewer, /drawBehind \{ drawRect\(Color\.Black\.copy\(alpha = exitBackdropAlpha\(\)\)\) \}/);
   assert.equal((viewer.match(/graphicsLayer \{ alpha = exitBackdropAlpha\(\) \}/g) || []).length, 2);
   assert.match(viewer, /focusedPinchExitPose = if \(focused\) pinchExitPose else null/);
-  assert.match(motion, /else if \(!exiting && \(!allowUnderlay \|\| progress\.value < 1f\)\) drawRect\(Color\.Black\)/);
+  assert.match(motion, /else if \(!exiting && \(!allowUnderlay\(\) \|\| progress\.value < 1f\)\) drawRect\(Color\.Black\)/);
 });
 
 test("a regrabbed pinch must earn fresh contraction before committing inherited shrink", () => {
@@ -127,7 +127,7 @@ test("a fresh single pointer can interrupt pinch return without starting a compe
 test("non-grid return fades without a stale tile, freezes input, and cuts on revoked access", () => {
   assert.match(main, /if \(readGalleryMediaGrant\(context\) != grants \|\|\s*vm\.publishedInventory\.value\.epoch != viewerAccessEpoch\) \{\s*closeViewer\(\)/);
   assert.match(main, /returnPreparation = null\s+measuredReturnOrigin = null\s+returnCommitted = true\s+viewerExitShared = true/);
-  assert.match(main, /exitWithoutUnderlay = returnCommitted && preparation == null/);
+  assert.match(main, /exitWithoutUnderlay = returnCommitted && returnPreparation == null/);
   assert.match(main, /if \(currentUri != null && returnCommitted\) \{\s*\/\/ Freeze further viewer interaction/);
   assert.match(motion, /if \(exiting && exitWithoutUnderlay\) drawRect\(Color\.Black\)/);
   assert.match(motion, /val movingOrigin = if \(exiting\) returnOrigin else origin/);
@@ -144,7 +144,7 @@ test("gesture return freezes the oriented fitted frame and does not repaint the 
   // #142: above an open sheet the photo rests in, and leaves from, the sheet's own place for it.
   assert.match(motion, /gestureFrame\?\.takeIf \{ exiting \} \?: restFrame\.value/);
   assert.match(viewer, /\.around\(settledSheetPose\(\)\)\)/);
-  assert.match(motion, /else if \(exiting && !allowUnderlay\) drawRect/);
+  assert.match(motion, /else if \(exiting && !allowUnderlay\(\)\) drawRect/);
 });
 
 test("committed return derives its clip from normalized crop and uniform scale", () => {

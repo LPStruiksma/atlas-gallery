@@ -33,7 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.platform.LocalContext
 import nl.atlas.gallery.featureplaces.SameSpotService
@@ -207,23 +207,25 @@ internal fun rememberStoryDeck(
     // have settled for a while, never per batch.
     val context = LocalContext.current
     val places = remember(context) { SameSpotService.create(context) }
-    val placesRevision by places.revision.collectAsState()
     var settledPlaces by remember { mutableLongStateOf(0L) }
     var plannedPlaces by remember { mutableLongStateOf(-1L) }
     LaunchedEffect(enabled, CatalogSourceKey(source)) {
         if (enabled && tokens != null) places.prepareIfIdle(source)
     }
-    LaunchedEffect(placesRevision) {
-        delay(PLACES_SETTLE_MILLIS)
-        settledPlaces = placesRevision
+    LaunchedEffect(places) {
+        places.revision.collectLatest { revision ->
+            delay(PLACES_SETTLE_MILLIS)
+            settledPlaces = revision
+        }
     }
-    LaunchedEffect(tokens, CatalogSourceKey(source), enabled, settledPlaces) {
+    // #2592: read here it ran the whole app again for every few hundred photos whose place was read.
+    LaunchedOn({ listOf(settledPlaces) }, tokens, CatalogSourceKey(source), enabled) {
         if (tokens == null) {
             deck = null
-            return@LaunchedEffect
+            return@LaunchedOn
         }
-        if (!enabled) return@LaunchedEffect
-        if (!storyDeckNeedsPlan(deck, tokens) && plannedPlaces == settledPlaces) return@LaunchedEffect
+        if (!enabled) return@LaunchedOn
+        if (!storyDeckNeedsPlan(deck, tokens) && plannedPlaces == settledPlaces) return@LaunchedOn
         val revision = settledPlaces
         val planned = withContext(Dispatchers.Default) {
             planStoryDeck(source, tokens, System.currentTimeMillis(),

@@ -48,7 +48,7 @@ class ViewerReturnTilesTest {
         MeasuredViewerReturn(PendingViewerReturn(photos, photo.uri, 0, grant, "photos", epoch))
 
     private fun show() = compose.setContent {
-        MeasuresViewerReturn(target) {
+        MeasuresViewerReturn({ target }) {
             page = LocalView.current
             Column {
                 for (slot in 0 until shown.value.size) Tile(slot)

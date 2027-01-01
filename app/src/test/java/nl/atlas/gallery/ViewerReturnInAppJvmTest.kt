@@ -108,7 +108,8 @@ class ViewerReturnInAppJvmTest {
 
     /**
      * #2592: a swipe to the next photo moves the way back from one tile to another. The other tiles of the grid
-     * out of sight under the photo have nothing to do with it: they used to run again three times per swipe.
+     * out of sight under the photo have nothing to do with it: they used to run again three times per swipe,
+     * and so did the whole app around them.
      */
     @Test fun aSwipeComposesNoTileOfTheGridUnderThePhoto() {
         swipesInPeace("squares")
@@ -121,12 +122,36 @@ class ViewerReturnInAppJvmTest {
         swipesInPeace("plain grid")
     }
 
+    /** #2592: the app does not run for a swipe, and still knows which photo is open when the screen turns. */
+    @Test fun aScreenTurnedAfterASwipeShowsThePhotoSwipedTo() {
+        animations(1f)
+        open(0)
+        page(1)
+        frames(60)
+        waitFor("the grid under the second photo") { gridUnderPhoto() }
+        val second = focused()
+        assertEquals(paged[1].id, second)
+        compose.activityRule.scenario.recreate()
+        waitFor("the viewer after the turn") { exists("atlas-photo-counter") }
+        assertEquals(second, focused())
+    }
+
     private fun swipesInPeace(grid: String) {
         animations(1f)
         open(0)
         waitFor("the grid under the first photo of the $grid") { gridUnderPhoto() }
-        frames(60)
         var tiles = 0
+        var app = 0
+        AtlasRecompositionProbe.onAppBody = { app++ }
+        // What the app still does after its start runs it too: count from when that is over.
+        var runs = -1
+        var since = System.nanoTime()
+        waitFor("the app at rest") {
+            frames(10)
+            if (app != runs) { runs = app; since = System.nanoTime() }
+            System.nanoTime() - since >= 1_600_000_000L
+        }
+        app = 0
         GridFramePath.sink = { part, _ -> if (part == GridFramePath.TILE) tiles++ }
         try {
             for (next in 1..3) {
@@ -136,8 +161,10 @@ class ViewerReturnInAppJvmTest {
             }
         } finally {
             GridFramePath.sink = null
+            AtlasRecompositionProbe.onAppBody = null
         }
         assertEquals("tiles of the $grid composed by three swipes", 0, tiles)
+        assertEquals("runs of the app over the $grid in three swipes", 0, app)
         travelsBack(paged[3].id)
     }
 
