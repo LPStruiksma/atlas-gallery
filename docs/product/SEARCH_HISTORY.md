@@ -9,6 +9,14 @@ ATLAS remembers recent searches on the phone, because the owner asked for it ("a
 - Up to 50 entries per area. The newest 10 show as "Recent searches" pills. Searching the same thing again moves it to the front (one entry per query, ignoring case).
 - Labels are built when shown, from the current People names. A pill for a person who no longer has a name, or is not visible under the current photo access, is hidden.
 
+## While you type (#2400)
+
+- In a page's own search, in its header and in the bar above the keyboard, at most two earlier searches of the same area stand above the other rows: the newest that have a word beginning with each word you typed. All 50 kept entries count, not only the 10 pills.
+- The search that is already in the field is not offered, and on a page that looks for described scenes none are once the Search key took the words: the photos get the room until you type on.
+- A tap does what a tap on its pill does: the words go into the field, the search runs and becomes the newest.
+- An entry with a person who no longer has a name gives no row, and with the history off or cleared there are none.
+- "No pictures match" does not show while one is offered.
+
 ## Where
 
 - One app-private file, `filesDir/search-history-v1.txt`, written atomically off the main thread. The manifest sets `allowBackup="false"`, so it is not backed up or copied off the phone.
