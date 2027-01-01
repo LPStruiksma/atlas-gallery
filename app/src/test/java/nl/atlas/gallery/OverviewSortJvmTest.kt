@@ -71,7 +71,8 @@ class OverviewSortJvmTest {
             if (open) AtlasStoriesScreen(StoryDeck("grant", "revision", stories), grant, "revision",
                 onBack = { open = false }, onOpenMedia = {}, playback = playback)
         }
-        screen.await(stories.map { it.title }, ::titles)
+        // #792: the first one large, then two beside each other; the fourth stands further down.
+        screen.await(stories.take(3).map { it.title }, ::titles)
         screen.assertLine("Suggested")
         assertTrue("the planned order has no direction", !screen.has("atlas-photos-sort-direction"))
         compose.onNodeWithTag("atlas-photos-sort").performClick()

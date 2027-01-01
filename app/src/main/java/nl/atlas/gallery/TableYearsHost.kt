@@ -111,7 +111,7 @@ internal object TableYearsCounts {
 @Stable
 internal class TableYearsStories {
     private class Held(
-        val tokens: StoryPlanTokens, val generation: String, val cards: List<StoryCard>,
+        val tokens: StoryPlanTokens, val generation: String, /** The photos it was made of ([StoriesNow.key]). */ val of: Any?, val cards: List<StoryCard>,
         /** Places of the page that was open meanwhile whose face is no longer this person's: person and photo. */
         val gone: Set<Pair<String, String>>
     )
@@ -121,7 +121,7 @@ internal class TableYearsStories {
     private var before: Pair<StoryCard, StoryCard>? = null
 
     private suspend fun plan(host: PeopleDiscoveryHost, galleryGrant: String?, people: PeopleHomeSummary,
-                             tokens: StoryPlanTokens, records: RecordsByUri, open: () -> TableYears?): Held? {
+                             tokens: StoryPlanTokens, of: Any?, records: RecordsByUri, open: () -> TableYears?): Held? {
         val now = System.currentTimeMillis()
         val photos = ArrayList<TablePhotoOf>()
         for ((person, summary) in people.people) {
@@ -140,7 +140,7 @@ internal class TableYearsStories {
                 }
                 photos.forEach { gone -= it.person to it.photo.uri }
             }
-            Held(tokens, people.sourceGeneration, tableCards(plan, photos, records), gone)
+            Held(tokens, people.sourceGeneration, of, tableCards(plan, photos, records), gone)
         }
     }
 
@@ -152,13 +152,14 @@ internal class TableYearsStories {
     @Composable
     fun deck(base: StoryDeck?, host: PeopleDiscoveryHost, galleryGrant: String?, source: List<MediaRecord>,
              tokens: StoryPlanTokens?, people: PeopleHomeSummary?, shown: Boolean, playback: StoryPlaybackState?,
+             left: StoriesNow = StoriesNow.everything(source, base),
              recordsOf: suspend (List<MediaRecord>) -> RecordsByUri): StoryDeck? {
         val page = playback?.table
         val generation = people?.sourceGeneration
-        LaunchedEffect(tokens, generation, shown) {
-            if (!shown || tokens == null || people == null) return@LaunchedEffect
-            if (held?.let { it.tokens == tokens && it.generation == generation } == true) return@LaunchedEffect
-            plan(host, galleryGrant, people, tokens, recordsOf(source)) { playback?.table?.card?.table }?.let { held = it }
+        LaunchedEffect(tokens, generation, shown, left.key) {
+            if (!shown || tokens == null || people == null || left.key == null) return@LaunchedEffect
+            if (held?.let { it.tokens == tokens && it.generation == generation && it.of == left.key } == true) return@LaunchedEffect
+            plan(host, galleryGrant, people, tokens, left.key, recordsOf(left.source)) { playback?.table?.card?.table }?.let { held = it }
         }
         val held = held?.takeIf { it.tokens == tokens }
         val off = people == null && !host.discoveryOptedIn()
@@ -178,9 +179,11 @@ internal class TableYearsStories {
                 held != null -> held.cards.firstOrNull { it.key == page.key }.let { if (it == null) playback.table = null else page.card = it }
             }
         }
-        return remember(base, tokens, held, people, off, seen) {
+        return remember(base, tokens, held, people, off, seen, left) {
             val live = tokens != null && !storyDeckNeedsPlan(base, tokens)
-            val cards = if (off || !live) emptyList() else held?.cards.orEmpty().mapNotNull { one ->
+            val cards = if (off || !live) emptyList() else held?.cards.orEmpty().filter { one ->
+                left.shows(one, one.table!!.people.mapTo(HashSet()) { it.key })
+            }.mapNotNull { one ->
                 val table = one.table!!.visible({ people.nameOf(it, one) }) { _, _ -> true }
                 if (table == one.table) one else one.copy(table = table).takeIf { table.enough }
             }

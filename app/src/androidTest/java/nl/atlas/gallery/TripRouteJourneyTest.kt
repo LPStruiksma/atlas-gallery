@@ -174,10 +174,10 @@ class TripRouteLandscapeTest {
 
     private fun landscape(mode: String, dark: Boolean) {
         trip.mount(compose, dark)
-        // #1934: in landscape the whole tile (220 dp cover + title + caption) is taller
-        // than the grid's viewport, so tap() refuses it whole. Tap its cover label
-        // instead, which lies inside the clickable tile and fits on screen.
-        compose.tap(hasText("${trip.card.items.size} moments") and
+        // #1934: in landscape the whole tile can be taller than the grid's viewport, so
+        // tap() refuses it whole. Tap its title instead, which stands beside the photo
+        // (#792), lies inside the clickable tile and fits on screen.
+        compose.tap(hasText(trip.card.title) and
             hasAnyAncestor(hasTestTag("atlas-story-trip")), useUnmergedTree = true)
         compose.awaitThat("route page", 15_000L) {
             compose.onAllNodes(hasTestTag("atlas-trip-route")).fetchSemanticsNodes().isNotEmpty()
