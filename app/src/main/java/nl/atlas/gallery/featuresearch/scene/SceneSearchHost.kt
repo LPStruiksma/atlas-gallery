@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -94,6 +95,7 @@ class SceneSearchHost internal constructor(
         private set
     private var search: Job? = null
     private var download: Job? = null
+    private var preparing: Job? = null
     private var last: Request? = null
 
     /** The words of the search that was asked for last, from the Search key until [clear]. */
@@ -141,6 +143,11 @@ class SceneSearchHost internal constructor(
             }
             session.search(request.text, request.locale, allowed, keepShown = keepShown)
         }
+    }
+
+    /** #2322: words are being typed. The text model loads now, and not when the Search key asks for it. */
+    fun prepare() {
+        if (preparing?.isActive != true) preparing = scope.launch { session.prepare() }
     }
 
     /** Text cleared, chips changed without a new Search key, route left. */
@@ -326,6 +333,10 @@ fun SceneSearchHost.Panel(
     }
 }
 
+/** #2322: from this many letters, and after a pause this long, the words are likely to become a search. */
+private const val PREPARE_LETTERS = 3
+private const val PREPARE_PAUSE_MS = 250L
+
 /**
  * Runs the scene query after each Search key ([submits]), again when the chips
  * or the library change under the same words, and clears it when the words change
@@ -352,6 +363,13 @@ fun SceneSearchEffects(
         // Also a search that was asked for and shows nothing yet.
         val shown = host.session.state.value.queryOrNull ?: host.requested
         if (!active || (shown != null && shown != text)) host.clear()
+    }
+    // Not for words that were there already when the page opened: nobody is typing those.
+    val opened = remember(host, active) { text }
+    LaunchedEffect(host, text, active) {
+        if (!active || text == opened || text.length < PREPARE_LETTERS) return@LaunchedEffect
+        delay(PREPARE_PAUSE_MS)
+        host.prepare()
     }
     LaunchedEffect(host, submits, active, waiting, facets.copy(text = ""), epoch,
         nativePersonUris?.let { nl.atlas.gallery.CatalogSourceKey(it) }, nl.atlas.gallery.CatalogSourceKey(media)) {

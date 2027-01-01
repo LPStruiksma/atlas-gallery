@@ -17,6 +17,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
@@ -200,13 +201,49 @@ class PeopleReviewJvmScreenshotTest {
                            skipped: Boolean = false, first: Boolean = false, second: Boolean = false,
                            undo: Boolean = false, error: String? = null, busy: Boolean = false,
                            onMark: () -> Unit = {}, onAnswer: (Boolean) -> Unit = {},
+                           opening: SamePersonOpening? = null,
                            face: @Composable (NativeFaceObservationId) -> Unit = { Portrait(it) }
     ) = SamePersonQueueScreen(
         item = item, open = open, loaded = loaded, skippedSome = skipped, onShowSkipped = {},
         markSubject = first, markOther = second, actionBusy = busy, canUndoMixed = undo,
         onToggleSubject = {}, onToggleOther = {}, onMarkMixed = onMark, onUndoMixed = {},
         face = face, onAnswer = onAnswer, onSkip = {}, onClose = {},
-        onNameSubject = {}, onNameOther = {}, nameError = error)
+        onNameSubject = {}, onNameOther = {}, nameError = error, opening = opening)
+
+    /** #170: the question with every face of a side to look at, [chosen] of them to be taken out. */
+    @Composable
+    private fun OpenSide(item: SamePersonQueueItem, subject: Boolean?, chosen: Int? = null) {
+        val person = if (subject == false || item.subjectName == null) BEN else MILA
+        val all = remember { if (subject == false) faces(MILA, item.otherFaces, 20) else faces(person, item.subjectFaces) }
+        SamePerson(item, opening = SamePersonOpening(remember {
+            SamePersonSides().apply {
+                if (subject != null) open(item, subject, null)
+                if (chosen != null) choose(all.drop(2).take(chosen).toSet())
+            }
+        }, all) { _, _ -> })
+    }
+
+    @Test fun recordsAnOpenSide() {
+        shoot("170-same-closed", 1f, 2f) { OpenSide(named, null) }
+        shoot("170-same-open", 1f, 2f) { OpenSide(named, true) }
+        shoot("170-same-choosing", 1f, 2f) { OpenSide(named, false, 3) }
+        shoot("170-same-all-chosen", 1f) { OpenSide(unnamed, true, 6) }
+        recorded()
+    }
+
+    @Config(qualifiers = LANDSCAPE)
+    @Test fun recordsAnOpenSideInLandscape() {
+        shoot("170-land-same-closed") { OpenSide(named, null) }
+        shoot("170-land-same-open", 1f, 2f) { OpenSide(named, true) }
+        shoot("170-land-same-choosing") { OpenSide(named, false, 3) }
+        recorded()
+    }
+
+    @Config(qualifiers = UNFOLDED)
+    @Test fun recordsAnOpenSideUnfolded() {
+        shoot("170-unfolded-same-open") { OpenSide(named, true) }
+        recorded()
+    }
 
     @Test fun recordsSamePersonStates() {
         shoot("v05-same-question", 1f, 2f) { SamePerson(named) }
@@ -1013,7 +1050,7 @@ class PeopleReviewJvmScreenshotTest {
 private fun Portrait(id: NativeFaceObservationId, modifier: Modifier = Modifier.fillMaxSize()) =
     Canvas(modifier.clipToBounds()) { portrait(id) }
 
-private fun portraitBitmap(id: NativeFaceObservationId) = ImageBitmap(192, 192).also {
+internal fun portraitBitmap(id: NativeFaceObservationId) = ImageBitmap(192, 192).also {
     CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, BitmapCanvas(it), Size(192f, 192f)) {
         portrait(id)
     }

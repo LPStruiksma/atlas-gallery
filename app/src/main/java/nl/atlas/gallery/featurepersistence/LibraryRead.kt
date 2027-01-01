@@ -4,9 +4,12 @@ import android.database.CharArrayBuffer
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import nl.atlas.gallery.featureface.NativeFaceObservationId
+import nl.atlas.gallery.featureface.onnx.SFaceModel
 import nl.atlas.gallery.featurepeople.cluster.ClusterPolicy
 import nl.atlas.gallery.featurepeople.cluster.FaceEmbedding
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepersistence.ReviewCopy.Companion.FACE_BYTES
+import nl.atlas.gallery.featurepersistence.ReviewCopy.Kind
 import java.util.stream.IntStream
 
 /**
@@ -15,13 +18,20 @@ import java.util.stream.IntStream
  * One query that joins a face with its group, picture and vector looks up five places in the file for each
  * face, and faces are numbered at random. So each table is read by itself here, from start to end in the
  * order its rows are stored, and joined in memory. A vector that [read] is given is not read again.
+ *
+ * What [ReviewCopy] has of these tables is taken from there, and only the rest from the tables.
  * Only called inside a transaction of [FaceIndexStore].
  */
 internal class LibraryRead(
     private val statement: () -> Unit, private val row: () -> Unit,
     /** Rows per page: of two face numbers, of a picture's key, of a vector. */
-    private val short: Int = 8_192, private val long: Int = 4_096, private val wide: Int = 2_048
+    private val short: Int = 8_192, private val long: Int = 4_096, private val wide: Int = 2_048,
+    private val copy: ReviewCopy = ReviewCopy(statement)
 ) {
+
+    /** Whether the last [read] had its faces from [ReviewCopy]. */
+    @Volatile var copied = false
+        private set
 
     /**
      * [groups] are the stored ones, but for the one-face groups of faces that are stored as a named person's:
@@ -40,15 +50,21 @@ internal class LibraryRead(
         var frame = LongArray(expected)
         var revision = LongArray(expected)
         var confirmed = java.util.BitSet()
+        /** The face itself, once it is known, and whether its picture and vector are there. */
+        var found = arrayOfNulls<FaceEmbedding>(expected)
+        val here = java.util.BitSet()
 
-        fun add(uid: CharArrayBuffer): Int {
-            val n = numbers.add(uid)
+        fun add(uid: CharArrayBuffer): Int = grown(numbers.add(uid))
+        fun add(high: Long, low: Long): Int = grown(numbers.add(high, low))
+
+        private fun grown(n: Int): Int {
             if (n == group.size) {
                 val more = maxOf(16, n * 2)
                 group = group.copyOf(more).also { it.fill(NONE, n) }
                 person = person.copyOf(more).also { it.fill(NONE, n) }
                 frame = frame.copyOf(more)
                 revision = revision.copyOf(more)
+                found = found.copyOf(more)
             }
             return n
         }
@@ -62,26 +78,125 @@ internal class LibraryRead(
         val rows = Row(count(db))
         val uid = CharArrayBuffer(32)
         val text = CharArrayBuffer(128)
+        val usable = copy.usable(db, version, policy)
         val groups = FaceRowNumbers(1_024)
-        pages(db, """SELECT rowid,face_uid,anchor_uid FROM cluster_members
-            WHERE rowid>? ORDER BY rowid LIMIT $short""", short) { c ->
-            c.copyStringToBuffer(1, uid)
-            val n = rows.add(uid)
-            c.copyStringToBuffer(2, uid)
-            rows.group[n] = groups.add(uid)
+        copy.each(db, Kind.GROUPS, usable, { parts ->
+            for (part in parts) while (part.hasRemaining()) {
+                val n = rows.add(part.long, part.long)
+                rows.group[n] = groups.add(part.long, part.long)
+            }
+        }) { from, until ->
+            copy.table(db, Kind.GROUPS, version, from, until, short) { c ->
+                c.copyStringToBuffer(1, uid)
+                val n = rows.add(uid)
+                c.copyStringToBuffer(2, uid)
+                rows.group[n] = groups.add(uid)
+            }
         }
         val people = ArrayList<PersonKey>()
         val personOf = HashMap<String, Int>()
-        pages(db, """SELECT rowid,face_uid,person_key FROM people_matched
-            WHERE rowid>? ORDER BY rowid LIMIT $short""", short) { c ->
-            c.copyStringToBuffer(1, uid)
-            rows.person[rows.add(uid)] = c.getString(2).let { key ->
-                personOf.getOrPut(key) { people.add(PersonKey(key)); people.size - 1 }
+        fun person(key: String): Int = personOf.getOrPut(key) { people.add(PersonKey(key)); people.size - 1 }
+        copy.each(db, Kind.MATCHES, usable, { parts ->
+            for (part in parts) {
+                val named = ReviewCopy.people(part).map(::person)
+                while (part.hasRemaining()) {
+                    val n = rows.add(part.long, part.long)
+                    rows.person[n] = named[part.short.toInt()]
+                }
+            }
+        }) { from, until ->
+            copy.table(db, Kind.MATCHES, version, from, until, short) { c ->
+                c.copyStringToBuffer(1, uid)
+                rows.person[rows.add(uid)] = person(c.getString(2))
             }
         }
         for (face in confirmed) rows.confirmed.set(rows.add(face.localHex.toBuffer(uid)))
         val stored = rows.numbers.size
 
+        copied = usable && !copy.mostlyMissing(db, Kind.FACES)
+        if (copied) packedFaces(db, version, all, known, policy, rows)
+        else storedFaces(db, version, all, known, policy, rows)
+
+        val found = rows.found
+        val here = rows.here
+
+        val sizes = IntArray(groups.size)
+        for (n in 0 until rows.numbers.size) if (rows.group[n] != NONE && here[n]) sizes[rows.group[n]]++
+        val members = arrayOfNulls<ArrayList<FaceEmbedding>>(groups.size)
+        val faces = ArrayList<FaceEmbedding>(here.cardinality())
+        val matched = ArrayList<Pair<FaceEmbedding, PersonKey>>()
+        var plain = true
+        for (n in 0 until rows.numbers.size) {
+            val group = rows.group[n]
+            val person = rows.person[n]
+            if (!here[n]) { if (n < stored) plain = false; continue }
+            val face = found[n]!!
+            faces += face
+            row()
+            if (rows.confirmed[n] == (group != NONE)) plain = false // Both, or neither: not placed yet.
+            if (person != NONE && group != NONE && sizes[group] == 1) { matched += face to people[person]; continue }
+            if (group != NONE)
+                (members[group] ?: ArrayList<FaceEmbedding>(sizes[group]).also { members[group] = it }).add(face)
+        }
+        return Faces(faces, members.filterNotNull(), matched, plain)
+    }
+
+    /** The faces of [rows], and with [all] every other one, as [ReviewCopy] has them. */
+    private fun packedFaces(
+        db: SQLiteDatabase, version: String, all: Boolean, known: Collection<FaceEmbedding>?, policy: ClusterPolicy, rows: Row
+    ) {
+        val uid = CharArrayBuffer(32)
+        val text = CharArrayBuffer(128)
+        if (known != null) for (face in known) {
+            val n = rows.numbers[face.observation.localHex.toBuffer(uid)]
+            if (n != NONE) rows.found[n] = face
+        }
+        copy.each(db, Kind.FACES, true, { parts ->
+            val numbers = parts.map { part ->
+                IntArray(part.remaining() / FACE_BYTES) {
+                    val at = it * FACE_BYTES
+                    val high = part.getLong(at)
+                    val low = part.getLong(at + 8)
+                    val n = if (all) rows.add(high, low) else rows.numbers[high, low]
+                    if (n != NONE) rows.here.set(n)
+                    n
+                }
+            }
+            IntStream.range(0, parts.size).parallel().forEach { p ->
+                val part = parts[p]
+                for (n in numbers[p]) {
+                    if (n == NONE) { part.position(part.position() + FACE_BYTES); continue }
+                    val high = part.long
+                    val low = part.long
+                    val frame = policy.frameOf(part.long)
+                    val crowd = part.float
+                    val scale = part.float
+                    if (rows.found[n]?.frame == frame) { part.position(part.position() + SFaceModel.DIMENSION); continue }
+                    rows.found[n] = FaceEmbedding(NativeFaceObservationId(FaceRowNumbers.hex(high, low)), version,
+                        ByteArray(SFaceModel.DIMENSION).also(part::get), scale, crowd, frame)
+                }
+            }
+        }) { from, until ->
+            copy.table(db, Kind.FACES, version, from, until, wide) { c ->
+                c.copyStringToBuffer(1, uid)
+                val n = if (all) rows.add(uid) else rows.numbers[uid]
+                if (n != NONE) {
+                    rows.here.set(n)
+                    c.copyStringToBuffer(2, text)
+                    val frame = ClusterFrameKey.of(text.data, text.sizeCopied, if (c.isNull(3)) null else c.getLong(3))
+                    if (rows.found[n]?.frame != policy.frameOf(frame)) rows.found[n] = policy.embedding(
+                        NativeFaceObservationId(c.getString(1)), version, FaceEmbeddingVectorCodec.decode(c.getBlob(4)), frame)
+                }
+            }
+        }
+    }
+
+    /** The same, from the tables themselves. */
+    private fun storedFaces(
+        db: SQLiteDatabase, version: String, all: Boolean, known: Collection<FaceEmbedding>?, policy: ClusterPolicy, rows: Row
+    ) {
+        val uid = CharArrayBuffer(32)
+        val text = CharArrayBuffer(128)
         // The catalogue is asked by key: it is wider than what is needed of it.
         pages(db, """SELECT f.rowid,f.face_uid,f.media_key,f.frame_ms,c.revision FROM faces f
             CROSS JOIN catalog c ON c.media_key=f.media_key AND c.state='processed'
@@ -96,7 +211,8 @@ internal class LibraryRead(
             }
         }
 
-        val found = arrayOfNulls<FaceEmbedding>(rows.numbers.size)
+        val faces = rows.numbers.size
+        val found = rows.found
         var reused = 0
         if (known != null) for (face in known) {
             val n = rows.numbers[face.observation.localHex.toBuffer(uid)]
@@ -105,7 +221,7 @@ internal class LibraryRead(
                 reused++
             }
         }
-        val here = java.util.BitSet(found.size)
+        val here = rows.here
         fun face(c: Cursor): Int {
             c.copyStringToBuffer(1, uid)
             c.copyStringToBuffer(2, text)
@@ -118,7 +234,7 @@ internal class LibraryRead(
                 FaceEmbeddingVectorCodec.decode(vector), rows.frame[n])
         }
         // Nearly all of them known: the rows without their vectors, then the few that are new.
-        if (reused > found.size - found.size / 8) {
+        if (reused > faces - faces / 8) {
             val fresh = ArrayList<String>()
             pages(db, """SELECT rowid,face_uid,source_revision FROM embeddings
                 WHERE rowid>? AND model_version=? ORDER BY rowid LIMIT $short""", short, version) { c ->
@@ -157,26 +273,6 @@ internal class LibraryRead(
             }
             decode()
         }
-
-        val sizes = IntArray(groups.size)
-        for (n in 0 until found.size) if (rows.group[n] != NONE && here[n]) sizes[rows.group[n]]++
-        val members = arrayOfNulls<ArrayList<FaceEmbedding>>(groups.size)
-        val faces = ArrayList<FaceEmbedding>(here.cardinality())
-        val matched = ArrayList<Pair<FaceEmbedding, PersonKey>>()
-        var plain = true
-        for (n in 0 until found.size) {
-            val group = rows.group[n]
-            val person = rows.person[n]
-            if (!here[n]) { if (n < stored) plain = false; continue }
-            val face = found[n]!!
-            faces += face
-            row()
-            if (rows.confirmed[n] == (group != NONE)) plain = false // Both, or neither: not placed yet.
-            if (person != NONE && group != NONE && sizes[group] == 1) { matched += face to people[person]; continue }
-            if (group != NONE)
-                (members[group] ?: ArrayList<FaceEmbedding>(sizes[group]).also { members[group] = it }).add(face)
-        }
-        return Faces(faces, members.filterNotNull(), matched, plain)
     }
 
     private fun count(db: SQLiteDatabase): Int {
@@ -243,12 +339,15 @@ internal class FaceRowNumbers(expected: Int) {
         return i
     }
 
-    operator fun get(uid: CharArrayBuffer): Int = numbers[slotOf(hex(uid, 0), hex(uid, 16))] - 1
+    operator fun get(uid: CharArrayBuffer): Int = get(high(uid), low(uid))
+
+    /** Of a uid as its two halves. */
+    operator fun get(high: Long, low: Long): Int = numbers[slotOf(high, low)] - 1
 
     /** The number of [uid]: the next one when it is new. */
-    fun add(uid: CharArrayBuffer): Int {
-        val high = hex(uid, 0)
-        val low = hex(uid, 16)
+    fun add(uid: CharArrayBuffer): Int = add(high(uid), low(uid))
+
+    fun add(high: Long, low: Long): Int {
         var at = slotOf(high, low)
         if (numbers[at] != 0) return numbers[at] - 1
         if (size + 1 > numbers.size / 3 * 2) { grow(); at = slotOf(high, low) }
@@ -271,19 +370,34 @@ internal class FaceRowNumbers(expected: Int) {
         }
     }
 
-    private fun hex(uid: CharArrayBuffer, from: Int): Long {
-        require(uid.sizeCopied == 32) { "A face uid of ${uid.sizeCopied} characters" }
-        var value = 0L
-        for (i in from until from + 16) {
-            val digit = when (val c = uid.data[i]) {
-                in '0'..'9' -> c - '0'
-                in 'a'..'f' -> c - 'a' + 10
-                else -> throw IllegalArgumentException("A face uid is not 32 hex digits")
-            }
-            value = (value shl 4) or digit.toLong()
-        }
-        return value
-    }
+    companion object {
+        const val NONE = -1
 
-    companion object { const val NONE = -1 }
+        fun high(uid: CharArrayBuffer): Long = hex(uid, 0)
+        fun low(uid: CharArrayBuffer): Long = hex(uid, 16)
+
+        private fun hex(uid: CharArrayBuffer, from: Int): Long {
+            require(uid.sizeCopied == 32) { "A face uid of ${uid.sizeCopied} characters" }
+            var value = 0L
+            for (i in from until from + 16) {
+                val digit = when (val c = uid.data[i]) {
+                    in '0'..'9' -> c - '0'
+                    in 'a'..'f' -> c - 'a' + 10
+                    else -> throw IllegalArgumentException("A face uid is not 32 hex digits")
+                }
+                value = (value shl 4) or digit.toLong()
+            }
+            return value
+        }
+
+        /** The uid of two halves. */
+        fun hex(high: Long, low: Long): String {
+            val digits = CharArray(32)
+            for (i in 0 until 16) {
+                digits[i] = "0123456789abcdef"[(high ushr (60 - 4 * i)).toInt() and 15]
+                digits[16 + i] = "0123456789abcdef"[(low ushr (60 - 4 * i)).toInt() and 15]
+            }
+            return String(digits)
+        }
+    }
 }
