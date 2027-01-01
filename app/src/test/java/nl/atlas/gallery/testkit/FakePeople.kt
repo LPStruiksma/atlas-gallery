@@ -6,6 +6,7 @@ import android.provider.MediaStore
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import nl.atlas.gallery.FaceCropDecoder
 import nl.atlas.gallery.PeopleDiscoveryHost
 import nl.atlas.gallery.PeopleOptIn
 import nl.atlas.gallery.PeopleOptInMemory
@@ -191,6 +192,9 @@ internal class FakePeople(
         check(host.review(PeopleClusterReviewCommand(state, PeopleReviewAction.UnassignFace(face))))
     }
 
+    /** Cuts the faces out of the photos; null shows everybody as the neutral icon. */
+    @Volatile var crops: FaceCropDecoder? = null
+
     /** False: People answers nobody, as while it is off or has lost photo access. */
     @Volatile var answers = true
 
@@ -235,6 +239,7 @@ internal class FakePeople(
             readerFor = {
                 FaceFrameReader { _, _ -> AndroidBitmapFaceFrame(Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)) }
             },
+            faceCropDecoder = { uri, box -> crops?.decode(uri, box) },
             power = { PeoplePowerState(true, batteryNotLow = true, storageNotLow = true) },
             scheduler = object : PeopleScanScheduling {
                 override fun start() = Unit

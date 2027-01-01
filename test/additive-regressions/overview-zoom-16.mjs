@@ -29,7 +29,7 @@ test("#16 group by local years and months only for genuine chronological sorts",
   assert.match(index, /TimelineBucket\.YEAR -> date\.year\.toLong\(\)/);
   assert.match(index, /val chronological = sort == TimelineSort\.NEWEST \|\| sort == TimelineSort\.OLDEST/);
   assert.match(index, /if \(!ordered\) \{/);
-  assert.match(index, /return GridTimelineIndex\(slots, positions, headers, grouped = false\)/);
+  assert.match(index, /return GridTimelineIndex\(count, headers, grouped = false, mediaSlot\)/);
 });
 
 test("#16 leave ungrouped grids at classic levels and declare both-theme rendered evidence", () => {
