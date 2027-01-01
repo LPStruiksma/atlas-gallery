@@ -2,14 +2,18 @@ package nl.atlas.gallery.featureidentity.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -19,7 +23,10 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
@@ -321,6 +328,12 @@ class SwapPersonLookJvmTest {
         compose.onAllNodes(what).onFirst().performClick()
         act { }
     }
+    private fun numberOn(tile: SemanticsMatcher): String? {
+        waitFor(tile.description) { exists(tile) }
+        val sphere = compose.onAllNodes(hasText("", substring = true) and hasAnyAncestor(hasTestTag("atlas-selection-sphere")) and
+            hasAnyAncestor(tile), useUnmergedTree = true).fetchSemanticsNodes().singleOrNull()
+        return sphere?.config?.get(SemanticsProperties.Text)?.single()?.text
+    }
     private fun says(tag: String, words: String) = exists(hasTestTag(tag) and hasText(words, substring = true))
 
     /** Choosing from an album: Back goes album, albums, out; the places keep what is chosen. */
@@ -374,6 +387,9 @@ class SwapPersonLookJvmTest {
         assertTrue(says("swap-choose-count", "12 chosen. Remove one to choose another."))
         act { machine.togglePick(state.pick!!.photos.filter { it.faces.size == 1 }[12]) }
         assertEquals(12, flow!!.state.pick!!.chosen.size)
+        // Every chosen photo says which one it was: 1 to 12, and nothing on photo 7, which has two faces.
+        assertEquals((1..6).map { "$it" }, (1..6).map { numberOn(mediaTile(it)) })
+        assertEquals(listOf(null, "7"), listOf(numberOn(mediaTile(7)), numberOn(mediaTile(8))))
         everyLook("choose-twelve")
     }
 
@@ -386,5 +402,131 @@ class SwapPersonLookJvmTest {
         tap("swap-forget-confirm")
         assertEquals(1, host.forgotten.size)
         assertFalse(exists("swap-forget-dialog"))
+    }
+
+    /** The numbers follow the order of choosing, and close up when one goes. */
+    @Test fun theNumbersFollowTheOrderOfChoosing() {
+        show(Flow(Host())) { machine.choosePhotos(); drain() }
+        listOf(4, 1, 3).forEach { tapOn(mediaTile(it)) }
+        assertEquals(listOf("2", null, "3", "1"), (1..4).map { numberOn(mediaTile(it)) })
+        everyLook("choose-order")
+        tapOn(mediaTile(4))
+        assertEquals(listOf("1", null, "2", null), (1..4).map { numberOn(mediaTile(it)) })
+    }
+
+    /** "This face is small" waits for its answer: neither a finger nor TalkBack can choose the face past it. */
+    @Test fun aSmallFaceWaitsForItsAnswer() {
+        val both = boxes(stock.last(), source("mumdad")).map(::target)
+        show(Flow(Host(selection = TargetFaceSelection.Ask(both)), "mumdad")) { pick() }
+        val face = compose.onNodeWithTag("swap-target-face-1").fetchSemanticsNode().boundsInRoot.center
+        show(Flow(Host(selection = TargetFaceSelection.TooSmall(both[1])), "mumdad")) { pick() }
+        assertFalse("no face to choose for TalkBack", exists("swap-target-face-0"))
+        // The photo stands higher here, without a headline: try the whole column above and below the face.
+        for (up in listOf(0f, 40f, 80f, 120f, 160f)) {
+            compose.onNodeWithTag("swap-target-screen").performTouchInput { click(Offset(face.x, face.y - up)) }
+            act { }
+        }
+        assertTrue(exists("swap-face-small"))
+        assertEquals(SwapStage.TARGET, flow!!.state.stage)
+        assertTrue(flow!!.state.versions.isEmpty())
+        tap("swap-face-small-primary")
+        assertEquals(4, flow!!.state.ready.size)
+    }
+
+    /** Words that find nobody say so, and one tap brings everybody back. */
+    @Test fun aPersonSearchThatFindsNobody() {
+        show(Flow(Host(count = 14)))
+        compose.onNodeWithTag("swap-person-search").performTextInput("zz")
+        act { }
+        assertTrue(says("swap-person-no-match", "No people match “zz”"))
+        assertFalse(exists("swap-person-tile"))
+        everyLook("people-no-match")
+        tap("swap-person-search-clear")
+        assertFalse(exists("swap-person-no-match"))
+        assertTrue(exists("swap-person-tile"))
+    }
+
+    /** A search for photos that finds nothing keeps what is chosen, and gives the photos back when it is cleared. */
+    @Test fun aPhotoSearchThatFindsNothing() {
+        show(Flow(Host())) { machine.choosePhotos(); drain() }
+        listOf(4, 1).forEach { tapOn(mediaTile(it)) }
+        tap("atlas-search-expand")
+        compose.onNodeWithTag("atlas-scoped-search-field").performTextInput("zzz")
+        waitFor("the line that says so") { exists("atlas-search-no-match") }
+        assertTrue(exists(hasText("No photos match “zzz”")))
+        assertFalse("said once", exists("atlas-timeline-empty"))
+        assertTrue(says("swap-choose-count", "2 chosen"))
+        everyLook("choose-no-match")
+        tap("atlas-search-clear")
+        waitFor("the photos") { exists(mediaTile(1)) }
+        assertEquals("2", numberOn(mediaTile(1)))
+        assertTrue("the field waits for other words", exists("atlas-scoped-search-field"))
+    }
+
+    /** A question about one photo comes back to the same words and the same place in the photos. */
+    @Test fun theSearchAndThePlaceWaitUnderAQuestion() {
+        show(Flow(Host())) { machine.choosePhotos(); drain() }
+        tap("atlas-search-expand")
+        compose.onNodeWithTag("atlas-scoped-search-field").performTextInput("Camera")
+        waitFor("only the camera's photos") { !exists(mediaTile(2)) && exists(mediaTile(1)) }
+        // Photo 49 has two faces and lies far down.
+        var drags = 0
+        while (!exists(mediaTile(49)) && drags++ < 10) {
+            compose.onNodeWithTag("swap-choose-grid").performTouchInput {
+                swipe(Offset(centerX, bottom - 200f), Offset(centerX, bottom - 900f), 400)
+            }
+            act { }
+        }
+        val before = compose.onAllNodes(mediaTile(49)).onFirst().fetchSemanticsNode().boundsInRoot
+        tapOn(mediaTile(49))
+        assertTrue(exists("swap-which-face"))
+        everyLook("which-face-from-search")
+        back()
+        assertFalse(exists("swap-which-face"))
+        assertEquals("the same place", before, compose.onAllNodes(mediaTile(49)).onFirst().fetchSemanticsNode().boundsInRoot)
+        assertTrue("the same words", exists(hasTestTag("atlas-scoped-search-field") and hasText("Camera")))
+        assertFalse(exists(mediaTile(2)))
+    }
+
+    /** While versions are made one arc climbs; with animations removed it rests, and a choice is made at once. */
+    @Test fun workInHand() {
+        val resolver = compose.activity.contentResolver
+        fun animations(scale: Float) = Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, scale)
+        val before = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        animations(1f)
+        fun making() = show(Flow(Host(), save = null)) { machine.pickPerson(state.listedPeople[2]); drain { state.ready.size == 1 } }
+        // With its own clock: a test that advances by itself stops everything that goes round.
+        compose.mainClock.autoAdvance = false
+        making()
+        assertTrue(says("swap-making", "Making 4 versions…"))
+        assertTrue(exists("swap-making-arc"))
+        assertTrue("the arc climbs", picture("swap-making-arc").let { first -> frames(20); !first.sameAs(picture("swap-making-arc")) })
+        compose.mainClock.autoAdvance = true
+        everyLook("making")
+        try {
+            animations(0f)
+            compose.mainClock.autoAdvance = false
+            making()
+            assertTrue("the arc rests", picture("swap-making-arc").let { first -> frames(20); first.sameAs(picture("swap-making-arc")) })
+            compose.mainClock.autoAdvance = true
+            act { }
+            compose.onNodeWithTag("swap-tile-3").performClick()
+            compose.mainClock.advanceTimeByFrame()
+            compose.mainClock.advanceTimeByFrame()
+            val lifted = compose.onNodeWithTag("swap-tile-3").fetchSemanticsNode().boundsInRoot.width
+            frames(20)
+            assertEquals("no growing", lifted, compose.onNodeWithTag("swap-tile-3").fetchSemanticsNode().boundsInRoot.width)
+            assertEquals("one sphere, on the chosen version", 1, compose.onAllNodes(hasTestTag("atlas-selection-sphere") and
+                hasAnyAncestor(hasTestTag("swap-tile-3")), useUnmergedTree = true).fetchSemanticsNodes().size)
+        } finally {
+            animations(before)
+        }
+    }
+
+    private fun picture(tag: String): Bitmap {
+        val file = File(folder.newFolder(), "picture.png")
+        compose.onNodeWithTag(tag, useUnmergedTree = true)
+            .captureRoboImage(file.path, roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
+        return BitmapFactory.decodeFile(file.path)
     }
 }

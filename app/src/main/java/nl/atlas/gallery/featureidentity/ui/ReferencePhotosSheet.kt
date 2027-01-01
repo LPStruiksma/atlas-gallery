@@ -42,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -201,6 +203,10 @@ internal fun ChoosePhotosPage(state: SwapPersonUiState, pick: SwapPickState, mac
         Box(if (covered) Modifier.fillMaxSize().clearAndSetSemantics { } else Modifier.fillMaxSize()) {
             PhotoChooser(pick, who, machine, active = !covered)
         }
+        // Registered after the chooser's own: Back answers the question, and leaves the search under it open.
+        BackHandler(covered) { machine.close() }
+        val focus = LocalFocusManager.current
+        LaunchedEffect(asking != null) { if (asking != null) focus.clearFocus() } // The keyboard goes with the search.
         if (pick.naming) NamingPage(pick, machine)
         if (asking != null) WhichFacePage(asking, state.person?.displayName ?: "this person", machine, pick.message)
     }
@@ -248,8 +254,10 @@ private fun PhotoChooser(pick: SwapPickState, who: String?, machine: SwapPersonM
     }
     val records = remember(pick.photos) { pick.photos.mapNotNull { it.media } }
     val visibleRecords = remember(visiblePhotos) { visiblePhotos.mapNotNull { it.media } }
-    val canUseTimeline = visibleRecords.isNotEmpty() && visibleRecords.size == visiblePhotos.size
+    // Also with no photo left: the search stays the same one, with its words and its keyboard.
+    val canUseTimeline = records.isNotEmpty() && visibleRecords.size == visiblePhotos.size
     val selectedUris = remember(pick.chosen) { pick.chosen.mapTo(LinkedHashSet()) { it.first.id } }
+    val pickNumbers = remember(pick.chosen) { pick.chosen.withIndex().associate { (i, chosen) -> chosen.first.id to i + 1 } }
     val personPhotos = remember(visiblePhotos, pick.personPhotoUris, sort) {
         val peopleUris = pick.personPhotoUris.orEmpty()
         val photos = if (peopleUris.isEmpty()) emptyList() else visiblePhotos.filter { it.id in peopleUris }
@@ -321,10 +329,12 @@ private fun PhotoChooser(pick: SwapPickState, who: String?, machine: SwapPersonM
                         modifier = Modifier.fillMaxSize().testTag("swap-choose-grid"),
                         viewKey = "swap-choose-photos",
                         selectedMediaUris = selectedUris,
+                        pickNumbers = pickNumbers,
                         onMediaToggle = { record -> photoByUri[record.uri]?.let(machine::togglePick) },
                         fastScrollAlwaysShown = true,
                         header = header,
-                        mediaSort = sort
+                        mediaSort = sort,
+                        emptyTitle = "" // The search has said that nothing matches.
                     )
                 }
                 else -> {

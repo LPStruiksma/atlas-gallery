@@ -2,11 +2,7 @@ package nl.atlas.gallery.featureidentity.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,7 +46,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -73,7 +68,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -92,7 +86,9 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 import nl.atlas.gallery.featureaiedit.provider.EditImage
+import nl.atlas.gallery.featuredesign.AtlasLoadingArc
 import nl.atlas.gallery.featuredesign.AtlasMotion
+import nl.atlas.gallery.featuredesign.AtlasSelectionSphere
 import nl.atlas.gallery.featuredesign.AtlasSpace
 import nl.atlas.gallery.featuredesign.atlasRuleColor
 import nl.atlas.gallery.featureidentity.engine.FaceBox
@@ -246,7 +242,7 @@ private fun StudioTopBar(state: SwapPersonUiState, machine: SwapPersonMachine, o
         val canSave = state.selectedVersion?.status == VersionStatus.READY &&
             state.save != SwapSave.Saving && state.save !is SwapSave.Uncertain
         TextButton(machine::save, Modifier.heightIn(min = 48.dp).testTag("swap-save"), enabled = canSave) {
-            if (state.save == SwapSave.Saving) CircularProgressIndicator(Modifier.size(18.dp), color = SwapColors.Accent, strokeWidth = 2.dp)
+            if (state.save == SwapSave.Saving) CanvasArc("swap-saving")
             else Text("Save", color = if (canSave) SwapColors.Accent else SwapColors.OnCanvasMuted,
                 fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
         }
@@ -323,27 +319,7 @@ private fun CanvasPage(
             Crossfade(shown, animationSpec = AtlasMotion.rigid(SwapMotion.CROSSFADE_MS), label = "version") { image ->
                 FittedImage(image, Modifier.fillMaxSize().testTag(if (image === source) "swap-canvas-original" else "swap-canvas-version"))
             }
-            if (version?.status == VersionStatus.PENDING && target != null && !holdingOriginal) FaceShimmer(rect, target.box)
         }
-    }
-}
-
-/** S3: a soft shimmer over the target face only; a still tint under reduced motion. */
-@Composable
-private fun FaceShimmer(rect: FitRect, box: FaceBox) {
-    val reduced = rememberReducedMotion()
-    val phase = if (reduced) .5f else rememberInfiniteTransition(label = "shimmer").animateFloat(
-        0f, 1f, infiniteRepeatable(AtlasMotion.loop(1400), RepeatMode.Restart), label = "shimmer").value
-    val density = LocalDensity.current
-    val tl = rect.toView(box.left.toFloat(), box.top.toFloat())
-    val br = rect.toView(box.right.toFloat(), box.bottom.toFloat())
-    with(density) {
-        Box(Modifier.padding(start = tl.x.toDp(), top = tl.y.toDp()).size((br.x - tl.x).toDp(), (br.y - tl.y).toDp())
-            .clip(SwapPhotoShape).testTag("swap-face-shimmer")
-            .background(Brush.linearGradient(
-                listOf(Color.White.copy(alpha = .05f), Color.White.copy(alpha = .35f), Color.White.copy(alpha = .05f)),
-                start = Offset((br.x - tl.x) * (phase * 2 - 1), 0f),
-                end = Offset((br.x - tl.x) * (phase * 2), br.y - tl.y))))
     }
 }
 
@@ -421,7 +397,9 @@ private fun VersionStrip(state: SwapPersonUiState, source: EditImage, machine: S
                     v.request.target.box, Modifier.padding(start = if (newBatch) 4.dp else 0.dp).testTag("swap-tile-${i + 1}"),
                     onTap = { if (v.status == VersionStatus.FAILED) machine.retry(v.key) else machine.select(v.key) },
                     onLong = { machine.split(v.key) }) {
-                    if (v.status == VersionStatus.PENDING) TileShimmer()
+                    // Still to come: the place is kept, and the line below says what is being made.
+                    if (v.status == VersionStatus.PENDING) Box(Modifier.fillMaxSize().background(SwapColors.StrongScrim)
+                        .testTag("swap-tile-pending"))
                     if (v.status == VersionStatus.FAILED) Box(Modifier.fillMaxSize().background(SwapColors.StrongScrim),
                         contentAlignment = Alignment.Center) {
                         Icon(Icons.Filled.Refresh, contentDescription = null, tint = Color.White)
@@ -458,21 +436,19 @@ private fun StripTile(
         AtlasMotion.orCut(AtlasMotion.rigid(SwapMotion.SELECT_MS), reduced), label = "tile")
     val label = versionLabel(state, key)
     Box(modifier.size(72.dp).scale(scale).clip(SwapPhotoShape)
-        .then(if (selected) Modifier.border(2.dp, SwapColors.Accent, SwapPhotoShape) else Modifier)
         .combinedClickable(onClick = onTap, onLongClick = onLong)
         .semantics { contentDescription = label; this.selected = selected }) {
         FaceCropImage(image, box, Modifier.fillMaxSize())
         Box(Modifier.align(Alignment.BottomCenter)) { overlay() }
+        if (selected) AtlasSelectionSphere(Modifier.align(Alignment.TopEnd).padding(4.dp))
     }
 }
 
+/** Work in hand on the black canvas, in both themes: the held sphere climbs its arc, and rests without animations. */
 @Composable
-private fun TileShimmer() {
-    val reduced = rememberReducedMotion()
-    val a = if (reduced) .5f else rememberInfiniteTransition(label = "tile-shimmer").animateFloat(
-        .25f, .7f, infiniteRepeatable(AtlasMotion.loop(900, AtlasMotion.SineInOut70), RepeatMode.Reverse), label = "a").value
-    Box(Modifier.size(72.dp).background(SwapColors.Placeholder.copy(alpha = a + .3f)).testTag("swap-tile-pending"))
-}
+private fun CanvasArc(tag: String, modifier: Modifier = Modifier) =
+    AtlasLoadingArc(progress = null, modifier = modifier, size = 28.dp, tag = tag,
+        track = SwapColors.OnCanvasMuted, sphere = SwapColors.Accent)
 
 /** Bottom band: "Making 4 versions…" while the first batch runs, else the refine row. */
 @Composable
@@ -480,10 +456,14 @@ private fun BottomBand(state: SwapPersonUiState, machine: SwapPersonMachine) {
     Box(Modifier.fillMaxWidth().heightIn(min = 56.dp).navigationBarsPadding(), contentAlignment = Alignment.CenterStart) {
         // The brief keeps "Making 4 versions…" for the whole first batch, even after its first tiles fill in.
         val first = state.firstBatchRunning
-        if (first != null || (state.generating && state.selectedVersion == null)) {
-            Text(if (first != null) "Making ${first.size} versions…" else "Making ${state.pending} more…",
-                fontSize = 14.sp, color = SwapColors.OnCanvasMuted,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("swap-making"))
+        // A version that is still being made has nothing to refine: the line says what it waits for.
+        if (first != null || (state.generating && state.selectedVersion?.status.let { it == null || it == VersionStatus.PENDING })) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                CanvasArc("swap-making-arc")
+                Spacer(Modifier.width(12.dp))
+                Text(if (first != null) "Making ${first.size} versions…" else "Making ${state.pending} more…",
+                    fontSize = 14.sp, color = SwapColors.OnCanvasMuted, modifier = Modifier.testTag("swap-making"))
+            }
         } else RefineRow(state, machine)
     }
 }
@@ -499,17 +479,18 @@ private fun RefineRow(state: SwapPersonUiState, machine: SwapPersonMachine) {
             { machine.refine(SwapRefine.HAIR) })
         state.otherLooks.forEach { look -> add(look.label to { machine.useLook(look) }) }
     }
-    LazyRow(Modifier.fillMaxWidth().testTag("swap-refine-row"), contentPadding = PaddingValues(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (state.generating) item {
-            CircularProgressIndicator(Modifier.size(20.dp).testTag("swap-refine-running"), color = SwapColors.Accent, strokeWidth = 2.dp)
-        }
-        items(chips, key = { it.first }) { (label, action) ->
-            AssistChip(onClick = action, enabled = enabled, label = { Text(label, fontSize = 14.sp) },
-                modifier = Modifier.heightIn(min = 48.dp).testTag("swap-chip-$label"),
-                colors = AssistChipDefaults.assistChipColors(labelColor = SwapColors.OnCanvas,
-                    disabledLabelColor = SwapColors.OnCanvasMuted, containerColor = SwapColors.ChipContainer),
-                border = AssistChipDefaults.assistChipBorder(enabled, borderColor = SwapColors.ChipBorder))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        // Beside the row, not in it: in a row that was scrolled it came in out of sight.
+        if (state.generating) CanvasArc("swap-refine-running", Modifier.padding(start = 16.dp, end = 4.dp))
+        LazyRow(Modifier.weight(1f).testTag("swap-refine-row"), contentPadding = PaddingValues(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            items(chips, key = { it.first }) { (label, action) ->
+                AssistChip(onClick = action, enabled = enabled, label = { Text(label, fontSize = 14.sp) },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("swap-chip-$label"),
+                    colors = AssistChipDefaults.assistChipColors(labelColor = SwapColors.OnCanvas,
+                        disabledLabelColor = SwapColors.OnCanvasMuted, containerColor = SwapColors.ChipContainer),
+                    border = AssistChipDefaults.assistChipBorder(enabled, borderColor = SwapColors.ChipBorder))
+            }
         }
     }
 }
@@ -575,7 +556,7 @@ internal fun SplitCompareScreen(state: SwapPersonUiState, source: EditImage, spl
 
 /**
  * The versions under the split, so a third one can be brought in without leaving: a long press
- * (or a tap) on a tile replaces the side that has been shown longest. The two shown are outlined.
+ * (or a tap) on a tile replaces the side that has been shown longest. The two shown have the sphere.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -589,11 +570,11 @@ private fun SplitStrip(state: SwapPersonUiState, source: EditImage, split: SwapO
             val shown = key == split.older || key == split.newer
             val label = versionLabel(state, key).substringBefore(", selected")
             Box(Modifier.size(56.dp).clip(SwapPhotoShape)
-                .then(if (shown) Modifier.border(2.dp, SwapColors.Accent, SwapPhotoShape) else Modifier)
                 .combinedClickable(onClick = { machine.split(key) }, onLongClick = { machine.split(key) })
                 .testTag("swap-split-tile-${key ?: "original"}")
                 .semantics { contentDescription = if (shown) "$label, shown" else "Show $label in the split" }) {
                 FaceCropImage(v?.image ?: source, (v?.request?.target ?: state.target)?.box, Modifier.fillMaxSize())
+                if (shown) AtlasSelectionSphere(Modifier.align(Alignment.TopEnd).padding(4.dp))
             }
         }
     }

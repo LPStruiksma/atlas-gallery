@@ -112,7 +112,7 @@ internal object SwapMotion {
     val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
     const val SHEET_MS = 300
     const val CROSSFADE_MS = 200
-    const val SELECT_MS = 150
+    const val SELECT_MS = 200
 }
 
 @Composable

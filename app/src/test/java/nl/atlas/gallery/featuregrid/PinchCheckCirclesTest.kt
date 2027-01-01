@@ -81,6 +81,23 @@ class PinchCheckCirclesTest {
         }
     }
 
+    /** #796: where the order of choosing matters, a pinch keeps the numbers the grid shows. */
+    @Test fun theNumbersOfAnOrderedChoiceStay() {
+        val cells = cells(12, 4, 240)
+        val numbers = mapOf(photos[6].uri to 1, photos[1].uri to 2, photos[9].uri to 12)
+        var drawn by mutableStateOf(true)
+        compose.setContent { MaterialTheme { Box(Modifier.size(360.dp).testTag("page")) {
+            PinchCrossLayer(cells, { photos[it] }, { null }, intArrayOf(96), numbers.keys, drawn, Modifier.size(360.dp),
+                pickNumbers = numbers)
+            if (!drawn) for (cell in cells) Box(Modifier.offset { IntOffset(cell.left, cell.top) }.padding(5.dp)) {
+                photos[cell.slotIndex].uri.let { SelectionCheckCircle(it in numbers, order = numbers[it]) }
+            }
+        } } }
+        val layer = page()
+        compose.runOnIdle { drawn = false }
+        assertArrayEquals(page(), layer)
+    }
+
     @OptIn(ExperimentalRoborazziApi::class)
     private fun page(): IntArray {
         compose.waitForIdle()

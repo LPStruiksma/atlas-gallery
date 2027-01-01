@@ -29,9 +29,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -87,6 +89,11 @@ internal fun PersonPickerSheet(state: SwapPersonUiState, machine: SwapPersonMach
                     style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 4.dp).testTag("swap-no-people"))
             }
+            if (!state.peopleLoading && people.isEmpty() && state.search.isNotBlank()) wholeLine("no-match") {
+                Text("No people match “${state.search.trim()}”", style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite }.testTag("swap-person-no-match"))
+            }
             val busy = state.busy
             val busyPerson = busy?.let { b -> state.person?.takeIf { it.profileId == b.profileId } }
             if (busy != null) wholeLine("busy") {
@@ -115,7 +122,7 @@ private fun LazyGridScope.wholeLine(key: String, content: @Composable () -> Unit
 private fun SearchField(text: String, onChange: (String) -> Unit, onFocus: (Boolean) -> Unit) {
     Row(Modifier.padding(horizontal = AtlasSpace.Gutter).padding(bottom = 16.dp).fillMaxWidth()
         .heightIn(min = AtlasSpace.MinimumTarget).clip(CircleShape)
-        .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 16.dp),
+        .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(start = 16.dp, end = if (text.isEmpty()) 16.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Filled.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(12.dp))
@@ -126,6 +133,9 @@ private fun SearchField(text: String, onChange: (String) -> Unit, onFocus: (Bool
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 modifier = Modifier.fillMaxWidth().testTag("swap-person-search").onFocusChanged { onFocus(it.isFocused) })
+        }
+        if (text.isNotEmpty()) IconButton({ onChange("") }, Modifier.size(AtlasSpace.MinimumTarget).testTag("swap-person-search-clear")) {
+            Icon(Icons.Filled.Close, contentDescription = "Clear search", tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

@@ -2,7 +2,6 @@ package nl.atlas.gallery.featureidentity.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -87,7 +86,6 @@ internal fun CompareAllScreen(state: SwapPersonUiState, source: EditImage, machi
                 val selected = key == state.selected
                 val label = versionLabel(state, key)
                 Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(SwapPhotoShape)
-                    .then(if (selected) Modifier.border(2.dp, SwapColors.Accent, SwapPhotoShape) else Modifier)
                     .clickable { machine.select(key) }
                     .testTag(if (key == null) "swap-compare-original" else "swap-compare-cell-$i")
                     .semantics { contentDescription = label; this.selected = selected }) {

@@ -202,6 +202,8 @@ internal fun LadderGhostLayer(
     onTop: Boolean,
     motion: () -> Float,
     headingAlpha: () -> Float,
+    /** See AtlasTimelineGallery: the numbers of an ordered choice. */
+    pickNumbers: Map<String, Int>? = null,
     place: GraphicsLayerScope.() -> Unit
 ) {
     val dateCurrent by rememberUpdatedState(dateOf)
@@ -225,6 +227,7 @@ internal fun LadderGhostLayer(
     Box(Modifier.zIndex(if (onTop) 1f else 0f).fillMaxSize().clipToBounds()) {
         PinchCrossLayer(ghost.cells, mediaAt, headerAt, candidatePixels, selectedMediaUris, selecting,
             motion = motion,
+            pickNumbers = pickNumbers,
             mediaUriAt = { items.getOrNull(it)?.uri },
             headerStyleOverride = if (day) dayStyle else null,
             headerInsetDp = if (day) 16f else 8f,

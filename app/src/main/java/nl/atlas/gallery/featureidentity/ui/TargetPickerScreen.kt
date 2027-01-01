@@ -1,10 +1,6 @@
 package nl.atlas.gallery.featureidentity.ui
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -55,15 +51,14 @@ import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featureidentity.engine.TargetFace
 
 /**
- * S2 target: only when the photo has several possible faces (IDS-7 `Ask`). Each face gets a 2 dp
- * white outline (4 dp corners, 4 dp outset) with a soft 1.2 s pulse; a tap fills an accent ring
- * (150 ms) and starts making versions. Faces are hit-tested with at least a 48 dp target.
+ * S2 target: only when the photo has several possible faces (IDS-7 `Ask`). Each face gets a still 2 dp
+ * white outline (4 dp corners, 4 dp outset); a tap fills an accent ring (200 ms) and starts making
+ * versions. While a message waits for an answer no face can be chosen. Faces are hit-tested with at least a 48 dp target.
  */
 @Composable
 internal fun TargetPickerScreen(state: SwapPersonUiState, source: EditImage, machine: SwapPersonMachine) {
     val reduced = rememberReducedMotion()
-    val pulse = if (reduced) 1f else rememberInfiniteTransition(label = "pulse").animateFloat(
-        0.55f, 1f, infiniteRepeatable(AtlasMotion.loop(1200, AtlasMotion.SineInOut70), RepeatMode.Reverse), label = "pulse").value
+    val choosing = state.notice == null
     val ring = remember { Animatable(0f) }
     var tapped by remember { mutableStateOf<TargetFace?>(null) }
     val scope = rememberCoroutineScope()
@@ -104,22 +99,22 @@ internal fun TargetPickerScreen(state: SwapPersonUiState, source: EditImage, mac
                     val hh = max(br.y - tl.y + 2 * outset, minTarget) / 2
                     return p.x in (cx - hw)..(cx + hw) && p.y in (cy - hh)..(cy + hh)
                 }
-                Canvas(Modifier.fillMaxSize().pointerInput(state.faces) {
+                Canvas(Modifier.fillMaxSize().then(if (choosing) Modifier.pointerInput(state.faces) {
                     detectTapGestures { p -> state.faces.firstOrNull { hit(it, p) }?.let(::choose) }
-                }) {
+                } else Modifier)) {
                     state.faces.forEach { face ->
                         val tl = rect.toView(face.box.left.toFloat(), face.box.top.toFloat())
                         val br = rect.toView(face.box.right.toFloat(), face.box.bottom.toFloat())
                         val topLeft = Offset(tl.x - outset, tl.y - outset)
                         val size = Size(br.x - tl.x + 2 * outset, br.y - tl.y + 2 * outset)
                         if (face == tapped) drawRoundRect(SwapColors.Accent.copy(alpha = .35f * ring.value), topLeft, size, CornerRadius(corner))
-                        drawRoundRect(if (face == tapped) SwapColors.Accent else Color.White.copy(alpha = pulse),
+                        drawRoundRect(if (face == tapped) SwapColors.Accent else Color.White,
                             topLeft, size, CornerRadius(corner),
                             style = Stroke(if (face == tapped) stroke * (1f + ring.value) else stroke))
                     }
                 }
                 // Accessible face targets for TalkBack and tests, laid over each outline.
-                state.faces.forEachIndexed { i, face ->
+                if (choosing) state.faces.forEachIndexed { i, face ->
                     val tl = rect.toView(face.box.left.toFloat(), face.box.top.toFloat())
                     val br = rect.toView(face.box.right.toFloat(), face.box.bottom.toFloat())
                     val sizePx = max(max(br.x - tl.x, br.y - tl.y) + 2 * outset, minTarget)
@@ -139,8 +134,9 @@ internal fun TargetPickerScreen(state: SwapPersonUiState, source: EditImage, mac
         when (state.notice) {
             SwapNotice.NoFace -> CanvasMessage("We couldn't find a face in this photo",
                 Modifier.align(Alignment.Center), primary = "Close" to machine::close, tag = "swap-no-face")
+            // At the bottom, so that the face it speaks of stays in sight.
             is SwapNotice.FaceSmall -> CanvasMessage("This face is small, results may look soft",
-                Modifier.align(Alignment.Center), primary = "Try anyway" to machine::tryAnyway,
+                Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 24.dp), primary = "Try anyway" to machine::tryAnyway,
                 secondary = "Cancel" to machine::close, tag = "swap-face-small")
             else -> Unit
         }
