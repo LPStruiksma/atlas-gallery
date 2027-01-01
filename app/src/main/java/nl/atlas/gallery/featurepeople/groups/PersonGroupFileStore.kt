@@ -23,32 +23,34 @@ class PersonGroupFileStore(private val file: File) {
         return PersonGroupCodec.decode(file.readText(StandardCharsets.UTF_8))
     }
 
-    /**
-     * Replace the prior snapshot atomically on filesystems supporting atomic rename.
-     * A failed write never deletes the existing file; the caller must surface the error.
-     */
-    fun write(state: PersonGroupState) {
-        val encoded = PersonGroupCodec.encode(state)
-        val parent = file.absoluteFile.parentFile
-            ?: throw IOException("Group file has no parent: ${file.path}")
-        if (!parent.isDirectory && !parent.mkdirs()) {
-            throw IOException("Cannot create private group directory: ${parent.path}")
+    /** A failed write never deletes the existing file; the caller must surface the error. */
+    fun write(state: PersonGroupState) = writeWhole(file, PersonGroupCodec.encode(state))
+
+    /** What a change in People does to these labels, in a file beside them. */
+    internal val journal = PersonGroupJournalFile(file.resolveSibling(file.nameWithoutExtension + "-journal.txt"))
+}
+
+/** Replace the prior snapshot atomically on filesystems supporting atomic rename. */
+internal fun writeWhole(file: File, text: String) {
+    val parent = file.absoluteFile.parentFile
+        ?: throw IOException("Group file has no parent: ${file.path}")
+    if (!parent.isDirectory && !parent.mkdirs()) {
+        throw IOException("Cannot create private group directory: ${parent.path}")
+    }
+    val tmp = File.createTempFile(".person-groups-", ".tmp", parent)
+    try {
+        tmp.outputStream().use {
+            it.write(text.toByteArray(StandardCharsets.UTF_8))
+            it.fd.sync()
         }
-        val tmp = File.createTempFile(".person-groups-", ".tmp", parent)
         try {
-            tmp.outputStream().use {
-                it.write(encoded.toByteArray(StandardCharsets.UTF_8))
-                it.fd.sync()
-            }
-            try {
-                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING)
-            } catch (e: java.nio.file.AtomicMoveNotSupportedException) {
-                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            }
-        } finally {
-            if (tmp.exists()) tmp.delete()
+            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING)
+        } catch (e: java.nio.file.AtomicMoveNotSupportedException) {
+            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
+    } finally {
+        if (tmp.exists()) tmp.delete()
     }
 }
 
