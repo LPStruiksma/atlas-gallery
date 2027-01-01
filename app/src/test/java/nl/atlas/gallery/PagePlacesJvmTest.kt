@@ -257,7 +257,7 @@ internal class PagePlacesJvmTest : SortedPagesDriver() {
             assertEquals("$what: nothing above it", start, topOf(order.first()), 1f)
         }
         // The order line leaves with her photos (#2353): from the middle of the page it is one way up.
-        down(TIMELINE)
+        down(TIMELINE, to = 40) // her large photo (#788) is above them
         waitFor("no order line over her photos") { !exists(ORDER) }
         up(TIMELINE)
         fun aLittleDown() {
@@ -294,9 +294,9 @@ internal class PagePlacesJvmTest : SortedPagesDriver() {
     // ---------------------------------------------------------------- hands
 
     /** To the middle of the page; returns the photos there. */
-    private fun down(grid: String): List<Int> {
+    private fun down(grid: String, to: Int = if (grid == ROWS) 12 else 24): List<Int> {
         val top = ids()
-        compose.onNodeWithTag(grid).performScrollToIndex(if (grid == ROWS) 12 else 24)
+        compose.onNodeWithTag(grid).performScrollToIndex(to)
         waitFor("further down") { ids().isNotEmpty() && ids().first() != top.first() }
         frames(20)
         return ids().also {
