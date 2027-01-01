@@ -22,6 +22,8 @@ internal object StartupPreferenceWarmup {
         "atlas_people_discovery",
         // VIDEO-AUTO (#1652): read on Main when a viewer page settles.
         ViewerVideoAutoplay.PREFS,
+        // ONE-4 (#1213): the root theme of the first frame.
+        AtlasThemePreference.PREFS,
     )
 
     /** Blocking; call from a background thread. */

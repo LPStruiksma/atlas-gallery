@@ -107,7 +107,7 @@ open "More options" "Stories" "Collections menu for Stories"
 open "Stories" "Back to gallery" "Stories"
 open "Back to gallery" "People and pets" "Collections after Stories"
 open "More options" "Settings" "Collections menu for Settings"
-open "Settings" "Face scanning" "Settings"
+open "Settings" "People and search" "Settings"
 ADDED_SECONDS=$((PREP_SECONDS + SECONDS - OPEN_START))
 echo "Release app added pages time: ${ADDED_SECONDS}s"
 

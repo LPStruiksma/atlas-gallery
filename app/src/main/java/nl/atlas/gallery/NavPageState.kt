@@ -41,7 +41,6 @@ internal data class NavPageState(
     /** HIDE-1 (#585): the Hidden collection. */
     val hiddenOpen: Boolean = false,
     /** Settings → People numbers. */
-    val peopleNumbersOpen: Boolean = false,
     val album: String? = null,
     val albumVolume: String? = null,
     val albumSelectedFilter: AlbumMediaFilter = AlbumMediaFilter.ALL,
@@ -84,7 +83,6 @@ internal data class NavPageState(
         // the entry, it never pushes (Back must not land on "Searching…").
         faceStep != null -> GalleryPage.FaceSearch("face")
         similarStep != null -> GalleryPage.FindSimilar("similar")
-        peopleNumbersOpen -> GalleryPage.SettingsDetail("people-numbers")
         statusOpen -> GalleryPage.LibraryStatus
         insightsOpen -> GalleryPage.LibraryInsights
         settingsOpen -> GalleryPage.Settings
@@ -111,7 +109,9 @@ internal data class NavPageState(
         albumReturnToAlbums.toString(), storiesOpen.toString(), photoDnaOpen.toString(),
         hideAlbumsOpen.toString(), album ?: NONE, albumVolume ?: NONE, albumSelectedFilter.name,
         peopleReviewOpen.toString(), hiddenPeopleOpen.toString(), needsSplittingOpen.toString(),
-        hiddenNeedsSplittingOpen.toString(), hiddenOpen.toString(), peopleNumbersOpen.toString(),
+        hiddenNeedsSplittingOpen.toString(), hiddenOpen.toString(),
+        // 18 was "People numbers is open"; its place stays, so a state saved before #1213 is still read.
+        false.toString(),
         needsMemory.toString(), ignoredPeople.toString())
 
     companion object {
@@ -129,7 +129,7 @@ internal data class NavPageState(
                 hideAlbumsOpen = b(9), album = s(10), albumVolume = s(11),
                 albumSelectedFilter = AlbumMediaFilter.valueOf(saved[12]),
                 peopleReviewOpen = b(13), hiddenPeopleOpen = b(14), needsSplittingOpen = b(15),
-                hiddenNeedsSplittingOpen = b(16), hiddenOpen = b(17), peopleNumbersOpen = b(18),
+                hiddenNeedsSplittingOpen = b(16), hiddenOpen = b(17),
                 ignoredPeople = b(20)) to b(19)
         }
     }
@@ -213,7 +213,7 @@ internal val NavPageState.level: Int
         insightsOpen, settingsOpen, album != null, personFilter != null, nativePersonAlbum != null,
         hiddenNeedsSplittingOpen, needsSplittingOpen, hiddenPeopleOpen, peopleReviewOpen,
         hideAlbumsOpen, photoDnaOpen, storiesOpen, tab == 1 && !collectionsLandingOpen,
-        tab == 1 && hiddenOpen, peopleNumbersOpen).count { it }
+        tab == 1 && hiddenOpen).count { it }
 
 /** How a batch of page-flag writes enters the stack. */
 internal enum class NavCommit {
@@ -303,6 +303,12 @@ internal class NavField<T>(
     override fun component2(): (T) -> Unit = { value = it }
 }
 
+/** ONE-4 (#1213): Settings → Hidden albums and people: the Hidden page of Collections, with Settings under it. */
+internal fun GalleryViewModel.openHiddenFromSettings() {
+    jumpNav()
+    editNav { NavPageState(tab = 1, hiddenOpen = true) }
+}
+
 /** YEARS-1 (#586): People ⋮ → Ignored people. */
 internal fun GalleryViewModel.openIgnoredPeople() = editNav { it.copy(hiddenPeopleOpen = true, ignoredPeople = true) }
 
@@ -318,7 +324,6 @@ internal class NavFlags(vm: GalleryViewModel) {
     val storiesOpen = NavField(vm, { it.storiesOpen }) { s, v -> s.copy(storiesOpen = v) }
     val photoDnaOpen = NavField(vm, { it.photoDnaOpen }) { s, v -> s.copy(photoDnaOpen = v) }
     val hiddenOpen = NavField(vm, { it.hiddenOpen }) { s, v -> s.copy(hiddenOpen = v) }
-    val peopleNumbersOpen = NavField(vm, { it.peopleNumbersOpen }) { s, v -> s.copy(peopleNumbersOpen = v) }
     val hideAlbumsOpen = NavField(vm, { it.hideAlbumsOpen }) { s, v -> s.copy(hideAlbumsOpen = v) }
     val album = NavField(vm, { it.album }) { s, v -> s.copy(album = v) }
     val albumVolume = NavField(vm, { it.albumVolume }) { s, v -> s.copy(albumVolume = v) }

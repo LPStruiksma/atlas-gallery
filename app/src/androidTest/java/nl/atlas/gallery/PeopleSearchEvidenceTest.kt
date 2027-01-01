@@ -149,12 +149,13 @@ class PeopleSearchAppEvidenceTest {
         waitFor(compose, hasTestTag("atlas-library-status"))
         compose.onNodeWithTag("atlas-library-status").performClick()
         waitFor(compose, hasTestTag("atlas-settings-screen"))
-        compose.onNodeWithTag("atlas-people-numbers-open").assertExists()
-        compose.onNodeWithTag("atlas-settings-diagnostics").assertDoesNotExist()
-        compose.onNodeWithTag("atlas-settings-advanced").performScrollTo().performClick()
-        compose.onNodeWithTag("atlas-settings-diagnostics").assertExists()
+        compose.onNodeWithTag("atlas-people-numbers-open").assertDoesNotExist()
         compose.waitForIdle()
         saveUiEvidence("people-settings.png")
+        compose.openSettingsPages("atlas-settings-help")
+        compose.onNodeWithTag("atlas-people-numbers-open").assertExists()
+        compose.onNodeWithTag("atlas-header-back").performClick()
+        waitFor(compose, hasTestTag("atlas-settings-screen"))
         compose.onNodeWithTag("atlas-header-back").performClick()
         waitFor(compose, hasTestTag("atlas-people-home"))
 
@@ -206,15 +207,12 @@ class PeopleSearchStateEvidenceTest {
         compose.setContent {
             AtlasEvidenceHarness {
                 AtlasSettingsScreen(
-                    scanPhase = null,
+                    scan = null,
                     onPauseScan = null,
                     onResumeScan = null,
                     visualIndexOn = true,
-                    showPhotoDetails = false,
                     versionName = "test",
                     onVisualIndex = {},
-                    onPeopleNumbers = {},
-                    onPhotoDetails = {},
                     onDiagnostics = {},
                     scanLoading = true
                 )
@@ -237,15 +235,12 @@ class PeopleSearchStateEvidenceTest {
         compose.setContent {
             AtlasEvidenceHarness {
                 AtlasSettingsScreen(
-                    scanPhase = phase,
+                    scan = FaceDiscoveryUiState(phase),
                     onPauseScan = { pauses++; phase = FaceDiscoveryPhase.PAUSED },
                     onResumeScan = { resumes++; phase = FaceDiscoveryPhase.SCANNING },
                     visualIndexOn = false,
-                    showPhotoDetails = false,
                     versionName = "test",
                     onVisualIndex = {},
-                    onPeopleNumbers = {},
-                    onPhotoDetails = {},
                     onDiagnostics = {}
                 )
             }

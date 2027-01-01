@@ -19,10 +19,10 @@ Verdicts use **keep** for an overlay whose modality matches the job, **fold** fo
 | Source | Screen and trigger | Purpose | Verdict and rationale |
 |---|---|---|---|
 | `MainActivity.kt:361` | People CSV import; choosing link/replace | Warn that saved assignments will be replaced | **Keep**, destructive and not Android-covered; **merge** into `AtlasConfirm` in ONE-2. |
-| `MainActivity.kt:2296` | Settings → People names → Export | Explain export/privacy before file picker | **Fold** into the export page/row supporting copy; the system picker remains the action. |
+| `MainActivity.kt:2296` | Settings → People names → Export | Explain export/privacy before file picker | **Fold** into the export page/row supporting copy; the system picker remains the action. **ONE-4:** both rows are on the page "Back up names". |
 | `MainActivity.kt:2312` | Settings → People names; after choosing import file | Show counts/checksum and confirm replacement | **Keep/merge** into shared confirm; irreversible local replacement needs consent. |
-| `PeopleNumbersDialog.kt:53` | Settings → People numbers | Display diagnostic counters | **Fold** into Help and diagnostics (ONE-4), as a page section rather than an alert. |
-| `PhotoDetailsDialog.kt:22` | Settings visual-index diagnostics → photo detail | Display URI/index metadata | **Fold** into the Help and diagnostics detail page (ONE-4). |
+| `PeopleNumbersDialog.kt:53` | Settings → People numbers | Display diagnostic counters | **Fold** into Help and diagnostics (ONE-4), as a page section rather than an alert. **Done in ONE-4:** `PeopleNumbersPage.kt`, all counters and Copy. |
+| `PhotoDetailsDialog.kt:22` | Settings visual-index diagnostics → photo detail | Display URI/index metadata | **Fold** into the Help and diagnostics detail page (ONE-4). **Done in ONE-4:** `PhotoDetailsPage.kt`, "Missing photo details". |
 | `PersonPageScreen.kt:420` | Person More → Remove person | Confirm removal while photos stay | **Keep/merge** into shared confirm; irreversible identity metadata change. |
 | `PersonPageScreen.kt:518` | Person More → Change name, after entering a conflicting name | Choose merge versus rename | **Keep** as an explicit conflict decision; restyle through ONE-2 without losing either result. |
 | `PhotoPeopleRow.kt:239` | Viewer details → person chip → remove | Confirm removing this face assignment | **Keep/merge** into shared confirm because the local identity edit is not system-covered. |
@@ -47,8 +47,8 @@ Verdicts use **keep** for an overlay whose modality matches the job, **fold** fo
 
 | Source | Screen and trigger | Purpose | Verdict and rationale |
 |---|---|---|---|
-| `AtlasSettingsScreen.kt:413` | Settings → What's new | Full-screen release notes | **Fold** into an ordinary Settings sub-page (ONE-4); it already behaves like one. |
-| `MainActivity.kt:4990` | Settings → Visual search index | Card dialog with the index switch, progress, counts and Delete visual index (`VisualSearchIndexPanel`, `PeopleDiscoveryHost.kt:3096`); the first inventory pass called it full-screen, corrected in the ONE-14 takeover | **Fold** into Help and diagnostics (ONE-4), retaining every control. |
+| `AtlasSettingsScreen.kt:413` | Settings → What's new | Full-screen release notes | **Fold** into an ordinary Settings sub-page (ONE-4); it already behaves like one. **Done in ONE-4:** an ordinary page; the installed version is marked in words. |
+| `MainActivity.kt:4990` | Settings → Visual search index | Card dialog with the index switch, progress, counts and Delete visual index (`VisualSearchIndexPanel`, `PeopleDiscoveryHost.kt:3096`); the first inventory pass called it full-screen, corrected in the ONE-14 takeover | **Fold** into Help and diagnostics (ONE-4), retaining every control. **Done in ONE-4:** the switch, its counts and Delete are rows of "People and search" (the amended #1213 puts them there, not under Help); the panel is gone. |
 | `PersonFaceCoverChooser.kt:56` | Person → change cover photo | Full-screen chooser task | **Keep** as a task surface; migrate to page navigation in ONE-10 so Back works normally. The Cover photo page is done by #2009; it is still a window of its own. |
 | `PersonPageScreen.kt:472` | Person → edit name | Focused rename surface | **Fold** into an anchored/inline edit on the person headline, preserving conflict handling. |
 | `SamePersonQueueScreen.kt:203` | People → Same person? → pair | Full-screen comparison | **Keep** as a focused task; present as a navigated page in ONE-6. |
@@ -126,13 +126,13 @@ These do not add primitive counts. They ensure reusable components were not mist
 |---|---|
 | `MediaSortSheet` (`PhotosHeader.kt`) | Legacy adapter at `:244` and active invocation at `:257`; both go to #1797 without deleting compatibility early. |
 | `AtlasHeaderOverflow` | Called by `AtlasGalleryHeader` at `featuredesign/AtlasGalleryDesign.kt:747`; ONE-3 must inspect each supplied `overflow` list. |
-| `AtlasWhatsNewDialog` | Called at `AtlasSettingsScreen.kt:400`; ONE-4 replaces it with page navigation. |
+| `AtlasWhatsNewDialog` | Called at `AtlasSettingsScreen.kt:400`; ONE-4 replaces it with page navigation. **ONE-4:** a page (`AtlasWhatsNewScreen`). |
 | `PersonFaceCoverChooser` | Called at `PersonPageRoute.kt:511`; ONE-10 keeps the entry and chooser outcome. |
 | `SelectionResultSnackbarHost` | Installed at `MainActivity.kt:4463`; ONE-2 merges its queued selection results into the global host. |
 | `CreateSheet` | Called at `MainActivity.kt:4498`; QUICK-1 preserves Create and eligibility rules. |
-| `PhotoDetailsDialog` | Called at `MainActivity.kt:4999`; ONE-4 preserves the diagnostic route. |
+| `PhotoDetailsDialog` | Called at `MainActivity.kt:4999`; ONE-4 preserves the diagnostic route. **Done.** |
 | `SearchHistorySnackbarHost` | Installed at `MainActivity.kt:5944`; ONE-2 preserves keyboard/navigation-bar clearance. |
-| `PeopleNumbersDialog` | Routed by its overload at `PeopleNumbersDialog.kt:47`; ONE-4 preserves all counters. |
+| `PeopleNumbersDialog` | Routed by its overload at `PeopleNumbersDialog.kt:47`; ONE-4 preserves all counters. **Done.** |
 | `PeopleSortSheet` | Called at `PeopleHomeScreen.kt:246`; #1797 preserves all order choices. |
 
 ## Cohesive fold proposals and ready-to-file briefs

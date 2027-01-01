@@ -153,9 +153,9 @@ test('clean-up completes on a card swipe past the threshold, not on the buttons'
   assert.match(main, /onSwipePerformed = \{ completeGesture\(GestureTips\.Kind\.CLEAN_UP\) \}/);
 });
 
-test('the Gestures page is reachable from Settings About and never advertises a missing control', () => {
-  assert.match(settings, /SettingsActionRow\("Gestures", "atlas-settings-gestures", onClick = onShowGestureHelp\)/);
-  assert.match(main, /settingsOpen && gesturesOpen -> \{\s*AtlasGesturesScreen\(/);
+test('the Gestures page is reachable from Settings and never advertises a missing control', () => {
+  assert.match(settings, /SettingsPageRow\("Gestures", "atlas-settings-gestures",\s*\{ state\.open\(SettingsPlace\.GESTURES\) \}\)/);
+  assert.match(settings, /SettingsPlace\.GESTURES -> AtlasGesturesScreen\(/);
   // Every named control exists in code.
   assert.match(catalog, /Larger tiles/); assert.match(read(`${dir}featuregrid/AtlasTimelineGallery.kt`), /LARGER_TILES_ACTION = "Larger tiles"/);
   assert.match(catalog, /Zoom in/); assert.match(viewer, /CustomAccessibilityAction\("Zoom in"\)/);

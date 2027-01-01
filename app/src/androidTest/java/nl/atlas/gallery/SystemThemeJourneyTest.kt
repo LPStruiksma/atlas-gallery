@@ -20,6 +20,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import nl.atlas.gallery.featuredesign.darkGalleryColors
 import nl.atlas.gallery.featuredesign.lightGalleryColors
@@ -34,7 +35,6 @@ import androidx.core.view.WindowCompat
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -321,6 +321,69 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
         saveUiEvidence("selection-679-page-$mode.png")
     }
 
+    /**
+     * ONE-4 (#1213): the theme chosen in Atlas wins over the phone's, also in the system bars, stays
+     * after the activity is made again, and "Same as phone" gives the phone's back.
+     */
+    @Test fun theChosenThemeWinsOverThePhone() {
+        val other = if (dark) "light" else "dark"
+        val shot = "settings-1213-$other-on-$mode-phone"
+        val target = InstrumentationRegistry.getInstrumentation().targetContext
+        try {
+            waitFor(hasTestTag("atlas-nav-photos"))
+            openMenuItem("atlas-header-more", "atlas-library-status")
+            waitFor(hasTestTag("atlas-settings-screen"))
+            assertBars(dark)
+            chooseTheme(other, "$shot-sheet")
+            settle()
+            assertBars(!dark)
+            saveUiEvidence("$shot.png")
+            compose.activityRule.scenario.recreate()
+            waitFor(hasTestTag("atlas-settings-screen"))
+            settle()
+            assertBars(!dark)
+            compose.onNodeWithTag("atlas-header-back").performClick()
+            waitFor(hasTestTag("atlas-nav-photos"))
+            settle()
+            assertBars(!dark)
+            saveUiEvidence("$shot-pictures.png")
+            openMenuItem("atlas-header-more", "atlas-library-status")
+            waitFor(hasTestTag("atlas-settings-screen"))
+            chooseTheme("phone")
+            settle()
+            assertBars(dark)
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                AtlasThemePreference.of(target).choose(AtlasTheme.PHONE)
+            }
+        }
+    }
+
+    private fun chooseTheme(name: String, shot: String? = null) {
+        compose.onNodeWithTag("atlas-settings-theme").performScrollTo().performClick()
+        waitFor(hasTestTag("atlas-theme-$name"))
+        if (shot != null) { settle(); saveUiEvidence("$shot.png") }
+        compose.tap(hasTestTag("atlas-theme-$name"))
+        compose.awaitThat("the theme sheet closed") { !compose.exists(hasTestTag("atlas-theme-$name")) }
+    }
+
+    /** Both system bars: dark glyphs on a light page or light glyphs on a dark one, and the strip itself. */
+    private fun assertBars(dark: Boolean) {
+        compose.awaitThat("system bar glyphs for a ${if (dark) "dark" else "light"} page") {
+            var right = false
+            compose.activityRule.scenario.onActivity {
+                val bars = WindowCompat.getInsetsController(it.window, it.window.decorView)
+                right = bars.isAppearanceLightStatusBars != dark && bars.isAppearanceLightNavigationBars != dark
+            }
+            right
+        }
+        if (dark) assertDarkBottomStrip("a dark page") else {
+            runCatching { compose.awaitThat("a light navigation bar strip", timeoutMs = 5_000L) { bottomStripMean() > 0.65 } }
+            val mean = bottomStripMean()
+            assertTrue("a light page: navigation bar strip is dark (mean luminance $mean)", mean > 0.65)
+        }
+    }
+
     /** #664: Settings is reached from all three Samsung-style ⋮ menus. */
     @Test fun settingsFromPhotosAlbumsPeopleFollowSystemTheme() {
         waitFor(hasTestTag("atlas-nav-photos"))
@@ -347,29 +410,27 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
                 // #664 review: Photos actions must not leak into the Settings header.
                 compose.onNodeWithTag("atlas-photos-sort").assertDoesNotExist()
             }
-            listOf("atlas-settings-face-scanning", "atlas-people-numbers-open",
-                "atlas-settings-theme", "atlas-settings-advanced",
-                "atlas-settings-version").forEach {
+            listOf("atlas-settings-face-scanning", "atlas-settings-theme", "atlas-settings-whats-new",
+                "atlas-settings-help").forEach {
                 compose.onNodeWithTag(it).assertExists()
             }
-            // Advanced is collapsed until deliberately opened.
-            compose.onNodeWithTag("atlas-settings-diagnostics").assertDoesNotExist()
             settle()
             saveUiEvidence("settings-664-$tab-$mode.png")
-            compose.onNodeWithTag("atlas-settings-advanced").performScrollTo().performClick()
-            compose.onNodeWithTag("atlas-settings-diagnostics").assertExists()
             if (tab == "photos") {
+                compose.openSettingsPages("atlas-settings-help")
                 settle()
-                saveUiEvidence("settings-664-advanced-$mode.png")
-                compose.onNodeWithTag("atlas-settings-diagnostics").performScrollTo().performClick()
+                saveUiEvidence("settings-664-help-$mode.png")
+                compose.openSettingsPages("atlas-settings-report", "atlas-settings-diagnostics")
                 waitFor(hasTestTag("atlas-header-title") and hasText("Library status"))
                 waitFor(hasTestTag("atlas-header-back"))
                 settle()
                 saveUiEvidence("settings-664-diagnostics-$mode.png")
-                // Diagnostics Back must reveal Settings, not the Photos route.
-                compose.onNodeWithTag("atlas-header-back").performClick()
-                waitFor(hasTestTag("atlas-header-title") and hasText("Settings"))
-                waitFor(hasTestTag("atlas-settings-screen"))
+                // Back goes the same way back, to Settings and not to the Photos route.
+                listOf("atlas-settings-report-screen", "atlas-settings-help-screen",
+                    "atlas-settings-screen").forEach { page ->
+                    compose.onNodeWithTag("atlas-header-back").performClick()
+                    waitFor(hasTestTag(page))
+                }
             }
             compose.onNodeWithTag("atlas-header-back").performClick()
             waitFor(hasTestTag(if (tab == "people") "atlas-people-home" else "atlas-nav-$tab"))

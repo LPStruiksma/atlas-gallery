@@ -216,6 +216,9 @@ private val funnelDisplay = FontFamily(
     // EDITORIAL.md §1: the year or count on the headline's baseline is Funnel Display 500.
     Font(R.font.funnel_display, weight = FontWeight.Medium,
         variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    // EDITORIAL.md §6: the name above a group of rows is Funnel Display 600.
+    Font(R.font.funnel_display, weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(600))),
     Font(R.font.funnel_display, weight = FontWeight.Bold,
         variationSettings = FontVariation.Settings(FontVariation.weight(700))),
     Font(R.font.funnel_display, weight = FontWeight.ExtraBold,
@@ -971,7 +974,10 @@ private fun AtlasSlimTitle(
 fun AtlasPageHeadline(
     title: String,
     modifier: Modifier = Modifier,
-    headline: AtlasHeadline = AtlasHeadline.Page
+    headline: AtlasHeadline = AtlasHeadline.Page,
+    titleTag: String = "atlas-header-title",
+    /** ONE-4 (#1213): two lines at the [AtlasHeadline.Page] size, when no word is cut ("Help and diagnostics"). */
+    twoLinePage: Boolean = false
 ) {
     if (atlasShortWindow(LocalConfiguration.current.screenHeightDp) || atlasImeUp()) return
     Column(modifier.fillMaxWidth()) {
@@ -981,7 +987,8 @@ fun AtlasPageHeadline(
             subtitle = null,
             headline = headline,
             maxLines = 2,
-            titleTag = "atlas-header-title"
+            titleTag = titleTag,
+            twoLinePage = twoLinePage
         )
         AtlasHeadlineRule()
     }
@@ -1038,6 +1045,13 @@ private fun atlasCompactTitleStyle(): TextStyle = TextStyle(
     fontSize = AtlasTokens.Type.CompactTitleSize, lineHeight = AtlasTokens.Type.CompactTitleLineHeight,
     letterSpacing = AtlasTokens.Type.DisplayTracking, color = MaterialTheme.colorScheme.onBackground)
 
+/** EDITORIAL.md §6: the name above a group of rows, Funnel Display 600, 18 / 24 sp, in ink. */
+@Composable
+@ReadOnlyComposable
+fun atlasGroupTitleStyle(): TextStyle = TextStyle(
+    fontFamily = funnelDisplay, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp,
+    color = MaterialTheme.colorScheme.onBackground)
+
 /** EDITORIAL.md §1: the year or count on the headline's baseline. */
 @Composable
 @ReadOnlyComposable
@@ -1065,7 +1079,8 @@ private fun AtlasHeadlineBlock(
     headline: AtlasHeadline,
     maxLines: Int,
     titleTag: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    twoLinePage: Boolean = false
 ) {
     val ink = MaterialTheme.colorScheme.onBackground
     val page = MaterialTheme.typography.displayMedium.copy(color = ink)
@@ -1083,9 +1098,12 @@ private fun AtlasHeadlineBlock(
             val secondaryPx = if (secondary.isNullOrBlank()) 0
                 else measurer.measure(secondary, secondaryStyle, maxLines = 1).size.width + gap
             val available = constraints.maxWidth - secondaryPx
-            val style = if (headline == AtlasHeadline.Page && headlineFitsPage(
-                    measurer.measure(title, page, maxLines = 1, softWrap = false,
-                        constraints = Constraints()).size.width, available)) page else sub
+            fun widthOf(text: String) = measurer.measure(text, page, maxLines = 1, softWrap = false,
+                constraints = Constraints()).size.width
+            val style = if (headline == AtlasHeadline.Page && (headlineFitsPage(widthOf(title), available) ||
+                    twoLinePage && title.split(' ').all { headlineFitsPage(widthOf(it), available) } &&
+                    measurer.measure(title, page, constraints = Constraints(
+                        maxWidth = available.coerceAtLeast(0))).lineCount <= 2)) page else sub
             Row(Modifier.fillMaxWidth()) {
                 Text(
                     title,

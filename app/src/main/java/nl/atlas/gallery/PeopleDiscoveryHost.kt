@@ -12,25 +12,7 @@ import android.graphics.ImageDecoder
 import android.os.BatteryManager
 import android.os.SystemClock
 import android.util.Log
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
@@ -4222,77 +4204,6 @@ internal fun <T> rememberPeopleDiscoveryOf(
             onStopManualScan = { manualScanCommandScope.launch { host.requestStopManualScan() } }
         )
     }
-}
-
-/**
- * The separate "Visual search index" opt-in (VS-S1c), off by default. It runs
- * in the same on-device scan as face discovery (charging, battery, thermal and
- * grant guards), shows how many images are done, and when off offers to delete
- * the index and the model copy. Hidden while the host has no visual index.
- */
-@Composable
-internal fun VisualSearchIndexPanel(
-    status: VisualIndexStatus?,
-    onToggle: (Boolean) -> Unit,
-    onDelete: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    if (status == null) return
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(28.dp),
-        modifier = modifier.fillMaxWidth().testTag("atlas-visual-index")
-    ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Visual search index", style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f))
-                Switch(
-                    checked = status.enabled,
-                    onCheckedChange = onToggle,
-                    enabled = status.enabled || status.mayEnable,
-                    modifier = Modifier.testTag("atlas-visual-index-switch")
-                        .semantics { contentDescription = "Visual search index" }
-                )
-            }
-            Text(visualIndexExplanation(status),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val total = status.total
-            val done = status.done
-            if (status.enabled && total != null && done != null) {
-                if (total > 0) {
-                    LinearProgressIndicator(progress = { done.toFloat() / total },
-                        modifier = Modifier.fillMaxWidth().testTag("atlas-visual-index-progress"))
-                }
-                Text(visualIndexProgressText(status),
-                    modifier = Modifier.testTag("atlas-visual-index-count"),
-                    style = MaterialTheme.typography.bodySmall)
-            }
-            if (!status.enabled && status.mayDelete) {
-                OutlinedButton(onClick = onDelete,
-                    modifier = Modifier.testTag("atlas-visual-index-delete")) {
-                    Text("Delete visual index")
-                }
-            }
-        }
-    }
-}
-
-internal fun visualIndexExplanation(status: VisualIndexStatus): String = when {
-    status.failure != null -> status.failure
-    status.enabled -> "Runs on this device, with face discovery, while charging. " +
-        "Nothing leaves your phone."
-    status.mayEnable -> "Off. Turn on to let search find photos by what is in them. " +
-        "Runs on this device while charging; uses about 100 MB."
-    else -> "Start face discovery first: the visual index runs in the same on-device scan."
-}
-
-internal fun visualIndexProgressText(status: VisualIndexStatus): String {
-    val base = "%,d of %,d photos done".format(status.done ?: 0, status.total ?: 0)
-    val unreadable = if (status.skipped > 0) " · %,d unreadable, skipped".format(status.skipped)
-        else ""
-    return base + unreadable + visualIndexLeftOutText(status.leftOut)
 }
 
 /**

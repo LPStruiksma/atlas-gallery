@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.featurepeopleui.FaceDiscoveryPhase
+import nl.atlas.gallery.featurepeopleui.FaceDiscoveryUiState
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -38,7 +39,7 @@ class SettingsLongValueRowAndroidTest {
     private val compose = createComposeRule()
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(compose)
 
-    @Test fun longScanStatusMovesUnderTheTitleAndShortValuesStayInline() {
+    @Test fun everyValueStandsUnderItsTitleAndNeverSqueezesIt() {
         var dark by mutableStateOf(false)
         var fontScale by mutableStateOf(1f)
         compose.setContent {
@@ -48,12 +49,11 @@ class SettingsLongValueRowAndroidTest {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                             AtlasSettingsScreen(
-                                scanPhase = FaceDiscoveryPhase.WAITING_FOR_CHARGER,
-                                scanStatusNote = "Waiting for charging · use Scan now while unplugged",
+                                scan = FaceDiscoveryUiState(FaceDiscoveryPhase.FAILED,
+                                    statusNote = "The face model could not be opened, so no faces were read in this scan"),
                                 onPauseScan = null, onResumeScan = null,
-                                visualIndexOn = null, showPhotoDetails = false,
+                                visualIndexOn = null,
                                 versionName = "synthetic", onVisualIndex = {},
-                                onPeopleNumbers = {}, onPhotoDetails = {},
                                 onDiagnostics = {},
                                 scanHasSavedOptIn = true, onScanNow = {})
                         }
@@ -88,7 +88,8 @@ class SettingsLongValueRowAndroidTest {
             .getUnclippedBoundsInRoot()
         val themeValue = compose.onNodeWithTag("atlas-settings-theme-value", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
-        assertTrue("short value left the title's line at $scale", themeValue.top < themeLabel.bottom)
-        assertTrue("short value not right of title at $scale", themeValue.left > themeLabel.right)
+        // ONE-4 (#1213): a short value stands under its title too, so the rows line up.
+        assertTrue("short value not under title at $scale", themeValue.top >= themeLabel.bottom)
+        assertTrue("value not under the start of its title at $scale", themeValue.left == themeLabel.left)
     }
 }

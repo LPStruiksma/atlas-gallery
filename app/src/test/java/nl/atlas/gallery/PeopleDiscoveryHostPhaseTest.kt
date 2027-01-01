@@ -4,6 +4,7 @@ import nl.atlas.gallery.featureface.FaceBatchStop
 import nl.atlas.gallery.featureface.FaceScanPhase
 import nl.atlas.gallery.featureface.FaceVisibleMedia
 import nl.atlas.gallery.featurepeopleui.FaceDiscoveryPhase
+import nl.atlas.gallery.featurepeopleui.FaceDiscoveryUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -27,7 +28,7 @@ class PeopleDiscoveryHostPhaseTest {
             photoGrantCurrent = true, scopedEpochReadable = false,
             workerHold = FaceScanPhase.PERMISSION_REQUIRED)
         assertEquals(FaceDiscoveryPhase.QUEUED, phase)
-        assertEquals("Starting", faceScanSettingsValue(phase, false, true))
+        assertEquals("Starting", faceScanSettingsValue(FaceDiscoveryUiState(phase), false, true))
         assertEquals("Starting", visualIndexStatusText(true,
             VisualIndexStatus(enabled = true, mayEnable = false),
             phase, false))
@@ -38,9 +39,9 @@ class PeopleDiscoveryHostPhaseTest {
             photoGrantCurrent = false, scopedEpochReadable = false,
             workerHold = FaceScanPhase.PERMISSION_REQUIRED)
         assertEquals(FaceDiscoveryPhase.PERMISSION_REQUIRED, phase)
-        assertEquals("Permission required", faceScanSettingsValue(phase, false, true,
+        assertEquals("Needs photo access", faceScanSettingsValue(FaceDiscoveryUiState(phase), false, true,
             photoAccess = false))
-        assertEquals("Permission required", visualIndexStatusText(true,
+        assertEquals("Needs photo access", visualIndexStatusText(true,
             VisualIndexStatus(enabled = true, mayEnable = false), phase, false,
             photoAccess = false))
     }
@@ -50,7 +51,7 @@ class PeopleDiscoveryHostPhaseTest {
             photoGrantCurrent = true, scopedEpochReadable = true,
             workerHold = FaceScanPhase.PERMISSION_REQUIRED)
         assertEquals(FaceDiscoveryPhase.QUEUED, phase)
-        assertEquals("Starting", faceScanSettingsValue(phase, false, true))
+        assertEquals("Starting", faceScanSettingsValue(FaceDiscoveryUiState(phase), false, true))
         assertEquals("Starting", visualIndexStatusText(true,
             VisualIndexStatus(enabled = true, mayEnable = false), phase, false))
     }

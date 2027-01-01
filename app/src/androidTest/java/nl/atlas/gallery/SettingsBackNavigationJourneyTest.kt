@@ -8,7 +8,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
@@ -48,17 +47,16 @@ class SettingsBackNavigationJourneyTest {
     @Test fun diagnosticsIsDismissedBeforeSettingsAndHeaderBackKeepsPeople() {
         select("people")
         openSettings("people")
-        compose.onNodeWithTag("atlas-settings-advanced").performScrollTo().performClick()
-        waitFor(hasTestTag("atlas-settings-diagnostics"))
-        compose.onNodeWithTag("atlas-settings-diagnostics").performScrollTo().performClick()
+        compose.openSettingsPages("atlas-settings-help", "atlas-settings-report", "atlas-settings-diagnostics")
         waitFor(hasTestTag("atlas-header-title") and hasText("Library status"))
-        compose.onNodeWithTag("atlas-settings-screen").assertDoesNotExist()
+        compose.onNodeWithTag("atlas-settings-report-screen").assertDoesNotExist()
 
-        // Nested Advanced -> Diagnostics must go back to Settings first.
-        systemBack()
-        waitFor(hasTestTag("atlas-settings-screen"))
-        compose.onNodeWithTag("atlas-settings-advanced").assertExists()
-        compose.onNodeWithTag("atlas-nav-pill").assertDoesNotExist()
+        // Every page goes back to the page that opened it (#1213).
+        for (page in listOf("atlas-settings-report-screen", "atlas-settings-help-screen", "atlas-settings-screen")) {
+            systemBack()
+            waitFor(hasTestTag(page))
+            compose.onNodeWithTag("atlas-nav-pill").assertDoesNotExist()
+        }
 
         // The header arrow is a second exit route with the same origin.
         compose.onNodeWithTag("atlas-header-back").performClick()

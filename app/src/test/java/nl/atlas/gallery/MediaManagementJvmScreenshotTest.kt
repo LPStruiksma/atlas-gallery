@@ -95,9 +95,9 @@ class MediaManagementJvmScreenshotTest {
     private fun settings(name: String, state: MediaManagement, dark: Boolean = false, font: Float = 1f) {
         show(state, dark, font) {
             AtlasSettingsScreen(
-                scanPhase = null, onPauseScan = null, onResumeScan = null,
-                visualIndexOn = null, showPhotoDetails = false, versionName = "0.0.0-jvm",
-                onVisualIndex = {}, onPeopleNumbers = {}, onPhotoDetails = {},
+                scan = null, onPauseScan = null, onResumeScan = null,
+                visualIndexOn = null, versionName = "0.0.0-jvm",
+                onVisualIndex = {},
                 onDiagnostics = {}, changelog = null, onLibraryInsights = {})
         }
         compose.onNodeWithTag("atlas-settings-media-management").performScrollTo()
