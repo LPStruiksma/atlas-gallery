@@ -42,7 +42,6 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import coil3.ImageLoader
-import coil3.SingletonImageLoader
 import coil3.asImage
 import coil3.decode.DataSource
 import coil3.request.SuccessResult
@@ -121,7 +120,7 @@ class ViewerSheetJvmTest {
 
     @Before fun images() {
         Locale.setDefault(Locale.UK)
-        SingletonImageLoader.setUnsafe(ImageLoader.Builder(RuntimeEnvironment.getApplication()).components {
+        TestPictures.use(ImageLoader.Builder(RuntimeEnvironment.getApplication()).components {
             add(coil3.intercept.Interceptor { chain ->
                 val id = Uri.parse(chain.request.data.toString()).lastPathSegment!!.toInt()
                 SuccessResult((shapes[id] ?: bitmaps[id % bitmaps.size]).asImage(), chain.request, DataSource.MEMORY)
@@ -131,7 +130,7 @@ class ViewerSheetJvmTest {
 
     @After fun restore() {
         Locale.setDefault(oldLocale)
-        SingletonImageLoader.reset()
+        TestPictures.restore()
     }
 
     private fun evening(minute: Int, day: Int = 20) = Calendar.getInstance().apply {

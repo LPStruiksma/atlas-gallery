@@ -11,7 +11,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import coil3.ImageLoader
-import coil3.SingletonImageLoader
 import coil3.asImage
 import coil3.decode.DataSource
 import coil3.request.SuccessResult
@@ -47,12 +46,12 @@ class ViewerStripInterruptedFlingJvmTest {
     }, MediaSort(MediaSortKey.RANDOM, SortDirection.DESCENDING), 23L)
     private var closedOn: String? = null
 
-    @Before fun images() = SingletonImageLoader.setUnsafe(ImageLoader.Builder(RuntimeEnvironment.getApplication())
+    @Before fun images() = TestPictures.use(ImageLoader.Builder(RuntimeEnvironment.getApplication())
         .components { add(coil3.intercept.Interceptor { chain ->
             SuccessResult(pixel.asImage(), chain.request, DataSource.MEMORY)
         }) }.build())
 
-    @After fun restore() = SingletonImageLoader.reset()
+    @After fun restore() = TestPictures.restore()
 
     @Test fun caughtAndThrownBack() = catchAndThrowBack(withoutAnimations = false)
     @Test fun caughtAndThrownBackWithoutAnimations() = catchAndThrowBack(withoutAnimations = true)
