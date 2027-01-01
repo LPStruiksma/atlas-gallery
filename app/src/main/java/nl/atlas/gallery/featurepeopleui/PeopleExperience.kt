@@ -2,7 +2,7 @@ package nl.atlas.gallery.featurepeopleui
 
 /**
  * State published by a REAL on-device face-index owner (Lane P/I).
- * Never infer discovery availability from media count or imported V4 profiles.
+ * Never infer discovery availability from media count or imported profiles.
  * All counters refer to accessible material in the CURRENT permission epoch.
  */
 enum class FaceDiscoveryPhase {
@@ -43,13 +43,11 @@ data class PeopleProfileUi(
     val name: String,
     val accessiblePhotos: Int,
     val confirmedPhotoReferences: Int,
-    /** Only a permission-checked, MediaStore URI may be passed, never a raw V4 path. */
+    /** Only a permission-checked, MediaStore URI may be passed, never a raw imported path. */
     val coverUri: String? = null,
-    /** A crop is allowed only after the optional sidecar trust gate succeeds. */
-    val verifiedPortrait: PortraitCropBinding? = null
     /** Dates computed from the same authorized distinct-media projection. */
-    , val firstAppearanceMs: Long? = null
-    , val mostRecentAppearanceMs: Long? = null
+    val firstAppearanceMs: Long? = null,
+    val mostRecentAppearanceMs: Long? = null
 ) {
     init {
         require(accessiblePhotos >= 0 && confirmedPhotoReferences >= accessiblePhotos)
@@ -59,7 +57,6 @@ data class PeopleProfileUi(
 data class PeopleHomeUiState(
     val discovery: FaceDiscoveryUiState = FaceDiscoveryUiState(),
     val profiles: List<PeopleProfileUi> = emptyList(),
-    val v4SyncSummary: String? = null,
     val importedConfirmedLabels: Boolean = profiles.isNotEmpty()
 )
 
@@ -76,7 +73,7 @@ enum class DetectionReviewChoice { UNREVIEWED, LATER, NOT_A_FACE }
  * Mirrors Lane P's UnknownFaceObservation; there is no synthetic person_id.
  */
 data class DetectedFaceReviewKey(
-    /** X's random installation-local 32-lowercase-hex face_uid. NEVER a V4 face_id. */
+    /** X's random installation-local 32-lowercase-hex face_uid. NEVER an imported face_id. */
     val nativeFaceUid: String,
     val canonicalMediaKey: String,
     val sourceRevision: String,
@@ -151,7 +148,7 @@ fun discoveryHeadline(state: FaceDiscoveryUiState): String = when (state.phase) 
 
 fun discoveryExplanation(state: FaceDiscoveryUiState): String = when (state.phase) {
     FaceDiscoveryPhase.UNAVAILABLE ->
-        "Your photo library can refresh, but that does not scan faces. For now, People shows only labels you already reviewed and exported from V4."
+        "Your photo library can refresh, but that does not scan faces. For now, People shows only names you already have."
     FaceDiscoveryPhase.READY ->
         "Detection finds faces, not names. Any new faces will remain unknown until you review them."
     FaceDiscoveryPhase.QUEUED ->

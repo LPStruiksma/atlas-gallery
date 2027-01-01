@@ -1,17 +1,23 @@
 package nl.atlas.gallery
 
 import android.app.Application
+import android.os.Looper
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.job
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featuresearch.face.FaceSearchStep
 import nl.atlas.gallery.featuresearch.visual.FindSimilarStep
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowSystemClock
 
@@ -32,6 +38,21 @@ class PageEntryTimerTest {
         ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(1))
         vm = GalleryViewModel(RuntimeEnvironment.getApplication())
         nav = NavFlags(vm)
+    }
+
+    /**
+     * A new model reads settings on another thread. A test here is over sooner than that, and Robolectric
+     * then takes the settings away under it: a later test class in this process had to answer for it (#2654).
+     */
+    @After fun tearDown() {
+        val work = vm.viewModelScope.coroutineContext.job
+        work.cancel()
+        val deadline = System.nanoTime() + 10_000_000_000L
+        while (!work.isCompleted && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(1)
+        }
+        assertTrue("the model still works after ten seconds", work.isCompleted)
     }
 
     /** One tap's writes, then the stack settles as it does after the frame. */

@@ -27,4 +27,12 @@ class PicturesStartupStopTest {
                 resolvePicturesStartupStop(true, invalid, 3))
         }
     }
+
+    /** #603: what a start reads ahead for is the size Pictures was left at, also with the phone on its side. */
+    @Test fun theFirstTilesAreAsLargeAsPicturesWasLeft() {
+        fun sides(stop: GalleryZoomStop) = listOf(firstTileSide(stop, 1080, 2400), firstTileSide(stop, 2400, 1080))
+        assertEquals(listOf(270f, 270f), sides(GalleryZoomStop.MEDIUM))
+        assertEquals(listOf(90f, 90f), sides(GalleryZoomStop.MONTH))
+        assertEquals("in their own proportions", sides(GalleryZoomStop.LARGE), sides(GalleryZoomStop.ORIGINAL))
+    }
 }

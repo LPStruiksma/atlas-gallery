@@ -4,47 +4,47 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class ReviewedV4MediaAdmissionTest {
+class ReviewedMediaAdmissionTest {
     private val path = "/storage/emulated/0/Pictures/Fictional/person.jpg"
     private val uri = "content://media/external_primary/images/media/420"
 
-    @Test fun currentPrimaryPhotoMayCarryConfirmedV4Membership() {
-        assertTrue(mayAttributeReviewedV4Person(uri, false, "external_primary", path))
-        assertTrue(mayAttributeReviewedV4Person(
+    @Test fun currentPrimaryPhotoMayCarryConfirmedMembership() {
+        assertTrue(mayAttributeReviewedPerson(uri, false, "external_primary", path))
+        assertTrue(mayAttributeReviewedPerson(
             "content://media/external/images/media/420", false, "external", path))
     }
 
-    @Test fun identicalImagePathVideoCannotImpersonateV4ReviewedPerson() {
-        assertFalse(mayAttributeReviewedV4Person(
+    @Test fun identicalImagePathVideoCannotImpersonateReviewedPerson() {
+        assertFalse(mayAttributeReviewedPerson(
             "content://media/external_primary/video/media/420", true,
             "external_primary", path))
-        assertFalse(mayAttributeReviewedV4Person(uri, true, "external_primary", path))
-        assertFalse(mayAttributeReviewedV4Person(
+        assertFalse(mayAttributeReviewedPerson(uri, true, "external_primary", path))
+        assertFalse(mayAttributeReviewedPerson(
             "content://media/external_primary/video/media/420", false,
             "external_primary", path))
     }
 
     @Test fun removableVolumeAndUnknownVolumeCannotImpersonatePrimary() {
-        assertFalse(mayAttributeReviewedV4Person(uri, false, "7F3A-19CC", path))
-        assertFalse(mayAttributeReviewedV4Person(uri, false, null, path))
-        assertFalse(mayAttributeReviewedV4Person(uri, false, "", path))
-        assertFalse(mayAttributeReviewedV4Person(uri, false, "external-other", path))
+        assertFalse(mayAttributeReviewedPerson(uri, false, "7F3A-19CC", path))
+        assertFalse(mayAttributeReviewedPerson(uri, false, null, path))
+        assertFalse(mayAttributeReviewedPerson(uri, false, "", path))
+        assertFalse(mayAttributeReviewedPerson(uri, false, "external-other", path))
     }
 
     @Test fun inconsistentUriAndProviderVolumeCannotClaimPerson() {
-        assertFalse(mayAttributeReviewedV4Person(
+        assertFalse(mayAttributeReviewedPerson(
             "content://media/external/images/media/420", false, "external_primary", path))
-        assertFalse(mayAttributeReviewedV4Person(
+        assertFalse(mayAttributeReviewedPerson(
             "content://media/external_primary/images/media/420", false, "external", path))
-        assertFalse(mayAttributeReviewedV4Person(
+        assertFalse(mayAttributeReviewedPerson(
             "content://media/7F3A-19CC/images/media/420", false, "external_primary", path))
     }
 
     @Test fun noExternalOrFilesystemUriIsTrusted() {
-        assertFalse(mayAttributeReviewedV4Person(
+        assertFalse(mayAttributeReviewedPerson(
             "file:///storage/emulated/0/Pictures/Fictional/person.jpg", false,
             "external_primary", path))
-        assertFalse(mayAttributeReviewedV4Person(
+        assertFalse(mayAttributeReviewedPerson(
             "content://com.example.private/images/420", false, "external_primary", path))
     }
 
@@ -56,20 +56,20 @@ class ReviewedV4MediaAdmissionTest {
             "content://media/external_primary/images/media/42?secret=1",
             "content://media/external_primary/images/media/42#fragment"
         )) {
-            assertFalse(mayAttributeReviewedV4Person(
+            assertFalse(mayAttributeReviewedPerson(
                 uriValue, false, "external_primary", path))
         }
-        assertTrue(mayAttributeReviewedV4Person(uri, false, "external_primary", path))
+        assertTrue(mayAttributeReviewedPerson(uri, false, "external_primary", path))
     }
 
     @Test fun noRelativeOrOtherVolumePathsBecomeConfirmed() {
-        assertFalse(mayAttributeReviewedV4Person(
+        assertFalse(mayAttributeReviewedPerson(
             uri, false, "external_primary", "Pictures/Fictional/person.jpg"))
-        assertFalse(mayAttributeReviewedV4Person(
+        assertFalse(mayAttributeReviewedPerson(
             uri, false, "external_primary", "/storage/7F3A-19CC/Pictures/Fictional/person.jpg"))
-        assertFalse(mayAttributeReviewedV4Person(
+        assertFalse(mayAttributeReviewedPerson(
             uri, false, "external_primary", "/storage/emulated/0/"))
-        assertFalse(mayAttributeReviewedV4Person(
+        assertFalse(mayAttributeReviewedPerson(
             uri, false, "external_primary", "/storage/emulated/0/Pictures/"))
     }
 
@@ -82,7 +82,7 @@ class ReviewedV4MediaAdmissionTest {
             "/storage/emulated/0/Pictures/..",
             "/storage/emulated/0/Pictures/."
         )) {
-            assertFalse(mayAttributeReviewedV4Person(
+            assertFalse(mayAttributeReviewedPerson(
                 uri, false, "external_primary", untrusted))
         }
     }

@@ -64,7 +64,7 @@ class PeopleStatusEvidenceTest {
                                 visualIndexOn = null, showPhotoDetails = false,
                                 versionName = "synthetic", onVisualIndex = {},
                                 onPeopleNumbers = {}, onPhotoDetails = {},
-                                onImportV4 = {}, onLinkV4 = {}, onDiagnostics = {},
+                                onDiagnostics = {},
                                 scanHasSavedOptIn = true, onScanNow = {})
                         }
                     }
@@ -133,7 +133,7 @@ class PeopleStatusEvidenceTest {
                                 visualIndexOn = true, showPhotoDetails = false,
                                 versionName = "synthetic", onVisualIndex = {},
                                 onPeopleNumbers = {}, onPhotoDetails = {},
-                                onImportV4 = {}, onLinkV4 = {}, onDiagnostics = {},
+                                onDiagnostics = {},
                                 scanHasSavedOptIn = true, visualStatus = visual)
                         }
                     }

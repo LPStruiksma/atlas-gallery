@@ -1,14 +1,14 @@
 package nl.atlas.gallery.featuresearch
 
 /**
- * V4's five-column confirmed CSV contains IMAGE paths on primary emulated
+ * The imported People list holds IMAGE paths on primary emulated
  * storage. These are *not* a filename-based person recognizer. Accept them
  * only on the currently authorized provider's actual primary photo domain.
  *
  * The caller must pass the independently read MediaStore per-row VOLUME_NAME
  * through Lane M/I, not infer the volume from an untrusted path.
  */
-fun mayAttributeReviewedV4Person(
+fun mayAttributeReviewedPerson(
     mediaUri: String,
     isVideo: Boolean,
     actualProviderVolume: String?,

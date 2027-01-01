@@ -4,7 +4,7 @@ package nl.atlas.gallery.featurepersistence
  * Pure, side-effect-free confirmed-People merge decision. The caller MUST hold
  * its SQLite transaction open from reading [existing] until applying inserts.
  *
- * No facial similarity or filename matching: face IDs here are the known V4
+ * No facial similarity or filename matching: face IDs here are the known imported
  * namespace ONLY, pending a separate confirmed namespace contract with P/U.
  */
 object PeopleMergePlanner {

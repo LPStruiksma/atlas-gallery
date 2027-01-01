@@ -166,7 +166,7 @@ internal class UsageUploadWorker(context: Context, params: WorkerParameters) :
             kotlinx.coroutines.withTimeoutOrNull(10_000) {
                 while (!hasRestored()) kotlinx.coroutines.delay(50)
             } ?: return "Recorded while using the app: saved samples were not loaded after 10 s\n"
-            (PerformanceReport.overview(this) + PerformanceReport.actions(this) +
+            (PerformanceReport.overview(this) + PerformanceReport.start(this) + PerformanceReport.actions(this) +
                 PerformanceReport.swap(this) + PerformanceReport.gridScroll(this) +
                 PerformanceReport.scene(this))
                 .joinToString("\n", "Recorded while using the app\n", "\n") { "${it.label}: ${it.value}" }
