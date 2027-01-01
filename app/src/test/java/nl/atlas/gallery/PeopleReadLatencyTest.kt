@@ -186,6 +186,29 @@ class PeopleReadLatencyTest {
         assertThrows(SecurityException::class.java) { directory.authorizedUris(keys.take(1)) }
     }
 
+    /** #2608: the scene index keeps its queue as places in the library. */
+    @Test fun aPlaceInTheLibraryLeadsBackToItsKey() {
+        val rows = List(700) { at ->
+            row(at + 1L).let { if (at % 9 == 4) it.copy(uri = it.uri.replace("images", "video"), isVideo = true) else it }
+        }
+        var granted = true
+        val checks = AtomicInteger()
+        val directory = FaceAuthorizedMediaDirectory.build("grant-a", rows, { it }, { "grant-a" },
+            { checks.incrementAndGet(); granted })
+        val keys = rows.map { it.toDurableFaceKey() }
+        checks.set(0)
+        val places = keys.map { directory.placeOf(it.canonicalMediaKey) }
+        assertEquals("newest first is the order of the rows", rows.indices.toList(), places)
+        assertEquals(rows.map { it.isVideo }, places.map(directory::isVideoAt))
+        assertEquals("a place is no authority and asks none", 0, checks.get())
+        assertEquals(-1, directory.placeOf(row(9_999).toDurableFaceKey().canonicalMediaKey))
+        assertEquals(-1, directory.placeOf("not a key"))
+        assertEquals(keys.subList(3, 67), directory.keysAt((3 until 67).toList()))
+        assertEquals("one grant window for the whole step", 2, checks.get())
+        granted = false
+        assertThrows(SecurityException::class.java) { directory.keysAt(listOf(0)) }
+    }
+
     @Test fun batchMatchesSingleAuthorizationAndKeepsInvalidRowsInPlace() {
         val first = row(1)
         val second = row(2)
