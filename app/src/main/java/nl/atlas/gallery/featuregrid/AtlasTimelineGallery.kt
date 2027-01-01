@@ -101,6 +101,7 @@ import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaPreview
 import nl.atlas.gallery.featureperf.GridFramePath
 import nl.atlas.gallery.featuremedia.GridThumbnailPrefetch
+import nl.atlas.gallery.featuremedia.MicroThumbnails
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuremedia.AnimatedImageBadge
 import nl.atlas.gallery.displayAspectRatioOrNull
@@ -586,6 +587,7 @@ fun AtlasTimelineGallery(
             // footprint as three-column tiles; stay near measured physical cells.
             val sidePx = bounds.cellSidePx(columnsFor(density))
             val previewPixels = gridPreviewRequestPixels(sidePx, sidePx)
+            val copyOnly = MicroThumbnails.enoughFor(sidePx)
             // #555: while the fast-scroll handle is dragged, tiles show their
             // micro thumbnail only (Samsung's scrub thumbnails); on release the
             // sharp tile draws over it, never over grey.
@@ -1115,7 +1117,7 @@ fun AtlasTimelineGallery(
                 }
                 // #555: warm the rows the grid is about to show.
                 GridThumbnailPrefetch(gridState, columnsFor(ready.density), previewPixels,
-                    layoutKey = ready, scrubbing = scrubbing) { slot ->
+                    layoutKey = ready, scrubbing = scrubbing, copyOnly = copyOnly) { slot ->
                     (ready.geometry.timeline.slots.getOrNull(slot) as? TimelineSlot.Media)
                         ?.let { items.getOrNull(it.mediaIndex) }
                 }
@@ -1372,7 +1374,7 @@ fun AtlasTimelineGallery(
                                     .clickable(onClick = handleClick)
                                     .testTag("atlas-timeline-media-${media.id}")) {
                                     MediaPreview(media, Modifier.fillMaxSize(), ContentScale.Crop, previewPixels,
-                                        gridTile = true, sharp = !scrubbing, mediaUri = mediaUri)
+                                        gridTile = true, sharp = !scrubbing, copyOnly = copyOnly, mediaUri = mediaUri)
                                     if (media.isVideo) VideoTileMark(Modifier.align(Alignment.BottomEnd))
                                     val animated by androidx.compose.runtime.produceState(false, mediaUri) {
                                         value = isAnimatedMedia(warmContext, media)
