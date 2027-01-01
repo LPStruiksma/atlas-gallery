@@ -1037,12 +1037,17 @@ private fun UnknownIdentityGroupCard(
                 // #448 brief: Create's bottom stays at least 16 dp above the
                 // keyboard. Ask for the form plus that margin below it, and, above
                 // the field, room for the sticky header so it never covers the
-                // field. On a short viewport "Who is this?" may sit under the header.
+                // field. On a short viewport "Who is this?" may sit under the header; where
+                // there is room it stays below it, also when the list stood further down.
                 val margin = with(density) { NAME_FORM_KEYBOARD_MARGIN.toPx() }
                 // Pinned header: keep the field below it. Unpinned (0): ask from the
                 // field itself, so the request stays shorter than the viewport and
                 // never overflows to a whole-window pan (the 87 px landscape shift).
-                val top = if (headerPx > 0) minOf(0f, nameFieldTop - headerPx) else nameFieldTop
+                val top = when {
+                    headerPx <= 0 -> nameFieldTop
+                    headerPx + nameFormSize.height + margin <= listPx() -> -headerPx.toFloat()
+                    else -> minOf(0f, nameFieldTop - headerPx)
+                }
                 // No more than the list can show: a longer request moves nothing once the field is scrolled partly away.
                 nameFormView.bringIntoView(Rect(0f, top, nameFormSize.width.toFloat(),
                     minOf(nameFormSize.height + margin, top + listPx())))

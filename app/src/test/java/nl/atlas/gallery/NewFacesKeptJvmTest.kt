@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.state.ToggleableState
@@ -99,6 +100,25 @@ class NewFacesKeptJvmTest {
         assertEquals(before, top(), 1f)
     }
 
+    /**
+     * The place that stays can have "Who is this?" half under the faces, which stand still at the
+     * top. Typing brings the question down with its field, not the field alone.
+     */
+    @Test fun theQuestionComesIntoViewWithItsField() = open {
+        review = groups(6)
+        settle()
+        // The page's own header folds away first; then the faces stand still and the question goes under them.
+        repeat(40) { if (place("Who is this?").top > place("See all faces").bottom - 40f) scroll(LIST, 20f) }
+        assertTrue("half under the faces", place("Who is this?").top < place("See all faces").bottom)
+        recreate(page)
+        fun field() = nodes().first { it.config.getOrNull(SemanticsProperties.TestTag) == NAME }
+        field().config[SemanticsActions.RequestFocus].action!!.invoke()
+        settle(2_000)
+        assertEquals(true, field().config.getOrNull(SemanticsProperties.Focused))
+        assertTrue("${place("Who is this?")} below ${place("See all faces")}",
+            place("Who is this?").top >= place("See all faces").bottom)
+    }
+
     @Test fun nothingComesBackUnderAnotherChoiceOfPhotos() = open {
         type(NAME, "Cleo")
         clickText("Some faces are different")
@@ -136,6 +156,11 @@ class NewFacesKeptJvmTest {
 
     private fun OpenWindows.shows(words: String) =
         nodes().any { node -> node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == words } == true }
+
+    /** Where the topmost of these words stands. */
+    private fun OpenWindows.place(words: String) = nodes().filter { node ->
+        node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == words } == true }
+        .map { it.boundsInRoot }.minBy { it.top }
 
     private fun OpenWindows.ticked(face: Int) =
         node("$GROUP-face-$face").config.getOrNull(SemanticsProperties.ToggleableState)
