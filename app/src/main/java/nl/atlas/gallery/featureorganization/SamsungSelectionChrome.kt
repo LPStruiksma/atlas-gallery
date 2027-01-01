@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -183,6 +184,8 @@ data class SelectionMoreAction(val label: String, val testTag: String, val onCli
 /** ORG-2 (#1568): what the album on screen can do with the chosen items. */
 const val SELECTION_ADD_TO_ALBUM_TAG = "atlas-selection-add-to-album"
 const val SELECTION_REMOVE_FROM_ALBUM_TAG = "atlas-selection-remove-from-album"
+/** HIDE-1 (#585): what people come to the Hidden page for, so it is in the bar there. */
+const val SELECTION_UNHIDE_TAG = "atlas-hidden-unhide"
 /** SELECT-P1 (#1747): a person page's extra action. It is there for some selections only, so it stays in More: the bar never moves. */
 const val SELECTION_REMOVE_FROM_PERSON_TAG = "atlas-selection-remove-from-person"
 
@@ -220,7 +223,11 @@ fun SamsungSelectionBottomBar(
         addAll(supplied.keys)
     }
     val foreground = mediaActionSet(MediaActionContext(
-        place = if (MediaAction.REMOVE_FROM_ALBUM in supplied) MediaActionPlace.ALBUM else MediaActionPlace.PICTURES,
+        place = when {
+            MediaAction.REMOVE_FROM_ALBUM in supplied -> MediaActionPlace.ALBUM
+            MediaAction.UNHIDE in supplied -> MediaActionPlace.HIDDEN
+            else -> MediaActionPlace.PICTURES
+        },
         kind = MediaActionKind.MIXED, selectedCount = maxOf(count, 1), // an empty selection keeps the bar, dimmed
         ownAlbum = MediaAction.REMOVE_FROM_ALBUM in supplied), offered, visibleLimit = 4).visible
 
@@ -253,7 +260,8 @@ fun SamsungSelectionBottomBar(
                     else -> supplied[action]?.let { bound ->
                         SelectionAction(shortLabel(action), moreIcon(bound.testTag), active,
                             // One place in the bar, whatever the album on screen can do there.
-                            if (action == direct.first { it in supplied }) "atlas-selection-transfer" else bound.testTag,
+                            if (action != MediaAction.UNHIDE && action == direct.first { it in supplied })
+                                "atlas-selection-transfer" else bound.testTag,
                             bound.onClick)
                     }
                 }
@@ -279,6 +287,7 @@ fun SamsungSelectionBottomBar(
 private val POLICY_ACTIONS = mapOf(
     SELECTION_ADD_TO_ALBUM_TAG to MediaAction.ADD_TO_ALBUM,
     SELECTION_REMOVE_FROM_ALBUM_TAG to MediaAction.REMOVE_FROM_ALBUM,
+    SELECTION_UNHIDE_TAG to MediaAction.UNHIDE,
     "atlas-selection-copy-to-album" to MediaAction.COPY_TO_FOLDER,
     "atlas-selection-move-to-album" to MediaAction.MOVE_TO_FOLDER
 )
@@ -286,6 +295,7 @@ private val POLICY_ACTIONS = mapOf(
 private fun shortLabel(action: MediaAction) = when (action) {
     MediaAction.ADD_TO_ALBUM -> "Add to album"
     MediaAction.REMOVE_FROM_ALBUM -> "Remove"
+    MediaAction.UNHIDE -> "Unhide"
     MediaAction.MOVE_TO_FOLDER -> "Move"
     else -> "Copy"
 }
@@ -306,6 +316,7 @@ private fun moreIcon(tag: String): ImageVector = when (tag) {
     "atlas-selection-swap-person" -> Icons.Outlined.SwapHoriz
     "atlas-selection-move-to-album" -> Icons.AutoMirrored.Outlined.DriveFileMove
     "atlas-selection-hide" -> Icons.Outlined.VisibilityOff
+    SELECTION_UNHIDE_TAG -> Icons.Outlined.Visibility
     else -> Icons.Outlined.ContentCopy
 }
 

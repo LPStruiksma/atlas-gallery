@@ -279,6 +279,7 @@ import nl.atlas.gallery.featureorganization.OneMessageLane
 import nl.atlas.gallery.featureorganization.ResultsGiveWayToTheirRows
 import nl.atlas.gallery.featureorganization.SELECTION_ADD_TO_ALBUM_TAG
 import nl.atlas.gallery.featureorganization.SELECTION_REMOVE_FROM_PERSON_TAG
+import nl.atlas.gallery.featureorganization.SELECTION_UNHIDE_TAG
 import nl.atlas.gallery.featureorganization.SELECTION_REMOVE_FROM_ALBUM_TAG
 import nl.atlas.gallery.featurecollections.AddToAlbumSheet
 import nl.atlas.gallery.featurecollections.AlbumActions
@@ -3700,7 +3701,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         grants, photoOpen = viewerUri != null)
     // SELECT-2 (#1187): the result list on screen, and none while a page covers it.
     val resultsPlace = ResultsPlace.of(faceStep != null, faceResults != null,
-        similarStep != null, similarResults != null, personFilter, searchActive)
+        similarStep != null, similarResults != null, personFilter, searchActive,
+        hiddenPage = tab == 1 && hiddenOpen && !trashOpen)
     // SELECT-P1 (#1747): an open person page selects over the list it shows.
     val personPageOpening = nativePersonAlbum?.opening?.takeIf {
         tab == 2 && !peopleReviewOpen && personFilter == null
@@ -3736,6 +3738,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         // Face search results are the viewer's list while that route is open.
         faceStep == FaceSearchStep.Results -> faceResults?.let { resultsShown ?: it.records }.orEmpty()
         similarStep == FindSimilarStep.Results -> similarResults?.let { resultsShown ?: it.records }.orEmpty()
+        resultsPlace == ResultsPlace.HIDDEN -> hiddenItems.orEmpty()
         else -> scopedVisible
     }
     // #1681: the photos on the Pictures page, changed only once their successors are ready and never under
@@ -4524,12 +4527,12 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             viewerFolders.onMoved(plan)
             leaveMovedItems()
         }
-        // #1966: the one item of the Hidden viewer; its copy is a new file that Atlas does not hide.
-        val shownCopy = plan.fromViewer && plan.mode == AlbumTransferMode.COPY && result.done > 0 &&
+        // #1966: items of Hidden; a copy is a new file that Atlas does not hide.
+        val shownCopy = plan.mode == AlbumTransferMode.COPY && result.done > 0 &&
             plan.steps.any { HiddenMedia.keyOf(it.source) in hiddenKeys.orEmpty() }
         val results = if (plan.fromViewer) messagesOnScreen() else selectionResults
         results.show(stopped ?: (albumTransferMessage(plan.mode, plan.target.title, result) +
-            if (shownCopy) ". The copy is not hidden." else ""),
+            if (!shownCopy) "" else if (result.done == 1) ". The copy is not hidden." else ". The copies are not hidden."),
             retryMediaLocation = plan.mode == AlbumTransferMode.COPY && result.locationUnavailable > 0 &&
                 fullPhotoAccessNow())
     }
@@ -4872,7 +4875,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     ) {
         atlasScope.launch { onResult(commitHidden(records, hide)) }
     }
-    fun hideBatch() = onSelectionTap("HIDE") { selection ->
+    fun hideBatch(hide: Boolean) = onSelectionTap(if (hide) "HIDE" else "UNHIDE") { selection ->
         batchOperating = true
         atlasScope.launch {
             try {
@@ -4881,8 +4884,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                     resolveBatchSelection(selection, selection.source) { worker.ensureActive() }
                 }
                 if (records == null || batchSelection == null) {
-                    selectionResults.show("Selected files changed. Select again; nothing was hidden.")
-                } else if (commitHidden(records, hide = true)) {
+                    selectionResults.show("Selected files changed. Select again; nothing was " +
+                        if (hide) "hidden." else "unhidden.")
+                } else if (commitHidden(records, hide)) {
                     // A failed write keeps the selection so the user can retry.
                     batchSelection = null; pendingSelectionRestore = null
                 }
@@ -6351,9 +6355,11 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
         val live = photosSelection.isCurrentFor(visible, publishedGallery.epoch,
             galleryAccessCurrent())
+        // Hidden offers nothing that makes a new picture of a hidden one: Atlas would show that.
+        val inHidden = selectionHere.results == ResultsPlace.HIDDEN
         // #2317: More's list goes by the selection's own photos, not by the newest library: a row that
         // left for a moment would put another one under the finger.
-        val singleSelectedPhoto = photosSelection.uris.singleOrNull()
+        val singleSelectedPhoto = photosSelection.uris.singleOrNull()?.takeUnless { inHidden }
             ?.let { uri ->
                 memberships[CatalogSourceKey(photosSelection.source)]?.value
                     ?.currentOrNull(photosSelection.source)?.firstWithUri(uri, stillOnly = true)
@@ -6365,8 +6371,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             value = withContext(Dispatchers.IO) { SwapPersonMediaCheck.eligible(context, photo) }
         }
         // CREATE-1 (#1596): 2 to 50 still photos, in pick order; otherwise no Create item at all.
-        val createCandidates = remember(photosSelection) {
-            if (!CreateEligibility.offersCreate(photosSelection.count, false)) null else {
+        val createCandidates = remember(photosSelection, inHidden) {
+            if (inHidden || !CreateEligibility.offersCreate(photosSelection.count, false)) null else {
                 val byUri = HashMap<String, MediaRecord>(photosSelection.count * 2)
                 for (record in photosSelection.source) if (photosSelection.contains(record)) byUri[record.uri] = record
                 val picked = photosSelection.uris.mapNotNull { byUri[it] }
@@ -6405,18 +6411,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             onFavourite = if (Build.VERSION.SDK_INT >= 30) ({ favouriteBatch() }) else null,
             // AIE-3 is only offered for ONE selected image, inside More. The
             // Samsung copy/move actions remain unchanged, including on Android 10.
-            moreActions = (
-                // CREATE-1 (#1596): first in More's list, so it sits right after Favourite.
-                createCandidates?.let { picked ->
-                    listOf(SelectionMoreAction("Create", "atlas-selection-create") {
-                        onSelectionTap("CREATE") { now ->
-                            val left = picked.map { it.uri }.filter { it in now.uris }
-                            if (CreateEligibility.offersCreate(left.size, false)) createSheetUris = left
-                            else selectionResults.show("Selection changed · select again")
-                        }
-                    })
-                } ?: emptyList()
-            ) + (if (personRemover != null && personRemovable) listOf(
+            moreActions = (if (personRemover != null && personRemovable) listOf(
                 // SELECT-P1 (#1747): the person page's own action.
                 SelectionMoreAction("Remove from this person",
                     SELECTION_REMOVE_FROM_PERSON_TAG) {
@@ -6430,6 +6425,17 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         }
                     }
                 }) else emptyList()) + (
+                // CREATE-1 (#1596): before the actions that change or file the photos.
+                createCandidates?.let { picked ->
+                    listOf(SelectionMoreAction("Create", "atlas-selection-create") {
+                        onSelectionTap("CREATE") { now ->
+                            val left = picked.map { it.uri }.filter { it in now.uris }
+                            if (CreateEligibility.offersCreate(left.size, false)) createSheetUris = left
+                            else selectionResults.show("Selection changed · select again")
+                        }
+                    })
+                } ?: emptyList()
+            ) + (
                 singleSelectedPhoto?.let { photo ->
                     listOf(SelectionMoreAction("AI Edit", "atlas-selection-ai-edit") {
                         onSelectionTap("AI EDIT") {
@@ -6468,7 +6474,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 }
             ) else emptyList()) + listOf(
                 // HIDE-1 (#585): hide from every ordinary surface; files stay put.
-                SelectionMoreAction("Hide", "atlas-selection-hide") { hideBatch() }
+                if (inHidden) SelectionMoreAction("Unhide", SELECTION_UNHIDE_TAG) { hideBatch(hide = false) }
+                else SelectionMoreAction("Hide", "atlas-selection-hide") { hideBatch(hide = true) }
             )
         )
     }
@@ -6529,6 +6536,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                     addToAlbumOpen = false
                     albumPicker = AlbumTransferMode.COPY
                 }) else null,
+                copyNote = if (selectionHome.results == ResultsPlace.HIDDEN) "Makes second files that are not hidden"
+                    else "Makes a second file",
                 onDismiss = { addToAlbumOpen = false }
             )
         }
@@ -7968,7 +7977,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 openViewer(hiddenItems.orEmpty(), record.uri, hiddenMode = true)
                             },
                             onOpenIn = { shown, record -> openViewer(shown, record.uri, hiddenMode = true) },
-                            onUnhide = { records, onDone -> changeHidden(records, hide = false, onResult = onDone) },
+                            selection = resultsSelection(ResultsPlace.HIDDEN),
                             onClose = { hiddenOpen = false },
                             gridState = hiddenGrid,
                             tileRenderer = { record, modifier ->

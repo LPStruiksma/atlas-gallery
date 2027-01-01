@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import nl.atlas.gallery.SortScreensRule.Companion.photo
 import nl.atlas.gallery.featurealbums.HiddenMediaScreen
+import nl.atlas.gallery.featureorganization.GalleryBatchSelection
 import nl.atlas.gallery.featurestories.AtlasStoriesScreen
 import nl.atlas.gallery.featurestories.StoryCard
 import nl.atlas.gallery.featurestories.StoryDeck
@@ -111,7 +112,7 @@ class OverviewSortJvmTest {
 
     private var hidden by mutableStateOf<List<MediaRecord>?>((1..5).map { photo(it) })
     private val opened = ArrayList<Pair<List<MediaRecord>, MediaRecord>>()
-    private val unhidden = ArrayList<List<MediaRecord>>()
+    private var chosen by mutableStateOf<GalleryBatchSelection?>(null)
 
     private fun tiles() = screen.tagged("hidden-")
 
@@ -122,11 +123,7 @@ class OverviewSortJvmTest {
     private fun showHidden(sortable: Boolean = true) = screen.show {
         val grid = rememberHiddenGrid(rotation, open)
         if (open && !viewer) HiddenMediaScreen(hidden, gridState = grid, onOpen = { opened += hidden!! to it },
-            onUnhide = { records, done ->
-                unhidden += records
-                hidden = hidden!! - records.toSet()
-                done(true)
-            },
+            selection = ResultsSelection(hidden.orEmpty(), 1L, { chosen }, { true }, { chosen = it }),
             onClose = { open = false },
             tileRenderer = { record, m -> Box(m.testTag("hidden-${record.id}")) },
             onOpenIn = if (sortable) ({ items, record -> opened += items to record }) else null)
@@ -160,17 +157,22 @@ class OverviewSortJvmTest {
             setOf("pictures.key", "hidden.key", "hidden.direction"), screen.prefs.all.keys)
     }
 
-    @Test fun hiddenUnhidesTheChosenPhotosInAnyOrder() {
+    @Test fun hiddenChoosesPhotosInAnyOrderAndKeepsItWithoutThem() {
         screen.prefs.edit().putString("hidden.key", "SIZE").putString("hidden.direction", "DESCENDING").commit()
         showHidden()
         screen.await(bySize(5), ::tiles)
         compose.onNodeWithTag("hidden-2", useUnmergedTree = true).performTouchInput { longClick() }
         compose.onNodeWithText("1 selected").assertIsDisplayed()
-        assertTrue("no order line while selecting", !screen.has("atlas-photos-sort"))
+        // It rests: seen, but not to be used or read out.
+        compose.onNodeWithTag("atlas-photos-sort").assertDoesNotExist()
         compose.onNodeWithTag("hidden-4", useUnmergedTree = true).performTouchInput { down(center); up() }
-        compose.onNodeWithTag("atlas-hidden-unhide").performClick()
+        compose.onNodeWithText("2 selected").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(setOf(photo(2).uri, photo(4).uri), chosen!!.uris)
+            hidden = hidden!!.filterNot(chosen!!::contains)
+            chosen = null
+        }
         screen.await(bySize(5) - setOf(2, 4), ::tiles)
-        assertEquals(listOf(setOf(2L, 4L)), unhidden.map { rows -> rows.map { it.id }.toSet() })
         screen.assertLine("Size, largest first")
         compose.runOnIdle { hidden = emptyList() }
         compose.onNodeWithTag("atlas-hidden-empty").assertIsDisplayed()
@@ -279,7 +281,7 @@ class OverviewSortJvmTest {
     @Test fun hiddenWaitsForItsKeptOrder() {
         screen.prefs.edit().putString("hidden.key", "SIZE").commit()
         screen.assertLoadsQuietlyUntilSorted("atlas-hidden-grid") {
-            HiddenMediaScreen(hidden, onOpen = {}, onUnhide = { _, _ -> }, onClose = {}, onOpenIn = { _, _ -> })
+            HiddenMediaScreen(hidden, onOpen = {}, onClose = {}, onOpenIn = { _, _ -> })
         }
         screen.assertLine("Size, largest first")
     }

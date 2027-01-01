@@ -42,14 +42,15 @@
 |---|---|---|
 | Viewer, photo | Share, Edit, Add to album, Delete | Favourite, file operations, details and other supported actions |
 | Viewer, video | Share, Save frame, Add to album, Delete | Favourite, file operations and other supported actions |
-| Pictures, Search, Hidden | Share, Add to album, Delete, Favourite | Copy to folder, Move to folder and other supported actions |
+| Pictures, Search | Share, Add to album, Delete, Favourite | Copy to folder, Move to folder and other supported actions |
+| Hidden | Share, Unhide, Delete, Favourite | Add to album first, then other supported actions; not Create, AI Edit or Swap person, which would show a hidden picture again |
 | Album selection | Share, Remove from album, Delete, Favourite | Copy to folder, Move to folder and other supported actions |
 | Person selection | Share, Add to album, Delete, Favourite | Remove from this person first, then other supported actions |
 | Trash | Restore, Delete forever | None |
 
 **QUICK-1 (#1799):** `MediaActionSet` is the pure Kotlin ordering policy, not a file-operation engine. UI hosts offer only actions with real callbacks and independently revalidate access and Android consent. The selection chrome and viewer use the same policy; the latter retains existing standalone video-frame controls and Add-to-album requires its host callback from ORG-2 (#1568); until ONE-8 places it in the slab, the viewer shows it first in More. The shared order is a target, never a placeholder control that cannot run. At 200% font and in either theme, labels and More must retain accessible targets. ONE-8 (#1224) owns the viewer placement.
 
-**ONE-9 (#1226), the selection bar:** it has room for these actions and More at normal text. Where the words of their names do not fit, the last ones go to More; Delete never does. "Remove from this person" is there for some selections only, so it stays in More: a button may not move under the finger when one more photo is chosen.
+**ONE-9 (#1226), the selection bar:** it has room for these actions and More at normal text. Where the words of their names do not fit, the last ones go to More; Delete never does. "Remove from this person" is there for some selections only, so it stays in More: a button may not move under the finger when one more photo is chosen. On Hidden, Unhide is what a visit is for, so it has the place of Add to album.
 
 ### 1.4 One thing, several names
 See the vocabulary table in section 3. Worst cases: five names for the face scan; "Pictures / Photos / Gallery / library / media / items" for the same things; "ATLAS" and "Atlas" both in user text; middle-dot status strings throughout although Quiet Frame bans them; "No photo was changed." and "Nothing was trashed." repeated in more than twenty messages, against `OWNER_INTENT.md` rule 4.
