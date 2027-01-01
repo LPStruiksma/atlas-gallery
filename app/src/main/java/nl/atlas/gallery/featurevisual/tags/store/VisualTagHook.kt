@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featurevisual.tags.store
 
 import android.content.Context
+import android.util.Log
 import android.os.SystemClock
 import nl.atlas.gallery.featurevisual.VisualScanIndexPort
 import nl.atlas.gallery.featurevisual.store.VisualIndexedVector
@@ -52,6 +53,14 @@ class VisualTagHook(
         } catch (_: RuntimeException) {
             null // SQLite error: retried on a later step
         }
+    }
+
+    /** STORY-3 (#2533): [VisualTagger.taggedMedia]; null when tags cannot be read this time. IO only. */
+    fun taggedMedia(tags: Collection<String>): Map<String, Map<String, String>>? = try {
+        tagger()?.taggedMedia(tags)
+    } catch (e: RuntimeException) {
+        Log.w("ATLAS_VISUAL", "Story tags not read", e)
+        null
     }
 
     /**

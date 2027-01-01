@@ -82,8 +82,9 @@ class StoriesHostRouteTest {
             if (!holdNewDecks) releasedRevisions += revision
             val tokens = storyPlanTokensOrNull(full, 3L, true,
                 catalogRevision = revision, epochDay = today.toEpochDay())
-            val deck = if (empty || revision !in releasedRevisions) null else
-                planStoryDeck(records, requireNotNull(tokens), System.currentTimeMillis(), zone)
+            // #2555: no plan yet is a wait; a library without stories has a plan, and it is empty.
+            val deck = if (!empty && revision !in releasedRevisions) null else
+                planStoryDeck(if (empty) emptyList() else records, requireNotNull(tokens), System.currentTimeMillis(), zone)
             val playback = rememberStoryPlaybackState(deck)
             // #366: the app pads this route below the status bar (Scaffold
             // content Column); a bare setContent drew the header under it.
@@ -98,7 +99,7 @@ class StoriesHostRouteTest {
                 )
             }
         }
-        rule.onNodeWithTag("atlas-stories-empty").assertExists()
+        rule.awaitThat("the empty page") { rule.exists(hasTestTag("atlas-stories-empty")) }
         rule.onNodeWithTag("atlas-stories-planning").assertDoesNotExist()
         rule.waitForIdle()
         rule.awaitStatusBarIconInk(dark = false)
@@ -182,7 +183,8 @@ class StoriesHostRouteTest {
             catalogRevision = 2L, epochDay = today.toEpochDay())
         rule.onNodeWithTag("atlas-story-player").assertDoesNotExist()
         rule.onNodeWithTag("atlas-stories-grid").assertDoesNotExist()
-        rule.onNodeWithTag("atlas-stories-empty").assertExists()
+        // #792: the page waits a moment for its stories to come back before it says that there are none.
+        rule.awaitThat("the empty page") { rule.exists(hasTestTag("atlas-stories-empty")) }
         rule.runOnIdle {
             assertNull(authorizedStoryViewerUriOrNull(
                 deck.cards.single().items.first().uri, deck, tokens, records))

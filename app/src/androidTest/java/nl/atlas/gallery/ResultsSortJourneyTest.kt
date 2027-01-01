@@ -310,7 +310,7 @@ abstract class ResultsSortLooks(private val dark: Boolean, fontScale: Float) {
      * Waits until the tiles in view really show the photos of [order], read from the sky each one
      * draws. So the grid is in its new order and every picture is loaded, not only the order line.
      */
-    private fun awaitDrawn(screen: String, tile: Regex, order: List<Int>) {
+    private fun awaitDrawn(screen: String, tile: Regex, order: List<Int>, least: Int = 2) {
         var drawn = emptyList<Int?>()
         try {
             compose.awaitThat("$screen to draw the photos $order") {
@@ -319,7 +319,7 @@ abstract class ResultsSortLooks(private val dark: Boolean, fontScale: Float) {
                 }, useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false)
                     .filter { it.visibilityProblem() == null } // the last row may be cut off
                     .sortedWith(compareBy({ it.positionInRoot.y }, { it.positionInRoot.x }))
-                if (inView.size < 2) return@awaitThat false
+                if (inView.size < least) return@awaitThat false
                 val pixels = compose.onRoot().captureWhole().asAndroidBitmap()
                 drawn = inView.map { node ->
                     val at = node.boundsInRoot
@@ -400,7 +400,7 @@ abstract class ResultsSortLooks(private val dark: Boolean, fontScale: Float) {
         }
         open("stories", "Suggested")
         compose.awaitThat("the stories as planned") { titles().take(2) == listOf("Harbour", "Birthday") }
-        awaitDrawn("Stories", STORY, listOf(3, 1, 4, 6))
+        awaitDrawn("Stories", STORY, listOf(3, 1, 4, 6), least = 1) // the first is large (#792)
         shot("stories-suggested")
         pick("file_name")
         compose.tap(hasTestTag("atlas-photos-sort-direction"))

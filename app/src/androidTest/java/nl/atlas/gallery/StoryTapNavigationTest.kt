@@ -188,7 +188,8 @@ class StoryTapNavigationTest {
         expect(1, true)
         await(hasTestTag("atlas-story-video-first-frame"))
         compose.runOnIdle { grant = null }
-        compose.onNodeWithTag("atlas-stories-empty").assertExists()
+        compose.onNodeWithTag("atlas-story-player").assertDoesNotExist()
+        await(hasTestTag("atlas-stories-empty"))
         compose.runOnIdle { assertEquals(1, released) }
     }
 

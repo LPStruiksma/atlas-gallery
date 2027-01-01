@@ -1,0 +1,16 @@
+# BRAND-V08 (#792): the Stories page: first story, rows, its end above the bar, 200% text, by date, few stories, on its side; invented stories, stock photos.
+stories-page-792-first-light
+stories-page-792-rows-light
+stories-page-792-end-light
+stories-page-792-first-200-light
+stories-page-792-rows-200-light
+stories-page-792-by-date-light
+stories-page-792-few-light
+stories-page-792-first-dark
+stories-page-792-rows-dark
+stories-page-792-end-dark
+stories-page-792-first-200-dark
+stories-page-792-rows-200-dark
+stories-page-792-by-date-dark
+stories-page-792-few-dark
+stories-page-792-landscape-light

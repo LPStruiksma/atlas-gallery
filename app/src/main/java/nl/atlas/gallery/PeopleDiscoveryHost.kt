@@ -212,6 +212,8 @@ import nl.atlas.gallery.featurepeople.social.CoOccurrenceStoreAdapter
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceToken
 import nl.atlas.gallery.featurepeople.social.CompanyDays
 import nl.atlas.gallery.featurepersistence.CoOccurrenceStoreProjection
+import nl.atlas.gallery.featurestories.StoryChoicesFile
+import nl.atlas.gallery.featurestories.StoryChoicesHolder
 
 /**
  * The complete operation outcome for a single People message. An inverse is
@@ -798,7 +800,9 @@ internal class PeopleDiscoveryHost(
     /** #1756: the role and associations of each named person. In memory only unless the app supplies its file. */
     val personGroups: PersonGroupHolder = PersonGroupHolder(null),
     /** PEOPLE-GROUPS-2 (#2548): the suggested associations the owner said no to. */
-    private val declinedAssociations: DeclinedAssociations = DeclinedAssociations(null)
+    private val declinedAssociations: DeclinedAssociations = DeclinedAssociations(null),
+    /** STORY-4 (#2555): who, among other things, is left out of Stories; it follows a merge as the roles do. */
+    val storyChoices: StoryChoicesHolder = StoryChoicesHolder(null)
 ) {
     companion object {
         /**
@@ -852,6 +856,8 @@ internal class PeopleDiscoveryHost(
                 Log.e("PeopleDiscoveryHost", what, error) },
             declinedAssociations = DeclinedAssociations.inFilesDir(context.filesDir) { what, error ->
                 Log.w("PeopleDiscoveryHost", what, error) },
+            storyChoices = StoryChoicesHolder(StoryChoicesFile.inFilesDir(context.filesDir)) { what, error ->
+                Log.e("PeopleDiscoveryHost", what, error) },
             store = FaceIndexStore(context),
             photoGrantCurrent = { readGalleryMediaGrant(context).let { it.images || it.selected } },
             inferenceFactory = {
@@ -3120,8 +3126,8 @@ internal class PeopleDiscoveryHost(
             stored.clusters, stored.names, hidden = stored.hidden,
             ignored = stored.ignored, birthDates = stored.birthDates), stored.generation)
             .also { liveReview = it; reviewServedAt = signalled; if (live) servedReview = it }
-            // #1756: a change in People that the labels did not follow before Atlas was closed.
-            .also { if (live) personGroups.settle(it.state.names.keyValues()) }
+            // #1756, #2555: a change in People that the labels and what is left out of Stories did not follow before Atlas was closed.
+            .also { if (live) it.state.names.keyValues().let { names -> personGroups.settle(names); storyChoices.settle(names) } }
     }
 
     /** #699: the kept snapshot of [epoch] while a restage replaces it, else null. */
@@ -3217,10 +3223,12 @@ internal class PeopleDiscoveryHost(
             }
             // Planning a large split takes a while; access may be gone by now.
             scopeRefusal(epoch)?.let { return@synchronized it }
+            val merged = command.action as? PeopleReviewAction.MergePeople
             personGroups.beforeReview(live.state.names.keyValues(), next.names.keyValues(),
-                (command.action as? PeopleReviewAction.MergePeople)?.let {
-                    PersonGroupLifecycle.Merge(it.source.value, it.target.value) }, pending?.id)
+                merged?.let { PersonGroupLifecycle.Merge(it.source.value, it.target.value) }, pending?.id)
                 ?.let { return@synchronized PeopleReviewOutcome.Refused(it.code, it.detail, it.error) }
+            storyChoices.beforeReview(live.state.names.keyValues(), next.names.keyValues(),
+                merged?.source?.value, merged?.target?.value, pending?.id)
             val generation = try {
                 store.commitPeopleReview(epoch, live.storeGeneration, next.clusters,
                     next.names, next.hidden, originalTally, pendingUndo = pending, from = live.state.clusters)
@@ -3252,6 +3260,7 @@ internal class PeopleDiscoveryHost(
                     (command.action as? PeopleReviewAction.MergePeople)?.let {
                         PersonGroupLifecycle.Merge(it.source.value, it.target.value) }, pending?.id)
                 peopleEdits.incrementAndGet()
+                storyChoices.settle(next.names.keyValues())
                 PeopleReviewOutcome.Accepted(generation,
                     pending?.let { PeopleUndoToken(epoch, generation, it.id) })
             }
@@ -3344,6 +3353,7 @@ internal class PeopleDiscoveryHost(
                     "INVERSE_MISMATCH", "Committed People facts differ from Undo journal")
             personGroups.beforeReviewUndo(token.id, live.state.names.keyValues(), restored.names.keyValues())
                 ?.let { return@synchronized PeopleReviewOutcome.Refused(it.code, it.detail, it.error) }
+            storyChoices.beforeReviewUndo(token.id, live.state.names.keyValues(), restored.names.keyValues())
             val tally = ReviewTally(ReviewTap.UNDONE, 0, undoes = saved.tally)
             val generation = try {
                 store.commitPeopleReview(token.epoch, live.storeGeneration,
@@ -3367,6 +3377,7 @@ internal class PeopleDiscoveryHost(
                 personGroups.settle(restored.names.keyValues())
                 declinedAssociations.undo(token.id, restored.names.keyValues())
                 peopleEdits.incrementAndGet()
+                storyChoices.settle(restored.names.keyValues())
                 PeopleReviewOutcome.Accepted(generation, undo = null)
             }
         }
@@ -3548,6 +3559,26 @@ internal class PeopleDiscoveryHost(
                     ?.let { uris -> PersonYearsFaces(stored.born, stored.faces, uris) }
             }
         }
+
+    /**
+     * STORY-3 (#2533): the photos and videos of the current grant with each of [tags], from the tags
+     * the visual index already has; nothing while that index is off. An item outside the grant or at
+     * another revision is left out. Null while People cannot answer ([readServed]). Blocking; IO only.
+     */
+    internal fun taggedUris(galleryGrant: String?, tags: Collection<String>): Map<String, Set<String>>? {
+        if (visualTags == null || !synchronized(lock) { visualOptedIn }) return emptyMap()
+        return readServed(galleryGrant) { s, _ ->
+            val tagged = visualTags.taggedMedia(tags) ?: return@readServed emptyMap()
+            try {
+                tagged.mapValues { (_, media) ->
+                    s.directory.authorizedUris(media.map { (key, revision) -> FaceMediaKey(key, revision) }).filterNotNullTo(HashSet())
+                }
+            } catch (e: SecurityException) {
+                Log.w("ATLAS_VISUAL", "Story tags outside the live grant", e)
+                null
+            }
+        }
+    }
 
     /** Read through the same active permission and model fence as face crops. IO only. */
     fun currentPersonCover(galleryGrant: String?, person: PersonKey): String? {
