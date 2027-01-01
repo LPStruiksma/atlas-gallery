@@ -13,14 +13,11 @@ import org.junit.rules.ExternalResource
 
 /** Shows a stock photo for every item of an invented library, always the same one for the same id. */
 class StockPhotosRule : ExternalResource() {
-    private lateinit var own: ImageLoader
-
     @OptIn(DelicateCoilApi::class)
     override fun before() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val assets = instrumentation.context.assets
         val names = requireNotNull(assets.list("trip-route")).filter { it.endsWith(".jpg") }.sorted()
-        own = SingletonImageLoader.get(instrumentation.targetContext)
         SingletonImageLoader.setUnsafe(ImageLoader.Builder(instrumentation.targetContext).components {
             add(Interceptor { chain ->
                 val id = chain.request.data.toString().substringAfterLast('/').toInt()
@@ -31,8 +28,5 @@ class StockPhotosRule : ExternalResource() {
     }
 
     @OptIn(DelicateCoilApi::class)
-    override fun after() {
-        // Not reset(): the app makes its loader once, and every later test in this process would get Coil's plain one.
-        if (::own.isInitialized) SingletonImageLoader.setUnsafe(own)
-    }
+    override fun after() = SingletonImageLoader.reset()
 }
