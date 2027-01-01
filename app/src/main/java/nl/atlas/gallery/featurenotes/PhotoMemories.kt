@@ -142,6 +142,7 @@ internal class PhotoMemories(
 
     /** Asks the store for the memories of [record]. */
     suspend fun read(record: MediaRecord) {
+        val asked = revision
         val found = try {
             withContext(dispatcher) { memoriesOf(record) }
         } catch (cancelled: CancellationException) {
@@ -149,8 +150,9 @@ internal class PhotoMemories(
         } catch (failure: Exception) {
             return logged("Memories of a photo could not be read", failure)
         }
-        // What is on its way to the store is newer than what was read from it.
-        if (found == null || underway > 0) return
+        // What is on its way to the store is newer than what was read from it, and so is what came into it
+        // meanwhile: [revision] is another one then, and Details asks again.
+        if (found == null || underway > 0 || revision != asked) return
         show(record, found.map { PhotoMemory(it.note.text, it.note.id) })
     }
 
