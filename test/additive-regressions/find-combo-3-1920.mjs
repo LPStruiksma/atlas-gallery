@@ -54,7 +54,7 @@ test('each page keeps its own search in the ViewModel only; Whole library ends i
 });
 
 test('names that cannot be read yet are a wait, never "nobody is named"', () => {
-  assert.match(activity, /rememberScopedNamedPeople\(discoveryHost, searchGrant, namedSearchPeople, discoveryRosterStatus\)/);
+  assert.match(activity, /rememberScopedNamedPeople\(discoveryHost, searchGrant, searchPeople\.words, discoveryRosterStatus\)/);
   // PERF-APP-2: the roster's own view of the status, without scan progress, keeps the pending flag.
   assert.match(activity, /val discoveryRosterStatus by[\s\S]{0,400}peoplePending = it\.peoplePending\)/);
   assert.match(overview, /status == null \|\| status\.peoplePending -> NamedRoster\.PENDING/);
