@@ -54,7 +54,8 @@ class PeopleScanWorkTest {
             FaceScanStep.HELD to FaceBatchStop.HELD,
             FaceScanStep.RELEASED_STALE to FaceBatchStop.PERMISSION_STALE,
             FaceScanStep.MODEL_UNAVAILABLE to FaceBatchStop.DETECTOR_STALLED,
-            FaceScanStep.NO_PENDING to FaceBatchStop.NO_PENDING
+            FaceScanStep.NO_PENDING to FaceBatchStop.NO_PENDING,
+            FaceScanStep.IN_USE to FaceBatchStop.IN_USE
         )) {
             var calls = 0
             val result = FaceScanBatchPolicy({ 0L }) {

@@ -1,17 +1,27 @@
 package nl.atlas.gallery
 
+import android.graphics.Bitmap
 import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
-import java.io.File
+import coil3.SingletonImageLoader
+import java.io.ByteArrayOutputStream
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import nl.atlas.gallery.featuremedia.MicroThumbnails
+import nl.atlas.gallery.featuremedia.ThumbnailPipeline
+import nl.atlas.gallery.featuremedia.microThumbnailDiskKey
+import nl.atlas.gallery.featuremedia.microThumbnailMemoryKey
 import nl.atlas.gallery.testkit.ChangingMediaLibrary
 import nl.atlas.gallery.testkit.ChangingPicture
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -38,13 +48,53 @@ class KeptLibraryOpensJvmTest {
     @get:Rule val chain: RuleChain = RuleChain.outerRule(library).around(compose)
 
     @Test fun theKeptLibraryArrivesWithItsPhotosInOrder() {
+        keepTheLibrary()
+        assertEquals(listOf("stage=sort", "phase=published"), openOnIt { } - "phase=commit")
+    }
+
+    @Test fun readBeforeTheScreenIsMadeItIsThereInTheFirstPass() {
+        keepTheLibrary()
+        val app = RuntimeEnvironment.getApplication()
+        val library = runBlocking { app.readKeptLibrary(GalleryInventoryCacheFile(app.keptLibraryFile())) }
+        assertEquals(listOf("phase=published", "phase=commit"), openOnIt {
+            EarlyLibrary.start(CoroutineScope(Dispatchers.Unconfined)) { library }
+        })
+    }
+
+    @Test fun theFirstFrameHasThePhotosThemselves() {
+        keepTheLibrary()
+        val app = RuntimeEnvironment.getApplication()
+        val kept = GalleryInventoryCacheFile(app.keptLibraryFile())
+        val first = app.openingPictures(kept.read()!!.items, emptySet()) { }!!.photos.take(80)
+        val copy = ByteArrayOutputStream().also {
+            Bitmap.createBitmap(128, 96, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 75, it)
+        }.toByteArray()
+        first.forEach { MicroThumbnails.store!!.write(microThumbnailDiskKey(it)!!, copy) }
+        // A new process has nothing in memory.
+        MicroThumbnails.memory.clear()
+        SingletonImageLoader.get(app).memoryCache!!.clear()
+        val library = runBlocking { app.readKeptLibrary(kept) }
+        val grant = decodedImageFence.generation.value
+        framesUntil("the copies to be in memory") {
+            first.all { MicroThumbnails.cached(microThumbnailMemoryKey(it, grant)!!) != null }
+        }
+        val before = ThumbnailPipeline.stats.run { tilesWaited.get() to tilesReady.get() }
+        openOnIt { EarlyLibrary.start(CoroutineScope(Dispatchers.Unconfined)) { library } }
+        assertEquals("tiles that waited for their photo", before.first, ThumbnailPipeline.stats.tilesWaited.get())
+        assertTrue("tiles with their photo", ThumbnailPipeline.stats.tilesReady.get() > before.second)
+    }
+
+    /** The first visit reads the library and keeps it. */
+    private fun keepTheLibrary() {
         compose.mainClock.autoAdvance = false
-        // The first visit reads the library and keeps it.
         ActivityScenario.launch(MainActivity::class.java).use {
             framesUntil("the photos of the first visit") { photo() }
-            framesUntil("the library to be kept") { kept() }
+            framesUntil("the library to be kept") { RuntimeEnvironment.getApplication().keptLibraryFile().isFile }
         }
-        // The next one has only what was kept: Android does not answer yet.
+    }
+
+    /** The next visit has only what was kept: Android does not answer yet. What it did, in order. */
+    private fun openOnIt(before: () -> Unit): List<String> {
         val answer = CountDownLatch(1)
         library.pictures = object : AbstractList<ChangingPicture>() {
             override val size: Int get() { answer.await(); return pictures.size }
@@ -52,9 +102,10 @@ class KeptLibraryOpensJvmTest {
         }
         val steps = Collections.synchronizedList(ArrayList<String>())
         trace(StartupPhaseTrace(1, 0L, System::nanoTime) { line ->
-            Regex("phase=published |stage=sort .*rows=300 ").find(line)?.let { steps += it.value.substringBefore(" ") }
+            Regex("phase=(published|commit) |stage=sort .*rows=300 ").find(line)?.let { steps += it.value.substringBefore(" ") }
         })
         try {
+            before()
             ActivityScenario.launch(MainActivity::class.java).use {
                 framesUntil("the photos of the kept library") { photo() }
             }
@@ -62,14 +113,11 @@ class KeptLibraryOpensJvmTest {
             trace(null)
             answer.countDown()
         }
-        assertEquals(listOf("stage=sort", "phase=published"), steps)
+        return steps
     }
 
     private fun trace(to: StartupPhaseTrace?) = Class.forName("nl.atlas.gallery.StartupPhaseTraceKt")
         .getDeclaredField("startupTrace").apply { isAccessible = true }.set(null, to)
-
-    private fun kept() =
-        File(RuntimeEnvironment.getApplication().noBackupFilesDir, GALLERY_INVENTORY_CACHE_FILE).isFile
 
     private fun framesUntil(what: String, reached: () -> Boolean) {
         val until = System.nanoTime() + 60_000_000_000L

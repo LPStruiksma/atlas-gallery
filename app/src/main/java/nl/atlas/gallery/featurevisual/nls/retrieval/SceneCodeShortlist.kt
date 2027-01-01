@@ -1,8 +1,10 @@
 package nl.atlas.gallery.featurevisual.nls.retrieval
 
 import java.util.PriorityQueue
+import java.util.stream.IntStream
 import kotlin.math.sqrt
 import nl.atlas.gallery.featurevisual.store.ResidentCodes
+import nl.atlas.gallery.featurevisual.store.VisualCodeSnapshot
 import nl.atlas.gallery.featurevisual.store.VisualVectorCode
 
 /**
@@ -78,6 +80,48 @@ object SceneCodeShortlist {
         return dot / sqrt(squared.toDouble())
     }
 
+    /**
+     * [score] of the rows of a copy, worked out a stretch ahead of the one thread that goes through
+     * them: nearly all the time of a search is this product, so it is spread over the processor's cores.
+     * What is done with a row, and in which order, stays with that one thread.
+     */
+    private class Scores(private val q: DoubleArray, private val snapshot: VisualCodeSnapshot) {
+        private val ahead = DoubleArray(minOf(snapshot.count, STRETCH))
+        private var from = 0
+        private var until = 0
+
+        /** Call for every row in turn. Rows that [skip] names are not worked out; it is asked from any thread. */
+        fun ready(row: Int, skip: (Int) -> Boolean) {
+            if (row < until) return
+            from = row
+            until = minOf(row + STRETCH, snapshot.count)
+            IntStream.range(0, (until - from + BLOCK - 1) / BLOCK).parallel().forEach { block ->
+                val view = snapshot.codesView()
+                val codes = ByteArray(q.size)
+                for (i in from + block * BLOCK until minOf(from + (block + 1) * BLOCK, until)) {
+                    if (skip(i)) continue
+                    view.position(snapshot.codesOffset(i))
+                    view.get(codes)
+                    var dot = 0.0
+                    for (d in q.indices) dot += q[d] * codes[d]
+                    ahead[i - from] = dot / sqrt(snapshot.squared(i).toDouble())
+                }
+            }
+        }
+
+        operator fun get(row: Int): Double {
+            require(snapshot.squared(row) > 0L) { "Invalid stored vector" }
+            return ahead[row - from]
+        }
+
+        private companion object {
+            /** Rows one core does before it takes more. */
+            const val BLOCK = 1_024
+            /** Rows worked out at once: a search nobody waits for any more does at most this many for nothing. */
+            const val STRETCH = 32 * BLOCK
+        }
+    }
+
     fun select(
         query: FloatArray,
         rows: Iterator<VisualVectorCode>,
@@ -137,12 +181,12 @@ object SceneCodeShortlist {
         val allowed = allowedMediaKeys?.let { snapshot.rowsOf(it) }
         val excluded = snapshot.rowsOf(excludedMediaKeys)
         val sameShape = snapshot.dimension == dimension
-        val view = snapshot.codesView()
-        val codes = ByteArray(snapshot.dimension)
+        val scores = Scores(q, snapshot)
         var stopped = false
         for (i in 0 until snapshot.count) {
             if (i % checkEvery == 0 && pageStopped()) { stopped = true; break }
             if (isCancelled()) { stopped = true; break }
+            if (sameShape) scores.ready(i) { changed[it] || allowed != null && !allowed[it] || excluded[it] }
             if (changed[i]) continue
             if (allowed != null && !allowed[i]) continue
             scanned++
@@ -151,13 +195,7 @@ object SceneCodeShortlist {
                 invalid++
                 continue
             }
-            view.position(snapshot.codesOffset(i))
-            view.get(codes)
-            val squared = snapshot.squared(i)
-            require(squared > 0L) { "Invalid stored vector" }
-            var dot = 0.0
-            for (d in 0 until dimension) dot += q[d] * codes[d]
-            val score = dot / sqrt(squared.toDouble())
+            val score = scores[i]
             if (best.wants(score)) best.offer(Scored(snapshot.code(i, resident.epoch), score))
         }
         if (!stopped) for (row in resident.delta.rows) {
@@ -173,5 +211,37 @@ object SceneCodeShortlist {
             best.offer(Scored(row, score(q, row.codes, dimension)))
         }
         return Result(best.best(), scanned, invalid)
+    }
+
+    /**
+     * Every row of [resident] whose code score is [floor] or more, in the order of the copy and then
+     * the changed rows: rows of one video always follow each other. Returns how many rows
+     * [allowedMediaKeys] let through, or null when [stopped] ended it, asked every [checkEvery] rows.
+     */
+    fun scoresOver(
+        query: FloatArray, resident: ResidentCodes, floor: Double, allowedMediaKeys: Set<String>?,
+        checkEvery: Int, stopped: () -> Boolean, found: (VisualVectorCode) -> Unit
+    ): Int? {
+        val dimension = query.size
+        val q = DoubleArray(dimension) { query[it].toDouble() }
+        val snapshot = resident.snapshot
+        val skipped = snapshot.rowsOf(resident.delta.keys)
+        if (allowedMediaKeys != null) skipped.or(snapshot.rowsOf(allowedMediaKeys).apply { flip(0, snapshot.count) })
+        val scores = Scores(q, snapshot)
+        var scanned = 0
+        for (i in 0 until snapshot.count) {
+            if (i % checkEvery == 0 && stopped()) return null
+            scores.ready(i) { skipped[it] }
+            if (skipped[i]) continue
+            scanned++
+            if (scores[i] >= floor) found(snapshot.code(i, resident.epoch))
+        }
+        for (row in resident.delta.rows) {
+            if (scanned % checkEvery == 0 && stopped()) return null
+            if (allowedMediaKeys != null && row.media.key !in allowedMediaKeys) continue
+            scanned++
+            if (score(q, row.codes, dimension) >= floor) found(row)
+        }
+        return scanned
     }
 }
