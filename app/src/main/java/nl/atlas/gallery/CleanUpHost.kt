@@ -179,7 +179,7 @@ internal fun AtlasAppState.CleanUpRoute(
         CleanUpState(
             access = when {
                 !grants.hasAny -> CollectionAccess.OFF
-                grants.selected -> CollectionAccess.PARTIAL
+                grants.selectionScoped -> CollectionAccess.PARTIAL
                 else -> CollectionAccess.FULL
             },
             totals = insights?.totals(), totalsFailed = insightsFailed,

@@ -1161,8 +1161,9 @@ internal fun rememberPhotoDna(
     val context = LocalContext.current.applicationContext
     val state = remember { PhotoDnaPlanning() }
     val active = enabled || onCleanUp && (state.asked || state.checkedBefore == true)
+    // Opening a review is asking too: Back to Clean up in the middle of the first look goes on with it.
     // Left with Back or for another place in the app: nothing stays selected for Trash.
-    LaunchedEffect(enabled) { if (!enabled) state.result?.choices?.unselect() }
+    LaunchedEffect(enabled) { if (enabled) state.start() else state.result?.choices?.unselect() }
     LaunchedEffect(tokens, CatalogSourceKey(source), active, freshScan, state.attempt) {
         // A lightweight grant-header check only; no ordinary startup reads hashes.
         state.checkedBefore = withContext(Dispatchers.IO) {
