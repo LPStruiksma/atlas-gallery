@@ -1013,7 +1013,7 @@ class PeopleReviewJvmScreenshotTest {
 private fun Portrait(id: NativeFaceObservationId, modifier: Modifier = Modifier.fillMaxSize()) =
     Canvas(modifier.clipToBounds()) { portrait(id) }
 
-private fun portraitBitmap(id: NativeFaceObservationId) = ImageBitmap(192, 192).also {
+internal fun portraitBitmap(id: NativeFaceObservationId) = ImageBitmap(192, 192).also {
     CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, BitmapCanvas(it), Size(192f, 192f)) {
         portrait(id)
     }

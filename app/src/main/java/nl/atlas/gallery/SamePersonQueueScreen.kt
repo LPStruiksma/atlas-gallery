@@ -250,14 +250,22 @@ internal fun SamePersonQueueRoute(
         found = reading.items
         listDone = true
     }
-    // Crop the next question's faces before it shows.
+    // #170: the clear faces of the question on screen and of the next one, whose pictures are cut
+    // before it shows. Until they are chosen no face is drawn, so none is swapped for another.
     val upcoming = visible.getOrNull(1)
-    LaunchedEffect(upcoming?.key, epoch) {
-        val next = upcoming ?: return@LaunchedEffect
+    var clear by remember { mutableStateOf(emptyMap<SamePersonQueueItem, SamePersonQueueItem>()) }
+    LaunchedEffect(item, upcoming, epoch) {
+        val from = cursor?.state ?: return@LaunchedEffect
+        for (question in listOfNotNull(item, upcoming)) if (question !in clear) {
+            val chosen = withContext(Dispatchers.IO) { host.shownFaces.question(from.permissionEpoch, from, question) }
+            clear = clear.filterKeys { it == item || it == upcoming } + (question to chosen)
+        }
+        val next = clear[upcoming] ?: return@LaunchedEffect
         withContext(Dispatchers.IO) {
             for (face in next.subjectSamples + next.otherSamples) host.faceCrop(epoch, face.localHex)
         }
     }
+    val drawn = item?.let { clear[it] }
     // The last finished count, less the answers since: shown while a new list is read.
     var counted by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     LaunchedEffect(listDone, cursor, refreshFrom) {
@@ -308,7 +316,7 @@ internal fun SamePersonQueueRoute(
         if (mixedBusy || undoBusy || nameBusy || nameRequest != null ||
             resolved != answers.size || cursor?.state !== state) return
         val live = epoch?.let(host::liveReview)
-        val captured = captureQueueName(live, asked, subject,
+        val captured = captureQueueName(live, clear[asked] ?: asked, subject,
             epoch?.let(host::stableSamePersonSkipScope)?.takeIf { it == scope })
         if (captured == null || live !== state) {
             queueNameError = "Group changed. Try again."
@@ -351,7 +359,7 @@ internal fun SamePersonQueueRoute(
     Dialog(onDismissRequest = { if (nameRequest == null && !nameBusy) onClose() },
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
         SamePersonQueueScreen(
-            item = item,
+            item = drawn ?: item,
             open = open,
             loaded = people == null ||
                 (!refreshing && listDone && resolved == answers.size && cursor?.state === state),
@@ -427,7 +435,7 @@ internal fun SamePersonQueueRoute(
                     }
                 }
             },
-            face = { PersonFaceImage(host, epoch, it) },
+            face = { if (drawn != null) PersonFaceImage(host, epoch, it) },
             onAnswer = { same ->
                 val asked = item
                 if (asked != null && epoch != null && !mixedBusy && !undoBusy &&
@@ -495,8 +503,7 @@ internal fun SamePersonQueueRoute(
                         if (current) request.suggestions(state, skipScope, typed) else emptyList()
                     },
                     suggestionPortrait = { album ->
-                        PersonFaceImage(host, request.epoch.takeIf { current },
-                            album.observations.firstOrNull())
+                        PersonFaceImage(host, request.epoch.takeIf { current }, people.coverOf(album))
                     },
                     onDismiss = { closeName() },
                     onSave = { saveName(it) },
@@ -550,7 +557,7 @@ internal fun SamePersonQueueRoute(
                         return image?.takeIf { host.scopeCurrent(request.epoch) }
                     }
                     sourcePortrait = load(request.samples.firstOrNull())
-                    candidatePortrait = load(candidate.observations.firstOrNull())
+                    candidatePortrait = load(people.coverOf(candidate))
                     portraitFailed = sourcePortrait == null || candidatePortrait == null
                 }
                 val portraitsReady = sourcePortrait != null && candidatePortrait != null

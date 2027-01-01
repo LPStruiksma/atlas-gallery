@@ -80,11 +80,23 @@ internal fun NeedsSplittingRoute(
     val rows = remember(state, hiddenOnly) {
         val lists = needsSplittingLists(state)
         if (hiddenOnly) lists.hidden else lists.visible
+    }.let { all ->
+        // A named person looks here as everywhere else.
+        remember(all, people) { all.map { row ->
+            val person = (row.target as? PersonPageTarget.Named)?.person
+            val cover = person?.let { people?.people?.get(it)?.coverFaceUid }
+                ?.let { runCatching { NativeFaceObservationId(it) }.getOrNull() }
+            if (cover == null) row else row.copy(cover = cover)
+        } }
     }
+    val groups = remember(rows) { rows.filter { it.target is PersonPageTarget.Unnamed }.mapTo(HashSet()) { it.cover } }
     NeedsSplittingScreen(rows, hiddenOnly, authorized = state != null,
         load = load,
         onRetry = { retry++ },
-        face = { face -> PersonFaceImage(host, state?.permissionEpoch, face) },
+        face = { face ->
+            if (face in groups) GroupFaceImage(host, state?.permissionEpoch, face)
+            else PersonFaceImage(host, state?.permissionEpoch, face)
+        },
         onBack = onBack,
         onOpen = { row ->
             val live = host.liveReview(state?.permissionEpoch)
