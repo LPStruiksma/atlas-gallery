@@ -85,8 +85,8 @@ class PersonPageRestageGapTest {
 
     private val ada = (1L..3L).map(::photo)
 
-    /** People on, three photos of one synthetic face, scanned and grouped; returns the named person. */
-    private fun seedNamed(): PersonKey {
+    /** People on, three photos of one synthetic face, scanned and grouped. */
+    private fun seed(): String {
         host.start("gallery-1", ada)
         val epoch = requireNotNull(store.activeEpoch())
         while (true) {
@@ -96,7 +96,12 @@ class PersonPageRestageGapTest {
                 SFaceModel.EMBEDDER_VERSION))
         }
         assertTrue(store.materializeClusters(epoch))
-        val review = requireNotNull(host.reviewState(epoch))
+        return epoch
+    }
+
+    /** As [seed], and the person has a name, which is returned. */
+    private fun seedNamed(): PersonKey {
+        val review = requireNotNull(host.reviewState(seed()))
         val group = review.clusters.unknownClusters.single()
         assertEquals(3, group.members.size)
         val person = PersonKey("native-" + group.id.anchor.localHex)
@@ -133,6 +138,26 @@ class PersonPageRestageGapTest {
         assertEquals("album photos", setOf<Set<String>?>(uris), albums.toSet())
         assertEquals(uris, host.personPageFaces("gallery-2", faces)?.keys)
         assertEquals(uris, host.personAlbumUris("gallery-2", person))
+    }
+
+    /**
+     * The row "New faces to name" stands above the people. Without its count in this moment it went away
+     * and came back with every library change, and the people moved up and down.
+     */
+    @Test fun theFacesToNameStayWhileTheLibraryChanges() {
+        seed()
+        var shown = shownPeopleStatus(host, null, host.status("gallery-1"))
+        val before = requireNotNull(shown).run { ui.unknownObservations to actions.mayOpenReview }
+        assertEquals("three faces wait for a name", 3 to true, before)
+        val seen = ArrayList<String>()
+        val rows = ArrayList<Pair<Int, Boolean>>()
+        inTheGap {
+            val read = host.status("gallery-2")
+            shown = shownPeopleStatus(host, shown, read)
+            rows += requireNotNull(shown).run { ui.unknownObservations to actions.mayOpenReview }
+            seen += "${read.ui.phase} eligible=${read.ui.eligible} faces=${read.ui.unknownObservations}"
+        }
+        assertEquals("faces to name, read as $seen", setOf(before), rows.toSet())
     }
 
     @Test fun aPersonNamedJustBeforeTheLibraryChangesIsStillThere() {
