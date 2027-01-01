@@ -24,6 +24,7 @@ import nl.atlas.gallery.featurecollections.AlbumEntry
 import nl.atlas.gallery.featurecollections.LivingAlbumState
 import nl.atlas.gallery.featurecollections.MediaKey
 import nl.atlas.gallery.featurecollections.OwnPhotoWrites
+import nl.atlas.gallery.featurenotes.PhotoMemories
 import nl.atlas.gallery.featureorganization.AlbumTransferMode
 import nl.atlas.gallery.featureorganization.AlbumTransferPlan
 import nl.atlas.gallery.featureorganization.GalleryBatchSelection
@@ -47,7 +48,9 @@ internal class ViewerAlbums(
     /** Move and Copy to folder of the item on screen (#1966). */
     val folders: ViewerFolders? = null,
     /** Told when the editor replaces a photo's bytes, so the photo stays in its albums (#1584). */
-    val ownWrites: OwnPhotoWrites? = null
+    val ownWrites: OwnPhotoWrites? = null,
+    /** NOTE-1 (#2414): what the person wrote about the item on screen; null hides it. */
+    val memories: PhotoMemories? = null
 )
 
 /** The item with the folder and name it has now: the viewer's list is older than a move or a new name. */

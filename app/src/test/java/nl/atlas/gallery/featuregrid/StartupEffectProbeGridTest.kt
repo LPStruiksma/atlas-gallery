@@ -46,6 +46,8 @@ class StartupEffectProbeGridTest {
             }
         }
         compose.waitForIdle()
-        assertTrue("settled", records.any { "stage=settled " in it })
+        // Background work of the grid may still add a line: a list can only be walked while nobody adds to it.
+        val recorded = synchronized(records) { records.toList() }
+        assertTrue("settled: $recorded", recorded.any { "stage=settled " in it })
     }
 }
