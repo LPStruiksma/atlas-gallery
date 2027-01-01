@@ -335,12 +335,11 @@ internal fun ExternalPickerHost(
                     onBack = { pick.personKey = null }
                 )
                 pick.tab == PickerTab.ALBUMS && visibleRoute == null -> PickerAlbums(
-                    title = PickCopy.title(request),
                     items = items,
                     sort = pick.albumSort,
                     onSort = { pick.albumSort = it },
                     search = pick.albumSearch,
-                    onCancel = cancel
+                    header = { order, search -> PickerHeader(PickCopy.title(request), cancel, orderLine = order, search = search) }
                 ) {
                     // A callback from an old card must not restore a just-hidden route.
                     pick.albumRoute = pickerVisibleAlbumRoute(it, HiddenAlbums.read(hiddenStore))
@@ -437,10 +436,15 @@ internal fun ExternalPickerFrame(
                 .semantics { liveRegion = LiveRegionMode.Polite }.testTag(ExternalPickerTags.ERROR),
                 style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
         }
-        PickerBar(tab, onTab,
+        PickerBar(
             doneLabel = PickCopy.done(request, chosenCount),
             doneEnabled = !resolving && PickResultPlanner.doneEnabled(request, chosenCount),
-            onDone = onDone)
+            onDone = onDone
+        ) {
+            PickerPlace("Pictures", tab == PickerTab.PICTURES, ExternalPickerTags.TAB_PICTURES) { onTab(PickerTab.PICTURES) }
+            PickerPlace("Albums", tab == PickerTab.ALBUMS, ExternalPickerTags.TAB_ALBUMS) { onTab(PickerTab.ALBUMS) }
+            PickerPlace("People", tab == PickerTab.PEOPLE, ExternalPickerPeopleTags.TAB) { onTab(PickerTab.PEOPLE) }
+        }
     }
 }
 
@@ -512,7 +516,13 @@ internal fun pickResultIntent(plan: PickResultPlan): Intent = Intent().apply {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PickerBar(tab: PickerTab, onTab: (PickerTab) -> Unit, doneLabel: String, doneEnabled: Boolean, onDone: () -> Unit) {
+internal fun PickerBar(
+    doneLabel: String,
+    doneEnabled: Boolean,
+    onDone: () -> Unit,
+    doneTag: String = ExternalPickerTags.DONE,
+    places: @Composable () -> Unit
+) {
     FlowRow(
         Modifier.fillMaxWidth().navigationBarsPadding()
             .padding(horizontal = AtlasSpace.Gutter, vertical = 8.dp),
@@ -521,11 +531,7 @@ private fun PickerBar(tab: PickerTab, onTab: (PickerTab) -> Unit, doneLabel: Str
         itemVerticalAlignment = Alignment.CenterVertically
     ) {
         // The words, not their touch areas, stand on the page's margin.
-        FlowRow(Modifier.offset(x = -PickerPlacePadding).selectableGroup()) {
-            PickerPlace("Pictures", tab == PickerTab.PICTURES, ExternalPickerTags.TAB_PICTURES) { onTab(PickerTab.PICTURES) }
-            PickerPlace("Albums", tab == PickerTab.ALBUMS, ExternalPickerTags.TAB_ALBUMS) { onTab(PickerTab.ALBUMS) }
-            PickerPlace("People", tab == PickerTab.PEOPLE, ExternalPickerPeopleTags.TAB) { onTab(PickerTab.PEOPLE) }
-        }
+        FlowRow(Modifier.offset(x = -PickerPlacePadding).selectableGroup()) { places() }
         Button(onClick = onDone, enabled = doneEnabled,
             shape = RoundedCornerShape(AtlasTokens.Radii.Slab),
             colors = ButtonDefaults.buttonColors(
@@ -533,7 +539,7 @@ private fun PickerBar(tab: PickerTab, onTab: (PickerTab) -> Unit, doneLabel: Str
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
             contentPadding = PaddingValues(horizontal = 16.dp),
             modifier = Modifier.weight(1f).heightIn(min = AtlasSpace.MinimumTarget)
-                .testTag(ExternalPickerTags.DONE)) {
+                .testTag(doneTag)) {
             Text(doneLabel, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
     }
@@ -541,8 +547,9 @@ private fun PickerBar(tab: PickerTab, onTab: (PickerTab) -> Unit, doneLabel: Str
 
 private val PickerPlacePadding = 8.dp
 
+/** One way into the photos, in a [PickerBar]. */
 @Composable
-private fun PickerPlace(label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
+internal fun PickerPlace(label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
     val line = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
     Box(Modifier.heightIn(min = AtlasSpace.MinimumTarget).widthIn(min = AtlasSpace.MinimumTarget)
         .selectable(selected = selected, role = Role.Tab, onClick = onClick)
@@ -557,15 +564,14 @@ private fun PickerPlace(label: String, selected: Boolean, tag: String, onClick: 
     }
 }
 
-/** The folders that hold something to choose, under the picker's own headline. */
+/** The folders that hold something to choose, under the picker's own [header]: its order line and its search. */
 @Composable
-private fun PickerAlbums(
-    title: String,
+internal fun PickerAlbums(
     items: List<MediaRecord>,
     sort: AlbumSort,
     onSort: (AlbumSort) -> Unit,
     search: ScopedSearchState,
-    onCancel: () -> Unit,
+    header: @Composable (orderLine: @Composable () -> Unit, search: @Composable () -> Unit) -> Unit,
     onOpen: (AlbumRoute) -> Unit
 ) {
     val albums by produceState<List<AlbumSummary>?>(null, items, sort) {
@@ -578,14 +584,12 @@ private fun PickerAlbums(
     }
     val list = albums
     val shown = remember(list, search.query) { scopedNamedMatches(list.orEmpty(), search.query) { it.title } }
-    val header = @Composable {
-        PickerHeader(title, onCancel, orderLine = {
-            AtlasAlbumOrderLine(sort, onSort, offersCustom = false)
-        }) {
-            PickerSearch(search, if (list != null && shown.isEmpty()) "No albums match “${search.query.trim()}”" else null)
-        }
-    }
-    PickerCoverGrid("atlas-album-grid", header, loading = list == null) {
+    PickerCoverGrid("atlas-album-grid", loading = list == null, header = {
+        header(
+            { AtlasAlbumOrderLine(sort, onSort, offersCustom = false) },
+            { PickerSearch(search, if (list != null && shown.isEmpty()) "No albums match “${search.query.trim()}”" else null) }
+        )
+    }) {
         // Positional keys: folder paths never reach lazy saved state.
         itemsIndexed(shown) { _, album ->
             AtlasAlbumCard(album, onOpen, AlbumMediaFilter.ALL,
