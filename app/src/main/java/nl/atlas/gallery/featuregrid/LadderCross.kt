@@ -25,6 +25,7 @@ import androidx.compose.ui.zIndex
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.MediaSort
 import nl.atlas.gallery.MediaSortKey
+import nl.atlas.gallery.albumTimelineIndex
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import java.time.LocalDate
 import java.time.ZoneId
@@ -66,6 +67,9 @@ internal fun planSquareStop(
     bounds: GridViewportGeometry, headerHeightPx: Int, zone: ZoneId, locale: Locale,
     mergeSparseDays: Boolean = false, checkpoint: () -> Unit
 ): TimelineGridGeometry {
+    // #2530: under the names of the albums at every tile size.
+    if (mediaSort?.key == MediaSortKey.ALBUM)
+        return planTimelineVisualRows(albumTimelineIndex(items, checkpoint), columns, bounds, headerHeightPx, checkpoint)
     // PERF-6 (#127): slots read dates and keys from `items` on demand.
     val dateOf = if (mediaSort?.key == MediaSortKey.DATE_MODIFIED) modifiedMillis else takenMillis
     val index = buildGridTimelineIndex(items.size, { dateOf(items[it]) }, { items[it].uri }, sort, level, zone,
@@ -75,8 +79,15 @@ internal fun planSquareStop(
 
 /** A stop's complete layout with the scroll it opens at. */
 internal sealed interface StopPlan {
-    class Day(val layout: RatioLayout, val target: RatioScrollTarget) : StopPlan
-    class Squares(val geometry: TimelineGridGeometry, val target: TimelineScrollTarget) : StopPlan
+    /** It opens at the very top of the page. */
+    val atTop: Boolean
+
+    class Day(val layout: RatioLayout, val target: RatioScrollTarget) : StopPlan {
+        override val atTop get() = target.firstRowIndex == 0 && target.firstRowScrollOffsetPx == 0
+    }
+    class Squares(val geometry: TimelineGridGeometry, val target: TimelineScrollTarget) : StopPlan {
+        override val atTop get() = target.firstSlotIndex == 0 && target.firstSlotScrollOffsetPx == 0
+    }
 }
 
 /** A stop as a still pinch layer: what its own screen would show with the pinched photo under the fingers. */
@@ -210,7 +221,7 @@ internal fun LadderGhostLayer(
                     ?.let { dateCurrent?.invoke(it) }?.let { epochDayOrNull(it, zone) }
                     ?.let { dayLedeText(it, group, group.newMonth || !monthInHeadline, LocalDate.now(zone), Locale.getDefault()) } }
                 val range = plan.layout.dayMediaRange(slot)
-                CrossHeader(lede?.spoken.orEmpty(), range.first, range.last - range.first + 1, lede)
+                CrossHeader(lede?.spoken.orEmpty(), range.first, range.last - range.first + 1, lede = lede)
             }
         }
     } }

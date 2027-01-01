@@ -22,7 +22,9 @@ sealed interface TimelineSlot {
         override val stableKey: String,
         val label: String,
         val firstMediaIndex: Int,
-        val mediaCount: Int
+        val mediaCount: Int,
+        /** Said after [label], less loudly. */
+        val detail: String? = null
     ) : TimelineSlot
     /**
      * A 250k-item catalog must not eagerly allocate 250k "media:" strings. Keep
@@ -206,6 +208,27 @@ fun buildGridTimelineIndex(
     return buildGridTimelineIndexCore(count, takenAtMillis,
         { index -> TimelineSlot.Media.fromKeySource(keyAt, index) },
         sort, density, zone, locale, mergeSparseDaysBelow, clock, cancellationCheckpoint)
+}
+
+/** One heading and the [count] photos under it, from [first] on. */
+class TimelineSection(val key: String, val label: String, val detail: String?, val first: Int, val count: Int)
+
+/** #2530: the same index for headings that are no dates. [sections] follow each other and hold all [count] photos. */
+fun buildSectionTimelineIndex(
+    count: Int, keyAt: (Int) -> String, sections: List<TimelineSection>, cancellationCheckpoint: (() -> Unit)? = null
+): GridTimelineIndex {
+    val headers = ArrayList<TimelineHeaderPosition>(sections.size)
+    var next = 0
+    for (section in sections) {
+        if ((headers.size and 255) == 0) cancellationCheckpoint?.invoke()
+        require(section.first == next && section.count > 0) { "sections leave out or repeat photos at $next" }
+        val header = TimelineSlot.Header("header:" + section.key, section.label, next, section.count, section.detail)
+        // Above it: the media before [next] and the headers so far.
+        headers.add(TimelineHeaderPosition(next + headers.size, header))
+        next += section.count
+    }
+    require(next == count) { "sections hold $next of $count photos" }
+    return GridTimelineIndex(count, headers, grouped = true) { TimelineSlot.Media.fromKeySource(keyAt, it) }
 }
 
 private fun buildGridTimelineIndexCore(

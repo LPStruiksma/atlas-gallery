@@ -261,7 +261,7 @@ fun AtlasRatioGallery(
     // same page at every zoom stop. The rows keep the open header's height as
     // their top padding, so folding the headline never moves a photo.
     val openHeader = rememberRowsHeaderHeight(state, if (allowFirstViewportPrefix) "pictures" else "album")
-    remember(landing) { landing?.let { openHeader.landOn(it.topPaddingPx) } }
+    remember(landing) { landing?.let { openHeader.landOn(it.topPaddingPx, it.plan.atTop) } }
     val shellHeaderPx = if (header == null) 0 else openHeader.px
     // PINCH-FLOW-1 (#1912): the FLOW-1 two-layer pinch from these rows. While
     // it runs, the live rows and the stop(s) it passes, rows or squares, are

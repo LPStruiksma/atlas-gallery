@@ -3677,6 +3677,29 @@ internal class PeopleDiscoveryHost(
         }
 
     /**
+     * PEOPLE-FILTER-1 (#2528): the named people on each photo, by URI under the current grant, for
+     * the row of faces on a page. [on]: only the photos that also hold this person, which is a
+     * small read. Null while the scope is gone or not readable yet ([readServed]). Blocking; IO only.
+     */
+    fun namedPeopleByPhoto(galleryGrant: String?, on: PersonKey? = null): Map<String, Set<String>>? =
+        readServed(galleryGrant) { s, storeEpoch ->
+            store.servedNamedPeople(storeEpoch, on)?.let { members ->
+                val media = members.keys.toList()
+                try { s.directory.authorizedUris(media.map { FaceMediaKey(it.key, it.revision) }) }
+                catch (_: SecurityException) { null }?.let { uris ->
+                    // Few different groups of people stand on very many photos: one set for each.
+                    val groups = HashMap<Set<String>, Set<String>>()
+                    HashMap<String, Set<String>>(media.size * 2).also { out ->
+                        media.forEachIndexed { i, one -> uris[i]?.let {
+                            val here = members.getValue(one)
+                            out[it] = groups.getOrPut(here) { here }
+                        } }
+                    }
+                }
+            }
+        }
+
+    /**
      * #551 person page: the URIs, under the current grant, of the photos and
      * videos that hold [faces] (a person's confirmed faces or one unknown
      * group), each with the faces it holds, so "Remove from this person" can
