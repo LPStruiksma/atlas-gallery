@@ -6821,7 +6821,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     Box(Modifier.fillMaxSize()) {
     if (currentUri == null || returnAuthorized) {
-    CompositionLocalProvider(LocalMeasuredViewerReturn provides preparation) {
+    MeasuresViewerReturn(preparation) {
     Box(Modifier.fillMaxSize().then(if (currentUri != null)
         Modifier.clearAndSetSemantics {} else Modifier)) {
     CompositionLocalProvider(LocalSearchHistory provides searchHistory,
