@@ -193,29 +193,44 @@ private fun PersonHero(
     preview: @Composable (MediaRecord, Modifier) -> Unit,
     onPicture: ((MediaRecord) -> Unit)?,
     onPortrait: (() -> Unit)?
+) = PageCoverPhoto(picture.photo, picture.face, "atlas-person-hero", "atlas-person-portrait-target",
+    preview, onPicture, onPortrait)
+
+/**
+ * The cover photo of a person or a folder, large under the name: a tap opens it, the pencil chooses
+ * another. Null [photo]: it is being looked up, and its place is kept.
+ */
+@Composable
+internal fun PageCoverPhoto(
+    photo: MediaRecord?,
+    face: IndexedFaceBox?,
+    tag: String,
+    coverTag: String,
+    preview: @Composable (MediaRecord, Modifier) -> Unit,
+    onPhoto: ((MediaRecord) -> Unit)?,
+    onCover: (() -> Unit)?
 ) {
-    val photo = picture.photo
     Box(Modifier.padding(start = AtlasSpace.Gutter, end = AtlasSpace.Gutter, top = 12.dp, bottom = 12.dp)
         .fillMaxWidth().height(heroHeight())) {
         BoxWithConstraints(Modifier.fillMaxSize().clip(HeroShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .then(if (photo == null) Modifier.clearAndSetSemantics { testTag = "atlas-person-hero-place" }
+            .then(if (photo == null) Modifier.clearAndSetSemantics { testTag = "$tag-place" }
                 else Modifier
-                    .then(if (onPicture == null) Modifier
-                        else Modifier.clickable(onClickLabel = "Open photo", role = Role.Button) { onPicture(photo) })
-                    .testTag("atlas-person-hero")),
+                    .then(if (onPhoto == null) Modifier
+                        else Modifier.clickable(onClickLabel = "Open photo", role = Role.Button) { onPhoto(photo) })
+                    .testTag(tag)),
             contentAlignment = Alignment.TopStart) {
             if (photo != null) {
-                val cut = personHeroCut(maxWidth.value, maxHeight.value, photo.displayAspectRatioOrNull() ?: 1f, picture.face)
+                val cut = personHeroCut(maxWidth.value, maxHeight.value, photo.displayAspectRatioOrNull() ?: 1f, face)
                 preview(photo, Modifier.wrapContentSize(Alignment.TopStart, unbounded = true)
                     .offset(cut.x.dp, cut.y.dp).requiredSize(cut.width.dp, cut.height.dp))
             }
         }
-        if (photo != null && onPortrait != null) Box(
+        if (photo != null && onCover != null) Box(
             Modifier.align(Alignment.BottomEnd).size(AtlasSpace.MinimumTarget + 8.dp).clip(CircleShape)
-                .clickable(onClickLabel = "Cover photo", role = Role.Button, onClick = onPortrait)
+                .clickable(onClickLabel = "Cover photo", role = Role.Button, onClick = onCover)
                 .semantics { contentDescription = "Cover photo" }
-                .testTag("atlas-person-portrait-target"),
+                .testTag(coverTag),
             contentAlignment = Alignment.Center
         ) { PersonPictureEdit() }
     }

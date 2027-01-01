@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import android.os.Build
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlurEffect
@@ -513,58 +512,9 @@ fun AtlasGalleryNavigation(
     }
 }
 
-/** BRAND-L4: the screens Collections hosts until BRAND-L5's rows land. */
+/** The pages behind the first rows of Collections. */
 enum class AtlasCollectionsSection(val title: String) {
     ALBUMS("Albums"), PEOPLE("People"), STORIES("Stories")
-}
-
-/**
- * BRAND-L4 (#657, unit item 1): Collections hosts today's Albums, People and
- * Stories screens as sections, so nothing loses its home when the four-tab
- * bar goes. The current section is the solid lapis pill; each pill is a
- * 48 dp target. BRAND-L5 replaces this with collection rows.
- */
-@Composable
-fun AtlasCollectionsSections(
-    current: AtlasCollectionsSection,
-    onSelect: (AtlasCollectionsSection) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .horizontalScroll(androidx.compose.foundation.rememberScrollState())
-            .padding(horizontal = AtlasTokens.Spacing.Gutter, vertical = 4.dp)
-            .testTag("atlas-collections-sections"),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        AtlasCollectionsSection.entries.forEach { section ->
-            val selected = section == current
-            Box(
-                Modifier
-                    .heightIn(min = AtlasTokens.Spacing.MinimumTarget)
-                    .widthIn(min = AtlasTokens.Spacing.MinimumTarget)
-                    .clip(CircleShape)
-                    .background(if (selected) MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surfaceVariant)
-                    .selectable(selected = selected, role = Role.Tab) { onSelect(section) }
-                    .padding(horizontal = 18.dp, vertical = 6.dp)
-                    .testTag("atlas-collections-" + section.name.lowercase()),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    section.title,
-                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-        }
-    }
 }
 
 /**
@@ -825,6 +775,10 @@ fun AtlasGalleryHeader(
     foldsForKeyboard: Boolean = true,
     /** #2353: a page that draws its own headline under the bar names itself in the bar once that has passed. */
     passedTitle: String = title,
+    /** EDITORIAL.md, page grammar 3: one large photo under the rule. It leaves with the headline, and makes room for a search. */
+    hero: (@Composable () -> Unit)? = null,
+    /** A selection bar in the place of the bar; the headline and the [hero] stay, so that no photo moves. */
+    bar: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     val overflow = buildList {
@@ -849,9 +803,10 @@ fun AtlasGalleryHeader(
     // Over what the page itself draws under the bar: that leaves behind it.
     Column((if (LocalAtlasHeaderMotion.current != null) Modifier.zIndex(1f) else Modifier).then(modifier).fillMaxWidth()) {
     CompositionLocalProvider(LocalAtlasHeaderSearchSlot provides searchSlot) {
+    if (bar != null) Box(Modifier.atlasHeaderBar()) { bar() }
     // #1599: while search is open the bar and headline stay composed (the
     // actions own the search state) but are neither placed nor announced.
-    Row(
+    else Row(
         (if (searchBar == null) Modifier.atlasHeaderBar() else Modifier.atlasHeaderRowHidden())
             .fillMaxWidth().heightIn(min = AtlasHeaderHeight)
             .padding(start = if (onBack != null) 4.dp else AtlasSpace.Gutter, end = 4.dp)
@@ -892,6 +847,7 @@ fun AtlasGalleryHeader(
     }
     if (orderLine != null && searchBar == null) AtlasHeaderPart(Modifier.fadesUnderAtlasBar(), content = orderLine)
     if (searchBar == null && hasBlock && !inBar && !slim) AtlasUntilPassed { AtlasHeadlineRule() }
+    if (hero != null && searchBar == null && !inBar) AtlasHeaderPart(Modifier.fadesUnderAtlasBar(), content = hero)
     }
     searchBar?.invoke()
     if (searchBar != null && searchOrderLine != null) AtlasHeaderPart(content = searchOrderLine)

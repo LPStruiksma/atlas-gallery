@@ -18,6 +18,7 @@ import nl.atlas.gallery.featurealbums.AlbumBucketKey
 import nl.atlas.gallery.featurealbums.AlbumCoverChoiceProjection
 import nl.atlas.gallery.featurealbums.AlbumCoverPageSession
 import nl.atlas.gallery.featurealbums.AlbumCoverPreferences
+import nl.atlas.gallery.featurealbums.AlbumCovers
 import nl.atlas.gallery.featurealbums.AtlasAlbumCoverChooser
 import nl.atlas.gallery.featuresearch.PhotoMemoryChooser
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
@@ -54,7 +55,7 @@ internal fun shownAlone(
 @Composable
 internal fun AtlasCoverChooserRoute(
     coverSessionState: MutableState<AlbumCoverPageSession?>,
-    coverPreferencesState: MutableState<AlbumCoverPreferences?>,
+    covers: AlbumCovers,
     currentSession: AlbumCoverPageSession?,
     currentSource: () -> List<MediaRecord>?,
     media: List<MediaRecord>,
@@ -94,12 +95,10 @@ internal fun AtlasCoverChooserRoute(
                 onDismiss = { coverSessionState.value = null },
                 onChoose = { choice ->
                     if (coverSessionState.value === session && currentSource() === media) {
-                        val existing = activePreferences
-                            ?: AlbumCoverPreferences.start(media, epoch)
-                        val chosen = existing.chooseOrNull(
+                        val chosen = activePreferences?.chooseOrNull(
                             coverPage, choice, media, epoch, session.route)
                         if (chosen != null) {
-                            coverPreferencesState.value = chosen
+                            covers.choose(chosen)
                             coverSessionState.value = null
                         }
                     }
@@ -108,7 +107,7 @@ internal fun AtlasCoverChooserRoute(
                     if (coverSessionState.value === session && currentSource() === media) {
                         val updated = activePreferences?.clearOrNull(bucket, media, epoch)
                         if (updated != null) {
-                            coverPreferencesState.value = updated
+                            covers.choose(updated)
                             coverSessionState.value = null
                         }
                     }

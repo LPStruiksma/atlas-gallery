@@ -39,6 +39,8 @@ sealed interface AtlasViewChoice {
     data class Toggle(override val id: String, override val label: String, val checked: Boolean,
         val onChange: (Boolean) -> Unit) : AtlasViewChoice
     data class Command(override val id: String, override val label: String,
+        /** One quiet line under the label, and false for what can't be done now. */
+        val hint: String? = null, val enabled: Boolean = true,
         val onClick: () -> Unit) : AtlasViewChoice
 }
 
@@ -102,7 +104,7 @@ private fun AtlasViewRow(choice: AtlasViewChoice) {
     val interaction = when(choice) {
         is AtlasViewChoice.Radio -> Modifier.selectable(choice.selected, role = Role.RadioButton, onClick = choice.onSelect)
         is AtlasViewChoice.Toggle -> Modifier.toggleable(choice.checked, role = Role.Switch, onValueChange = choice.onChange)
-        is AtlasViewChoice.Command -> Modifier.clickable(role = Role.Button, onClick = choice.onClick)
+        is AtlasViewChoice.Command -> Modifier.clickable(choice.enabled, role = Role.Button, onClick = choice.onClick)
     }
     val selected = when(choice) {
         is AtlasViewChoice.Radio -> choice.selected
@@ -113,9 +115,11 @@ private fun AtlasViewRow(choice: AtlasViewChoice) {
         .then(interaction).testTag(choice.id).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         // The current choice reads by weight and the lapis sphere, never by a tinted card.
-        val hint = (choice as? AtlasViewChoice.Radio)?.hint
+        val hint = (choice as? AtlasViewChoice.Radio)?.hint ?: (choice as? AtlasViewChoice.Command)?.hint
+        val off = choice is AtlasViewChoice.Command && !choice.enabled
         Column(Modifier.weight(1f)) {
             Text(choice.label, style = MaterialTheme.typography.bodyLarge,
+                color = if (off) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
             if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)

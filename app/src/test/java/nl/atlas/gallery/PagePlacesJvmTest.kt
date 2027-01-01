@@ -15,6 +15,7 @@ import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import java.io.File
+import kotlin.math.abs
 import nl.atlas.gallery.featuresearch.SearchHistoryEntry
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.searchHistoryStoreFor
@@ -122,7 +123,9 @@ internal class PagePlacesJvmTest : SortedPagesDriver() {
         waitFor("the recent searches") { exists(hasTestTag("atlas-search-recents")) }
         assertInPlace("while the field is open")
         frame("$name-field-halfway")
-        assertTrue("the open field is the higher header", headerBottom() > restingHeader + 100f)
+        // #1227: the large cover photo makes room for the field, so the header is another height than it was.
+        assertTrue("the open field is another header: $restingHeader, now ${headerBottom()}",
+            abs(headerBottom() - restingHeader) > 100f)
 
         compose.onNodeWithTag("atlas-search-scope-library").performSemanticsAction(SemanticsActions.OnClick)
         waitFor("the Search tab") { exists(hasTestTag(FIELD)) && !exists(album) }

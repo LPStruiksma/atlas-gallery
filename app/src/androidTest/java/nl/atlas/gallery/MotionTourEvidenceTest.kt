@@ -256,10 +256,7 @@ class MotionTourEvidenceTest {
             }
         }
         journey("story-start", prepare = {
-            compose.openAlbumsSection()
-            compose.onNodeWithTag("atlas-header-more").performClick()
-            compose.waitForNode(hasTestTag("atlas-albums-menu-stories"))
-            compose.onNodeWithTag("atlas-albums-menu-stories").performClick()
+            compose.openStories()
             compose.waitForNode(hasTestTag("atlas-stories-grid"))
         }) {
             compose.onNodeWithTag("atlas-story-on_this_day").performClick()

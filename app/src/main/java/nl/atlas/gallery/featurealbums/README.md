@@ -38,6 +38,10 @@ A **separate locally reconstructed Kotlin/JVM probe** compiled with `kotlinc-jvm
 
 A local isolated Kotlin/JVM harness mirroring the exact new cancellation points completed **six checks**: normalization cancellation at callback #11, name comparison cancellation at #19, RECENT comparison cancellation at #19 for **all-unique dates**, COUNT comparison cancellation at its first 1,024-th comparison, deterministic natural ordering and 150,000 fake catalogue counts. All PASS on `kotlinc-jvm 1.9.0` / Java 21 with a 256 MiB heap. The **four authored JUnit tests** for those stages are committed but not executed with the real Gradle/JUnit plugin, and **the full GitHub production blob was not Android compiled**. The local JVM reconstruction exercises the algorithm, not the Compose screens.
 
+## A chosen cover stays (#1227)
+
+`AlbumCovers` keeps the covers that were chosen with the album order, on this phone only, and gives them to every new publication through `AlbumCoverPreferences.start(..., covers)`. What is kept gives no access: `buildAlbumSummaries` uses a cover only while that photo is in the folder in the published list. Where the sections below say that a cover lasts one session, or that `onChooseCover` on a card opens the chooser, this replaces them: Cover photo is in the menu of the folder (`AlbumPages.folderMenu`), on its page and in the sheet of its card.
+
 ## Session-only manual album-cover chooser (23 October)
 
 Two new Lane D source files provide a bounded and permission-scoped interactive cover picker: `AlbumCoverChoice.kt` (pure Kotlin planner/admission) and `AtlasAlbumCoverChooser.kt` (Compose). The matching **actual committed** `AlbumCoverChoiceTest.kt` tests exact folder, volume, type, source identity, access epoch, URI membership, deterministic newest-first sorting, duplicates, 150,000 synthetic media, cancellation and invalid limits.

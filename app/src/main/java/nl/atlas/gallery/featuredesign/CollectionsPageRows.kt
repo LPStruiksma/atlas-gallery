@@ -81,6 +81,8 @@ internal fun CollectionPageRow(
     /** Under the count, for an order that the count does not explain. */
     detail: String? = null,
     countTag: String? = null,
+    /** False for the first row under the rule of a headline. */
+    ruled: Boolean = true,
     preview: @Composable (MediaRecord, Modifier) -> Unit
 ) {
     val shown = photos.take(COLLECTION_ROW_PHOTOS)
@@ -88,7 +90,7 @@ internal fun CollectionPageRow(
     val stacked = pictured && LocalDensity.current.fontScale >= COLLECTION_ROW_STACKS_AT
     Column(modifier.fillMaxWidth()
         .clickable(enabled, role = Role.Button, onClickLabel = onClickLabel, onClick = onOpen)) {
-        HorizontalDivider(thickness = 1.dp, color = atlasRuleColor())
+        if (ruled) HorizontalDivider(thickness = 1.dp, color = atlasRuleColor())
         Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(if (portrait == null) 16.dp else 12.dp),
             verticalAlignment = if (stacked && portrait != null) Alignment.Top else Alignment.CenterVertically) {

@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.sp
+import nl.atlas.gallery.featuredesign.AtlasHeaderHeight
 import nl.atlas.gallery.featuredesign.AtlasPillColor
 import nl.atlas.gallery.featuredesign.AtlasTabPillHeight
 import nl.atlas.gallery.featuredesign.AtlasTokens
@@ -114,7 +115,7 @@ fun SamsungSelectionTopBar(
     enabled: Boolean = true
 ) {
     Row(
-        modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 12.dp, end = 18.dp)
+        modifier.fillMaxWidth().heightIn(min = AtlasHeaderHeight).padding(start = 12.dp, end = 18.dp)
             .testTag("atlas-selection-top-bar"),
         verticalAlignment = Alignment.CenterVertically
     ) {
