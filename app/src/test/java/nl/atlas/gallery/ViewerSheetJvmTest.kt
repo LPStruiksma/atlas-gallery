@@ -5,7 +5,6 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.net.Uri
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,7 +33,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
@@ -379,53 +377,6 @@ class ViewerSheetJvmTest {
             "atlas-viewer-trash", "atlas-viewer-add-to-album"))
 
     // ---- the two states ------------------------------------------------------------
-
-    @Test fun theFirstMovesBuildTheTitleThenActionsThenPhotosThenFacts() {
-        show(sheetFirst = false, withPeople = false)
-        rule.mainClock.autoAdvance = false
-        val viewer = rule.onNodeWithTag("atlas-viewer")
-        viewer.performTouchInput { down(center); moveBy(Offset(0f, -2f * viewConfiguration.touchSlop)) }
-        fun frame(actions: Int, photos: Int, facts: Int) {
-            rule.mainClock.advanceTimeByFrame()
-            rule.onNodeWithTag("atlas-details-capture-date").assertExists()
-            rule.onAllNodesWithTag("atlas-viewer-sheet-actions").assertCountEquals(actions)
-            rule.onAllNodesWithTag("atlas-viewer-same-time").assertCountEquals(photos)
-            rule.onAllNodesWithTag("atlas-details-value-Name").assertCountEquals(facts)
-        }
-        frame(0, 0, 0)
-        frame(1, 0, 0)
-        frame(1, 1, 0)
-        frame(1, 1, 1)
-        viewer.performTouchInput { up() }
-        rule.mainClock.autoAdvance = true
-    }
-
-    @Test fun aScrolledSheetHasAllItsRowsAtFirstMeasure() {
-        val scroll = ScrollState(120)
-        val photo = library()[2]
-        rule.mainClock.autoAdvance = false
-        rule.setContent {
-            AtlasGalleryTheme(dark = false) {
-                ViewerDetailsContent(photo, loadMetadata = false, scrollState = scroll,
-                    modifier = Modifier.size(300.dp, 160.dp), stageOpening = true)
-            }
-        }
-        rule.onNodeWithTag("atlas-details-value-Album").assertExists()
-        rule.runOnIdle { assertEquals(120, scroll.value) }
-        rule.mainClock.autoAdvance = true
-    }
-
-    @Test fun theFilmstripFollowsTheButtonsByOneFrameWhenDetailsCloses() {
-        show(withPeople = false)
-        rule.mainClock.autoAdvance = false
-        rule.onNodeWithTag("atlas-viewer-sheet-handle").performSemanticsAction(SemanticsActions.OnClick)
-        rule.mainClock.advanceTimeByFrame()
-        rule.onNodeWithTag("atlas-viewer-action-slab").assertExists()
-        rule.onAllNodesWithTag("atlas-filmstrip").assertCountEquals(0)
-        rule.mainClock.advanceTimeByFrame()
-        rule.onNodeWithTag("atlas-filmstrip").assertExists()
-        rule.mainClock.autoAdvance = true
-    }
 
     @Test fun dragUpHidesTheSheetAndEveryWayBackShowsIt() {
         show()
@@ -1027,5 +978,72 @@ class ViewerSheetJvmTest {
             rule.onNodeWithTag(tag).performScrollTo()
             assertTrue(tag, bounds(tag).height >= 56 * dp - 1 && bounds(tag).width > 300 * dp)
         }
+    }
+
+    private fun exists(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+
+    /** #2605: the title in the frame in which the finger moves, the rest in the next ones, while none of it shows. */
+    @Test fun aSwipeUpBuildsTheSheetOverAFewFrames() {
+        show(sheetFirst = false)
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("atlas-viewer").performTouchInput { down(Offset(centerX, height * .6f)) }
+        var frame = 0
+        while (!exists("atlas-details-drag-preview")) {
+            assertTrue("the sheet follows the finger", frame++ < 10)
+            rule.onNodeWithTag("atlas-viewer").performTouchInput { moveBy(Offset(0f, -12f)) }
+            rule.mainClock.advanceTimeByFrame()
+        }
+        // The buttons of the controls are still there too.
+        val parts = mapOf("title" to { exists("atlas-details-capture-date") },
+            "buttons" to { rule.onAllNodesWithTag("atlas-viewer-more").fetchSemanticsNodes().size == 2 },
+            "same time" to { exists("atlas-viewer-same-time") },
+            "file" to { rule.onAllNodesWithText("Resolution").fetchSemanticsNodes().isNotEmpty() },
+            "type" to { rule.onAllNodesWithText("Type").fetchSemanticsNodes().isNotEmpty() })
+        val first = parts.mapValues { Int.MAX_VALUE }.toMutableMap()
+        for (n in 0..6) {
+            for ((part, here) in parts) if (first[part] == Int.MAX_VALUE && here()) first[part] = n
+            rule.mainClock.advanceTimeByFrame()
+        }
+        assertEquals("the title is there at once", 0, first["title"])
+        assertEquals("each part has its own frame: $first", first.values.sorted().distinct(), first.values.toList())
+        assertTrue("whole within a tenth of a second: $first", first.values.all { it <= 5 })
+        rule.onNodeWithTag("atlas-viewer").performTouchInput { up() }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+    }
+
+    /** #2605: the buttons and the strip used to come in one frame. */
+    @Test fun afterTheSheetTheStripFollowsTheButtonsByAFrame() {
+        show()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("atlas-viewer-sheet-handle").performClick()
+        var frame = 0
+        while (!exists("atlas-viewer-action-slab")) {
+            assertTrue("the buttons come back", frame++ < 60)
+            rule.mainClock.advanceTimeByFrame()
+        }
+        val place = bounds("atlas-viewer-action-slab")
+        assertFalse("the strip waits a frame", exists("atlas-filmstrip"))
+        rule.mainClock.advanceTimeByFrame()
+        rule.mainClock.advanceTimeByFrame()
+        assertTrue("then it is there", exists("atlas-filmstrip"))
+        assertEquals("and the buttons stay where they are", place, bounds("atlas-viewer-action-slab"))
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+    }
+
+    /** #2605: built in steps, a sheet that comes back scrolled would be too short for its place for a moment. */
+    @Test fun aSheetThatComesBackScrolledKeepsItsPlace() {
+        val scroll = androidx.compose.foundation.ScrollState(600)
+        rule.setContent {
+            AtlasGalleryTheme(dark = false) {
+                Box(Modifier.size(384.dp, 300.dp)) {
+                    ViewerDetailsContent(library()[2], loadMetadata = false, scrollState = scroll,
+                        sameTime = { Box(Modifier.size(200.dp)) })
+                }
+            }
+        }
+        rule.waitForIdle()
+        assertEquals(600, scroll.value)
     }
 }

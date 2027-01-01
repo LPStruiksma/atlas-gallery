@@ -19,7 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.runtime.*
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -129,8 +128,6 @@ internal val LineageAiEditDetailsReader = AiEditDetailsReader { context, uri ->
 internal val LocalAiEditDetailsReader =
     staticCompositionLocalOf { LineageAiEditDetailsReader }
 
-private enum class SheetStage { Title, Actions, Photos, Facts }
-
 /**
  * Samsung-like ordering: capture date, file name/path, physical file facts,
  * then photo/video camera facts.
@@ -169,8 +166,7 @@ internal fun ViewerDetailsContent(
     memory: (@Composable () -> Unit)? = null,
     /** DESIGN-8 (#142): the named actions and "More from this evening", between People and the facts. */
     actions: (@Composable () -> Unit)? = null,
-    sameTime: (@Composable () -> Unit)? = null,
-    stageOpening: Boolean = false
+    sameTime: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
     val dimensionsReader = LocalViewerDimensionsReader.current
@@ -234,6 +230,8 @@ internal fun ViewerDetailsContent(
     val videoRows = if (media.isVideo) {
         viewerVideoRows(metadata, media.durationMillis)
     } else emptyList()
+    // #2605: all rows came in the frame in which a swipe up began, and it lasted four times as long as it may.
+    val built = rememberBuildSteps(DETAILS_STEPS, whole = scrollState.value > 0)
     Column(
         modifier.fillMaxSize().verticalScroll(scrollState)
             .padding(horizontal = VIEWER_SHEET_MARGIN)
@@ -252,110 +250,105 @@ internal fun ViewerDetailsContent(
                 lineModifier = { line, isDate -> copyOnLongPress(actionsEnabled, line, ::copyValue,
                     onTap = openDay.takeIf { isDate }) },
                 openDay = openDay?.let { { DetailsOpenChevron("Open this day", "atlas-details-open-day", it) } })
-            // Stage only the first rise, never a page change (#2592). Measuring a short
-            // column would clamp a restored scroll position before the rows return.
-            var stage by remember {
-                mutableStateOf(if (stageOpening && scrollState.value == 0) SheetStage.Title else SheetStage.Facts)
-            }
-            if (stage != SheetStage.Facts) LaunchedEffect(Unit) {
-                withFrameNanos { stage = SheetStage.Actions }
-                withFrameNanos { stage = SheetStage.Photos }
-                withFrameNanos { stage = SheetStage.Facts }
-            }
-            if (stage == SheetStage.Title) return@Column
             // #553 preserved: the same interactive People section and callbacks.
             // Keyed by the photo: nobody of the last one is named under this one while its own are looked up.
             val people = key(media.uri) { photoPeople?.let { rememberViewerPhotoPeople(media, it) } }
-            if (photoPeople != null && people != null && people.found.isNotEmpty()) key(media.uri) {
-                Spacer(Modifier.height(12.dp))
-                ViewerPhotoPeopleSection(media, people.found, photoPeople)
+            BuildStep(built, 1) {
+                if (photoPeople != null && people != null && people.found.isNotEmpty()) key(media.uri) {
+                    Spacer(Modifier.height(12.dp))
+                    ViewerPhotoPeopleSection(media, people.found, photoPeople)
+                }
+                memory?.invoke()
+                Spacer(Modifier.height(if (memory == null) 16.dp else 8.dp))
+                actions?.let { it(); Spacer(Modifier.height(20.dp)) }
             }
-            memory?.invoke()
-            Spacer(Modifier.height(if (memory == null) 16.dp else 8.dp))
-            actions?.let { it(); Spacer(Modifier.height(20.dp)) }
-            if (stage == SheetStage.Actions) return@Column
-            sameTime?.let { it(); Spacer(Modifier.height(24.dp)) }
-            if (stage == SheetStage.Photos) return@Column
-            // SAME-SPOT (#1774): above the file rows; it may arrive late, so nothing
-            // a finger is heading for sits under it.
-            if (sameSpot != null && sameSpot.currentUri == media.uri && onOpenSameSpotVisit != null) key(media.uri) {
-                SameSpotDetailsSection(sameSpot, { visit -> onOpenSameSpotVisit(sameSpot, visit) },
-                    enabled = actionsEnabled)
-                Spacer(Modifier.height(24.dp))
-            }
-            Text("Details", color = MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.semantics { heading() })
-            Spacer(Modifier.height(4.dp))
-            ViewerDetailRow("Name", facts.filename, actionsEnabled, ::copyValue,
-                onOpen = if (actionsEnabled && onRename != null) { { onRename(media) } } else null,
-                openLabel = "Rename file", openTag = "atlas-details-rename-file")
-            if (aiEdit?.editedWithAi == true) ViewerAiEditedRow()
-            aiEdit?.group?.let { group ->
-                if (group.originalUri == media.uri) {
-                    ViewerDetailRow("AI versions (${group.editedUris.size})", "Saved AI edits", actionsEnabled, ::copyValue)
-                } else {
-                    ViewerDetailRow("Edited from…", "Original photo (AI edit)", actionsEnabled, ::copyValue)
+            BuildStep(built, 2) {
+                sameTime?.let { it(); Spacer(Modifier.height(24.dp)) }
+                // SAME-SPOT (#1774): above the file rows; it may arrive late, so nothing
+                // a finger is heading for sits under it.
+                if (sameSpot != null && sameSpot.currentUri == media.uri && onOpenSameSpotVisit != null) key(media.uri) {
+                    SameSpotDetailsSection(sameSpot, { visit -> onOpenSameSpotVisit(sameSpot, visit) },
+                        enabled = actionsEnabled)
+                    Spacer(Modifier.height(24.dp))
                 }
             }
-            facts.relativeFolder?.let { folder ->
-                ViewerDetailRow("Path", folder, actionsEnabled, ::copyValue,
-                    onOpen = if (actionsEnabled && onOpenFolder != null) {
-                        { onOpenFolder(media) }
-                    } else null, openLabel = "Open folder",
-                    openTag = "atlas-details-open-folder", folderIcon = true)
-            }
-            facts.fileSize?.let { ViewerDetailRow("Size", it, actionsEnabled, ::copyValue) }
-            val resolution = when {
-                displayedDimensions != null ->
-                    "${displayedDimensions.width} × ${displayedDimensions.height}"
-                !queryFinished -> "Reading…"
-                else -> "Unavailable"
-            }
-            // The loading arc sits in the value line, so the row's divider stays below it.
-            val resolutionLoading: (@Composable () -> Unit)? =
-                if (resolution != "Reading…") null else {
-                    {
-                        AtlasLoadingArc(progress = null, tag = "atlas-details-resolution-loading")
-                        Spacer(Modifier.width(8.dp))
+            BuildStep(built, 3) {
+                Text("Details", color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { heading() })
+                Spacer(Modifier.height(4.dp))
+                ViewerDetailRow("Name", facts.filename, actionsEnabled, ::copyValue,
+                    onOpen = if (actionsEnabled && onRename != null) { { onRename(media) } } else null,
+                    openLabel = "Rename file", openTag = "atlas-details-rename-file")
+                if (aiEdit?.editedWithAi == true) ViewerAiEditedRow()
+                aiEdit?.group?.let { group ->
+                    if (group.originalUri == media.uri) {
+                        ViewerDetailRow("AI versions (${group.editedUris.size})", "Saved AI edits", actionsEnabled, ::copyValue)
+                    } else {
+                        ViewerDetailRow("Edited from…", "Original photo (AI edit)", actionsEnabled, ::copyValue)
                     }
                 }
-            ViewerDetailRow("Resolution", resolution,
-                actionsEnabled && displayedDimensions != null, ::copyValue,
-                leading = resolutionLoading)
-            viewerMegapixels(displayedDimensions)?.let { ViewerDetailRow("Megapixels", it, actionsEnabled, ::copyValue) }
+                facts.relativeFolder?.let { folder ->
+                    ViewerDetailRow("Path", folder, actionsEnabled, ::copyValue,
+                        onOpen = if (actionsEnabled && onOpenFolder != null) {
+                            { onOpenFolder(media) }
+                        } else null, openLabel = "Open folder",
+                        openTag = "atlas-details-open-folder", folderIcon = true)
+                }
+                facts.fileSize?.let { ViewerDetailRow("Size", it, actionsEnabled, ::copyValue) }
+                val resolution = when {
+                    displayedDimensions != null ->
+                        "${displayedDimensions.width} × ${displayedDimensions.height}"
+                    !queryFinished -> "Reading…"
+                    else -> "Unavailable"
+                }
+                // The loading arc sits in the value line, so the row's divider stays below it.
+                val resolutionLoading: (@Composable () -> Unit)? =
+                    if (resolution != "Reading…") null else {
+                        {
+                            AtlasLoadingArc(progress = null, tag = "atlas-details-resolution-loading")
+                            Spacer(Modifier.width(8.dp))
+                        }
+                    }
+                ViewerDetailRow("Resolution", resolution,
+                    actionsEnabled && displayedDimensions != null, ::copyValue,
+                    leading = resolutionLoading)
+                viewerMegapixels(displayedDimensions)?.let { ViewerDetailRow("Megapixels", it, actionsEnabled, ::copyValue) }
 
-            if (people?.notChecked == true) PhotoPeopleNotChecked()
+            }
+            BuildStep(built, 4) {
+                if (people?.notChecked == true) PhotoPeopleNotChecked()
 
-            if (cameraRows.isNotEmpty()) {
+                if (cameraRows.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text("Camera details", style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.testTag("atlas-details-camera"))
+                    cameraRows.forEach { ViewerDetailRow(it.label, it.value, actionsEnabled, ::copyValue) }
+                }
+                if (videoRows.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text("Video details", style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.testTag("atlas-details-video"))
+                    videoRows.forEach { ViewerDetailRow(it.label, it.value, actionsEnabled, ::copyValue) }
+                }
                 Spacer(Modifier.height(12.dp))
-                Text("Camera details", style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.testTag("atlas-details-camera"))
-                cameraRows.forEach { ViewerDetailRow(it.label, it.value, actionsEnabled, ::copyValue) }
-            }
-            if (videoRows.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                Text("Video details", style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.testTag("atlas-details-video"))
-                videoRows.forEach { ViewerDetailRow(it.label, it.value, actionsEnabled, ::copyValue) }
-            }
-            Spacer(Modifier.height(12.dp))
-            ViewerDetailRow("Type", facts.kind, actionsEnabled, ::copyValue)
-            // #1653 rev 2: on Android an album is its folder (bucket), so it
-            // opens the same album page as Path.
-            ViewerDetailRow("Album", facts.album, actionsEnabled, ::copyValue,
-                onOpen = if (actionsEnabled && onOpenFolder != null &&
-                    facts.relativeFolder != null && facts.album.isNotBlank()) {
-                    { onOpenFolder(media) }
-                } else null, openLabel = "Open album", openTag = "atlas-details-open-album")
-            // ORG-2 (#1568): one row, absent when the item is in no album.
-            if (inAlbums.isNotEmpty()) ViewerInAlbumsRow(inAlbums,
-                onOpen = if (actionsEnabled) onOpenAlbum else null)
-            facts.modifiedAtMillis?.let {
-                ViewerDetailRow("Date modified", remember(it) {
-                    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-                        .format(Date(it))
-                }, actionsEnabled, ::copyValue)
+                ViewerDetailRow("Type", facts.kind, actionsEnabled, ::copyValue)
+                // #1653 rev 2: on Android an album is its folder (bucket), so it
+                // opens the same album page as Path.
+                ViewerDetailRow("Album", facts.album, actionsEnabled, ::copyValue,
+                    onOpen = if (actionsEnabled && onOpenFolder != null &&
+                        facts.relativeFolder != null && facts.album.isNotBlank()) {
+                        { onOpenFolder(media) }
+                    } else null, openLabel = "Open album", openTag = "atlas-details-open-album")
+                // ORG-2 (#1568): one row, absent when the item is in no album.
+                if (inAlbums.isNotEmpty()) ViewerInAlbumsRow(inAlbums,
+                    onOpen = if (actionsEnabled) onOpenAlbum else null)
+                facts.modifiedAtMillis?.let {
+                    ViewerDetailRow("Date modified", remember(it) {
+                        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                            .format(Date(it))
+                    }, actionsEnabled, ::copyValue)
+                }
             }
     }
 }
@@ -365,8 +358,8 @@ internal fun ViewerDetailsContent(
  * the phone uses) with a grab bar and the Details content, under the photo or,
  * in landscape, beside it (DESIGN-8 #142). The rows' scroll viewport ends
  * above the navigation bar while the ground runs to the screen edge (#680).
- * Sample [contentAlpha] once on entry to stage invisible rows. Subsequent
- * changes only affect drawing, so a drag never recomposes the rows.
+ * [contentAlpha] is read in the draw phase only, so a drag never recomposes
+ * the rows (Samsung fades its rows in over the second half of the slide).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -421,12 +414,13 @@ internal fun ViewerDetailsSurface(
                     typing(Modifier.weight(1f).padding(horizontal = VIEWER_SHEET_MARGIN))
                 }
                 else Box(Modifier.weight(1f).graphicsLayer {
-                    compositingStrategy = CompositingStrategy.ModulateAlpha
                     alpha = contentAlpha()
+                    // #2605: hardly anything here lies over something else, so the rows fade one by one. As one
+                    // they were drawn into a picture as large as the sheet first, in every frame of the fade.
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
                 }) {
                     ViewerDetailsContent(media, photoPeople, loadMetadata, scroll,
                         modifier = Modifier.testTag("atlas-details-content"),
-                        stageOpening = remember { Snapshot.withoutReadObservation { contentAlpha() == 0f } },
                         actionsEnabled = actionsEnabled, onOpenFolder = onOpenFolder,
                         fullScreen = fullScreen, onOpenDay = onOpenDay, onRename = onRename,
                         sameSpot = sameSpot, onOpenSameSpotVisit = onOpenSameSpotVisit,
@@ -550,6 +544,9 @@ private fun ViewerAiEditedRow() {
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }
+
+/** The title comes first; then people and buttons, the row of photos, the facts of the file, the rest. */
+private const val DETAILS_STEPS = 4
 
 /** #458: the one user-facing phrase for a saved AI edit (Details and Photo DNA). */
 internal const val AI_EDITED_LABEL = "Edited with AI"

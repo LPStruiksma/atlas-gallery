@@ -6,8 +6,7 @@ const source = name => readFileSync(new URL(
   `../../app/src/main/java/nl/atlas/gallery/${name}.kt`, import.meta.url), 'utf8');
 
 test('the Details fade modulates draw commands without a sheet-sized offscreen buffer', () => {
-  assert.ok(/graphicsLayer\s*\{[^}]*CompositingStrategy\.ModulateAlpha[^}]*alpha = contentAlpha\(\)/.test(
-    source('ViewerDetailsSheet')));
+  assert.ok(/alpha = contentAlpha\(\)[^}]*CompositingStrategy\.ModulateAlpha\s*\}/.test(source('ViewerDetailsSheet')));
 });
 
 test('only landscape with room for labels measures the named slab', () => {
