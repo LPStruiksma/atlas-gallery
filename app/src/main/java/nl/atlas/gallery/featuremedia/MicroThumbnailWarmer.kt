@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import nl.atlas.gallery.MediaRecord
 import java.util.concurrent.Executors
 import kotlin.coroutines.coroutineContext
@@ -360,6 +361,13 @@ internal interface MicroWarmPageReader : java.io.Closeable {
     fun nextPage(): List<MediaRecord>
 }
 
+/** What there is to warm, read from both ends. */
+internal interface MicroWarmRows {
+    val totalItems: Int
+    fun openNewest(): MicroWarmPageReader
+    fun openOldest(): MicroWarmPageReader
+}
+
 internal const val MICRO_WARM_PAGE_SIZE = 128
 
 /**
@@ -370,6 +378,9 @@ internal const val MICRO_WARM_PAGE_SIZE = 128
  *
  * Neither reader, the eviction queue, nor this loop holds the complete library
  * in heap. In particular, a page must NEVER be passed to retainOnly().
+ *
+ * [keyOf] names the copy of one item, null when it needs none, and [fillTo] says how
+ * many bytes may be used: the sharp copies are filled the same way (#2630).
  */
 internal suspend fun fillMicroStorePaged(
     store: MicroThumbnailStore,
@@ -381,6 +392,8 @@ internal suspend fun fillMicroStorePaged(
     limit: Int = Int.MAX_VALUE,
     gate: () -> Boolean = { true },
     sweepOrphans: (suspend () -> Boolean)? = null,
+    keyOf: (MediaRecord) -> String? = ::microThumbnailDiskKey,
+    fillTo: () -> Long = { store.room() },
     make: (MediaRecord, String) -> Boolean
 ): MicroThumbnailWarmer.Report {
     require(totalItems >= 0)
@@ -409,6 +422,8 @@ internal suspend fun fillMicroStorePaged(
     var tailReader: MicroWarmPageReader? = null
     var tailPage: List<MediaRecord> = emptyList()
     var tailOffset = 0
+
+    fun full() = store.bytesUsed >= fillTo()
 
     fun report() = MicroThumbnailWarmer.Report(checked, generated, failed,
         System.currentTimeMillis() - started)
@@ -441,7 +456,7 @@ internal suspend fun fillMicroStorePaged(
                 }
                 tailOffset = 0
             }
-            val key = microThumbnailDiskKey(tailPage[tailOffset])
+            val key = keyOf(tailPage[tailOffset])
             if (key != null && store.contains(key)) return key
             tailOffset++
             tail--
@@ -474,28 +489,30 @@ internal suspend fun fillMicroStorePaged(
                 }
                 if (!active() || !gate()) return report()
                 checked++
-                val key = microThumbnailDiskKey(media)
+                val key = keyOf(media)
                 val size = key?.let(store::sizeOf) ?: 0L
                 newestBytes += size
                 if (key != null && size == 0L) {
-                    if (newestBytes >= store.room()) return report()
-                    if (store.full() && !swept && store.sweepDue() && !sweep()) return report()
+                    if (newestBytes >= fillTo()) return report()
+                    if (full() && !swept && store.sweepDue() && !sweep()) return report()
                     if (!store.keepsBrowsed()) {
-                        while (store.full()) drop(oldestKept() ?: break)
+                        while (full()) drop(oldestKept() ?: break)
                     }
-                    var replaced = if (store.full()) oldestKept() else null
+                    var replaced = if (full()) oldestKept() else null
                     if (!active() || !gate()) return report()
-                    if (replaced == null && store.full() && !swept) {
+                    if (replaced == null && full() && !swept) {
                         if (!sweep()) return report()
-                        replaced = if (store.full()) oldestKept() else null
+                        replaced = if (full()) oldestKept() else null
                     }
-                    if (replaced == null && store.full()) return report()
+                    if (replaced == null && full()) return report()
                     if (!active() || !gate()) return report()
                     if (make(media, key)) {
                         generated++
                         newestBytes += store.sizeOf(key)
                         replaced?.let(::drop)
                     } else failed++
+                    // Whoever waits for this thread goes first.
+                    yield()
                 }
                 index++
             }
