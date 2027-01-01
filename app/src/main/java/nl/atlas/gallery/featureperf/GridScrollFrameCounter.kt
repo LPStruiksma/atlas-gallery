@@ -122,6 +122,13 @@ internal object GridFramePath {
 
 /** ART's blocking-GC counters (ms and count); null where the runtime has none. */
 internal data class BlockingGc(val count: Long, val timeMs: Long) {
+    /** What came after [before]; null when that is unknown or nothing did. */
+    fun since(before: BlockingGc?): BlockingGc? =
+        before?.let { BlockingGc(count - it.count, timeMs - it.timeMs) }?.takeIf { it.count > 0 || it.timeMs > 0 }
+
+    /** e.g. `waited for the memory cleaner 3 times, 640 ms (all threads)`. */
+    fun describe() = "waited for the memory cleaner $count ${if (count == 1L) "time" else "times"}, $timeMs ms (all threads)"
+
     companion object {
         fun read(): BlockingGc? {
             val count = Debug.getRuntimeStat("art.gc.blocking-gc-count")?.toLongOrNull() ?: return null

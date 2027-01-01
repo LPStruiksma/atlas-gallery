@@ -33,7 +33,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.platform.LocalContext
 import nl.atlas.gallery.featureplaces.SameSpotService
@@ -42,11 +43,16 @@ import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featuredesign.AtlasSpace
 import nl.atlas.gallery.featurestories.StoryCard
 import nl.atlas.gallery.featurestories.StoryCatalog
+import nl.atlas.gallery.featureinsights.isScreenshot
+import nl.atlas.gallery.featurestories.StoryDate
 import nl.atlas.gallery.featurestories.StoryDeck
+import nl.atlas.gallery.featurestories.StoryLibrary
 import nl.atlas.gallery.featurestories.StoryMedia
 import nl.atlas.gallery.featurestories.StoryPlaybackState
+import nl.atlas.gallery.featurestories.arrangeStories
 import nl.atlas.gallery.featurestories.currentStoryCardsOrEmpty
-import nl.atlas.gallery.featurestories.planStories
+import nl.atlas.gallery.featurestories.libraryStorySources
+import nl.atlas.gallery.featurestories.planStoriesWithPool
 import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicLong
 
@@ -138,7 +144,13 @@ internal fun storyMediaFromAuthorized(
             latitude = position?.first,
             longitude = position?.second,
             aspect = if (record.widthPixels > 0 && record.heightPixels > 0)
-                record.widthPixels.toFloat() / record.heightPixels else null
+                record.widthPixels.toFloat() / record.heightPixels else null,
+            date = when (record.dateSource) {
+                MediaDateSource.TAKEN, MediaDateSource.FILENAME_TIMESTAMP -> StoryDate.TIME
+                MediaDateSource.FILENAME_DATE -> StoryDate.DAY
+                else -> StoryDate.FILE
+            },
+            isScreenshot = isScreenshot(record)
         )
     }
     return out
@@ -152,14 +164,16 @@ internal fun planStoryDeck(
     zone: ZoneId,
     location: (MediaRecord) -> Pair<Double, Double>? = { null },
     checkpoint: () -> Unit = {}
-): StoryDeck = planStories(
-    StoryCatalog(tokens.grantEpoch, tokens.catalogRevision,
-        storyMediaFromAuthorized(source, checkpoint, location)),
-    currentGrantEpoch = tokens.grantEpoch,
-    nowMillis = nowMillis,
-    zone = zone,
-    cancellationCheckpoint = checkpoint
-)
+): StoryDeck {
+    val catalog = StoryCatalog(tokens.grantEpoch, tokens.catalogRevision, storyMediaFromAuthorized(source, checkpoint, location))
+    val plan = planStoriesWithPool(catalog, currentGrantEpoch = tokens.grantEpoch, nowMillis = nowMillis, zone = zone,
+        cancellationCheckpoint = checkpoint)
+    // STORY-1 (#2531): what every other source finds, and one order for all of it.
+    val deck = plan.deck
+    val library = StoryLibrary.of(plan.pool, deck.cards, nowMillis, zone, checkpoint)
+    val found = libraryStorySources.flatMap { checkpoint(); it.find(library, checkpoint) }
+    return deck.copy(cards = arrangeStories(deck.cards + found, library.today, zone))
+}
 
 /** True when the held deck does not belong to the current tokens (or there is none). */
 internal fun storyDeckNeedsPlan(deck: StoryDeck?, tokens: StoryPlanTokens?): Boolean =
@@ -207,32 +221,36 @@ internal fun rememberStoryDeck(
     // have settled for a while, never per batch.
     val context = LocalContext.current
     val places = remember(context) { SameSpotService.create(context) }
-    val placesRevision by places.revision.collectAsState()
-    var settledPlaces by remember { mutableLongStateOf(0L) }
+    // Read in the effects only: this function gives a value back, so a read here recomposes the whole app body
+    // on every batch of positions (AtlasAppRecompositionJvmTest).
+    val settledPlaces = remember { mutableLongStateOf(0L) }
     var plannedPlaces by remember { mutableLongStateOf(-1L) }
     LaunchedEffect(enabled, CatalogSourceKey(source)) {
         if (enabled && tokens != null) places.prepareIfIdle(source)
     }
-    LaunchedEffect(placesRevision) {
-        delay(PLACES_SETTLE_MILLIS)
-        settledPlaces = placesRevision
+    LaunchedEffect(places) {
+        places.revision.collectLatest { revision ->
+            delay(PLACES_SETTLE_MILLIS)
+            settledPlaces.longValue = revision
+        }
     }
-    LaunchedEffect(tokens, CatalogSourceKey(source), enabled, settledPlaces) {
+    LaunchedEffect(tokens, CatalogSourceKey(source), enabled) {
         if (tokens == null) {
             deck = null
             return@LaunchedEffect
         }
         if (!enabled) return@LaunchedEffect
-        if (!storyDeckNeedsPlan(deck, tokens) && plannedPlaces == settledPlaces) return@LaunchedEffect
-        val revision = settledPlaces
-        val planned = withContext(Dispatchers.Default) {
-            planStoryDeck(source, tokens, System.currentTimeMillis(),
-                ZoneId.systemDefault(), location = { record ->
-                    places.knownLocation(record)?.let { it.latitude to it.longitude }
-                }) { ensureActive() }
+        snapshotFlow { settledPlaces.longValue }.collectLatest { revision ->
+            if (!storyDeckNeedsPlan(deck, tokens) && plannedPlaces == revision) return@collectLatest
+            val planned = withContext(Dispatchers.Default) {
+                planStoryDeck(source, tokens, System.currentTimeMillis(),
+                    ZoneId.systemDefault(), location = { record ->
+                        places.knownLocation(record)?.let { it.latitude to it.longitude }
+                    }) { ensureActive() }
+            }
+            deck = planned
+            plannedPlaces = revision
         }
-        deck = planned
-        plannedPlaces = revision
     }
     return deck
 }

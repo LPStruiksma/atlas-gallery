@@ -18,6 +18,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featurealbums.HiddenAlbums
 import nl.atlas.gallery.featureface.work.PeopleScanWorkScheduler
+import nl.atlas.gallery.featureface.work.ScanRunLog
 import nl.atlas.gallery.featuremedia.MicroThumbnails
 import nl.atlas.gallery.featureplaces.ExifPhotoLocationReader
 import nl.atlas.gallery.featureplaces.PhotoLocationRead
@@ -198,6 +199,7 @@ internal suspend fun captureAtlasDiagnostics(
         }.getOrNull(),
         fileBytes = fileBytes,
         work = work,
+        backgroundScans = ScanRunLog.of(context).lines(),
         lastCrash = LastCrashRecorder.read(context),
         exits = exits,
         scans = AtlasDiagnosticsRing.scans(),

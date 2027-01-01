@@ -13,6 +13,7 @@ import nl.atlas.gallery.featureface.toDurableFaceKey
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featurepersistence.IndexedMedia
+import nl.atlas.gallery.featurevisual.store.VisualIndexProgress
 import nl.atlas.gallery.featurevisual.store.VisualIndexStore
 import nl.atlas.gallery.featurevisual.store.VisualMedia
 import org.junit.Assert.assertEquals
@@ -71,7 +72,8 @@ class PeopleReadLatencyTest {
             store.beginSnapshot("visual-a")
             store.stageBatch("visual-a", List(40) { VisualMedia("synthetic-$it", "r1", null) })
             store.commitSnapshot("visual-a", "model-a", 4)
-            val before = requireNotNull(store.progress("visual-a"))
+            // Nothing has asked yet, so the first read below has to count (#1218 keeps counts after that).
+            assertEquals(0, store.countsMade)
             holding(3_000, { started, release ->
                 // As the indexer does: a @Synchronized store method around one write transaction.
                 synchronized(store) {
@@ -88,10 +90,11 @@ class PeopleReadLatencyTest {
                 }
             }) {
                 // The last committed counts, read now; the uncommitted claim is not visible.
-                assertEquals(before, store.progress("visual-a"))
+                assertEquals(VisualIndexProgress(queued = 40, running = 0, indexed = 0, skipped = 0),
+                    store.progress("visual-a"))
+                assertEquals(1, store.countsMade)
                 assertNull(store.progress("visual-other"))
             }
-            assertEquals(40, store.progress("visual-a")?.running)
         }
     }
 
@@ -181,6 +184,29 @@ class PeopleReadLatencyTest {
         assertThrows(SecurityException::class.java) { losing.authorizedUris(keys) }
         granted = false
         assertThrows(SecurityException::class.java) { directory.authorizedUris(keys.take(1)) }
+    }
+
+    /** #2608: the scene index keeps its queue as places in the library. */
+    @Test fun aPlaceInTheLibraryLeadsBackToItsKey() {
+        val rows = List(700) { at ->
+            row(at + 1L).let { if (at % 9 == 4) it.copy(uri = it.uri.replace("images", "video"), isVideo = true) else it }
+        }
+        var granted = true
+        val checks = AtomicInteger()
+        val directory = FaceAuthorizedMediaDirectory.build("grant-a", rows, { it }, { "grant-a" },
+            { checks.incrementAndGet(); granted })
+        val keys = rows.map { it.toDurableFaceKey() }
+        checks.set(0)
+        val places = keys.map { directory.placeOf(it.canonicalMediaKey) }
+        assertEquals("newest first is the order of the rows", rows.indices.toList(), places)
+        assertEquals(rows.map { it.isVideo }, places.map(directory::isVideoAt))
+        assertEquals("a place is no authority and asks none", 0, checks.get())
+        assertEquals(-1, directory.placeOf(row(9_999).toDurableFaceKey().canonicalMediaKey))
+        assertEquals(-1, directory.placeOf("not a key"))
+        assertEquals(keys.subList(3, 67), directory.keysAt((3 until 67).toList()))
+        assertEquals("one grant window for the whole step", 2, checks.get())
+        granted = false
+        assertThrows(SecurityException::class.java) { directory.keysAt(listOf(0)) }
     }
 
     @Test fun batchMatchesSingleAuthorizationAndKeepsInvalidRowsInPlace() {
@@ -286,9 +312,10 @@ class PeopleReadLatencyTest {
         stats.homeBuilt(1_200); stats.homeBuilt(300)
         stats.visualCounts(40)
         stats.reviewRead(3_100, followed = false); stats.reviewRead(20, followed = true); stats.reviewRead(9, followed = true)
+        stats.reviewRead(700, followed = false, copied = true); stats.copyKept(30); stats.copyKept(12)
         stats.answered(300); stats.answered(400)
         assertEquals("home served 2, rebuilt 2 (max 1200 ms, total 1500 ms); " +
             "visual counts 1 (max 40 ms, total 40 ms); " +
-            "review read 1 (max 3100 ms), followed 2 (max 20 ms); answers 2 (max 400 ms, total 700 ms)", stats.snapshot().line())
+            "review read 2 (max 3100 ms), 1 from its copy (max 700 ms, 42 ms to keep it), followed 2 (max 20 ms); answers 2 (max 400 ms, total 700 ms)", stats.snapshot().line())
     }
 }

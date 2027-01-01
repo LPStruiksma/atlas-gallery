@@ -64,7 +64,7 @@ fun sizeBucketIndex(sizeBytes: Long): Int {
 fun sizeBucketLabel(sizeBytes: Long): String =
     SIZE_BUCKETS.getOrNull(sizeBucketIndex(sizeBytes))?.second ?: "Unknown size"
 
-/** Shared-sort scrub bubble. Only date keys are allowed to show dates. */
+/** Shared-sort scrub bubble. Only date keys are allowed to show dates; [dateLabel] is the heading the photo stands under. */
 fun fastScrollBubbleLabel(
     sort: nl.atlas.gallery.MediaSort,
     dateLabel: String?,
@@ -74,7 +74,8 @@ fun fastScrollBubbleLabel(
     mediaCount: Int
 ): String = when (sort.key) {
     nl.atlas.gallery.MediaSortKey.DATE_CREATED,
-    nl.atlas.gallery.MediaSortKey.DATE_MODIFIED ->
+    nl.atlas.gallery.MediaSortKey.DATE_MODIFIED,
+    nl.atlas.gallery.MediaSortKey.ALBUM ->
         dateLabel ?: fastScrollPositionLabel(mediaIndex, mediaCount)
     nl.atlas.gallery.MediaSortKey.SIZE -> sizeBucketLabel(sizeBytes)
     nl.atlas.gallery.MediaSortKey.FILE_NAME ->

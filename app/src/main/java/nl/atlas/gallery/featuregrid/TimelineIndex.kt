@@ -6,6 +6,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.DateTimeException
+import java.util.BitSet
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -21,7 +22,9 @@ sealed interface TimelineSlot {
         override val stableKey: String,
         val label: String,
         val firstMediaIndex: Int,
-        val mediaCount: Int
+        val mediaCount: Int,
+        /** Said after [label], less loudly. */
+        val detail: String? = null
     ) : TimelineSlot
     /**
      * A 250k-item catalog must not eagerly allocate 250k "media:" strings. Keep
@@ -88,34 +91,76 @@ sealed interface TimelineSlot {
 
 data class TimelineHeaderPosition(val entryIndex: Int, val header: TimelineSlot.Header)
 
-/** Immutable full-span header and media slots built for one catalog generation. */
-class GridTimelineIndex(
-    val slots: List<TimelineSlot>,
-    val mediaEntryPositions: IntArray,
+/**
+ * The full-span headers and the media between them, for one catalog generation.
+ *
+ * PERF-MEM-1 (#2580): only the headers are kept. Which slot holds which photo follows from
+ * where the headers stand, so a library of 272,000 photos has no object, reference or number
+ * per photo here; a plan for every zoom stop used to hold one of each.
+ */
+class GridTimelineIndex internal constructor(
+    val mediaCount: Int,
     val headers: List<TimelineHeaderPosition>,
-    val grouped: Boolean
+    val grouped: Boolean,
+    private val mediaSlot: (Int) -> TimelineSlot.Media
 ) {
-    val mediaCount: Int get() = mediaEntryPositions.size
+    /** The slots that hold a header, ascending. */
+    private val headerEntries = IntArray(headers.size) { headers[it].entryIndex }
+    /** The same slots for [isHeader], which a far jump asks for every slot on the way. */
+    private val headerBits = BitSet()
 
-    fun entryForMedia(index: Int): Int = mediaEntryPositions[index]
+    val slotCount: Int get() = mediaCount + headerEntries.size
+
+    init {
+        for (k in headerEntries.indices) {
+            require(headerEntries[k] in k..mediaCount + k && (k == 0 || headerEntries[k] > headerEntries[k - 1])) {
+                "Header $k at slot ${headerEntries[k]}" }
+            headerBits.set(headerEntries[k])
+        }
+    }
+
+    /** Headers and media as the grid shows them; an entry is made when it is asked for. */
+    val slots: List<TimelineSlot> = object : AbstractList<TimelineSlot>(), RandomAccess {
+        override val size: Int get() = slotCount
+        override fun get(index: Int): TimelineSlot {
+            if (index !in 0 until slotCount) throw IndexOutOfBoundsException("slot $index of $slotCount")
+            val above = headersBefore(index)
+            return if (isHeader(index)) headers[above].header else mediaSlot(index - above)
+        }
+    }
+
+    fun isHeader(entryIndex: Int): Boolean = entryIndex >= 0 && headerBits.get(entryIndex)
+
+    /** How many headers stand above slot [entryIndex]. O(log number of headers). */
+    internal fun headersBefore(entryIndex: Int): Int {
+        val at = headerEntries.binarySearch(entryIndex)
+        return if (at >= 0) at else -at - 1
+    }
+
+    /** O(log number of headers). */
+    fun entryForMedia(index: Int): Int {
+        if (index !in 0 until mediaCount) throw IndexOutOfBoundsException("media $index of $mediaCount")
+        var low = 0
+        var high = headerEntries.size
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            // Header [mid] has this many media above it.
+            if (headerEntries[mid] - mid <= index) low = mid + 1 else high = mid
+        }
+        return index + low
+    }
 
     /** Scrubbing targets *media count*, not raw grid slots containing headers. */
     fun entryAtFraction(fraction: Float): Int? {
         if (mediaCount == 0 || !fraction.isFinite()) return null
-        val mediaIndex = ((mediaCount - 1).toDouble() * fraction.coerceIn(0f, 1f)).roundToInt()
-        return mediaEntryPositions[mediaIndex]
+        return entryForMedia(((mediaCount - 1).toDouble() * fraction.coerceIn(0f, 1f)).roundToInt())
     }
 
     /** Date bubble for a visible media entry. O(log number of headers). */
     fun bubbleForEntry(entryIndex: Int): String? {
-        if (!grouped || entryIndex !in slots.indices || headers.isEmpty()) return null
-        var lo = 0
-        var hi = headers.lastIndex
-        while (lo < hi) {
-            val mid = (lo + hi + 1) ushr 1
-            if (headers[mid].entryIndex <= entryIndex) lo = mid else hi = mid - 1
-        }
-        return headers[lo].header.label
+        if (!grouped || entryIndex !in 0 until slotCount || headers.isEmpty()) return null
+        val at = if (isHeader(entryIndex)) headersBefore(entryIndex) else headersBefore(entryIndex) - 1
+        return headers[at.coerceAtLeast(0)].header.label
     }
 }
 
@@ -165,6 +210,27 @@ fun buildGridTimelineIndex(
         sort, density, zone, locale, mergeSparseDaysBelow, clock, cancellationCheckpoint)
 }
 
+/** One heading and the [count] photos under it, from [first] on. */
+class TimelineSection(val key: String, val label: String, val detail: String?, val first: Int, val count: Int)
+
+/** #2530: the same index for headings that are no dates. [sections] follow each other and hold all [count] photos. */
+fun buildSectionTimelineIndex(
+    count: Int, keyAt: (Int) -> String, sections: List<TimelineSection>, cancellationCheckpoint: (() -> Unit)? = null
+): GridTimelineIndex {
+    val headers = ArrayList<TimelineHeaderPosition>(sections.size)
+    var next = 0
+    for (section in sections) {
+        if ((headers.size and 255) == 0) cancellationCheckpoint?.invoke()
+        require(section.first == next && section.count > 0) { "sections leave out or repeat photos at $next" }
+        val header = TimelineSlot.Header("header:" + section.key, section.label, next, section.count, section.detail)
+        // Above it: the media before [next] and the headers so far.
+        headers.add(TimelineHeaderPosition(next + headers.size, header))
+        next += section.count
+    }
+    require(next == count) { "sections hold $next of $count photos" }
+    return GridTimelineIndex(count, headers, grouped = true) { TimelineSlot.Media.fromKeySource(keyAt, it) }
+}
+
 private fun buildGridTimelineIndexCore(
     count: Int,
     takenAt: (Int) -> Long,
@@ -177,7 +243,6 @@ private fun buildGridTimelineIndexCore(
     clock: Clock,
     cancellationCheckpoint: (() -> Unit)?
 ): GridTimelineIndex {
-    val positions = IntArray(count)
     val chronological = sort == TimelineSort.NEWEST || sort == TimelineSort.OLDEST
     // Fail closed on stale/asynchronously wrong sort: headers are incorrect unless
     // timestamps really are monotone in the *same* catalog publication.
@@ -189,7 +254,6 @@ private fun buildGridTimelineIndexCore(
         if ((sort == TimelineSort.NEWEST && next > prev) ||
             (sort == TimelineSort.OLDEST && next < prev)) { ordered = false; break }
     }
-    val slots = ArrayList<TimelineSlot>(count + if (ordered) count / 5 else 0)
     val headers = ArrayList<TimelineHeaderPosition>()
     // Historical timezone offsets can move local midnight BACKWARD even while
     // UTC timestamps remain correctly sorted (e.g. St John's, 25 Oct 1987).
@@ -197,13 +261,8 @@ private fun buildGridTimelineIndexCore(
     // requires a distinct stable key for each *header occurrence*.
     val usedHeaderKeys = HashSet<String>()
     if (!ordered) {
-        for (index in 0 until count) {
-            if ((index and 1023) == 0) cancellationCheckpoint?.invoke()
-            positions[index] = index
-            slots.add(mediaSlot(index))
-        }
         cancellationCheckpoint?.invoke()
-        return GridTimelineIndex(slots, positions, headers, grouped = false)
+        return GridTimelineIndex(count, headers, grouped = false, mediaSlot)
     }
     val bucket = when (density) {
         GridDensity.LARGE, GridDensity.MEDIUM -> TimelineBucket.DAY
@@ -313,15 +372,11 @@ private fun buildGridTimelineIndexCore(
         val stableHeaderKey = if (usedHeaderKeys.add(baseHeaderKey)) baseHeaderKey
             else (baseHeaderKey + "@" + cursor).also { check(usedHeaderKeys.add(it)) }
         val header = TimelineSlot.Header(stableHeaderKey, headerLabel, cursor, end - cursor)
-        headers.add(TimelineHeaderPosition(slots.size, header))
-        slots.add(header)
-        for (i in cursor until end) {
-            positions[i] = slots.size
-            slots.add(mediaSlot(i))
-        }
+        // Above it: the media before [cursor] and the headers so far.
+        headers.add(TimelineHeaderPosition(cursor + headers.size, header))
         cursor = end
         nextRunOrdinal = afterRunOrdinal
     }
     cancellationCheckpoint?.invoke()
-    return GridTimelineIndex(slots, positions, headers, grouped = true)
+    return GridTimelineIndex(count, headers, grouped = true, mediaSlot)
 }
