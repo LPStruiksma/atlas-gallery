@@ -20,6 +20,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshots.Snapshot
+import nl.atlas.gallery.featuremedia.SharpThumbnails
 import nl.atlas.gallery.featuremedia.ThumbnailPipeline
 import nl.atlas.gallery.featuremedia.WorkOverlap
 import nl.atlas.gallery.featureorganization.SelectionRotationState
@@ -969,7 +970,9 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     /** #1209: the fence decides first which decoded pictures this catalogue may still show. */
     private fun publish(inventory: GalleryPublishedInventory) {
         inventory.observedGrant?.let(decodedImageFence::publishing)
+        val before = _publishedInventory.value.items
         _publishedInventory.value = inventory
+        SharpThumbnails.published(before, inventory)
         startupTrace?.inventory(if (inventory.fromCache) StartupPhase.PUBLISHED else StartupPhase.FRESH, inventory)
         if (!inventory.fromCache) publicationAsked = false
     }
