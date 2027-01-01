@@ -35,23 +35,24 @@ internal class ThemeStoriesInTheAppJvmTest : PersonYearsDriver(milaAndDaan() + w
 
     @Test fun photosWithTheSameTagOverTheYearsAreAStoryAndOnesThatChangedAreNot() {
         openPeople()
-        // The app opens its tags on a worker of its own, when it first needs them.
-        waitFor("the tag store") { store != null }
-        checkNotNull(store).apply {
-            useFence(MATRIX.fence)
-            putRows((WALK until WALK + WALKS).map { id ->
-                val (key, revision) = people.keyAndRevision(id)
-                TaggedRow(TagRowKey(key, TagRowKey.IMAGE_FRAME), revision, listOf(TagHit("dog", 0.5f, 0.1f)))
-            } + (1L..MILAS).map { id ->
-                val (key, _) = people.keyAndRevision(id)
-                TaggedRow(TagRowKey(key, TagRowKey.IMAGE_FRAME), "of an earlier file", listOf(TagHit("cat", 0.5f, 0.1f)))
-            })
-        }
         systemBack()
         waitFor("Collections") { exists("atlas-collections-landing") }
-        compose.runOnUiThread { vm.editNav { it.copy(tab = 1, storiesOpen = true, collectionsLandingOpen = false) } }
+        // The app opens its tags on a worker of its own, when Stories first asks for them.
+        openStories()
+        waitFor("the tag store") { store != null }
+        checkNotNull(store).useFence(MATRIX.fence)
+        tag(WALK until WALK + WALKS, "dog")
+        tag(1L..MILAS, "cat", revision = "of an earlier file")
+        // New tags are no change in People: they are there when Stories opens again.
+        reopenStories()
         waitFor("the dogs") { exists(hasText("Dogs")) }
         assertFalse(exists(hasText("Cats")))
+        tag(WALK until WALK + WALKS, "food")
+        reopenStories()
+        waitFor("no dogs any more") { !exists(hasText("Dogs")) }
+        tag(WALK until WALK + WALKS, "dog")
+        reopenStories()
+        waitFor("the dogs again") { exists(hasText("Dogs")) }
         click("atlas-story-theme")
         waitFor("the player") { exists("atlas-story-pause") }
         turnThePhone()
@@ -60,6 +61,20 @@ internal class ThemeStoriesInTheAppJvmTest : PersonYearsDriver(milaAndDaan() + w
         libraryIs(library.pictures.filter { it.id < WALK })
         waitFor("no story any more") { !exists("atlas-story-pause") && !exists(hasText("Dogs")) }
     }
+
+    private fun openStories() =
+        compose.runOnUiThread { vm.editNav { it.copy(tab = 1, storiesOpen = true, collectionsLandingOpen = false) } }
+
+    private fun reopenStories() {
+        systemBack()
+        waitFor("Collections") { exists("atlas-collections-landing") }
+        openStories()
+    }
+
+    private fun tag(photos: LongRange, tag: String, revision: String? = null) = checkNotNull(store).putRows(photos.map { id ->
+        val (key, now) = people.keyAndRevision(id)
+        TaggedRow(TagRowKey(key, TagRowKey.IMAGE_FRAME), revision ?: now, listOf(TagHit(tag, 0.5f, 0.1f)))
+    })
 
     private companion object {
         const val WALK = 100L
