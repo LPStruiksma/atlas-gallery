@@ -232,6 +232,8 @@ import nl.atlas.gallery.featuregrid.anchorOn
 import nl.atlas.gallery.featuregrid.dateMillisOf
 import nl.atlas.gallery.featuregrid.keepPicturesFor
 import nl.atlas.gallery.featuregrid.selectionHere
+import nl.atlas.gallery.featuregrid.inLibraryOrder
+import nl.atlas.gallery.featuregrid.inReadingOrder
 import nl.atlas.gallery.featuregrid.viewerPhotosFor
 import nl.atlas.gallery.featuregrid.AtlasFeatureGrid
 import nl.atlas.gallery.featuregrid.awaitReadyUnlessUserDrags
@@ -4242,9 +4244,10 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     fun openViewer(items: List<MediaRecord>, uri: String, hiddenMode: Boolean = false,
         startPositions: Map<String, Long>? = null, membership: MediaMembershipIndex? = null) {
         // #2303: a photo that has just left the page can still be on screen. Another one is not opened for it.
-        if (items === visible) {
-            val present = if (membership == null) selectionIndex(items, uri) >= 0
-                else membership.currentOrNull(items)?.holdsUri(uri) == true
+        val grid = items.inLibraryOrder()
+        if (grid === visible) {
+            val present = if (membership == null) selectionIndex(grid, uri) >= 0
+                else membership.currentOrNull(grid)?.holdsUri(uri) == true
             if (!present) return
         }
         // A click can be delivered while a scoped-grant refresh is pending.
@@ -4273,7 +4276,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         viewerRoute = Any()
         viewerFocusedUri = uri
         viewerStartPositions = startPositions
-        viewerReturn.opened(uri, fromGrid = items === visible || items === pictures.items)
+        viewerReturn.opened(uri, fromGrid = grid === visible || grid === pictures.items)
         hiddenViewer = hiddenMode
         viewerItems = items
         viewerAccessEpoch = publishedGallery.epoch
@@ -5571,6 +5574,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     // A speculative preparation is never a close. Reuse it only for the same
     // settled URI, source reference, route and epoch; a new settled item gets
     // its own measured target and cancels the old seek.
+    val returnItems = contextItems?.inLibraryOrder()
     fun prepareViewerReturn(uri: String) {
         if (returnCommitted || viewerExitShared) return
         viewerReturn.settledUri = uri
@@ -5584,20 +5588,20 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         pendingRatioReturn = null
         pendingRatioAnchor = null
         returnPreparation = null
-        if (!viewerAllowed || contextItems == null || tab == 1 ||
+        if (!viewerAllowed || returnItems == null || tab == 1 ||
             faceStep != null || similarStep != null) return
         val grantAtOpen = viewerGrantAtOpen ?: return
         val scopeAtOpen = viewerReturnScopeAtOpen ?: return
         if (grantAtOpen != grants || scopeAtOpen != viewerReturnScope ||
             !viewerReturnGrantLive(readGalleryMediaGrant(context))) return
         // A native person album pages its own list: never a Photos route.
-        if (nativePersonAlbum != null && contextItems !== visible) {
-            nativePersonReturn = NativePersonViewerReturn(uri, contextItems)
+        if (nativePersonAlbum != null && returnItems !== visible) {
+            nativePersonReturn = NativePersonViewerReturn(uri, returnItems)
             return
         }
-        val plain = PendingViewerReturn(contextItems, uri, returnRoute, grantAtOpen, scopeAtOpen)
+        val plain = PendingViewerReturn(returnItems, uri, returnRoute, grantAtOpen, scopeAtOpen)
         if (!grants.hasAny || !publishedGallery.showable(grants) ||
-            (viewerAccessEpoch != publishedGallery.epoch || contextItems !== visible) &&
+            (viewerAccessEpoch != publishedGallery.epoch || returnItems !== visible) &&
             !viewerReturn.follows(plain, visible, returnGridReady, returnRoute, grants, true, viewerReturnScope)) {
             // VIEW-R1: the catalogue was republished under the viewer, or this is not a
             // grid's own list. No measured tile animation; the plain URI return runs once
@@ -5606,7 +5610,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             else pendingViewerReturn = plain
             return
         }
-        val request = PendingViewerReturn(contextItems, uri, returnRoute, grantAtOpen, scopeAtOpen,
+        val request = PendingViewerReturn(returnItems, uri, returnRoute, grantAtOpen, scopeAtOpen,
             publishedGallery.epoch).on(visible)
         if (tab == 0 && originalProportions) pendingRatioReturn = request
         else pendingViewerReturn = request
@@ -5640,7 +5644,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 "allowed=$viewerAllowed tab=$tab grant_same=${viewerGrantAtOpen == grants} " +
                 "scope_same=${viewerReturnScopeAtOpen == viewerReturnScope} " +
                 "epoch=$viewerAccessEpoch/${publishedGallery.epoch} busy=$busy sortPending=$sortPending " +
-                "same_list=${contextItems === visible}")
+                "same_list=${returnItems === visible}")
     }
     // Animations are off: cut. A seek already running under the viewer goes on after it closes.
     // If the library has moved on since that seek was prepared (a heart, and Back in the same
@@ -7638,8 +7642,12 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         val pageOrder = pictures.order
                         val selectedOnPage = pageSearch.marked ?: shownSelection()?.uris
                         val openTapped = { tapped: MediaRecord ->
-                            pictures.viewerPhotosFor(tapped.uri, visible, media)?.let {
-                                openViewer(it, tapped.uri, startPositions = pageSearch.startPositions)
+                            pictures.viewerPhotosFor(tapped.uri, visible, media)?.let { photos ->
+                                // #2028: the large photo of a day is the first of that day in the viewer too.
+                                val rows = ratioLayout?.takeIf { originalProportions && ratioCatalog === photos &&
+                                    ratioEpoch == pictures.publicationEpoch }
+                                openViewer(rows?.inReadingOrder(photos) ?: photos, tapped.uri,
+                                    startPositions = pageSearch.startPositions)
                             } ?: Unit
                         }
                         // #1836: the leaving layout stays drawn until the arriving one can draw.

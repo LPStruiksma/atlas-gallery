@@ -51,7 +51,12 @@ internal fun LazyListState.ratioHitMedia(layout: RatioLayout, x: Float, y: Float
  * The first screens' rows, there before the whole library's, hold for their own photos too.
  */
 internal fun <T> RatioLayout.inReadingOrder(items: List<T>): List<T> =
-    if (!hasHeroes || mediaCount > items.size) items else object : AbstractList<T>() {
-        override val size: Int get() = items.size
-        override fun get(index: Int): T = items[mediaAtPlace(index)]
-    }
+    if (!hasHeroes || mediaCount > items.size) items else ReadingOrder(items, this)
+
+private class ReadingOrder<T>(val library: List<T>, private val rows: RatioLayout) : AbstractList<T>() {
+    override val size: Int get() = library.size
+    override fun get(index: Int): T = library[rows.mediaAtPlace(index)]
+}
+
+/** The very list that [inReadingOrder] was asked about, for what compares it with the list of the grid. */
+internal fun <T> List<T>.inLibraryOrder(): List<T> = (this as? ReadingOrder<T>)?.library ?: this
