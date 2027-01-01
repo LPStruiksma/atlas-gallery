@@ -134,7 +134,7 @@ internal class PersonYearsInTheAppJvmTest : PersonYearsDriver() {
     }
 
     @Test fun aPhotoThatCannotBeReadSaysSoAndTheStoryGoesOn() {
-        library.pictures = library.pictures.map { if (it.takenAtMillis < taken(2019, 1, 1)) it.copy(readable = false) else it }
+        startWith(library.pictures.map { if (it.takenAtMillis < taken(2019, 1, 1)) it.copy(readable = false) else it })
         openPeople()
         openPerson("Mila")
         openYears()

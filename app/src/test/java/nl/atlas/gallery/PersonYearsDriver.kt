@@ -52,9 +52,7 @@ internal abstract class PersonYearsDriver(
     /** People, with a group of each of these many faces named so. */
     protected fun openPeople(names: Map<Int, String> = mapOf(MILAS.toInt() to "Mila", DAANS to "Daan")) {
         waitFor("the slab") { exists("atlas-nav-albums") }
-        waitFor("People follows the library", { "${library.pictures.size} photos, handed over: ${people.publications()}" }) {
-            people.follows(library.pictures.size)
-        }
+        peopleFollow()
         people.scanPhotos(library.pictures.associate { it.id to facesOf(it.id) })
         names.forEach { (faces, name) -> people.nameGroup(faces, name) }
         click("atlas-nav-albums")
@@ -139,6 +137,20 @@ internal abstract class PersonYearsDriver(
     protected fun turnThePhone() {
         compose.activityRule.scenario.recreate()
         settle()
+    }
+
+    private fun peopleFollow() =
+        waitFor("People follows the library", { "${library.pictures.size} photos, handed over: ${people.publications()}" }) {
+            people.follows(library.pictures.size)
+        }
+
+    /**
+     * Another library from the start. The app is reading the first one by now, and would see the other
+     * or not: so it gets through with that first, and then hears of the change.
+     */
+    protected fun startWith(pictures: List<ChangingPicture>) {
+        peopleFollow()
+        libraryIs(pictures)
     }
 
     /** The library as another app left it. */
