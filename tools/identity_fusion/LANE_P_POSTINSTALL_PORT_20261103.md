@@ -6,7 +6,7 @@ This isolated branch imports *existing*, previously reviewed Lane P source from
 `atlas/lane-p-face-discovery-contract-20261022` onto the **actual owner-installed
 RC2-derived** post-install source baseline `a55b716ce3418c8203542c8230fc9d95e587df9f`.
 It does not change host screens, build settings, manifest, system permissions,
-current owner's phone, V4 data, PeopleRepository, or install a new scanner.
+current owner's phone, PeopleRepository, or install a new scanner.
 
 The imported production pieces provide: explicit opt-in and battery/storage/
 grant conditions; versioned revision hashing; 150k-scale permission-scoped
@@ -35,7 +35,7 @@ porting the remaining publisher.
 
 1. **X**: provide current app-private `FaceIndexStore` adapter for grant-scoped
    staging, processing leases, actual detector version and reviewed Unknown rows.
-   Keep V4 confirmed-label importer separate. Reconcile the old Lane P
+   Reconcile the old Lane P
    `FaceCatalogPublisher.kt`, `NativeFaceIndexPort.kt` and
    `FaceUnknownInboxBridge.kt` with **current X APIs**, moving the
    `FaceVisibleMedia` declaration out of the publisher to avoid collision.

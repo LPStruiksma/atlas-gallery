@@ -17,7 +17,9 @@ const exec = promisify(execFile);
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const workflow = await readFile(join(repo, '.github/workflows/build-apk.yml'), 'utf8');
 const OBSERVER_DIR = '"$RUNNER_TEMP/atlas-startup-observer"';
-const SUITE_COMMAND = 'env ATLAS_PHASES=suite ATLAS_SHARD_INDEX=${{ matrix.shard }} ATLAS_SHARD_COUNT=4 bash scripts/ci_android_upgrade_emulator.sh';
+const SUITE_COMMAND = 'env ATLAS_PHASES=suite ATLAS_SHARD_INDEX=${{ matrix.shard }} ATLAS_SHARD_COUNT="$parts" bash scripts/ci_android_upgrade_emulator.sh';
+// #986: the number of parts comes from the checked-out head, see the last test.
+const PARTS = `parts="$(sed -n 's/^SHARD_COUNT = //p' scripts/ci_suite_partition.py)"; if [ \${{ matrix.shard }} -ge "$parts" ]; then echo "::notice::This head divides the suite into $parts parts, so part \${{ matrix.shard }} has nothing to run"; exit 0; fi; `;
 
 function job(name) {
   const start = workflow.indexOf(`\n  ${name}:\n`);
@@ -54,14 +56,15 @@ test('every suite shard starts the observer from the runner pre-launch hook, bef
   // The suite command and its shard configuration are unchanged and it is the script's last,
   // foreground command, so its exit stays the step's exit.
   assert.ok(script.endsWith(' & ' + SUITE_COMMAND), script);
-  // Four shards unless a U6 carry run (#991) plans one.
-  assert.ok(shard.includes("shard: ${{ fromJSON(needs.emulator-carry.outputs.shards || '[0,1,2,3]') }}"), 'four shards by default');
+  // Five shards unless a U6 carry run (#991) plans one.
+  assert.ok(shard.includes("shard: ${{ fromJSON(needs.emulator-carry.outputs.shards || '[0,1,2,3,4]') }}"), 'five shards by default');
   // The upgrade lane is not an ordinary suite shard and stays as it was.
   assert.doesNotMatch(job('emulator-upgrade'), /startup_observer/);
 });
 
 test('a detached timer ends the capture 60 s into the suite script, before any test runs', () => {
-  const timer = script.slice(0, script.length - SUITE_COMMAND.length - 3);
+  assert.ok(script.startsWith(PARTS), script);
+  const timer = script.slice(PARTS.length, script.length - SUITE_COMMAND.length - 3);
   assert.equal(timer, '(sleep 60; bash scripts/ci_emulator_startup_observer.sh stop "$RUNNER_TEMP/atlas-startup-observer"; echo "startup window stop exit=$?") >> "$RUNNER_TEMP/atlas-startup-observer/window-stop.log" 2>&1 < /dev/null');
 });
 
@@ -134,7 +137,7 @@ test('the wired start line and stop step run as the runner and Actions run them'
   await delay(1200);
   // The runner's `sh -c` script line: the timer is detached (the line returns with the suite's
   // own exit) and later stops the observer. Same text, with the 60 s shortened and a stand-in suite.
-  const line = script.replace('(sleep 60;', '(sleep 1;').replace(SUITE_COMMAND, 'exit 7');
+  const line = script.replace('(sleep 60;', '(sleep 1;').replace(SUITE_COMMAND, 'exit 7').replaceAll('${{ matrix.shard }}', '0');
   assert.notEqual(line, script);
   const suite = await exec('sh', ['-c', line], { cwd: repo, env, timeout: 10000 }).then(() => 0, e => e.code);
   assert.equal(suite, 7, 'suite exit is the step exit');
@@ -152,4 +155,24 @@ test('the wired start line and stop step run as the runner and Actions run them'
   assert.match((await stop()).stdout, /observer stop exit=0/);
   const calls = await readFile(join(root, 'calls'), 'utf8');
   assert.doesNotMatch(calls, /shell input |logcat -c|reboot|kill-server|settings put/);
+});
+
+// A pull request runs main's newest workflow with the scripts of its own head.
+test('a head with fewer parts runs them as before, and a part it does not have ends green at once', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'atlas-suite-parts-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, 'scripts'));
+  await mkdir(join(root, 'atlas-startup-observer'));
+  await writeFile(join(root, 'scripts/ci_android_upgrade_emulator.sh'), 'echo "suite $ATLAS_PHASES part $ATLAS_SHARD_INDEX of $ATLAS_SHARD_COUNT"\n');
+  const run = async (count, part) => {
+    await writeFile(join(root, 'scripts/ci_suite_partition.py'), `import re\nSHARD_COUNT = ${count}\nPREFIX = "x"\n`);
+    const line = script.replace('(sleep 60;', '(sleep 0;').replaceAll('${{ matrix.shard }}', part);
+    return (await exec('sh', ['-c', line], { cwd: root, env: { ...process.env, RUNNER_TEMP: root }, timeout: 10000 })).stdout.trim();
+  };
+  assert.equal(await run(4, 3), 'suite suite part 3 of 4');
+  assert.equal(await run(4, 4), '::notice::This head divides the suite into 4 parts, so part 4 has nothing to run');
+  assert.equal(await run(5, 4), 'suite suite part 4 of 5');
+  // The real file names as many parts as the workflow starts.
+  const own = (await readFile(join(repo, 'scripts/ci_suite_partition.py'), 'utf8')).match(/^SHARD_COUNT = (\d+)$/m)[1];
+  assert.equal(JSON.parse(shard.match(/outputs\.shards \|\| '(\[[^\]]*\])'/)[1]).length, Number(own));
 });
