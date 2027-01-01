@@ -378,6 +378,7 @@ import nl.atlas.gallery.featuresearch.SearchMediaKind
 import nl.atlas.gallery.featuresearch.SearchQuickFacet
 import nl.atlas.gallery.featuresearch.SearchStartSummary
 import nl.atlas.gallery.featuresearch.favouritesOn
+import nl.atlas.gallery.featuresearch.hasActiveFilterFacets
 import nl.atlas.gallery.featuresearch.planSearchStart
 import nl.atlas.gallery.featuresearch.rememberFavouriteShown
 import nl.atlas.gallery.featuresearch.searchedLibrary
@@ -3511,18 +3512,10 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         (albumRoute != null && sorted.isNotEmpty() && selectedAlbum == null) ||
             (albumRoute == null && sorted.isNotEmpty() && photosShown == null)
     val searchActive = personFilter == null && tab == 3 && (
-        searchFacets.text.isNotBlank() ||
-        searchFacets.confirmedPersonIds.isNotEmpty() ||
-        searchFacets.kind != SearchMediaKind.ALL ||
-        searchFacets.albumPaths.isNotEmpty() ||
-        searchFacets.albumLocations.isNotEmpty() ||
-        searchFacets.onlyTheseIndexedFaces ||
-        searchFacets.dateWindow != null ||
-        searchFacets.nativePersonKeys.isNotEmpty() || searchFacets.groupIds.isNotEmpty() ||
-        searchFacets.quickFacet != null || searchFacets.favouritesOnly
+        searchFacets.text.isNotBlank() || searchFacets.hasActiveFilterFacets()
     )
     // #554: named native People for Search's name suggestions and chips.
-    val searchPeople = rememberSearchTabPeople(discoveryHost, discoveryPeople, discoveryEpoch)
+    val searchPeople = rememberSearchTabPeople(discoveryHost, discoveryPeople, discoveryEpoch, media, tab == 3)
     // FIND-3a (#182): recent searches on this phone only (app-private file,
     // allowBackup=false). Loaded and written off the main thread; cleared
     // for every scope when photo access is reduced. Query text is never
@@ -8590,7 +8583,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 search = overviewSearch,
                                 albumSearch = rememberPeopleAlbumSearch(overviewSearch.active, curationSource,
                                     people, scopedPeople, discoveryPeople, grants, discoveryHost.changes),
-                                inside = { searchInsidePeople(overviewSearch.query, overviewSearch.facets) },
+                                inside = { searchInsidePeople(overviewSearch.query, overviewSearch.facets, peoplePlaces.group.id) },
+                                peopleWords = searchPeople.words,
+                                group = peoplePlaces.group,
                                 importedPhotoRows = currentImportedRows.orEmpty()
                                     .associate { it.personId to it.photos },
                                 nativePhotoRows = shownStrips,

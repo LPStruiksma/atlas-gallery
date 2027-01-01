@@ -122,4 +122,19 @@ class RecentPeopleModeTest {
         assertEquals(SearchPeopleMode.EITHER, hit.historyEntry!!.peopleMode)
         assertEquals("Mila or Daan beach", hit.display)
     }
+
+    @Test fun aPlaceIsRememberedBesideThePeople() {
+        val paris = "place:2988507:Paris"
+        val alone = SearchHistoryEntry("", placeIds = listOf(paris))
+        val family = SearchHistoryEntry("beach", listOf("p1"), groupIds = listOf("group:label:family"), placeIds = listOf(paris))
+        val state = SearchHistoryState().remember(SearchHistoryScope.GLOBAL, alone).remember(SearchHistoryScope.GLOBAL, family)
+        assertEquals(listOf(family, alone), decodeSearchHistory(encodeSearchHistory(state))!!.entries(SearchHistoryScope.GLOBAL))
+        assertEquals("Family in Paris beach", recentPillLabel(emptyList(), family))
+        assertEquals("Paris", recentPillLabel(emptyList(), alone))
+        assertEquals(setOf(paris), replayRecentSearch(LocalSearchFacets(), family).placeIds)
+        assertEquals("a search without a place drops it", emptySet<String>(),
+            replayRecentSearch(LocalSearchFacets(placeIds = setOf(paris)), SearchHistoryEntry("beach")).placeIds)
+        assertEquals("another place is another search", false, alone.identity == SearchHistoryEntry("", placeIds = listOf("place:1:Rome")).identity)
+        assertEquals("only places", false, SearchHistoryEntry("", placeIds = listOf("Paris")).admissible)
+    }
 }

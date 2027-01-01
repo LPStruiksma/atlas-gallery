@@ -17,6 +17,7 @@ import nl.atlas.gallery.featureface.onnx.SFaceModel
 import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeople.cluster.SFaceMetricData
+import nl.atlas.gallery.featurepeople.groups.DeclinedAssociations
 import nl.atlas.gallery.featurepeople.groups.PersonGroupFileStore
 import nl.atlas.gallery.featurepeople.groups.PersonGroupHolder
 import nl.atlas.gallery.featurepeople.groups.PersonGroups
@@ -76,9 +77,13 @@ class SplitCommitHostTest {
     private val photos = (1L..8L).map(::photo)
 
     private fun groupsFile() = PersonGroupFileStore.inFilesDir(RuntimeEnvironment.getApplication().filesDir)
+    /** As the app reads it after a start. */
+    private fun declined() = DeclinedAssociations.inFilesDir(RuntimeEnvironment.getApplication().filesDir) { what, error ->
+        throw AssertionError(what, error) }
     private fun newHost() = PeopleDiscoveryHost(
         store = store,
         personGroups = PersonGroupHolder(groupsFile()),
+        declinedAssociations = declined(),
         photoGrantCurrent = { granted() },
         photoGrantToken = { "synthetic-full-grant" },
         optInMemory = memory,
@@ -499,10 +504,16 @@ class SplitCommitHostTest {
         val own = mapOf(eva.value to PersonGroups("Friend", setOf("Rowing")), ada.value to PersonGroups("Sister"))
         for ((person, labels) in own) host.setPersonGroups(PersonKey(person), PersonGroups(), labels)
         assertEquals(own, groupsFile().read().members)
+        // #2548: so does what Atlas may not ask again.
+        host.declineAssociation(eva, "University")
+        host.declineAssociation(ada, "Work")
+        fun nos() = listOf(eva, ada).map { declined().of(it.value) }
         thereAndBack(PeopleReviewAction.MergePeople(eva, ada), kept + left) {
+            assertEquals(listOf(emptySet(), setOf("university", "work")), nos())
             assertEquals(mapOf(ada.value to PersonGroups("Sister", setOf("Rowing", "Friend"))), groupsFile().read().members)
         }
         assertEquals(own, groupsFile().read().members)
+        assertEquals(listOf(setOf("university"), setOf("work")), nos())
         // For good this time, and Ada can be split once more.
         accepted(send(PeopleReviewAction.MergePeople(eva, ada)))
         host.onGalleryPublication("gallery-3") { photos + photo(20) }
