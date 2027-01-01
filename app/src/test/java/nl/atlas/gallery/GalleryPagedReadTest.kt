@@ -78,7 +78,9 @@ class GalleryPagedReadTest {
             if (ignoreIdOrder && order == "_id ASC") order = "_id DESC"
             val volume = uri.pathSegments.first().takeUnless { it == MediaStore.VOLUME_EXTERNAL }
             return db.query("files", projection,
-                "video = ${if (video) 1 else 0}" + volume?.let { " AND volume_name = '$it'" }.orEmpty() + if (selection == null) "" else " AND ($selection)",
+                "video = ${if (video) 1 else 0}" + volume?.let { " AND volume_name = '$it'" }.orEmpty() +
+                    uri.lastPathSegment?.toLongOrNull()?.let { " AND _id = $it" }.orEmpty() +
+                    if (selection == null) "" else " AND ($selection)",
                 args.getStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS), null, null, order,
                 if (ignoreLimit) null else args.getString(ContentResolver.QUERY_ARG_SQL_LIMIT)
             ).also { opened += it; if ("_display_name" in projection.orEmpty()) fullRows += it.count }
