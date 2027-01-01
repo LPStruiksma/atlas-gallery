@@ -198,8 +198,10 @@ private fun planDayRowsInternal(
 ): RatioLayout {
     val shared = options.asRatioOptions()
     if (items.isEmpty()) return RatioLayout(emptyList(), shared, 0, 0)
-    val rows = ArrayList<RatioRow>(if (minimumContentHeightPx == null)
-        (items.size / 2).coerceAtLeast(1) else minOf(items.size, 32))
+    val whole = minimumContentHeightPx == null
+    val rows = RatioRows.Builder(if (!whole) minOf(items.size, 32)
+        else if (options.stop == GalleryZoomStop.ORIGINAL) items.size else items.size / 2,
+        if (whole) items.size else minOf(items.size, 128))
     val width = options.viewportWidthPx - 2 * options.insetPx
     val gap = options.gapPx
     val target = options.targetRowHeightPx.toDouble()
@@ -342,7 +344,7 @@ private fun planDayRowsInternal(
         offset += count
     }
     cancellationCheckpoint?.invoke()
-    return RatioLayout(rows, shared, offset, top - gap)
+    return RatioLayout(rows.build(), shared, offset, top - gap)
 }
 
 /** Local calendar day of a capture time, or null for a missing or impossible time. */
@@ -388,14 +390,9 @@ fun dayRowsRowAt(fraction: Float, rowCount: Int): Int {
 
 /** All media in the headed row's day group, even when the next group has no heading. */
 fun RatioLayout.dayMediaRange(headedRow: Int): IntRange {
-    val start = rows[headedRow].firstMediaIndex
-    var end = start + rows[headedRow].mediaCount
-    var r = headedRow + 1
-    while (r < rows.size && !rows[r].startsDayGroup) {
-        end = rows[r].firstMediaIndex + rows[r].mediaCount
-        r++
-    }
-    return start until end
+    var last = headedRow
+    while (last + 1 < rows.size && !rows.startsDayGroup(last + 1)) last++
+    return rows.first(headedRow) until rows.end(last)
 }
 
 /** Toggle only the media of the selected day, preserving every unrelated selection. */

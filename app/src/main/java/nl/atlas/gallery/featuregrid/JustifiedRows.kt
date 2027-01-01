@@ -84,24 +84,25 @@ data class RatioRow(
 }
 
 class RatioLayout(
-    val rows: List<RatioRow>,
+    rows: List<RatioRow>,
     val options: RatioLayoutOptions,
     val mediaCount: Int,
     val contentHeightPx: Long
 ) {
-    /** Rows that hold a hero, top to bottom: their days follow each other, so both lookups below can halve. */
-    private val heroRows: IntArray = rows.indices.filter { rows[it].isHero }.toIntArray()
+    val rows: RatioRows = RatioRows.of(rows)
 
-    val hasHeroes: Boolean get() = heroRows.isNotEmpty()
+    val hasHeroes: Boolean get() = rows.heroRows.isNotEmpty()
 
     /** The last hero row whose day starts at or before [index], a place or a catalogue index: a day holds the same of both. */
     private fun heroRowFor(index: Int): RatioRow? {
+        // Their days follow each other, so both lookups below can halve.
+        val heroRows = rows.heroRows
         var low = 0
         var high = heroRows.size - 1
         var found = -1
         while (low <= high) {
             val mid = (low + high) ushr 1
-            if (rows[heroRows[mid]].firstMediaIndex <= index) { found = mid; low = mid + 1 } else high = mid - 1
+            if (rows.first(heroRows[mid]) <= index) { found = mid; low = mid + 1 } else high = mid - 1
         }
         return if (found < 0) null else rows[heroRows[found]]
     }
@@ -134,10 +135,9 @@ class RatioLayout(
         var high = rows.lastIndex
         while (low <= high) {
             val mid = (low + high) ushr 1
-            val row = rows[mid]
             when {
-                place < row.firstMediaIndex -> high = mid - 1
-                place >= row.firstMediaIndex + row.mediaCount -> low = mid + 1
+                place < rows.first(mid) -> high = mid - 1
+                place >= rows.end(mid) -> low = mid + 1
                 else -> return mid
             }
         }
@@ -175,11 +175,11 @@ class RatioLayout(
         var high = rows.lastIndex
         while (low < high) {
             val mid = (low + high + 1) ushr 1
-            if (rows[mid].topPx <= scrollPx) low = mid else high = mid - 1
+            if (rows.topPx(mid) <= scrollPx) low = mid else high = mid - 1
         }
         return RatioScrollTarget(
             firstRowIndex = low,
-            firstRowScrollOffsetPx = (scrollPx - rows[low].topPx).toInt(),
+            firstRowScrollOffsetPx = (scrollPx - rows.topPx(low)).toInt(),
             clampedByBounds = clampedByBounds
         )
     }
@@ -229,7 +229,7 @@ fun planRatioRows(
     cancellationCheckpoint: (() -> Unit)? = null
 ): RatioLayout {
     if (items.isEmpty()) return RatioLayout(emptyList(), options, 0, 0)
-    val rows = ArrayList<RatioRow>((items.size / 2).coerceAtLeast(1))
+    val rows = RatioRows.Builder(items.size / 2, items.size)
     val ratios = DoubleArray(options.maxItemsPerRow)
     var offset = 0
     var top = 0L
@@ -299,5 +299,5 @@ fun planRatioRows(
         offset += count
     }
     cancellationCheckpoint?.invoke()
-    return RatioLayout(rows, options, items.size, top - options.gapPx)
+    return RatioLayout(rows.build(), options, items.size, top - options.gapPx)
 }
