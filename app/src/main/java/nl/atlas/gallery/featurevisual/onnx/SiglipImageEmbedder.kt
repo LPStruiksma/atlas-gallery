@@ -192,16 +192,17 @@ class SiglipImageEmbedder private constructor(
     override fun embed(bitmap: Bitmap): FloatArray {
         check(!bitmap.isRecycled) { "Image already released" }
         val w = bitmap.width
-        val h = bitmap.height
-        val pixels = IntArray(w * h)
-        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-        return embedArgb(pixels, w, h)
+        return embed { SiglipPreprocess.preprocessInto(w, bitmap.height,
+            { y, rows, into -> bitmap.getPixels(into, 0, w, 0, y, w, rows) }, input) }
     }
 
     /** Embeds one upright ARGB frame (row-major, [width]×[height]). */
-    fun embedArgb(argb: IntArray, width: Int, height: Int): FloatArray = synchronized(lock) {
+    fun embedArgb(argb: IntArray, width: Int, height: Int): FloatArray =
+        embed { SiglipPreprocess.preprocessInto(argb, width, height, input) }
+
+    private inline fun embed(prepare: () -> Unit): FloatArray = synchronized(lock) {
         check(!closed) { "Image embedder closed" }
-        SiglipPreprocess.preprocessInto(argb, width, height, input)
+        prepare()
         requireUnit(run(input))
     }
 
