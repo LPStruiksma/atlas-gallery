@@ -2620,6 +2620,9 @@ internal class PeopleDiscoveryHost(
             val batchEndMs = clockElapsedMs()
             visualThroughput.recordBatch(embedder.modelVersion, result, batchStartMs, batchEndMs,
                 pictureMs, modelMs)
+            // #2322: what was just indexed goes into the copy a scene search reads, when there is one.
+            if (canContinue()) try { store.codeSnapshots.keepUp(visual.epoch, embedder.modelVersion, canContinue) }
+                catch (_: SQLException) { }
             visual.queue.remove(when (result.stop) {
                 // None of them is queued any more: look past them next time.
                 VisualScanStop.NOTHING_CLAIMED -> places

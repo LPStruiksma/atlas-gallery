@@ -1,14 +1,17 @@
 package nl.atlas.gallery.featurevisual.store
 
+import android.database.SQLException
 import java.io.BufferedOutputStream
 import java.io.DataOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.util.BitSet
+import java.util.Collections
 import java.util.UUID
 
 /**
@@ -25,21 +28,37 @@ import java.util.UUID
  *
  * When the copy may be used: its rows are the store's processed rows at
  * [VisualCodeSnapshot.stamp]. Every store write names its effect on those
- * rows: none, the rows of the keys it journals, or any row. A query takes
- * the copy minus every journaled key since the stamp, plus those keys'
+ * rows: none, the rows of the keys it lists as changed, or any row. A query
+ * takes the copy minus every key listed since the stamp, plus those keys'
  * current rows, read under the store's monitor in the same step as the
  * check that the query's epoch is active for this model
- * ([VisualIndexStore.changedSince]). A write that may change any row, a
- * journal that no longer reaches back, or more than [MAX_CHANGED] changed
- * keys build a new copy first. Building reads the same pages as the paged
- * scan, so it costs what one paged query cost before.
+ * ([VisualIndexStore.changedSince]).
+ *
+ * The copy outlives the process: once its files are safely on disk, the
+ * database names it, together with the last change it holds
+ * ([VisualIndexStore.keepCopy]). The next process maps the same files; before
+ * that, the first search after every start paged through the whole index again
+ * (5.1 s of the first query on the owner's phone, 0.49.15).
+ *
+ * With more than [MAX_CHANGED] changed keys the copy is renewed: a new file
+ * from the old one and the changed rows, without asking the database for the
+ * others. The scan does so while it runs ([keepUp]), so that a query seldom
+ * has to. Only a write that may change any row, or a list of changes that no
+ * longer reaches back, makes a copy from the database itself.
  */
 class VisualCodeSnapshots internal constructor(
     private val store: VisualIndexStore,
     private val dir: File
 ) {
     private var current: VisualCodeSnapshot? = null
-    private var cleaned = false
+    private var looked = false
+    private val renewing = Any()
+    /** Files being written, or written and not yet [current]: [sweep] leaves them alone. */
+    private val writing: MutableSet<File> = Collections.synchronizedSet(HashSet())
+    @Volatile private var keeping: Thread? = null
+    /** Smaller in tests. */
+    internal var maxChanged = MAX_CHANGED
+    internal var renewAt = RENEW_AT
 
     /**
      * The resident rows for a scene query of [epoch] and [modelVersion], or
@@ -55,24 +74,36 @@ class VisualCodeSnapshots internal constructor(
         val shape = store.activeShape(epoch) ?: return null
         if (shape.first != modelVersion) return null
         val dimension = shape.second
-        current?.let { snapshot ->
-            if (snapshot.modelVersion == modelVersion && snapshot.dimension == dimension) {
-                val delta = store.changedSince(snapshot.stamp, epoch, modelVersion, MAX_CHANGED)
-                if (delta != null) return ResidentCodes(snapshot, delta, epoch).also { note(it, built = false) }
-            }
+        val held = held()?.takeIf { it.modelVersion == modelVersion && it.dimension == dimension }
+        if (held != null) {
+            val delta = store.changedSince(held.stamp, epoch, modelVersion, maxChanged)
+            if (delta != null) return ResidentCodes(held, delta, epoch).also { note(it, built = false) }
         }
-        drop()
-        val started = System.nanoTime()
-        val built = try {
-            build(modelVersion, dimension, keepGoing)
-        } catch (e: IOException) {
-            stats = stats.copy(lastFailure = "build: ${e::class.java.name}: ${e.message}")
-            null
+        val made = held?.let { copyOf("renew") { renewed(it, epoch, keepGoing) } } ?: run {
+            if (!keepGoing()) return null
+            // Nothing can use the old one any more: its room goes to the new one.
+            drop()
+            copyOf("build") { build(modelVersion, dimension, keepGoing) }
         } ?: return null
-        current = built
-        stats = stats.copy(builds = stats.builds + 1, lastBuildMs = (System.nanoTime() - started) / 1_000_000)
-        val delta = store.changedSince(built.stamp, epoch, modelVersion, MAX_CHANGED) ?: return null
-        return ResidentCodes(built, delta, epoch).also { note(it, built = true) }
+        take(made)
+        val delta = store.changedSince(made.stamp, epoch, modelVersion, maxChanged) ?: return null
+        return ResidentCodes(made, delta, epoch).also { note(it, built = true) }
+    }
+
+    /**
+     * For the scan, after it stored something: renews the copy once enough rows changed, so that the next
+     * query finds nearly all of them in it. Does nothing where no search ever made a copy. A query
+     * is answered from the old copy meanwhile.
+     */
+    fun keepUp(epoch: String, modelVersion: String, keepGoing: () -> Boolean) = synchronized(renewing) {
+        val held = synchronized(this) { held() }?.takeIf { it.modelVersion == modelVersion } ?: return@synchronized
+        val now = store.rowStamp()
+        if (now.generation != held.stamp.generation || now.seq - held.stamp.seq < renewAt) return@synchronized
+        val made = copyOf("renew") { renewed(held, epoch, keepGoing) } ?: return@synchronized
+        synchronized(this) {
+            // Another copy, or none (the index was deleted), came first.
+            if (current === held) take(made) else { made.delete(); writing.removeAll(made.files.toSet()) }
+        }
     }
 
     private fun note(resident: ResidentCodes, built: Boolean) {
@@ -82,75 +113,135 @@ class VisualCodeSnapshots internal constructor(
 
     /** Forget the copy and delete its files; a scan still holding it keeps its mapping. */
     @Synchronized fun drop() {
-        current?.delete()
         current = null
+        looked = true
+        sweep()
     }
 
-    private fun build(modelVersion: String, dimension: Int, keepGoing: () -> Boolean): VisualCodeSnapshot? {
-        if (!cleaned) {
-            // Files of an earlier process are never valid: the stamp starts again.
-            dir.listFiles()?.forEach { it.delete() }
-            cleaned = true
+    /** The copy of this process, or else the one an earlier process left. */
+    private fun held(): VisualCodeSnapshot? {
+        if (!looked) {
+            looked = true
+            current = try { reopened() } catch (e: IOException) { failed("reopen", e); null }
+            sweep()
         }
-        if (!dir.isDirectory && !dir.mkdirs()) throw IOException("Cannot create ${dir.name}")
-        val stamp = store.rowStamp()
-        val name = "snap-" + UUID.randomUUID()
-        val codesFile = File(dir, "$name.codes")
-        val namesFile = File(dir, "$name.names")
-        val stride = VisualCodeSnapshot.stride(dimension)
-        var count = 0
-        var complete = false
-        try {
-            DataOutputStream(BufferedOutputStream(FileOutputStream(codesFile), 1 shl 16)).use { codes ->
-                DataOutputStream(BufferedOutputStream(FileOutputStream(namesFile), 1 shl 16)).use { names ->
-                    var after: VisualVectorCursor? = null
-                    var nameOffset = 0L
-                    while (true) {
-                        if (!keepGoing()) return null
-                        val page = store.processedCodePage(modelVersion, dimension, after, PAGE)
-                        for (row in page) {
-                            val media = row.media
-                            val previous = after
-                            check(previous == null || isAfter(row.cursor, previous)) { "Visual pages out of order" }
-                            after = row.cursor
-                            if ((count + 1L) * stride > Int.MAX_VALUE) return tooLarge("${count + 1} rows of $stride bytes")
-                            val key = media.key.toByteArray(Charsets.UTF_8)
-                            val revision = media.revision.toByteArray(Charsets.UTF_8)
-                            var squared = 0L
-                            for (c in row.codes) squared += (c * c).toLong()
-                            val invalid = media.key.isBlank() || media.revision.isBlank() ||
-                                (media.frameMs != null && media.frameMs < 0L) || row.codes.size != dimension
-                            codes.write(row.codes, 0, dimension)
-                            codes.writeFloat(row.scale)
-                            codes.writeLong(squared)
-                            codes.writeLong(media.frameMs ?: -1L)
-                            codes.writeLong(nameOffset)
-                            codes.writeInt(key.size)
-                            codes.writeInt(revision.size)
-                            codes.writeInt(if (invalid) VisualCodeSnapshot.INVALID else 0)
-                            names.write(key)
-                            names.write(revision)
-                            nameOffset += key.size + revision.size
-                            if (nameOffset > Int.MAX_VALUE) return tooLarge("$nameOffset bytes of names")
-                            count++
-                        }
-                        if (page.size < PAGE) break
-                    }
+        return current
+    }
+
+    private fun reopened(): VisualCodeSnapshot? {
+        val kept = store.keptCopy()?.takeIf { it.name.startsWith(LAYOUT) } ?: return null
+        val codes = File(dir, "${kept.name}.codes")
+        val names = File(dir, "${kept.name}.names")
+        val wanted = kept.rows.toLong() * VisualCodeSnapshot.stride(kept.dimension)
+        if (codes.length() != wanted || names.length() != kept.namesBytes)
+            throw IOException("${codes.length()} and ${names.length()} bytes, not $wanted and ${kept.namesBytes}")
+        return VisualCodeSnapshot(kept.modelVersion, kept.dimension, kept.rows, kept.stamp,
+            map(codes), map(names), kept.name, listOf(codes, names))
+            .also { stats = stats.copy(reopened = stats.reopened + 1) }
+    }
+
+    /** Deletes every file that is not the current copy's: of an earlier process, or of an older copy. */
+    private fun sweep() {
+        val used = current?.files.orEmpty()
+        dir.listFiles()?.forEach { if (it !in used && it !in writing) it.delete() }
+    }
+
+    /**
+     * Queries read [made] from now on, and the database names it once its files are on disk. That takes
+     * a while, and the query that made it does not wait. The files of the copy before it go only then,
+     * so that there is always one to open again.
+     */
+    private fun take(made: VisualCodeSnapshot) {
+        current = made
+        writing.removeAll(made.files.toSet())
+        keeping = Thread({
+            try {
+                made.sync()
+                synchronized(this) { if (current === made && store.keepCopy(made.kept())) sweep() }
+            } catch (e: IOException) { failed("keep", e) } catch (e: SQLException) { failed("keep", e) }
+        }, "atlas-visual-copy").apply { isDaemon = true; start() }
+    }
+
+    /** For tests: until the last copy that was made is named, or was not. */
+    internal fun awaitKept() { keeping?.join() }
+
+    private fun failed(step: String, e: Exception) {
+        stats = stats.copy(lastFailure = "$step: ${e::class.java.name}: ${e.message}")
+    }
+
+    private inline fun copyOf(step: String, make: () -> VisualCodeSnapshot?): VisualCodeSnapshot? {
+        val started = System.nanoTime()
+        val made = try { make() } catch (e: IOException) { failed(step, e); null } ?: return null
+        val ms = (System.nanoTime() - started) / 1_000_000
+        stats = if (step == "build") stats.copy(builds = stats.builds + 1, lastBuildMs = ms)
+            else stats.copy(renewals = stats.renewals + 1, lastRenewalMs = ms)
+        return made
+    }
+
+    /** All processed rows, read from the database. */
+    private fun build(modelVersion: String, dimension: Int, keepGoing: () -> Boolean): VisualCodeSnapshot? =
+        write(modelVersion, dimension, store.rowStamp()) { out ->
+            var after: VisualVectorCursor? = null
+            while (true) {
+                if (!keepGoing()) return@write false
+                val page = store.processedCodePage(modelVersion, dimension, after, PAGE)
+                for (row in page) {
+                    val previous = after
+                    check(previous == null || isAfter(row.cursor, previous)) { "Visual pages out of order" }
+                    after = row.cursor
+                    out.add(row)
                 }
+                if (page.size < PAGE) return@write true
             }
-            val snapshot = VisualCodeSnapshot(modelVersion, dimension, count, stamp,
-                map(codesFile), map(namesFile), listOf(codesFile, namesFile))
-            complete = true
-            return snapshot
-        } finally {
-            if (!complete) { codesFile.delete(); namesFile.delete() }
+            @Suppress("UNREACHABLE_CODE") true
+        }
+
+    /** [old] with the rows that changed since; null when the store can no longer tell which. */
+    private fun renewed(old: VisualCodeSnapshot, epoch: String, keepGoing: () -> Boolean): VisualCodeSnapshot? {
+        val delta = store.changedSince(old.stamp, epoch, old.modelVersion, VisualIndexStore.MAX_JOURNAL) ?: return null
+        val changed = old.rowsOf(delta.keys)
+        return write(old.modelVersion, old.dimension, delta.now) { out ->
+            /** The rows of [old] from [from] to [to] that did not change. */
+            fun unchanged(from: Int, to: Int): Boolean {
+                var start = changed.nextClearBit(from)
+                while (start < to) {
+                    if (!keepGoing()) return false
+                    val end = changed.nextSetBit(start).let { if (it < 0 || it > to) to else it }
+                    val stop = minOf(end, start + COPY_ROWS)
+                    out.add(old, start, stop)
+                    start = changed.nextClearBit(stop)
+                }
+                return true
+            }
+            var next = 0
+            for (row in delta.rows) {
+                val at = old.lowerBound(row.media.key, strict = false)
+                if (!unchanged(next, at)) return@write false
+                next = at
+                out.add(row)
+            }
+            unchanged(next, old.count)
         }
     }
 
-    /** One mapping holds at most 2 GB; above that the paged read serves (not expected below 2.6M rows). */
-    private fun tooLarge(what: String): VisualCodeSnapshot? {
-        stats = stats.copy(lastFailure = "build: too large to map: $what")
-        return null
+    /** Null when [fill] says that it was stopped; nothing stays on disk then. */
+    private inline fun write(modelVersion: String, dimension: Int, stamp: VisualRowStamp,
+                             fill: (VisualCodeWriter) -> Boolean): VisualCodeSnapshot? {
+        if (!dir.isDirectory && !dir.mkdirs()) throw IOException("Cannot create ${dir.name}")
+        val name = LAYOUT + UUID.randomUUID()
+        val files = listOf(File(dir, "$name.codes"), File(dir, "$name.names"))
+        var complete = false
+        writing += files
+        try {
+            val count = VisualCodeWriter(dimension, files[0], files[1]).use { out ->
+                if (!fill(out)) return null
+                out.count
+            }
+            return VisualCodeSnapshot(modelVersion, dimension, count, stamp, map(files[0]), map(files[1]), name, files)
+                .also { complete = true }
+        } finally {
+            if (!complete) { files.forEach { it.delete() }; writing.removeAll(files.toSet()) }
+        }
     }
 
     private fun map(file: File): ByteBuffer {
@@ -161,13 +252,19 @@ class VisualCodeSnapshots internal constructor(
     /** For diagnostics: aggregate numbers and the last raw failure, no media identity. */
     data class Stats(
         val rows: Int = 0, val mappedBytes: Long = 0, val builds: Int = 0, val lastBuildMs: Long? = null,
-        val lastChangedKeys: Int = 0, val lastServedFromBuild: Boolean = false, val lastFailure: String? = null
+        val lastChangedKeys: Int = 0, val lastServedFromBuild: Boolean = false, val lastFailure: String? = null,
+        val reopened: Int = 0, val renewals: Int = 0, val lastRenewalMs: Long? = null
     )
 
     companion object {
-        /** More changed keys than this read their rows again by building a new copy. */
+        /** More changed keys than this read their rows again by renewing the copy. */
         const val MAX_CHANGED = 4096
+        /** Changed rows after which the scan renews the copy, before a query would have to. */
+        const val RENEW_AT = 3072
         private const val PAGE = 512
+        private const val COPY_ROWS = 8192
+        /** Starts the file names; another number whenever the layout of the files changes. */
+        private const val LAYOUT = "rows1-"
 
         @Volatile var stats = Stats()
             private set
@@ -176,6 +273,74 @@ class VisualCodeSnapshots internal constructor(
             val byKey = next.mediaKey.compareTo(previous.mediaKey)
             return byKey > 0 || (byKey == 0 && (next.frameMs ?: -1L) > (previous.frameMs ?: -1L))
         }
+    }
+}
+
+/** Writes the two files of a [VisualCodeSnapshot], row after row in (key, frame) order. */
+private class VisualCodeWriter(private val dimension: Int, codesFile: File, namesFile: File) : java.io.Closeable {
+    private val stride = VisualCodeSnapshot.stride(dimension)
+    private val codes = DataOutputStream(BufferedOutputStream(FileOutputStream(codesFile), BUFFER))
+    private val names = DataOutputStream(BufferedOutputStream(FileOutputStream(namesFile), BUFFER))
+    private var namesBytes = 0L
+    var count = 0
+        private set
+
+    fun add(row: VisualVectorCode) {
+        val media = row.media
+        val key = media.key.toByteArray(Charsets.UTF_8)
+        val revision = media.revision.toByteArray(Charsets.UTF_8)
+        var squared = 0L
+        for (c in row.codes) squared += (c * c).toLong()
+        val invalid = media.key.isBlank() || media.revision.isBlank() ||
+            (media.frameMs != null && media.frameMs < 0L) || row.codes.size != dimension
+        grow(1, key.size.toLong() + revision.size)
+        codes.write(row.codes, 0, dimension)
+        codes.writeFloat(row.scale)
+        codes.writeLong(squared)
+        codes.writeLong(media.frameMs ?: -1L)
+        codes.writeLong(namesBytes - key.size - revision.size)
+        codes.writeInt(key.size)
+        codes.writeInt(revision.size)
+        codes.writeInt(if (invalid) VisualCodeSnapshot.INVALID else 0)
+        names.write(key)
+        names.write(revision)
+    }
+
+    /** The rows [from] until [to] of [other] as they are; only where their names start moves. */
+    fun add(other: VisualCodeSnapshot, from: Int, to: Int) {
+        if (from >= to) return
+        val first = other.namesStart(from)
+        val moved = namesBytes - first
+        grow(to - from, other.namesEnd(to - 1) - first)
+        val rows = ByteArray(stride * minOf(ROWS, to - from))
+        val fields = ByteBuffer.wrap(rows)
+        var at = from
+        while (at < to) {
+            val n = minOf(ROWS, to - at)
+            other.readRows(at, rows, n)
+            for (i in 0 until n) {
+                val place = i * stride + dimension + VisualCodeSnapshot.NAMES_AT
+                fields.putLong(place, fields.getLong(place) + moved)
+            }
+            codes.write(rows, 0, n * stride)
+            at += n
+        }
+        other.writeNames(first, other.namesEnd(to - 1), names)
+    }
+
+    /** One mapping holds at most 2 GB; above that the paged read serves (not expected below 2.6M rows). */
+    private fun grow(rows: Int, bytes: Long) {
+        if ((count.toLong() + rows) * stride > Int.MAX_VALUE) throw IOException("too large to map: ${count.toLong() + rows} rows of $stride bytes")
+        if (namesBytes + bytes > Int.MAX_VALUE) throw IOException("too large to map: ${namesBytes + bytes} bytes of names")
+        count += rows
+        namesBytes += bytes
+    }
+
+    override fun close() { codes.use { names.close() } }
+
+    private companion object {
+        const val BUFFER = 1 shl 16
+        const val ROWS = 64
     }
 }
 
@@ -206,7 +371,8 @@ class VisualCodeSnapshot internal constructor(
     val stamp: VisualRowStamp,
     private val codes: ByteBuffer,
     private val names: ByteBuffer,
-    private val files: List<File>
+    private val name: String,
+    internal val files: List<File>
 ) {
     private val stride = stride(dimension)
     val bytes: Long get() = codes.capacity().toLong() + names.capacity()
@@ -231,6 +397,29 @@ class VisualCodeSnapshot internal constructor(
         return String(bytes, Charsets.UTF_8)
     }
 
+    internal fun namesStart(i: Int): Long = codes.getLong(base(i) + NAMES_AT)
+    internal fun namesEnd(i: Int): Long = namesStart(i) + codes.getInt(base(i) + 28) + codes.getInt(base(i) + 32)
+
+    /** [n] whole rows from [first] on, into [out]. */
+    internal fun readRows(first: Int, out: ByteArray, n: Int) {
+        val view = codes.duplicate()
+        view.position(first * stride)
+        view.get(out, 0, n * stride)
+    }
+
+    internal fun writeNames(from: Long, to: Long, out: OutputStream) {
+        val view = names.duplicate()
+        view.position(from.toInt())
+        val bytes = ByteArray(minOf(1 shl 16, (to - from).toInt()))
+        var left = (to - from).toInt()
+        while (left > 0) {
+            val n = minOf(left, bytes.size)
+            view.get(bytes, 0, n)
+            out.write(bytes, 0, n)
+            left -= n
+        }
+    }
+
     /** A view for bulk reads of one thread: position it at [codesOffset]. */
     fun codesView(): ByteBuffer = codes.duplicate()
     fun codesOffset(i: Int): Int = i * stride
@@ -248,7 +437,7 @@ class VisualCodeSnapshot internal constructor(
     }
 
     /** First row whose key is not before [key] (rows of one key are adjacent). */
-    private fun lowerBound(key: String, strict: Boolean): Int {
+    internal fun lowerBound(key: String, strict: Boolean): Int {
         var lo = 0
         var hi = count
         while (lo < hi) {
@@ -306,8 +495,15 @@ class VisualCodeSnapshot internal constructor(
         files.forEach { it.delete() }
     }
 
+    /** Returns when both files are on disk, whatever happens to the phone after that. */
+    internal fun sync() = files.forEach { file -> RandomAccessFile(file, "rw").use { it.fd.sync() } }
+
+    internal fun kept() = KeptVisualCopy(name, modelVersion, dimension, count, names.capacity().toLong(), stamp)
+
     companion object {
         internal const val INVALID = 1
+        /** Where in the fields after the codes the place of the names stands. */
+        internal const val NAMES_AT = 20
         internal fun stride(dimension: Int) = dimension + 40
     }
 }
