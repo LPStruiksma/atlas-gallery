@@ -110,7 +110,7 @@ import nl.atlas.gallery.steadyNoMatchText
  * The People page's review queues (ONE-6A #1806, ONE_ATLAS §2.4 and §6), shown
  * together in one "Help Atlas get people right" card instead of as menu items.
  * A null count means the queue has questions but their number is not known
- * yet (Same person? is scored only when it opens); 0 hides the row. A null
+ * yet (Same person? shows from the first one found); 0 hides the row. A null
  * [newFaces] falls back to the scan's own unknown-face count.
  */
 data class PeopleHelpQueues(

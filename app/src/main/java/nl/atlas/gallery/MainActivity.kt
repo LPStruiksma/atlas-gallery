@@ -8518,15 +8518,12 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             }
                             // The review queues are the help card's rows (#580
                             // Same person?, #212 Mixed-up groups, #579 New faces
-                            // to name). Same person? is scored only when it opens,
-                            // so the card shows it without a number while unnamed
-                            // groups exist; Show skipped lives inside its queue.
+                            // to name). Show skipped lives inside the first one's queue.
                             val currentSplitState = splitState?.takeIf {
                                 discoveryHost.scopeCurrent(it.permissionEpoch)
                             }
                             val peopleHelp = PeopleHelpQueues(
-                                samePersonCount = if (currentSplitState?.clusters
-                                        ?.unknownClusters.isNullOrEmpty()) 0 else null,
+                                samePersonCount = rememberSamePersonCount(discoveryHost, currentSplitState),
                                 onSamePerson = vm::openSamePerson,
                                 mixedUpGroups = visibleSplits,
                                 onMixedUpGroups = { needsSplittingOpen = true })
