@@ -19,7 +19,9 @@ import androidx.compose.runtime.State
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -134,6 +136,7 @@ import nl.atlas.gallery.featurepeopleui.NativeFaceScanDisplayEvidence
 import nl.atlas.gallery.featurepeopleui.NativeReviewActionSnapshot
 import nl.atlas.gallery.featurepeopleui.NativeReviewScope
 import nl.atlas.gallery.featurepeopleui.UnknownFacesReviewScreen
+import nl.atlas.gallery.featurepeopleui.KeptReview
 import nl.atlas.gallery.featurepeopleui.PeopleActionAvailability
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
@@ -4216,7 +4219,9 @@ internal fun PeopleReviewRoute(
     val liveEpoch = remember(version, galleryGrant) { host.displayEpoch(galleryGrant) }
     // [galleryGrant] moves with every new photo; what the person sees and typed stays with this.
     val access = remember(version, galleryGrant) { host.photoAccess(galleryGrant) }
-    var after by remember(access) { mutableStateOf<IndexedFacePageCursor?>(null) }
+    val keptReview = keptWhileThePhoneTurns()
+    val kept = remember(keptReview, access) { keptReview.of(access) }
+    val after = kept.after
     var reload by remember { mutableIntStateOf(0) }
     var page by remember(access) { mutableStateOf<PeopleReviewPage?>(null, referentialEqualityPolicy()) }
     // A batch can publish observations/groups without changing the permission
@@ -4298,7 +4303,7 @@ internal fun PeopleReviewRoute(
                 completed = ::settled, failed = { settled(null) })
         },
         onClose = onClose,
-        onNextPage = current?.nextCursor?.let { next -> { after = next } },
+        onNextPage = current?.nextCursor?.let { next -> { kept.after = next } },
         clusterReview = displayed?.clusters,
         refreshing = current == null,
         coverByPerson = coverHints,
@@ -4325,8 +4330,25 @@ internal fun PeopleReviewRoute(
         },
         scanState = scanState?.restrictedToGrant(liveEpoch),
         clearFaces = { group -> rememberClearFaces(host, cropEpoch, group.id, group.members, HEADER_FACES) },
-        allFaces = { group -> rememberAllFaces(host, cropEpoch, group.id, group.members) }
+        allFaces = { group -> rememberAllFaces(host, cropEpoch, group.id, group.members) },
+        keptReview = keptReview
     )
+}
+
+/** ONE-14A (#1898): holds [KeptReview] while the phone turns. In memory only: a restarted app starts anew. */
+internal class PeopleReviewModel : ViewModel() {
+    var kept = KeptReview()
+}
+
+/** Only a turn of the phone opens New faces again as it was; who leaves the page starts anew. */
+@Composable
+internal fun keptWhileThePhoneTurns(): KeptReview {
+    val activity = LocalContext.current as? Activity
+    val model: PeopleReviewModel = viewModel()
+    DisposableEffect(model) {
+        onDispose { if (activity?.isChangingConfigurations != true) model.kept = KeptReview() }
+    }
+    return model.kept
 }
 
 /** The most faces a group's header has room for, in the widest window. */

@@ -62,10 +62,13 @@ import nl.atlas.gallery.featurepeopleui.ReviewReferenceKey
 import nl.atlas.gallery.featurepeopleui.SamePersonQuestion
 import nl.atlas.gallery.featurepeopleui.mergeAction
 import nl.atlas.gallery.featurepeopleui.mergeCandidates
+import nl.atlas.gallery.featurepeopleui.mergeTarget
+import nl.atlas.gallery.featurepeopleui.namingAction
 import nl.atlas.gallery.featurepeopleui.needsSplittingLists
 import nl.atlas.gallery.featurepeopleui.nameSuggestions
 import nl.atlas.gallery.featurepeopleui.peopleAlbumsForGrant
 import nl.atlas.gallery.featurepeopleui.personNaming
+import nl.atlas.gallery.featurepeopleui.personPageCount
 import nl.atlas.gallery.featurepeopleui.personPageFacts
 import nl.atlas.gallery.featurepeopleui.removeAction
 import nl.atlas.gallery.featurepeopleui.samePersonAnswer
@@ -137,6 +140,13 @@ internal data class NativePersonAlbumRequest(
 
     /** #1756: the open role and association sheet, kept as long as [birthDate] is. */
     var groups by mutableStateOf<PersonGroupsDraft?>(null)
+
+    /**
+     * ONE-14A (#1898): the open step (the name, the merge question) and the name as typed so far,
+     * kept as long as [birthDate] is. What a step says about other people is read again each time.
+     */
+    var step by mutableStateOf<PersonPageDialog?>(null)
+    var naming by mutableStateOf<PersonNameDraft?>(null)
 }
 
 private val personPageOpenings = java.util.concurrent.atomic.AtomicLong()
@@ -374,7 +384,13 @@ internal fun NativePersonAlbumRoute(
     val summaryCover = quickPerson?.let { people?.people?.get(it)?.coverFaceUid }
         ?.let { uid -> runCatching { NativeFaceObservationId(uid) }.getOrNull() }
     val cropEpoch = epoch ?: people?.permissionEpoch
-    var dialog by remember(request) { mutableStateOf<PersonPageDialog?>(null) }
+    /** ONE-14A (#1898): the next step, or the end of it; what was typed goes with the end. */
+    fun step(next: PersonPageDialog?) {
+        if (next == null) request.naming = null
+        else if (next == PersonPageDialog.EditName && request.naming == null)
+            request.naming = PersonNameDraft(facts?.name ?: request.name.takeIf { request.person != null }.orEmpty())
+        request.step = next
+    }
     // Save only a bounded tuple. A restored snapshot is never actionable
     // until the current grant, People scope and source have been validated.
     // Configuration changes keep the pending keys in the ViewModel; process
@@ -534,8 +550,19 @@ internal fun NativePersonAlbumRoute(
             }
         }, failed = { refused(PersonGroupsEdit.NOT_SAVED) })
     }
+    /** Writes [naming], a new name for this page's person, and follows them. */
+    fun giveName(naming: PeopleReviewAction, typed: String) {
+        step(null)
+        val before = facts
+        commit({ naming },
+            describe = { personPageChange(before, it) },
+            // Undo of a first name returns to the unnamed group.
+            returnTo = request.takeIf { naming is PeopleReviewAction.NameCluster }) { action ->
+            retarget(request.retargeted(targetAfter(request.target, action), typed.trim()))
+        }
+    }
     fun mergeInto(into: NativePersonAlbum) {
-        dialog = null
+        step(null)
         val before = facts
         commit({ mergeAction(request.target, into.person) },
             describe = { personPageChange(before, it, into.name) }) { action ->
@@ -793,6 +820,9 @@ internal fun NativePersonAlbumRoute(
     // Reuse the canonical person cover on rename/merge choice cards too.
     // An unnamed group without a canonical summary keeps its stable fallback.
     fun albumPortrait(album: NativePersonAlbum) = people.coverOf(album)
+    /** As on People; null for who is not on it (hidden, ignored). */
+    fun photosOf(person: PersonKey): String? = people?.people?.get(person)?.takeIf { it.mediaCount > 0 }
+        ?.let { personPageCount(it.photoCount, it.videoCount) }
     Box(Modifier.fillMaxSize()) {
     PersonPageScreen(
         ui = PersonPageUi(
@@ -872,47 +902,59 @@ internal fun NativePersonAlbumRoute(
                     sceneState != SceneSearchState.Idle && sceneState !is SceneSearchState.Searching)
         },
         onReturnApplied = onReturnApplied,
-        dialog = dialog,
-        onDialog = { dialog = it },
+        dialog = request.step,
+        onDialog = { step(it) },
         nameDialog = {
-            PersonNameDialog(
-                initial = facts?.name.orEmpty(),
+            request.naming?.let { draft -> PersonNamePage(
+                draft = draft,
+                face = { portrait(coverFace) },
                 suggestions = { typed -> nameSuggestions(state, request.target, typed) },
-                suggestionPortrait = { portrait(albumPortrait(it)) },
-                onDismiss = { dialog = null },
+                portrait = { portrait(albumPortrait(it)) },
+                count = { photosOf(it.person) },
+                onDismiss = { step(null) },
+                onPick = { step(PersonPageDialog.ConfirmMerge(it.person, it.name)) },
                 onSave = { typed ->
                     val live = epoch?.let { host.liveReview(it) }
                     when (val naming = personNaming(live, request.target, typed)) {
-                        is PersonNaming.OfferMerge -> dialog = PersonPageDialog.ConfirmMerge(naming.into)
-                        is PersonNaming.Apply -> {
-                            dialog = null
-                            val before = facts
-                            commit({ naming.action },
-                                describe = { personPageChange(before, it) },
-                                // Undo of a first name returns to the unnamed group.
-                                returnTo = request.takeIf {
-                                    naming.action is PeopleReviewAction.NameCluster
-                                }) { action ->
-                                retarget(request.retargeted(
-                                    targetAfter(request.target, action), typed.trim()))
-                            }
-                        }
-                        PersonNaming.Invalid -> dialog = null
+                        is PersonNaming.OfferMerge ->
+                            step(PersonPageDialog.ConfirmMerge(naming.into.person, typed.trim()))
+                        is PersonNaming.Apply -> giveName(naming.action, typed)
+                        PersonNaming.Invalid -> step(null)
                     }
                 }
-            )
+            ) }
         },
         mergePicker = {
             PersonMergePicker(
                 people = mergeCandidates(state, request.target),
                 portrait = { portrait(albumPortrait(it)) },
-                onDismiss = { dialog = null },
-                onPick = { dialog = PersonPageDialog.ConfirmMerge(it) }
+                onDismiss = { step(null) },
+                onPick = { step(PersonPageDialog.ConfirmMerge(it.person)) }
             )
         },
-        confirmMerge = { into ->
-            PersonMergeConfirm(facts?.name, into,
-                onDismiss = { dialog = null }, onMerge = { mergeInto(into) })
+        confirmMerge = { question ->
+            // The other person as they are now: another name or photo access never leaves an old one here.
+            val into = state?.let { mergeTarget(it, request.target, question.into) }
+            val typed = question.typed
+            val before = if (typed == null) PersonPageDialog.MergePicker else PersonPageDialog.EditName
+            val stands = into != null && (typed == null || into.name.equals(typed, ignoreCase = true))
+            if (state != null && !stands) LaunchedEffect(question) { step(before) }
+            if (into != null && stands) PersonSameNamePage(
+                here = PersonSide(facts?.name ?: "Unnamed group", media?.items?.let { shown ->
+                    val videos = shown.count { it.isVideo }
+                    personPageCount(shown.size - videos, videos)
+                }) { portrait(coverFace) },
+                named = request.person != null,
+                other = PersonSide(into.name, photosOf(into.person)) { portrait(albumPortrait(into)) },
+                onBack = { step(before) },
+                onMerge = { mergeInto(into) },
+                onCancel = { step(null) },
+                onKeepBoth = typed?.let { name -> {
+                    val live = epoch?.let { host.liveReview(it) }
+                    val naming = live?.let { namingAction(it, request.target, name) }
+                    if (naming != null) giveName(naming, name) else step(null)
+                } }
+            )
         },
         onHide = { hide ->
             val person = (request.target as? PersonPageTarget.Named)?.person
