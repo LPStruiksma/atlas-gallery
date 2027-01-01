@@ -2,6 +2,7 @@ package nl.atlas.gallery
 
 import android.content.Context
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -179,9 +180,9 @@ internal abstract class SortedPagesDriver(pictures: List<FakePicture> = SIXTY, v
         }
     }
 
-    /** The photos in the grid on screen, in reading order. */
-    protected fun ids(page: SemanticsMatcher? = null): List<Int> =
-        compose.onAllNodes(TILE.on(page), useUnmergedTree = true).fetchSemanticsNodes()
+    /** The photos in the grid on screen, in reading order; [which] of them, all from one look at the screen. */
+    protected fun ids(page: SemanticsMatcher? = null, which: (SemanticsNode) -> Boolean = { true }): List<Int> =
+        compose.onAllNodes(TILE.on(page), useUnmergedTree = true).fetchSemanticsNodes().filter(which)
             .sortedWith(compareBy({ it.positionInRoot.y }, { it.positionInRoot.x }))
             .map { TAG.matchEntire(it.config[SemanticsProperties.TestTag])!!.groupValues[1].toInt() }
 
