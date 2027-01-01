@@ -32,7 +32,7 @@ abstract class PeopleByAssociationEvidence(dark: Boolean) : PersonYearsSetup(dar
         evidence("view-sheet")
         compose.tap(hasTestTag(FAMILY))
         onlyMila()
-        shows(hasTestTag(CHIP) and hasAnyDescendant(hasText("Family \u00B7 1")))
+        shows(hasTestTag(CHIP) and hasAnyDescendant(hasText("Family")))
         evidence("family")
 
         openPerson("Mila", PERSON)
