@@ -49,6 +49,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -331,8 +332,24 @@ fun AtlasRatioGallery(
                 ?.let { it.plan as? StopPlan.Day }
                 ?.takeIf { it.layout.options == options && it.layout.mediaCount == items.size }
         }
+        val planZone = remember(relativeDayRevision) { java.time.ZoneId.systemDefault() }
+        // #603: the rows of the first screens take 1 or 2 ms, whatever the size of the library. Worked
+        // out here they are in the pass that brings the photos; asked from another thread they missed
+        // it, and came only after that whole frame was drawn. Further down, or under a pinch, the
+        // whole plan is needed.
+        val firstScreens = remember(catalogEpoch, widthPx, density.density, planZone) {
+            if (!allowFirstViewportPrefix || dayOptions == null || items.isEmpty() || landing != null) null
+            else Snapshot.withoutReadObservation {
+                if (stopAnchor[0] != null || state.firstVisibleItemIndex != 0 ||
+                    state.firstVisibleItemScrollOffset != 0) null
+                else startupStage("first_rows", { items.size }) {
+                    planDayRowsFirstViewport(dayMediaOf(items, currentAspect, emptyMap(),
+                        if (dayOptions.dayHeaderPx > 0) dateOfCurrent else null, planZone), dayOptions)
+                }
+            }
+        }
         var plan by remember(catalogEpoch, widthPx, density.density) {
-            mutableStateOf<RatioLayout?>(landed?.layout)
+            mutableStateOf(landed?.layout ?: firstScreens)
         }
         remember(landing) {
             if (landed != null) dayCommit = DayCrossCommit(landed.layout, landed.target)
@@ -354,7 +371,6 @@ fun AtlasRatioGallery(
         // old grouping under a refreshed heading.
         // Keyed on the zone itself, never on the stop, so moving between stops
         // keeps the cache exactly as before (a pinch reuses its planned stops).
-        val planZone = remember(relativeDayRevision) { java.time.ZoneId.systemDefault() }
         val dayPlans = remember(catalogEpoch, widthPx, density.density, headerPx, learnedGeneration, planZone) {
             mutableStateMapOf<GalleryZoomStop, RatioLayout>().apply {
                 // Once: a later map (new ratios, another time zone) starts empty.
@@ -441,6 +457,12 @@ fun AtlasRatioGallery(
             val leftMarks = if (plan == null) leftPlace[0]?.marks else null
             var leftAnchor: PlaceAnchor? = null
             val parentContext = coroutineContext
+            // Shown already, in the pass that brought the photos.
+            if (firstScreens != null && plan === firstScreens && learnedGeneration == 0 &&
+                firstScreens.options == options) {
+                currentLayoutReady(firstScreens)
+                if (firstScreens.mediaCount == items.size) return@LaunchedEffect
+            }
             // A restored deep scroll must wait for its real row, never clamp to a prefix.
             // Only a fresh top-of-list day surface takes the startup path.
             if (allowFirstViewportPrefix && dayOptions != null && plan == null &&
@@ -448,17 +470,9 @@ fun AtlasRatioGallery(
                 val work = effect?.step(PathStage.PREFIX)?.let { StartupWork(it) }
                 val prefix = withContext(Dispatchers.Default) {
                     work?.mark(PathStage.WORKER)
-                    val projection = object : AbstractList<DayMedia>() {
-                        override val size: Int get() = items.size
-                        override fun get(index: Int): DayMedia {
-                            val media = items[index]
-                            return DayMedia(media.uri,
-                                capturedAspect(media) ?: learnedNow[media.uri],
-                                capturedDate?.let { epochDayOrNull(it(media), planZone) })
-                        }
-                    }
                     startupStage("first_rows", { items.size }) {
-                        planDayRowsFirstViewport(projection, dayOptions) { parentContext.ensureActive() }
+                        planDayRowsFirstViewport(dayMediaOf(items, capturedAspect, learnedNow, capturedDate, planZone),
+                            dayOptions) { parentContext.ensureActive() }
                     }.also { work?.mark(PathStage.FINISHED) }
                 }
                 val returned = work?.mark(PathStage.RETURNED)
@@ -1396,6 +1410,21 @@ internal fun crossHeadingStep(alpha: Float): Float = kotlin.math.round(alpha * 8
 
 /** #1912: a settled day stop whose list must open at [target] before the layers go. */
 internal class DayCrossCommit(val plan: RatioLayout, val target: RatioScrollTarget)
+
+/** As [dayProjection], for a planner that stops after a few rows: a photo is asked for when it is its turn. */
+private fun dayMediaOf(
+    items: List<MediaRecord>,
+    aspectOf: (MediaRecord) -> Float?,
+    learned: Map<String, Float>,
+    dateOf: ((MediaRecord) -> Long)?,
+    zone: java.time.ZoneId
+): List<DayMedia> = object : AbstractList<DayMedia>() {
+    override val size: Int get() = items.size
+    override fun get(index: Int): DayMedia {
+        val media = items[index]
+        return DayMedia(media.uri, aspectOf(media) ?: learned[media.uri], dateOf?.let { epochDayOrNull(it(media), zone) })
+    }
+}
 
 /** #1912: the planner input for [items], as the plan effect above builds it. */
 internal fun dayProjection(
