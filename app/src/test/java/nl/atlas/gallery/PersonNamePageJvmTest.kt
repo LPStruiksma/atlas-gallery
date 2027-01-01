@@ -2,7 +2,11 @@ package nl.atlas.gallery
 
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -10,10 +14,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -23,6 +29,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -32,7 +39,10 @@ import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import java.io.File
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
+import nl.atlas.gallery.featuredesign.AtlasResultClearance
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
+import nl.atlas.gallery.featuredesign.LocalAtlasResultClearance
+import nl.atlas.gallery.featuredesign.reportsResultCards
 import nl.atlas.gallery.featureface.FaceFrameReader
 import nl.atlas.gallery.featureface.FaceVisibleMedia
 import nl.atlas.gallery.featureface.OnDeviceFaceLocator
@@ -140,6 +150,29 @@ class PersonNamePageJvmTest {
     @Config(sdk = [35], qualifiers = "w780dp-h360dp-land-480dpi")
     @Test fun aNameSomebodyHasOnItsSide() =
         render("same-name-side", *question, "atlas-person-keep-both", scales = listOf(1f, 2f)) { SameName() }
+
+    /** "No longer named Mila" is still up when the name is tapped again: it lay on Save and took its tap. */
+    @Test fun aResultCardDoesNotLieOnTheButtons() {
+        val clearance = AtlasResultClearance()
+        var saved = 0
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            AtlasGalleryTheme { CompositionLocalProvider(LocalAtlasResultClearance provides clearance) {
+                Box(Modifier.fillMaxSize()) {
+                    PersonNamePage(PersonNameDraft("Mila").apply { text = "Milla" }, {}, { emptyList() }, {}, {}, { saved++ }, {})
+                    Box(Modifier.align(Alignment.BottomCenter).reportsResultCards(clearance)) {
+                        Box(Modifier.fillMaxWidth().height(64.dp).testTag("card").clickable {})
+                    }
+                }
+            } }
+        }
+        compose.mainClock.advanceTimeBy(400)
+        val card = compose.onNodeWithTag("card").getBoundsInRoot()
+        naming.forEach { assertTrue(it, compose.onNodeWithTag(it).getBoundsInRoot().bottom <= card.top) }
+        compose.onNodeWithTag("atlas-person-name-save").performClick()
+        compose.mainClock.advanceTimeBy(100)
+        assertEquals(1, saved)
+    }
 
     @Test fun theQuestionSaysWhatEachAnswerDoes() {
         var look by mutableStateOf(0)

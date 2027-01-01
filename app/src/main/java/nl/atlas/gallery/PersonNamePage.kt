@@ -76,6 +76,7 @@ import nl.atlas.gallery.featuredesign.HeroShape
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
 import nl.atlas.gallery.featuredesign.NameFieldFocus
 import nl.atlas.gallery.featuredesign.NameFieldText
+import nl.atlas.gallery.featuredesign.aboveResultCards
 import nl.atlas.gallery.featuredesign.atlasGroupTitleStyle
 import nl.atlas.gallery.featuredesign.atlasRuleColor
 import nl.atlas.gallery.featuredesign.atlasShortWindow
@@ -344,8 +345,8 @@ private fun PersonTaskPage(
     AtlasWindowStaysPut(true)
     Surface(Modifier.fillMaxSize().testTag(tag), color = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().windowInsetsPadding(WindowInsets.ime
-            .union(WindowInsets.navigationBars).union(WindowInsets(bottom = LocalAtlasBottomChrome.current)))) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().windowInsetsPadding(WindowInsets.navigationBars
+            .union(WindowInsets(bottom = LocalAtlasBottomChrome.current)).aboveResultCards().union(WindowInsets.ime))) {
             AtlasGalleryHeader(title = "", onBack = onBack, backTag = "atlas-person-task-back",
                 actions = { actions?.invoke() })
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), content = content)
