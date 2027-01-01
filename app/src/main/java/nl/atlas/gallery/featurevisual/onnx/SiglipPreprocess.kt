@@ -24,6 +24,8 @@ object SiglipPreprocess {
 
     private const val PRECISION_BITS = 32 - 8 - 2
     private const val HALF = 1 shl (PRECISION_BITS - 1)
+    /** Rows read from a picture at a time. */
+    private const val STRIP_ROWS = 16
 
     /** Full preprocessing of one oriented ARGB frame into a fresh `[3, 224, 224]` NCHW buffer. */
     fun preprocess(argb: IntArray, width: Int, height: Int): FloatArray {
@@ -33,11 +35,12 @@ object SiglipPreprocess {
     }
 
     /** As [preprocess], writing into [out] (length `3 * 224 * 224`). */
-    fun preprocessInto(argb: IntArray, width: Int, height: Int, out: FloatArray) {
-        require(out.size == 3 * INPUT_SIZE * INPUT_SIZE) { "Output holds ${out.size} floats, expected ${3 * INPUT_SIZE * INPUT_SIZE}" }
-        val resized = resizeBilinear(argb, width, height, INPUT_SIZE, INPUT_SIZE)
-        toNchw(resized, out)
-    }
+    fun preprocessInto(argb: IntArray, width: Int, height: Int, out: FloatArray) =
+        toNchw(resizeBilinear(argb, width, height, INPUT_SIZE, INPUT_SIZE), out)
+
+    /** The same for a picture that is read a few rows at a time. */
+    fun preprocessInto(width: Int, height: Int, source: Rows, out: FloatArray) =
+        toNchw(resizeBilinear(width, height, INPUT_SIZE, INPUT_SIZE, source), out)
 
     /** `(v/255 − 0.5) / 0.5` per channel, planar R, G, B. [rgb] is ARGB, alpha ignored. */
     fun toNchw(rgb: IntArray, out: FloatArray) {
@@ -54,67 +57,78 @@ object SiglipPreprocess {
     /** One channel value 0..255 to the model's [-1, 1] range. */
     fun normalize(v: Int): Float = (v / 255f - 0.5f) / 0.5f
 
+    /** Pixels of an image, top down: fills [into] with [rows] whole rows from row [y] on. */
+    fun interface Rows { fun read(y: Int, rows: Int, into: IntArray) }
+
     /**
      * Pillow-exact bilinear resize of an ARGB image to [outW]×[outH]; the result is opaque ARGB.
      * The aspect ratio is not kept (SigLIP "squash" resize).
      */
     fun resizeBilinear(argb: IntArray, width: Int, height: Int, outW: Int, outH: Int): IntArray {
-        require(width > 0 && height > 0 && outW > 0 && outH > 0) { "Empty image ${width}x$height -> ${outW}x$outH" }
+        require(width > 0 && height > 0) { "Empty image ${width}x$height -> ${outW}x$outH" }
         require(argb.size >= width * height) { "Pixel buffer holds ${argb.size}, expected ${width * height}" }
-        // Channels as bytes in R, G, B order.
-        var w = width
-        var h = height
-        var chans = Array(3) { c ->
-            val shift = 16 - 8 * c
-            IntArray(w * h) { (argb[it] shr shift) and 0xFF }
-        }
-        if (outW != w) {
-            val k = Coefficients.of(w, outW)
-            chans = Array(3) { c -> horizontal(chans[c], w, h, outW, k) }
-            w = outW
-        }
-        if (outH != h) {
-            val k = Coefficients.of(h, outH)
-            chans = Array(3) { c -> vertical(chans[c], w, h, outH, k) }
-            h = outH
-        }
-        return IntArray(w * h) { (0xFF shl 24) or (chans[0][it] shl 16) or (chans[1][it] shl 8) or chans[2][it] }
+        return resizeBilinear(width, height, outW, outH) { y, rows, into -> argb.copyInto(into, 0, y * width, (y + rows) * width) }
     }
 
-    private fun horizontal(src: IntArray, w: Int, h: Int, outW: Int, k: Coefficients): IntArray {
-        val dst = IntArray(outW * h)
-        for (y in 0 until h) {
-            val row = y * w
-            for (x in 0 until outW) {
-                val first = k.bounds[2 * x]
-                val count = k.bounds[2 * x + 1]
-                val base = x * k.size
-                var ss = HALF.toLong()
-                for (i in 0 until count) ss += src[row + first + i].toLong() * k.weights[base + i]
-                dst[y * outW + x] = clip8(ss)
+    /**
+     * #2611: the same, a few rows at a time. Pillow makes the whole image narrow first and then
+     * low; here each row is made narrow and added to the one or two result rows it is part of,
+     * with the same weights and the same rounding to 8 bits in between. So the bytes are the
+     * same, and a photo of 2000 by 1500 needs 1 MB of heap for it instead of 53.
+     */
+    fun resizeBilinear(width: Int, height: Int, outW: Int, outH: Int, source: Rows): IntArray {
+        require(width > 0 && height > 0 && outW > 0 && outH > 0) { "Empty image ${width}x$height -> ${outW}x$outH" }
+        val across = Coefficients.of(width, outW)
+        val down = Coefficients.of(height, outH)
+        val strip = IntArray(width * minOf(STRIP_ROWS, height))
+        // R, G, B after each other. A sum stays under 2^31: the weights of one pixel are 2^22 together.
+        val row = IntArray(3 * outW)
+        val sums = IntArray(3 * outW * outH) { HALF }
+        var first = 0
+        for (y in 0 until height) {
+            val inStrip = y % STRIP_ROWS
+            if (inStrip == 0) source.read(y, minOf(STRIP_ROWS, height - y), strip)
+            narrow(strip, inStrip * width, across, row)
+            while (first < outH && down.bounds[2 * first] + down.bounds[2 * first + 1] <= y) first++
+            var to = first
+            while (to < outH && down.bounds[2 * to] <= y) {
+                add(row, down.weights[to * down.size + y - down.bounds[2 * to]], sums, to * row.size)
+                to++
             }
         }
-        return dst
-    }
-
-    private fun vertical(src: IntArray, w: Int, h: Int, outH: Int, k: Coefficients): IntArray {
-        val dst = IntArray(w * outH)
-        for (y in 0 until outH) {
-            val first = k.bounds[2 * y]
-            val count = k.bounds[2 * y + 1]
-            val base = y * k.size
-            for (x in 0 until w) {
-                var ss = HALF.toLong()
-                for (i in 0 until count) ss += src[(first + i) * w + x].toLong() * k.weights[base + i]
-                dst[y * w + x] = clip8(ss)
-            }
+        return IntArray(outW * outH) { at ->
+            (0xFF shl 24) or (clip8(sums[3 * at]) shl 16) or (clip8(sums[3 * at + 1]) shl 8) or clip8(sums[3 * at + 2])
         }
-        return dst
     }
 
-    private fun clip8(ss: Long): Int {
-        val v = ss shr PRECISION_BITS
-        return if (v <= 0) 0 else if (v >= 255) 255 else v.toInt()
+    private fun narrow(argb: IntArray, from: Int, k: Coefficients, row: IntArray) {
+        val weights = k.weights
+        for (x in 0 until row.size / 3) {
+            var at = from + k.bounds[2 * x]
+            val base = x * k.size
+            var r = HALF
+            var g = HALF
+            var b = HALF
+            for (i in base until base + k.bounds[2 * x + 1]) {
+                val p = argb[at++]
+                val w = weights[i]
+                r += ((p shr 16) and 0xFF) * w
+                g += ((p shr 8) and 0xFF) * w
+                b += (p and 0xFF) * w
+            }
+            row[3 * x] = clip8(r)
+            row[3 * x + 1] = clip8(g)
+            row[3 * x + 2] = clip8(b)
+        }
+    }
+
+    private fun add(row: IntArray, weight: Int, sums: IntArray, at: Int) {
+        for (i in row.indices) sums[at + i] += row[i] * weight
+    }
+
+    private fun clip8(sum: Int): Int {
+        val v = sum shr PRECISION_BITS
+        return if (v <= 0) 0 else if (v >= 255) 255 else v
     }
 
     /** Pillow `precompute_coeffs` + `normalize_coeffs_8bpc` for the bilinear (triangle) filter. */

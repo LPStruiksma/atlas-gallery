@@ -38,14 +38,14 @@ class AlbumCatalogTest {
             "Pictures/Camera/", AlbumMediaFilter.PHOTOS, "external_primary")
         val sd = AlbumRoute(
             "DCIM/Camera/", AlbumMediaFilter.VIDEOS, "ABCD-1234")
-        assertEquals("Camera · DCIM · Device storage", albumCoverRouteContext(phone))
-        assertEquals("Camera · Pictures · Device storage",
+        assertEquals("Camera, DCIM, Device storage", albumCoverRouteContext(phone))
+        assertEquals("Camera, Pictures, Device storage",
             albumCoverRouteContext(shared))
-        assertEquals("Camera · DCIM · Storage ABCD-1234",
+        assertEquals("Camera, DCIM, Storage ABCD-1234",
             albumCoverRouteContext(sd))
-        assertEquals("On device · Storage root · Device storage",
+        assertEquals("On device, Storage root, Device storage",
             albumCoverRouteContext(phone.copy(relativePath = "")))
-        assertEquals("On device · Top-level folder · Device storage",
+        assertEquals("On device, Top-level folder, Device storage",
             albumCoverRouteContext(phone.copy(relativePath = "On device/")))
         assertEquals(phone.relativePath,
             phone.copy(mediaFilter = AlbumMediaFilter.VIDEOS).relativePath)
