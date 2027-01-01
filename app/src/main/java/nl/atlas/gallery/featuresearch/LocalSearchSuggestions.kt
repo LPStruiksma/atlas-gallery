@@ -8,7 +8,7 @@ import java.util.Locale
  * Suggestions are navigation/filter choices, NEVER face identity predictions.
  * [DATE] and [FILE_NAME] (#2364) come only from the page a search stays in ([ScopedMonthsAndNames]).
  */
-enum class SearchSuggestionKind { CONFIRMED_PERSON, ALBUM, DATE, FILE_NAME }
+enum class SearchSuggestionKind { CONFIRMED_PERSON, ALBUM, DATE, FILE_NAME, PEOPLE_GROUP, PLACE }
 
 /** Only caller-supplied reviewed people and ALREADY-INDEXED album metadata. */
 data class SearchSuggestionSource(
@@ -20,7 +20,11 @@ data class SearchSuggestionSource(
     /** #1920: a person named in Atlas itself (opaque key), instead of an imported [personId]. */
     val personKey: String? = null,
     /** #2364: the month or year a [SearchSuggestionKind.DATE] adds; its title says the same. */
-    val dateWindow: SearchDateWindow? = null
+    val dateWindow: SearchDateWindow? = null,
+    /** #2519: the word for several people a [SearchSuggestionKind.PEOPLE_GROUP] adds ([PeopleGroup.id]). */
+    val groupId: String? = null,
+    /** #2553: the place a [SearchSuggestionKind.PLACE] adds ([LibraryPlace.id]). */
+    val placeId: String? = null
 ) {
     init {
         require(title.isNotBlank())
@@ -32,7 +36,10 @@ data class SearchSuggestionSource(
             SearchSuggestionKind.DATE, SearchSuggestionKind.FILE_NAME ->
                 require(personId == null && personKey == null && albumRelativePath == null &&
                     (dateWindow != null) == (kind == SearchSuggestionKind.DATE))
+            SearchSuggestionKind.PEOPLE_GROUP, SearchSuggestionKind.PLACE -> require(personId == null && personKey == null && albumRelativePath == null)
         }
+        require((groupId != null) == (kind == SearchSuggestionKind.PEOPLE_GROUP))
+        require((placeId != null) == (kind == SearchSuggestionKind.PLACE))
     }
 }
 

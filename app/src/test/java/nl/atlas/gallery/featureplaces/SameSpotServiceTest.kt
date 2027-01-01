@@ -62,6 +62,22 @@ class SameSpotServiceTest {
         assertFalse("videos are never read", reader.reads.contains(5L))
     }
 
+    @Test fun videosAreReadAfterAllPhotosAndOnlySearchHearsOfThem() = runBlocking {
+        val photos = FakeReader(answers())
+        val order = ArrayList<LocationReading?>()
+        lateinit var spot: SameSpotService
+        val videos = PhotoLocationReader { order += spot.reading.value; PhotoLocationRead.Located(oia) }
+        spot = SameSpotService(photos, PhotoLocationIndex(tempFile()), { true },
+            scope = CoroutineScope(Dispatchers.Unconfined), zone = { zone }, videos = videos)
+        spot.prepare(listOf(video) + library.filter { !it.isVideo })
+        assertEquals(listOf(1L, 2L, 3L, 4L), photos.reads)
+        assertEquals("while it reads it says how far it is", listOf(LocationReading(0, 5)), order)
+        assertNull("nothing left to read", spot.reading.value)
+        assertEquals(oia.latitude, spot.knownPlace(video)!!.latitude, 1e-9)
+        assertNull(spot.knownLocation(video))
+        assertFalse("a video is no visit", video in spot.find(now, library)!!.visits)
+    }
+
     @Test fun positionsAreCachedPerFileRevisionAndSurviveARestart() = runBlocking {
         val file = tempFile()
         val first = FakeReader(answers())

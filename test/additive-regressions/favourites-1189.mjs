@@ -53,7 +53,8 @@ assert.equal(main.split('favouritesLandingMember(').length - 1, 1);
 // Search: a filter of its own that combines with the others and makes a search active by itself.
 assert.match(search, /val favouritesOnly: Boolean = false/);
 assert.match(search, /filters\.favouritesOnly && !item\.isKnownFavourite\(\)/);
-assert.match(main, /searchFacets\.quickFacet != null \|\| searchFacets\.favouritesOnly/);
+assert.match(main, /searchFacets\.hasActiveFilterFacets\(\)/);
+assert.match(search, /quickFacet != null \|\| favouritesOnly/);
 // With the filter on, words and scenes search what Pictures shows, and wait for it; the chip and the
 // shortcut are offered from that list too.
 assert.match(main, /val searchSource = searchFacets\.searchedLibrary\(sorted, photosShown\)/);
