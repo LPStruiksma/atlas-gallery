@@ -116,11 +116,8 @@ internal fun PhotoDnaReviewScreen(
                 AtlasToolGroup(PhotoDnaCopy.duplicatesHeader(groups.size) + copiesSoFar, "photo-dna-exact-heading")
             } else if (groups.isEmpty()) item(key = "exact-none") {
                 Line(part.nothing + copiesSoFar, Modifier.testTag("photo-dna-nothing"))
-            } else if (groups.size > 1) item(key = "exact-count") {
-                Text(countOf(groups.size, "group", "groups") + copiesSoFar,
-                    Modifier.padding(horizontal = AtlasSpace.Gutter).testTag("photo-dna-count"),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else if (groups.size > 1 || moreCopies) item(key = "exact-count") {
+                Count(countOf(groups.size, "group", "groups") + copiesSoFar)
             }
             items(groups, key = { "exact:" + it.key }) { group ->
                 val keeperUri = keepers[group.key] ?: group.suggestedKeeperUri
@@ -162,6 +159,9 @@ internal fun PhotoDnaReviewScreen(
                 AtlasToolNote(said, "photo-dna-pairs-look")
             } else if (part != null && pairs.isEmpty()) item(key = "pairs-none") {
                 Line(if (pairsLook == PairsLook.PARTIAL) part.nothing + PhotoDnaCopy.SO_FAR else part.nothing, Modifier.testTag("photo-dna-nothing"))
+            } else if (part != null && pairsLook == PairsLook.PARTIAL) item(key = "pairs-count") {
+                // Each pair says "1 of 3": without this line that reads as all there are.
+                Count(countOf(pairs.size, "pair", "pairs") + PhotoDnaCopy.SO_FAR)
             }
             itemsIndexed(pairs, key = { _, it -> "pair:" + it.left.uri + ":" + it.right.uri }) { index, pair ->
                 Column(Modifier.testTag("photo-dna-visual-pair")) {
@@ -229,6 +229,12 @@ private fun LazyListScope.aiEdits(
         }
     }
 }
+
+/** How many there are, at the top of a page of one part. */
+@Composable
+private fun Count(text: String) = Text(text,
+    Modifier.padding(horizontal = AtlasSpace.Gutter).testTag("photo-dna-count"),
+    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 /** What a group is, above its photos. */
 @Composable

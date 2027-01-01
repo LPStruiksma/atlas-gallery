@@ -122,6 +122,37 @@ class CleanUpInTheAppJvmTest {
         app.waitFor("Collections") { app.exists("atlas-collections-landing") }
     }
 
+    /** What was selected on the page is gone with it, however it was left. */
+    @Test fun aSelectedCopyIsNotSelectedAnymoreOnALaterVisit() {
+        openCleanUp()
+        app.waitFor("the copies") {
+            // After an earlier look it starts by itself, without the button.
+            if (app.exists("atlas-clean-up-start")) app.node("atlas-clean-up-start").performSemanticsAction(SemanticsActions.OnClick)
+            line("exact")?.startsWith("2 extra copies, up to ") == true
+        }
+        val ways = listOf<Pair<String, () -> Unit>>(
+            "Collections in the bar" to { app.tap("atlas-nav-albums") },
+            "Pictures in the bar" to {
+                app.tap("atlas-nav-photos")
+                app.waitFor("Pictures") { app.photos().isNotEmpty() }
+                app.tap("atlas-nav-albums")
+            },
+            "Back" to { app.back(); cleanUp(); app.back() })
+        for ((way, leave) in ways) {
+            tool("exact")
+            app.waitFor("Exact copies") { app.exists("photo-dna-exact-group") }
+            assertFalse("nothing selected before $way", app.exists(hasTestTag("photo-dna-final-review") and isEnabled()))
+            compose.onAllNodes(hasTestTag("photo-dna-stage"))[1].performSemanticsAction(SemanticsActions.OnClick)
+            app.waitFor("one selected") { app.exists(hasTestTag("photo-dna-final-review") and isEnabled()) }
+            leave()
+            press("atlas-collections-list", "atlas-collections-clean-up")
+            cleanUp()
+        }
+        tool("exact")
+        app.waitFor("Exact copies") { app.exists("photo-dna-exact-group") }
+        assertFalse("nothing selected after Back", app.exists(hasTestTag("photo-dna-final-review") and isEnabled()))
+    }
+
     @Test fun largestFilesAreAListOfTheirOwnAndBackIsCleanUp() {
         openCleanUp()
         app.waitFor("the total") { line("largest") != null }

@@ -1161,6 +1161,8 @@ internal fun rememberPhotoDna(
     val context = LocalContext.current.applicationContext
     val state = remember { PhotoDnaPlanning() }
     val active = enabled || onCleanUp && (state.asked || state.checkedBefore == true)
+    // Left with Back or for another place in the app: nothing stays selected for Trash.
+    LaunchedEffect(enabled) { if (!enabled) state.result?.choices?.unselect() }
     LaunchedEffect(tokens, CatalogSourceKey(source), active, freshScan, state.attempt) {
         // A lightweight grant-header check only; no ordinary startup reads hashes.
         state.checkedBefore = withContext(Dispatchers.IO) {
@@ -1365,12 +1367,8 @@ internal fun PhotoDnaRoute(
     part: PhotoDnaPart? = null
 ) {
     val shown = result?.takeIf { accessible }
-    val leave = {
-        result?.choices?.unselect()
-        onBack()
-    }
     // System Back closes Photo DNA and lands on the page that opened it.
-    BackHandler(onBack = leave)
+    BackHandler(onBack = onBack)
     val context = LocalContext.current
     var provenance by remember { mutableStateOf(emptyList<AiEditProvenanceGroup>()) }
     LaunchedEffect(shown, accessible) {
@@ -1435,17 +1433,17 @@ internal fun PhotoDnaRoute(
     // #73: this route replaces the Albums scaffold and must consume its own
     // top system inset under Android edge-to-edge, in either theme.
     Box(modifier.fillMaxSize().statusBarsPadding().testTag("atlas-photo-dna")) {
-        if (!accessible) PhotoDnaPage(part, leave, listState) {
+        if (!accessible) PhotoDnaPage(part, onBack, listState) {
             item(key = "state") {
                 PhotoDnaState(PhotoDnaCopy.NO_ACCESS_STATUS, PhotoDnaCopy.NO_ACCESS_BODY,
                     "atlas-photo-dna-no-access")
             }
-        } else if (shown == null && failed) PhotoDnaPage(part, leave, listState) {
+        } else if (shown == null && failed) PhotoDnaPage(part, onBack, listState) {
             item(key = "state") {
                 PhotoDnaState(PhotoDnaCopy.FAILED_STATUS, PhotoDnaCopy.FAILED_BODY, "atlas-photo-dna-failed")
                 AtlasToolPrimary(PhotoDnaCopy.RETRY, "atlas-photo-dna-retry", onRetry)
             }
-        } else if (shown == null) PhotoDnaPage(part, leave, listState) {
+        } else if (shown == null) PhotoDnaPage(part, onBack, listState) {
             item(key = "state") {
                 AtlasToolWorking(PhotoDnaCopy.SEARCHING, null, "atlas-photo-dna-status", "atlas-photo-dna-progress")
             }
@@ -1484,7 +1482,7 @@ internal fun PhotoDnaRoute(
                 },
                 choices = shown.choices,
                 part = part,
-                onBack = leave,
+                onBack = onBack,
                 notice = if (!verifying) null else ({
                     AtlasToolWorking(PhotoDnaCopy.RECHECKING, null, "atlas-photo-dna-status",
                         "atlas-photo-dna-progress")
