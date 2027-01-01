@@ -6,12 +6,12 @@ const script = readFileSync('scripts/ci_android_upgrade_emulator.sh', 'utf8');
 const suite = workflow.split('  emulator-ui-shard:\n')[1]?.split('\n  emulator-')[0] ?? '';
 const upgrade = workflow.split('  emulator-upgrade:\n')[1]?.split('\n  emulator-')[0] ?? '';
 const join = workflow.split('  emulator-ui:\n')[1] ?? '';
-// Four shards unless a U6 carry run (#991) plans one.
-assert.match(suite, /shard: \$\{\{ fromJSON\(needs\.emulator-carry\.outputs\.shards \|\| '\[0,1,2,3\]'\) \}\}/);
-// #2005: 55 min; balanced shards run ~38 min and slow hosts add 15-20%.
+// Five shards unless a U6 carry run (#991) plans one.
+assert.match(suite, /shard: \$\{\{ fromJSON\(needs\.emulator-carry\.outputs\.shards \|\| '\[0,1,2,3,4\]'\) \}\}/);
+// #986: 55 min; five balanced shards need about 37 min, 45 on a slow host.
 assert.match(suite, /timeout-minutes: 55/);
 assert.doesNotMatch(suite, /needs: (?:build|\[[^\]]*(?<!-)\bbuild\b)|path: upgrade-baseline/);
-assert.match(suite, /ATLAS_PHASES=suite.*ATLAS_SHARD_COUNT=4/);
+assert.match(suite, /ATLAS_PHASES=suite.*ATLAS_SHARD_COUNT="\$parts"/);
 // #1760: suite shards need more AVD RAM than the pixel_6 default 2560 MB.
 assert.match(suite, /ram-size: 4096M/);
 // U3 (#988) replay in suite shards needs the base androidTest sources.
@@ -35,4 +35,4 @@ assert.match(script, /ATLAS_PHASES/);
 assert.match(script, /numShards="\$SHARD_COUNT"/);
 assert.match(script, /shardIndex="\$SHARD_INDEX"/);
 assert.match(script, /ci_ui_evidence\.sh pull-some/);
-console.log('PASS: independent upgrade and four full-suite shards retain aggregate gate');
+console.log('PASS: independent upgrade and five full-suite shards retain aggregate gate');
