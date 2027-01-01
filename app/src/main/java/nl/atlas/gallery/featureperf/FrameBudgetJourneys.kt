@@ -500,7 +500,8 @@ internal class FrameBudgetJourneys(
         if (stats.snapshot().contentEquals(before)) return null
         val store = MicroThumbnails.store ?: return stats.describeSince(before)
         val used = if (store.bytesUsed < 0L) "size not read yet" else "${store.bytesUsed / 1_000_000} MB"
-        return "${stats.describeSince(before)}; store $used of ${store.budgetBytes / 1_000_000} MB"
+        val files = store.copies?.let { " in $it files" } ?: ""
+        return "${stats.describeSince(before)}; store $used$files, room for ${store.room() / 1_000_000} MB"
     }
 
     /** The same for the sharp pictures (#1229): from a copy or from the photo, and how long each took. */

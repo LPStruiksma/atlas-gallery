@@ -6,6 +6,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.sqrt
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featuresearch.scene.HashedAllowedScenes
 import nl.atlas.gallery.featuresearch.scene.SceneSearchPort
 import nl.atlas.gallery.featuresearch.scene.sceneSearchPortForTest
 import nl.atlas.gallery.featurevisual.nls.OfflineSceneTextEncoder
@@ -51,6 +52,9 @@ internal class InventedScenes(private val ranking: List<Long>) : ExternalResourc
         override val modelVersion get() = OfflineSceneTextEncoder.IMAGE_MODEL_VERSION
         override fun source(scope: String) = this
         override fun mediaKey(record: MediaRecord) = key(record.id).also { uris[it] = record.uri }
+        // The app asks its own index, which knows nothing of the invented keys.
+        override fun allowed(scope: String, records: List<MediaRecord>, checkpoint: () -> Unit) =
+            HashedAllowedScenes(records, checkpoint, ::mediaKey)
         override fun authorizedUri(scope: String, media: VisualMedia) = uris[media.key]
         override fun tokenizerReady() = languageFile
         override val encoder = SceneTextEncoder { text, _ ->

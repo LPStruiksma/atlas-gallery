@@ -22,6 +22,9 @@ internal class SharpThumbnailStore(
 ) {
     val files = MicroThumbnailStore(root, budgetBytes)
 
+    /** What [evict] leaves when the budget was used up, so what charging fills up to (#2630). */
+    val settledBytes: Long = budgetBytes - budgetBytes / 16
+
     /** Whether there is room for a copy, asked before a photo is decoded for it. */
     fun takes(bytes: Int = TYPICAL_BYTES): Boolean =
         files.keepsBrowsed() && freeBytes() - bytes >= SHARP_FREE_FLOOR_BYTES
@@ -47,7 +50,7 @@ internal class SharpThumbnailStore(
     suspend fun evict(library: List<MediaRecord>, goOn: suspend () -> Boolean = { true }): Int {
         if (!overfull()) return 0
         var gone = retainOnly(library, goOn)
-        val room = room().let { if (it == budgetBytes) it - it / 16 else it }
+        val room = min(room(), settledBytes)
         if (files.bytesUsed <= room || !goOn()) return gone
         val kept = ArrayList<MediaRecord>()
         for ((index, media) in library.withIndex()) {
