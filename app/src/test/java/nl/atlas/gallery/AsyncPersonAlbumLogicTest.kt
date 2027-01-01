@@ -16,11 +16,11 @@ class AsyncPersonAlbumLogicTest {
         1024L, index.toLong(), isVideo = index % 17 == 0
     )
 
-    @Test fun largeConfirmedPersonAlbumRetainsExactPathsSortAndBwOnlyContract() {
+    @Test fun largeConfirmedPersonAlbumRetainsExactPathsAndSort() {
         val sorted = (0 until 150_000).map(::invented)
         val paths = sorted.filterIndexed { index, _ -> index % 7 == 0 }
             .map { it.absolutePath }.toSet()
-        // Reviewed V4 People identities are image-only: a video sharing a
+        // Reviewed People identities are image-only: a video sharing a
         // confirmed photo's path must never inherit that identity (6f833df).
         val expected = sorted.filter { !it.isVideo && it.absolutePath in paths }
         var checks = 0
@@ -28,12 +28,6 @@ class AsyncPersonAlbumLogicTest {
             cancellationCheckpoint = { checks++ })
         assertEquals(expected, all)
         assertTrue(checks >= 293)
-        val bw = selectPersonPhotos(sorted, paths, true)
-        assertEquals(expected.filter {
-            !it.isVideo && isInBlackAndWhiteFolder(it.relativePath)
-        }, bw)
-        assertTrue(bw.all { !it.isVideo })
-        assertFalse(bw.any { it.relativePath == "DCIM/Black and White-ish/" })
     }
 
     @Test fun namedPersonIdAndSourceGenerationsMustMatchExactly() {
@@ -44,13 +38,12 @@ class AsyncPersonAlbumLogicTest {
             setOf(media[1].absolutePath))
         val people = listOf(a, sameNameOtherId)
         val selected = selectPersonPhotos(media, a.imagePaths)
-        val snapshot = PersonAlbumSnapshot(media, people, a.id, false, selected)
-        assertSame(selected, currentPersonAlbumOrNull(snapshot, media, people, 41L, false))
-        assertNull(currentPersonAlbumOrNull(snapshot, media, people, 42L, false))
-        assertNull(currentPersonAlbumOrNull(snapshot, media, people, 41L, true))
-        assertNull(currentPersonAlbumOrNull(snapshot, media.toList(), people, 41L, false))
-        assertNull(currentPersonAlbumOrNull(snapshot, media, people.toList(), 41L, false))
-        assertNull(currentPersonAlbumOrNull(snapshot, media, people, null, false))
+        val snapshot = PersonAlbumSnapshot(media, people, a.id, selected)
+        assertSame(selected, currentPersonAlbumOrNull(snapshot, media, people, 41L))
+        assertNull(currentPersonAlbumOrNull(snapshot, media, people, 42L))
+        assertNull(currentPersonAlbumOrNull(snapshot, media.toList(), people, 41L))
+        assertNull(currentPersonAlbumOrNull(snapshot, media, people.toList(), 41L))
+        assertNull(currentPersonAlbumOrNull(snapshot, media, people, null))
         assertEquals(listOf(media[1]),
             selectPersonPhotos(media, sameNameOtherId.imagePaths))
         assertEquals(emptyList<MediaRecord>(), selectPersonPhotos(media,

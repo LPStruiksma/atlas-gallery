@@ -30,7 +30,7 @@ import nl.atlas.gallery.featuresearch.ScopedFacetPanel
 import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featuresearch.SearchSuggestion
 import nl.atlas.gallery.featuresearch.SuggestionInside
-import nl.atlas.gallery.featuresearch.mayAttributeReviewedV4Person
+import nl.atlas.gallery.featuresearch.mayAttributeReviewedPerson
 import nl.atlas.gallery.featuresearch.scopedFacetSuggestions
 import nl.atlas.gallery.featuresearch.scopedMediaMatches
 import nl.atlas.gallery.featuresearch.withSuggestion
@@ -173,7 +173,7 @@ internal fun buildPeoplePhotoIndex(
     media.forEachIndexed { index, item ->
         if ((index and 511) == 0) cancellationCheckpoint()
         val path = item.absolutePath
-        if (path in idsByPath && mayAttributeReviewedV4Person(item.uri, item.isVideo, item.volumeName, path)) {
+        if (path in idsByPath && mayAttributeReviewedPerson(item.uri, item.isVideo, item.volumeName, path)) {
             val earlier = uriByPath.putIfAbsent(path, item.uri)
             if (earlier != null && earlier != item.uri) ambiguous.add(path)
         }
@@ -185,7 +185,7 @@ internal fun buildPeoplePhotoIndex(
         if ((index and 511) == 0) cancellationCheckpoint()
         val path = item.absolutePath
         val ids = idsByPath[path]?.takeIf { uriByPath[path] == item.uri && path !in ambiguous &&
-            mayAttributeReviewedV4Person(item.uri, item.isVideo, item.volumeName, path) }
+            mayAttributeReviewedPerson(item.uri, item.isVideo, item.volumeName, path) }
         val keys = keysByUri[item.uri]
         if (ids != null) imported[item.uri] = ids
         if (keys != null) named[item.uri] = keys

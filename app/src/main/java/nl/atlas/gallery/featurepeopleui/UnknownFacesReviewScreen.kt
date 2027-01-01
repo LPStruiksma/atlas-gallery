@@ -147,7 +147,7 @@ internal val LocalReviewDisplay = staticCompositionLocalOf<ReviewDisplay?> { nul
  *
  * I must read a bounded, committed X FaceIndexStore page on IO and pass its
  * current permission epoch + source generation from the authorized catalogue.
- * This component never opens media directly, imports V4 CSV, or edits a DB.
+ * This component never opens media directly, imports a list, or edits a DB.
  * Default thumbnails are neutral: I supplies the revision-aware MediaPreview.
  */
 // A new committed review object can be value-equal to the old one. The caller

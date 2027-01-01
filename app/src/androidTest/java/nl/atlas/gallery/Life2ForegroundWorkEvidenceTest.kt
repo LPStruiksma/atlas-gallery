@@ -120,8 +120,6 @@ class Life2ForegroundUiEvidenceTest {
                                     onVisualIndex = {},
                                     onPeopleNumbers = {},
                                     onPhotoDetails = {},
-                                    onImportV4 = {},
-                                    onLinkV4 = {},
                                     onDiagnostics = {},
                                     scanHasSavedOptIn = true,
                                     onScanNow = {},

@@ -74,7 +74,7 @@ class FaceCatalogPublisher(
         try {
             checkScope(permissionEpoch)
             // Begin immediately hides every prior observation from a revoked
-            // scope, without deleting confirmed V4 People data.
+            // scope, without deleting confirmed imported People data.
             storeStep(permissionEpoch) { store.beginSnapshot(permissionEpoch, keepActiveReadable) }
             snapshotBegun = true
             for (row in sourceRows) {
