@@ -66,7 +66,9 @@ data class SearchHistoryEntry(
      */
     val peopleMode: SearchPeopleMode = SearchPeopleMode.TOGETHER,
     /** #2519: the words for several people that were chosen ([PeopleGroup.id]): the word, never who it meant. */
-    val groupIds: List<String> = emptyList()
+    val groupIds: List<String> = emptyList(),
+    /** #2553: the places that were chosen ([LibraryPlace.id]). */
+    val placeIds: List<String> = emptyList()
 ) {
     /** The mode this entry really replays: Either needs two or more people. */
     val effectivePeopleMode: SearchPeopleMode
@@ -81,7 +83,8 @@ data class SearchHistoryEntry(
         get() = personKeys.sorted().joinToString("\u0001") + "\u0000" +
             text.trim().lowercase(Locale.ROOT) +
             (if (effectivePeopleMode == SearchPeopleMode.EITHER) "\u0000either" else "") +
-            (if (groupIds.isEmpty()) "" else "\u0000" + groupIds.sorted().joinToString("\u0001"))
+            (if (groupIds.isEmpty()) "" else "\u0000" + groupIds.sorted().joinToString("\u0001")) +
+            (if (placeIds.isEmpty()) "" else "\u0000in\u0000" + placeIds.sorted().joinToString("\u0001"))
 
     /** Admitted by the same rule as the search engine; never truncated. */
     val admissible: Boolean
@@ -90,7 +93,9 @@ data class SearchHistoryEntry(
             personKeys.toSet().size == personKeys.size &&
             groupIds.size <= MAX_PERSON_KEYS && groupIds.toSet().size == groupIds.size &&
             groupIds.all { isPeopleGroupId(it) && it.length <= MAX_PERSON_KEY_CHARS } &&
-            (text.isNotBlank() || personKeys.isNotEmpty() || groupIds.isNotEmpty()) &&
+            placeIds.size <= MAX_PERSON_KEYS && placeIds.toSet().size == placeIds.size &&
+            placeIds.all { isPlaceId(it) && it.length <= MAX_PERSON_KEY_CHARS } &&
+            (text.isNotBlank() || personKeys.isNotEmpty() || groupIds.isNotEmpty() || placeIds.isNotEmpty()) &&
             (text.isBlank() || admittedSearchQueryWordsOrNull(text) != null)
 
     companion object {
@@ -195,8 +200,10 @@ fun encodeSearchHistory(state: SearchHistoryState): String = buildString {
             val either = entry.effectivePeopleMode == SearchPeopleMode.EITHER
             if (either) append("\teither")
             // #2519: a sixth only with groups; the fifth then says together, which is no other search to anybody.
-            if (entry.groupIds.isNotEmpty()) append(if (either) "\t" else "\ttogether\t")
-                .append(entry.groupIds.joinToString(",") { enc(it) })
+            // #2553: a seventh only with places.
+            if (entry.groupIds.isNotEmpty() || entry.placeIds.isNotEmpty())
+                append(if (either) "\t" else "\ttogether\t").append(entry.groupIds.joinToString(",") { enc(it) })
+            if (entry.placeIds.isNotEmpty()) append('\t').append(entry.placeIds.joinToString(",") { enc(it) })
             append('\n')
         }
     }
@@ -221,8 +228,8 @@ fun decodeSearchHistory(text: String): SearchHistoryState? = try {
                     ?.let { name -> SearchGrantLevel.entries.firstOrNull { it.name == name } }
                 "e" -> {
                     // 4 fields: written before #1931 or Together; 5th "either" = Either.
-                    // 6 fields: with the groups that were chosen.
-                    if (parts.size !in 4..6) continue
+                    // 6 fields: with the groups that were chosen; 7: and the places.
+                    if (parts.size !in 4..7) continue
                     val scope = SearchHistoryScope.fromKey(parts[1]) ?: continue
                     val keys = if (parts[3].isEmpty()) emptyList() else parts[3].split(',').map(::dec)
                     val mode = when (parts.getOrNull(4)) {
@@ -231,8 +238,9 @@ fun decodeSearchHistory(text: String): SearchHistoryState? = try {
                         "together" -> SearchPeopleMode.TOGETHER
                         else -> continue // an unknown mode is not silently read as Together
                     }
-                    val groups = parts.getOrNull(5)?.split(',')?.map(::dec).orEmpty()
-                    val entry = SearchHistoryEntry(dec(parts[2]).trim(), keys, mode, groups)
+                    val groups = parts.getOrNull(5)?.takeIf { it.isNotEmpty() }?.split(',')?.map(::dec).orEmpty()
+                    val places = parts.getOrNull(6)?.split(',')?.map(::dec).orEmpty()
+                    val entry = SearchHistoryEntry(dec(parts[2]).trim(), keys, mode, groups, places)
                     val list = scopes.getOrPut(scope) { ArrayList() }
                     if (entry.admissible && list.size < SearchHistoryState.KEPT &&
                         list.none { it.identity == entry.identity }) list += entry

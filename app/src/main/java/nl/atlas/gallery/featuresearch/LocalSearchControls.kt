@@ -57,6 +57,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -148,6 +150,8 @@ fun LocalSearchControls(
     photos: List<MediaRecord> = emptyList()
 ) {
     val searchPeople = peopleWords ?: remember(namedPeople) { SearchPeople(namedPeople) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     // #1919: Either resets to Together once fewer than two people are picked,
     // on every path that changes the facets (chip ✕, Clear people, recents).
     @Suppress("NAME_SHADOWING")
@@ -161,7 +165,16 @@ fun LocalSearchControls(
                 // #1931: Either is kept only when the native chips are the whole
                 // people selection, so the replay means exactly what was run.
                 if (next.nativePersonKeys.size + next.groupIds.size >= 2 && next.confirmedPersonIds.isEmpty())
-                    next.peopleMode else SearchPeopleMode.TOGETHER, next.groupIds.toList()))
+                    next.peopleMode else SearchPeopleMode.TOGETHER, next.groupIds.toList(), next.placeIds.toList()))
+    }
+    val places = searchPeople.places
+    // #2553: "in Paris" and Search, before Atlas knew its places: what is left of the words is read once more.
+    var beforePlaces by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(places.known == PlacesKnown.Starting) {
+        val words = beforePlaces
+        if (places.known == PlacesKnown.Starting || words == null) return@LaunchedEffect
+        beforePlaces = null
+        if (words == filters.text) searchPeople.read(words)?.takeIf { it.places.isNotEmpty() }?.let { onFiltersChange(filters.withPeople(it)) }
     }
     // This private, transient picker input must not survive either a photo
     // regrant OR a reviewed People-catalog replacement. The identity wrapper
@@ -214,7 +227,11 @@ fun LocalSearchControls(
                     val read = searchPeople.read(filters.text, filters.nativePersonKeys + filters.groupIds)
                     val next = if (read != null) filters.withPeople(read) else filters
                     if (read != null) onFiltersChange(next)
+                    beforePlaces = next.text.takeIf { places.known == PlacesKnown.Starting }
                     submitted(next)
+                    // As in the bar of every other page (#1599): the keyboard makes room for the answer.
+                    keyboard?.hide()
+                    focusManager.clearFocus()
                 }),
                 modifier = Modifier.weight(1f).heightIn(min = 56.dp).testTag("atlas-search-field"),
                 colors = TextFieldDefaults.colors(
@@ -246,7 +263,8 @@ fun LocalSearchControls(
             filters.nativePersonKeys.mapNotNull { key -> namedPeople.firstOrNull { it.key == key } }
         }
         val pickedGroups = remember(filters.groupIds) { filters.groupIds.toList() }
-        val picked = pickedPeople.isNotEmpty() || pickedGroups.isNotEmpty()
+        val pickedPlaces = remember(filters.placeIds) { filters.placeIds.toList() }
+        val picked = pickedPeople.isNotEmpty() || pickedGroups.isNotEmpty() || pickedPlaces.isNotEmpty()
         if (picked || filters.dateWindow != null) {
             val chipRow = rememberLazyListState()
             // #1931: a newly picked date is brought into view even if the row
@@ -313,8 +331,14 @@ fun LocalSearchControls(
                         modifier = Modifier.testTag("atlas-search-person-chip")
                     )
                 }
+                items(pickedPlaces.size) { index ->
+                    PlaceChip(places.labelOf(pickedPlaces[index])) {
+                        onFiltersChange(filters.copy(placeIds = filters.placeIds - pickedPlaces[index]))
+                    }
+                }
             }
         }
+        PlaceNote(places, filters)
         // #1919: two or more people (native chips and reviewed picks alike).
         if (filters.offersPeopleModeSwitch()) {
             SearchPeopleModeSwitch(filters.peopleMode, Modifier.padding(horizontal = 16.dp)) {
@@ -330,22 +354,25 @@ fun LocalSearchControls(
         val groupMatches = remember(searchPeople, filters.groupIds, filters.text) {
             searchPeople.suggest(filters.text, filters.groupIds)
         }
+        // #2553: below them the places the library has photos of.
+        val placeMatches = remember(places, filters.placeIds, filters.text) { places.suggest(filters.text, filters.placeIds) }
         val searchAgain: (SearchHistoryEntry) -> Unit = { entry ->
             val next = replayRecentSearch(filters, entry)
             onFiltersChange(next)
             submitted(next)
         }
-        // #182: first of all the earlier searches these letters begin, by the names in them too. Not beside a
-        // picked person: an earlier search brings its own people, and would take this one away.
+        // #182: first of all the earlier searches these letters begin, by the names and places in them
+        // too. Not beside a picked person or place: an earlier search brings its own, and would take this one away.
         val earlier = remember(recentSearches, namedPeople, searchPeople, filters.text, picked) {
             if (picked) emptyList() else matchingRecentSearches(recentSearches.orEmpty(), filters.text) { entry ->
                 (entry.groupIds.map(searchPeople::labelOf) +
-                    namedPeople.filter { it.key in entry.personKeys }.map { it.name } + entry.text).joinToString(" ")
+                    namedPeople.filter { it.key in entry.personKeys }.map { it.name } +
+                    entry.placeIds.map(places::labelOf) + entry.text).joinToString(" ")
             }
         }
         RecentSearchRows(earlier, searchAgain, Modifier.padding(horizontal = 16.dp),
             labelOf = { recentPillLabel(namedPeople, it, searchPeople) })
-        if (personMatches.isNotEmpty() || groupMatches.isNotEmpty()) {
+        if (personMatches.isNotEmpty() || groupMatches.isNotEmpty() || placeMatches.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().testTag("atlas-search-person-suggestions")) {
                 groupMatches.forEach { match ->
                     PeopleGroupRow(match.group, personAvatar) {
@@ -374,6 +401,13 @@ fun LocalSearchControls(
                             contentAlignment = Alignment.Center) { personAvatar(match.person) }
                         Text(match.person.name, style = MaterialTheme.typography.bodyLarge,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                placeMatches.forEach { match ->
+                    PlaceRow(match.place) {
+                        val next = filters.copy(text = match.remainder, placeIds = filters.placeIds + match.place.id)
+                        onFiltersChange(next)
+                        submitted(next)
                     }
                 }
             }
@@ -457,6 +491,10 @@ fun LocalSearchControls(
                                 .testTag("atlas-search-start-group"))
                     }
                 }
+            }
+            PlacesAtStart(places) { place ->
+                val next = filters.copy(placeIds = setOf(place.id))
+                onFiltersChange(next); submitted(next)
             }
             if (quickMedia.isNotEmpty()) {
                 SearchSectionHeader("Shortcuts")
@@ -559,7 +597,7 @@ fun LocalSearchControls(
         }
         // #644: at rest, Search by face and Find similar are Search suggestions
         // (Samsung's place for them), not a row of extra chrome above results.
-        val atRest = filters == LocalSearchFacets() && personMatches.isEmpty() && groupMatches.isEmpty()
+        val atRest = filters == LocalSearchFacets() && personMatches.isEmpty() && groupMatches.isEmpty() && placeMatches.isEmpty()
         val showFace = atRest && onSearchByFace != null
         val showSimilar = atRest && onFindSimilar != null
         // #1919: the same date parser as every scoped bar; one Date suggestion.
@@ -892,16 +930,21 @@ internal fun personSearchLabel(
     people: List<SearchPerson>, filters: LocalSearchFacets, groups: SearchPeople = SearchPeople.None
 ): String = searchHistoryDisplay(
     filters.groupIds.map(groups::labelOf) + people.filter { it.key in filters.nativePersonKeys }.map { it.name },
-    filters.text, if (filters.nativePersonKeys.size + filters.groupIds.size >= 2) filters.peopleMode else SearchPeopleMode.TOGETHER)
+    filters.text, if (filters.nativePersonKeys.size + filters.groupIds.size >= 2) filters.peopleMode else SearchPeopleMode.TOGETHER,
+    filters.placeIds.map(groups.places::labelOf))
 
 /**
  * #1931: "Mila Daan 2019" for Together, "Mila or Daan 2019" for Either, so a
  * recent pill says which of the two it replays.
  */
-internal fun searchHistoryDisplay(names: List<String>, text: String, mode: SearchPeopleMode): String {
+internal fun searchHistoryDisplay(
+    names: List<String>, text: String, mode: SearchPeopleMode, places: List<String> = emptyList()
+): String {
     val people = names.filter { it.isNotBlank() }
         .joinToString(if (mode == SearchPeopleMode.EITHER && names.size >= 2) " or " else " ")
-    return listOf(people, text.trim()).filter { it.isNotEmpty() }.joinToString(" ")
+    // "Family in Paris", and "Paris" alone.
+    val where = places.joinToString(" or ").let { if (people.isEmpty() || it.isEmpty()) it else "in $it" }
+    return listOf(people, where, text.trim()).filter { it.isNotEmpty() }.joinToString(" ")
 }
 
 /**
@@ -915,7 +958,7 @@ internal fun recentPillLabel(
     val names = people.filter { it.key in entry.personKeys }.map { it.name }
     val shown = entry.groupIds.map(groups::labelOf) +
         if (names.size + entry.groupIds.size >= 2) names.map { it.trim().substringBefore(' ') } else names
-    return searchHistoryDisplay(shown, entry.text, entry.effectivePeopleMode)
+    return searchHistoryDisplay(shown, entry.text, entry.effectivePeopleMode, entry.placeIds.map(groups.places::labelOf))
 }
 
 /**
@@ -924,6 +967,7 @@ internal fun recentPillLabel(
  */
 internal fun replayRecentSearch(filters: LocalSearchFacets, entry: SearchHistoryEntry): LocalSearchFacets =
     filters.copy(text = entry.text, nativePersonKeys = entry.personKeys.toSet(), groupIds = entry.groupIds.toSet(),
+        placeIds = entry.placeIds.toSet(),
         peopleMode = entry.effectivePeopleMode).normalizedPeopleMode()
 
 /** #134: Samsung-style pill. Chips stay M3's 32 dp; M3 adds the 48 dp touch area. */
