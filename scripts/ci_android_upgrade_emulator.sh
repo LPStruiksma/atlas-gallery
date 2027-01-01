@@ -274,31 +274,21 @@ if [[ "${ATLAS_PERF_A1_SCALE:-0}" == "1" ]]; then
   # #603: a debug build runs interpreted, so its numbers say nothing about a phone. This arm measures the release
   # code (signed with the runner's debug key), compiled ahead with the profile that ships in the release. That
   # profile lies in the release source set only; without the copy this build would carry no line about Atlas.
-  mkdir -p app/src/nonMinifiedRelease/baselineProfiles
-  cp app/src/release/generated/baselineProfiles/baseline-prof.txt app/src/nonMinifiedRelease/baselineProfiles/
-  # One after the other: both compile all of the app's Kotlin, and side by side they ran the compiler out of
-  # memory ("GC overhead limit exceeded", run 53054231351).
-  gradle :app:assembleNonMinifiedRelease --no-daemon --stacktrace
-  gradle :app:assembleDebugAndroidTest --no-daemon --stacktrace
-  adb install -r app/build/outputs/apk/nonMinifiedRelease/app-nonMinifiedRelease.apk
-  adb install -r "$TEST"
-  # The arm itself stands below the suite, which runs it too; read its functions from there.
+  # THROWAWAY (never a PR): heap dumps of Atlas with an empty and a large invented library.
+  if false; then
+  run_perf_a1_cached_frame 150000
+  fi
+  gradle :app:assembleDebug --no-daemon --stacktrace
+  adb install -r app/build/outputs/apk/debug/app-debug.apk
   source <(sed -n '/^perf_a1_read_fatal_events/,/^)$/p' "${BASH_SOURCE[0]}")
   adb root
   adb wait-for-device
-  [[ "$(adb shell id -u | tr -d '\r')" == "0" ]] || { echo "::error::PERF-A1A the emulator image has no root shell"; exit 1; }
-  perf_a1_place_library 1 150000
-  # A failure at one size does not cost the numbers of the other. (Not `|| status=1`: that would switch off
-  # `set -e` inside the arm.)
+  adb shell getprop | grep -i dalvik.vm.heap
   scale_status=0
-  set +e
-  run_perf_a1_cached_frame 150000
-  (( $? == 0 )) || scale_status=1
-  set -e
-  perf_a1_place_library 150001 250000
-  set +e
-  run_perf_a1_cached_frame 250000
-  (( $? == 0 )) || scale_status=1
+  python3 scripts/perf_heap_map.py ui-evidence empty 0 || scale_status=1
+  perf_a1_place_library 1 150000
+  adb shell pm clear nl.atlas.gallery
+  python3 scripts/perf_heap_map.py ui-evidence large 150000 || scale_status=1
   exit "$scale_status"
 fi
 
