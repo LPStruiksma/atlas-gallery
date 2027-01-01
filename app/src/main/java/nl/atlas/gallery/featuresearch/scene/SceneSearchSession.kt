@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featuresearch.scene
 
+import android.util.Log
 import java.util.Locale
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicLong
@@ -164,6 +165,27 @@ class SceneSearchSession(
         else withContext(worker) { revalidate() }
     }
 
+    /**
+     * #2322: while the words are being typed, load the text model that a search for them would wait for. Not
+     * where such a search has nothing to do, and nothing on screen changes. What goes wrong here goes
+     * wrong again in the search, which shows it; the log has it for a search that never comes.
+     */
+    suspend fun prepare() = withContext(worker) {
+        val context = currentCoroutineContext()
+        try {
+            val scope = port.liveScope()
+            if (scope != null && port.tokenizerReady() && port.source(scope) != null)
+                port.encoder.prepare { !context.isActive }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Log.w(TAG, "The text model was not loaded ahead of a search", failure)
+        } catch (broken: LinkageError) {
+            Log.w(TAG, "The text model was not loaded ahead of a search", broken)
+        }
+        Unit
+    }
+
     /** Blocking (call on a worker): drop results once their photo access is not the current one. */
     fun revalidate(): Boolean {
         val current = mutableState.value as? SceneSearchState.Results ?: return true
@@ -277,6 +299,7 @@ class SceneSearchSession(
     companion object {
         /** Tiles shown; the engine ranks its full top K inside the allowed set first. */
         const val DEFAULT_LIMIT = 60
+        private const val TAG = "ATLAS_SCENE_SEARCH"
         private const val SCENE_TOP_K = 100
         const val MAX_STALE_RETRIES = 1
     }
