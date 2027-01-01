@@ -99,8 +99,8 @@ internal fun UploadKeyPage(sharing: UsageSharing?, onBack: () -> Unit, onTurnedO
                 autoCorrectEnabled = false))
         SettingsActionRow("Save", "atlas-usage-key-save", {
             commit({
-                if (!upload.on) sharing.setUploadOn(true)
-                onTurnedOn()
+                // A new key for an upload that is already on changes nothing else (#1213 review).
+                if (!upload.on) { sharing.setUploadOn(true); onTurnedOn() }
                 onBack()
             }) { sharing.saveKey(key.text.toString()) }
         }.takeIf { !saving })
