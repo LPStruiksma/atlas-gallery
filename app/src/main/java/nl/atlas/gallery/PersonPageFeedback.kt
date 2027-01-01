@@ -157,7 +157,7 @@ internal fun personUndoRefusalText(code: String): String = when (code) {
         "Can't undo: People changed since. Nothing was changed."
     "SCOPE_REPLACED" -> "Can't undo: photo access changed. Nothing was changed."
     "REVIEW_UNAVAILABLE" -> "Can't undo while People is loading. Nothing was changed."
-    "RELOAD_EXCEPTION", "JOURNAL_EXCEPTION", "INVERSE_EXCEPTION", "UNDO_COMMIT_EXCEPTION" ->
+    "RELOAD_EXCEPTION", "JOURNAL_EXCEPTION", "INVERSE_EXCEPTION", "UNDO_COMMIT_EXCEPTION", PersonGroupsEdit.NOT_SAVED ->
         "Couldn't undo. Nothing was changed."
     else -> "Couldn't undo ($code). Nothing was changed."
 }

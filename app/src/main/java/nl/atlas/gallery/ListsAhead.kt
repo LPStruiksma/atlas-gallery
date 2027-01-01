@@ -40,13 +40,31 @@ internal class ListsAhead(
     private var heldUp = WeakReference<List<MediaRecord>>(null)
     private var heldUpSince = 0L
 
+    private var opening: OpeningLists? = null
+
     fun enter(step: ListAhead) { steps.add(step) }
     fun leave(step: ListAhead) { steps.remove(step) }
+
+    /**
+     * #603: [lists] of the library kept from the last visit, called just before it is published. On an
+     * empty page no step has made anything yet, so [prepare] has nothing to go by; here each list is made
+     * for one step, which finds it also when it comes on screen only later.
+     */
+    fun open(lists: OpeningLists) {
+        opening = lists
+        steps.forEach(::open)
+    }
+
+    internal fun open(step: ListAhead) {
+        val pick = step.opens ?: return
+        opening?.let(pick)?.let(step::wait)
+    }
 
     /** Makes the lists on screen again from [next], which takes the place of the published [shown]. */
     suspend fun prepare(shown: List<MediaRecord>, next: List<MediaRecord>) {
         // The same library once more: what is on screen is right already.
         if (shown === next) return
+        opening = null
         // An empty page has nothing to keep; it fills as soon as it can.
         if (shown.isEmpty() || next.isEmpty() || heldUpTooLong(shown)) return waitFor(emptyMap())
         val waiting = steps.mapNotNullTo(ArrayList()) { step ->
@@ -113,8 +131,27 @@ internal class ListsAhead(
     private companion object { const val PATIENCE_NANOS = 2_000_000_000L }
 }
 
-/** One step's place in [ListsAhead]. */
-internal class ListAhead {
+/** What Pictures shows of a library first: the photos that are not hidden, and those in its order. */
+internal class OpeningLists(val visible: ListsAhead.Outcome, val pictures: ListsAhead.Outcome)
+
+/**
+ * The first lists of [library], made where it was read. Null when the order takes long to work out (names,
+ * by the phone's language): then the rest of the app does not wait for it.
+ */
+internal fun openingLists(
+    library: List<MediaRecord>, hidden: Set<String>, order: MediaSort, seed: Long, checkActive: () -> Unit
+): OpeningLists? {
+    if (order.key == MediaSortKey.FILE_NAME) return null
+    val visible = visibleRemake(hidden)(ListsAhead.Remade(library, checkActive)) ?: return null
+    @Suppress("UNCHECKED_CAST") val photos = visible.made as List<MediaRecord>
+    val sorted = startupStage("sort", { it.size }) {
+        sortMedia(photos, order, seed, cancellationCheckpoint = checkActive)
+    }
+    return OpeningLists(visible, ListsAhead.Outcome(MediaSortSnapshot(photos, order, seed, sorted), sorted))
+}
+
+/** One step's place in [ListsAhead]; [opens] picks what is its own of the first lists. */
+internal class ListAhead(internal val opens: ((OpeningLists) -> ListsAhead.Outcome)? = null) {
     internal var made: Any? = null
     internal var remake: (ListsAhead.Remade.() -> ListsAhead.Outcome?)? = null
     private var next: ListsAhead.Outcome? = null
@@ -149,9 +186,9 @@ internal class ListAhead {
 internal val LocalListsAhead = staticCompositionLocalOf<ListsAhead?> { null }
 
 @Composable
-internal fun rememberListAhead(): ListAhead {
+internal fun rememberListAhead(opens: ((OpeningLists) -> ListsAhead.Outcome)? = null): ListAhead {
     val lists = LocalListsAhead.current
-    val step = remember(lists) { ListAhead() }
+    val step = remember(lists) { ListAhead(opens).also { lists?.open(it) } }
     DisposableEffect(lists, step) {
         lists?.enter(step)
         onDispose { lists?.leave(step) }

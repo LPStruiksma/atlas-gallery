@@ -88,6 +88,20 @@ internal class PersonGroupsInTheAppJvmTest : PersonYearsDriver() {
         assertEquals(mapOf(daan.value to PersonGroups("Daughter", setOf("Family"))), saved())
     }
 
+    @Test fun aRoleTappedAfterTypingOneIsTheOneThatIsSaved() {
+        openPeople()
+        openPerson("Mila")
+        openSheet()
+        click("atlas-person-role-own")
+        type("atlas-person-role-field", "Nanny")
+        click("atlas-person-role-friend")
+        assertEquals(true, selected("atlas-person-role-friend"))
+        save()
+        waitFor("the words under the name") { exists(LINE) }
+        assertEquals("Friend", text(LINE))
+        assertEquals(PersonGroups("Friend"), saved()[mila.value])
+    }
+
     @Test fun anUnreadableFileIsSaidAndKept() {
         val file = java.io.File(org.robolectric.RuntimeEnvironment.getApplication().filesDir, "people/person-groups-v1.txt")
         file.parentFile!!.mkdirs()
