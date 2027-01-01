@@ -19,6 +19,7 @@ import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featurealbums.HiddenAlbums
 import nl.atlas.gallery.featureface.work.PeopleScanWorkScheduler
 import nl.atlas.gallery.featuremedia.MicroThumbnails
+import nl.atlas.gallery.featuremedia.SharpThumbnails
 import nl.atlas.gallery.featureplaces.ExifPhotoLocationReader
 import nl.atlas.gallery.featureplaces.PhotoLocationRead
 import nl.atlas.gallery.featureplaces.hasMediaLocationAccess
@@ -102,6 +103,7 @@ internal suspend fun captureAtlasDiagnostics(
         "visual" to size(context.getDatabasePath("atlas_visual_index.db")),
         "curation" to size(context.getDatabasePath("atlas_curation_keep.db")),
         "thumbnail" to MicroThumbnails.store?.bytesUsed?.takeIf { it >= 0L },
+        "sharp" to SharpThumbnails.store?.files?.bytesUsed?.takeIf { it >= 0L },
         "inventory" to size(File(context.noBackupFilesDir, "gallery-inventory.bin"))
     )
     val exits = if (Build.VERSION.SDK_INT >= 30) {

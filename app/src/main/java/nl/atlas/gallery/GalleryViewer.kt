@@ -101,6 +101,7 @@ import nl.atlas.gallery.featuremedia.AnimatedViewerImage
 import nl.atlas.gallery.featuremedia.AnimatedPlayToggle
 import nl.atlas.gallery.featuremedia.rememberAnimatedViewerState
 import nl.atlas.gallery.featuremedia.AnimatedImageBadge
+import nl.atlas.gallery.featuremedia.SharpThumbnails
 import nl.atlas.gallery.featuremedia.isAnimatedMedia
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
@@ -1545,6 +1546,7 @@ private fun GalleryViewerSnapshot(
             MediaAction.SHARE -> ViewerMoreRow("atlas-share-media", "Share", Icons.Outlined.Share) { startShare(current) }
             MediaAction.EDIT -> ViewerMoreRow("atlas-edit-photo", "Edit", Icons.Outlined.Edit) {
                 atlasEditorTapNs = editorOpenStart()
+                SharpThumbnails.forget(current)
                 atlasEditorUri = current.uri
             }
             MediaAction.SAVE_FRAME -> ViewerMoreRow("atlas-video-save-frame", "Save frame",
@@ -1575,6 +1577,7 @@ private fun GalleryViewerSnapshot(
                 // Today's public ACTION_EDIT handoff, unchanged (SAMSUNG_EDITOR_HANDOFF.md).
                 if (offeredEdit && onEdit != null) add(ViewerMoreRow("atlas-viewer-samsung-editor", "Open in Samsung editor",
                     Icons.AutoMirrored.Outlined.OpenInNew) {
+                    SharpThumbnails.forget(latestCurrent)
                     val launched = onEdit(latestCurrent)
                     editorReturn = editorReturn.launched(latestCurrent.uri, launched)
                 })
@@ -1993,16 +1996,21 @@ private fun GalleryViewerSnapshot(
         renameController.dialog()
         // EDIT-4 (#634): Atlas Editor over the viewer, so closing it lands on the same photo and
         // filmstrip position. Composed last: it is on top and its Back wins.
+        fun savedInPlace(uri: String) {
+            editorReturn = editorReturn.savedInPlace(uri)
+            // After a restart the editor is open again, and the photo behind it may have been copied.
+            items.getOrNull(pagerState.currentPage)?.takeIf { it.uri == uri }?.let(SharpThumbnails::forget)
+        }
         atlasEditorUri?.let { editing ->
             AtlasEditorHost(
                 uri = editing,
                 tapNanos = atlasEditorTapNs,
-                onPhotoChanged = { changed -> editorReturn = editorReturn.savedInPlace(changed) },
+                onPhotoChanged = ::savedInPlace,
                 onLibraryChanged = { onLibraryChanged?.invoke() },
                 onExit = { exit ->
                     atlasEditorUri = null
                     when (exit) {
-                        is EditorExit.SavedInPlace -> editorReturn = editorReturn.savedInPlace(exit.uri)
+                        is EditorExit.SavedInPlace -> savedInPlace(exit.uri)
                         is EditorExit.SavedCopy ->
                             Toast.makeText(context, "Saved as copy", Toast.LENGTH_SHORT).show()
                         EditorExit.Cancelled -> Unit

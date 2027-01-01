@@ -53,8 +53,8 @@ internal object MicroThumbnails {
     @Volatile var store: MicroThumbnailStore? = null
         private set
     @Volatile private var allowed = false
-    @Volatile private var grantKnown = false
     @Volatile private var resolver: ContentResolver? = null
+    private var access: KeptCopiesAccess? = null
 
     /** Reads stay cheap; four at once keeps up with a 30k px/s fling. */
     val readDispatcher = Dispatchers.IO.limitedParallelism(4)
@@ -93,15 +93,22 @@ internal object MicroThumbnails {
             microThumbnailDiskBudgetBytes(0L), budgetPending = true
         )
         store = microStore
+        val sharp = SharpThumbnails.install(context)
+        access = KeptCopiesAccess(context.noBackupFilesDir, listOf(microStore.root, sharp.root))
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            microStore.deleteLeftovers()
+            sharp.deleteLeftovers()
             val total = runCatching { StatFs(context.filesDir.absolutePath).totalBytes }.getOrDefault(0L)
             microStore.updateBudget(microThumbnailDiskBudgetBytes(total))
         }
     }
 
     /**
-     * Called with every Android grant read. Without full access the copies
-     * are deleted (once per transition) and nothing new is kept or shown.
+     * Called with every Android grant read. Without full access nothing is kept or shown.
+     * One rule for the small and the sharp copies (#1229): when access to photos or to
+     * videos narrows, becomes a selection or ends, both folders are emptied, once per
+     * change. Nothing is read from them from that moment, and nothing made before it is
+     * added, also when access is back before they are empty ([MicroThumbnailStore.bar]).
      */
     fun applyGrant(images: Boolean, videos: Boolean, selected: Boolean) {
         decodedImageFence.observe(nl.atlas.gallery.GalleryMediaGrant(images, videos, selected))
@@ -109,18 +116,22 @@ internal object MicroThumbnails {
         // across media-grant epochs; never display stale metadata after revoke.
         clearViewerMetadataCache()
         val now = microThumbnailsAllowed(images, videos, selected)
-        val wasAllowed = allowed
-        val first = !grantKnown
+        val kinds = if (!now) 0 else (if (images) KeptCopiesAccess.PHOTOS else 0) or
+            (if (videos) KeptCopiesAccess.VIDEOS else 0)
+        val access = access
+        val lost = access?.observe(kinds) ?: 0
+        val stores = if (lost == 0) emptyList() else listOfNotNull(store, SharpThumbnails.store?.files)
+        for (kept in stores) kept.bar()
         allowed = now
-        grantKnown = true
-        if (!now) {
+        if (!now || lost != 0) {
             memory.clear()
             tiny.clear()
+            SharpThumbnails.dropWaiting()
         }
-        if (!now && (wasAllowed || first)) {
-            val current = store ?: return
-            Thread({ current.clear() }, "atlas-micro-clear").start()
-        }
+        if (lost != 0) Thread({
+            for (kept in stores) kept.clear()
+            access?.emptied(lost)
+        }, "atlas-micro-clear").start()
     }
 
     /** #1209: a live read that shows less access counts at once, before the screen's [applyGrant] follows. */
@@ -341,6 +352,7 @@ internal fun makeAndStore(
     resolver: ContentResolver, store: MicroThumbnailStore, data: MicroThumbnailData,
     signal: CancellationSignal? = null, allowed: () -> Boolean = { MicroThumbnails.active }
 ): Bitmap? {
+    val since = store.epoch
     val bitmap = try {
         GridFramePath.measure(GridFramePath.DECODE) { makeMicroThumbnail(resolver, data.media, signal) }
     } catch (e: OperationCanceledException) {
@@ -353,7 +365,7 @@ internal fun makeAndStore(
         val bytes = ByteArrayOutputStream(4096).use { out ->
             if (bitmap.compress(Bitmap.CompressFormat.JPEG, MICRO_JPEG_QUALITY, out)) out.toByteArray() else null
         }
-        if (bytes != null && store.write(data.diskKey, bytes)) {
+        if (bytes != null && store.write(data.diskKey, bytes, since)) {
             // Access that ends turns [allowed] off first and then empties the folder.
             if (!allowed()) {
                 store.remove(data.diskKey)

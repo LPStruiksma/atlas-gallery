@@ -311,7 +311,8 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     for ((key, label) in listOf(
         "people" to "People database bytes", "face" to "Face database bytes",
         "visual" to "Visual database bytes", "curation" to "Curation database bytes",
-        "thumbnail" to "Thumbnail cache bytes", "inventory" to "Inventory cache bytes"
+        "thumbnail" to "Thumbnail cache bytes", "sharp" to "Sharp thumbnail cache bytes",
+        "inventory" to "Inventory cache bytes"
     )) line(label, count(s.fileBytes[key]))
     for (key in listOf("people", "thumbnail", "visual")) {
         val work = s.work[key]
