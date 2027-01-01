@@ -3,6 +3,7 @@
 // only its one network function (`fetch`) replaced by a made-up repository.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -29,15 +30,36 @@ const listed = (xml) => {
   return out;
 };
 
-test('the committed list is strict: descriptors checked, one SHA-256 per file, nothing waved through', () => {
+const isPointer = (file) => {
+  const [, module, version, name] = file.split(':');
+  return module.endsWith('.gradle.plugin') && name === `${module}-${version}.pom`;
+};
+
+test('the committed list is strict: descriptors checked, one SHA-256 per file except pointers, nothing waved through', () => {
   const xml = read(METADATA);
   assert.match(xml, /<configuration>\s*<verify-metadata>true<\/verify-metadata>\s*<verify-signatures>false<\/verify-signatures>\s*<\/configuration>/);
-  assert.doesNotMatch(xml, /trusted-artifacts|ignored-key|trusted-key|key-server|also-trust|<md5|<sha1|<sha512|<pgp/);
+  assert.doesNotMatch(xml, /trusted-artifacts|ignored-key|trusted-key|key-server|<md5|<sha1|<sha512|<pgp/);
   const files = listed(xml);
   assert.ok(Object.keys(files).length > 1000);
   for (const [file, digests] of Object.entries(files)) {
-    assert.equal(digests.length, 1, file);
-    assert.match(digests[0], /^[0-9a-f]{64}$/, file);
+    // Only a plugin pointer may have a second one: the Gradle Plugin Portal writes its own text for it.
+    assert.ok(digests.length === 1 || (digests.length === 2 && isPointer(file)), file);
+    for (const digest of digests) assert.match(digest, /^[0-9a-f]{64}$/, file);
+  }
+  const second = Object.entries(files).filter(([, digests]) => digests.length === 2);
+  assert.equal((xml.match(/<also-trust /g) ?? []).length, second.length);
+});
+
+test('a build that gets the Kotlin plugin pointers from the Gradle Plugin Portal goes on', () => {
+  // Release run 53119030270 stopped here: Maven Central refused (429) and Gradle asked the Portal.
+  const files = listed(read(METADATA));
+  const portal = {
+    'org.jetbrains.kotlin.android': 'b6ead389155f0c81058da5e235b5d5ecebc1f92da371f674ed53e926d7fc4d95',
+    'org.jetbrains.kotlin.plugin.compose': '0c101ab316081659050fe9c0144b1b4bf725ebf9aa9943113bc221e923473d04',
+  };
+  for (const [plugin, digest] of Object.entries(portal)) {
+    const pointer = `${plugin}:${plugin}.gradle.plugin:2.4.10:${plugin}.gradle.plugin-2.4.10.pom`;
+    if (files[pointer]) assert.equal(files[pointer][1], digest, pointer);
   }
 });
 
@@ -46,7 +68,7 @@ test('no file of the reviewed inventory of 2026-12 is trusted under another dige
   const frozen = Object.entries(listed(read(FROZEN)));
   assert.equal(frozen.length, 1349);
   // A file may leave the list when its version is no longer used. It may not change.
-  for (const [file, digests] of frozen) if (now[file]) assert.deepEqual(now[file], digests, file);
+  for (const [file, digests] of frozen) if (now[file]) assert.equal(now[file][0], digests[0], file);
 });
 
 test('every AAPT2 is listed for the Mac fallback as well as for Linux', () => {
@@ -78,10 +100,10 @@ const xmlOf = (files, settings = SETTINGS) => '<?xml version="1.0" encoding="UTF
 
 // repository: {url: text of a .sha256 or .module file}. A URL that is not in it answers 404,
 // {status: n} answers that HTTP error each time.
-function refresh(baseline, generated, repository = {}, settings = SETTINGS) {
+function refresh(baseline, generated, repository = {}, settings = SETTINGS, second = '') {
   const dir = mkdtempSync(join(tmpdir(), 'dependency-verification-'));
   try {
-    writeFileSync(join(dir, 'baseline.xml'), xmlOf(baseline));
+    writeFileSync(join(dir, 'baseline.xml'), xmlOf(baseline).replaceAll('origin="x"/>', second ? `origin="x">${second}</sha256>` : 'origin="x"/>'));
     writeFileSync(join(dir, 'generated.xml'), xmlOf(generated, settings));
     writeFileSync(join(dir, 'repository.json'), JSON.stringify(repository));
     writeFileSync(join(dir, 'compare.py'), compare);
@@ -182,6 +204,55 @@ test('a new AAPT2 is listed for Linux and macOS, whichever of the two Gradle ran
   stopped(refresh(OLD, files, { [GOOGLE + at('linux')]: A }), /aapt2-9-osx\.jar is in no repository/);
   const mac = refresh(OLD, { ...OLD, 'com.android.tools.build:aapt2:9:aapt2-9-osx.jar': B }, { [GOOGLE + at('linux')]: A, [GOOGLE + at('osx')]: B });
   assert.deepEqual(mac.list?.['com.android.tools.build:aapt2:9:aapt2-9-linux.jar'], [A], mac.text);
+});
+
+const pointerPom = (library, more = '', plugin = 'p.q') => '<project xmlns="http://maven.apache.org/POM/4.0.0">'
+  + `<groupId>${plugin}</groupId><artifactId>${plugin}.gradle.plugin</artifactId><version>1</version><packaging>pom</packaging>${more}`
+  + `<dependencies><dependency><groupId>g.h</groupId><artifactId>${library}</artifactId><version>1</version></dependency></dependencies></project>`;
+const sha256 = (text) => createHash('sha256').update(text).digest('hex');
+const POINTER = 'p.q:p.q.gradle.plugin:1:p.q.gradle.plugin-1.pom';
+const POINTER_AT = 'p/q/p.q.gradle.plugin/1/p.q.gradle.plugin-1.pom';
+const PORTAL = 'https://plugins.gradle.org/m2/';
+const central = pointerPom('library', '<name>A plugin</name>');
+
+test('the Plugin Portal text of a pointer is added when it names the same one library', () => {
+  const own = pointerPom('library');
+  const at = { [CENTRAL + POINTER_AT]: central, [PORTAL + POINTER_AT]: own };
+  const both = [sha256(central), sha256(own)];
+  // Trusted already, new, or new and delivered by the Portal: the list is the same.
+  for (const [before, now] of [[{ ...OLD, [POINTER]: both[0] }, both[0]], [OLD, both[0]], [OLD, both[1]], [{ ...OLD, [POINTER]: both[0] }, both[1]]]) {
+    const run = refresh(before, { ...OLD, [POINTER]: now }, at);
+    assert.ok(run.ok, run.text);
+    assert.deepEqual(run.list[POINTER], both, run.text);
+  }
+  const same = refresh(OLD, { ...OLD, [POINTER]: both[0] }, { ...at, [PORTAL + POINTER_AT]: central });
+  assert.deepEqual(same.list?.[POINTER], [both[0]], same.text);
+});
+
+test('a Portal text that names another library, or does more than name one, stops the refresh', () => {
+  const files = { ...OLD, [POINTER]: sha256(central) };
+  for (const [own, why] of [
+    [pointerPom('other'), /names .*library.* names .*other/],
+    [pointerPom('library', '', 'p.r'), /more than a pointer/],
+    [pointerPom('library', '<repositories/>'), /more than a pointer.*repositories/],
+    [pointerPom('library', '<parent/>'), /more than a pointer.*parent/],
+    [pointerPom('library').replace('</dependencies>', '<dependency><groupId>x</groupId><artifactId>y</artifactId><version>1</version></dependency></dependencies>'), /must name one library/],
+  ]) {
+    for (const before of [files, OLD]) stopped(refresh(before, files, { [CENTRAL + POINTER_AT]: central, [PORTAL + POINTER_AT]: own }), why);
+  }
+});
+
+test('a pointer with a digest that neither text has stops the refresh', () => {
+  const at = { [CENTRAL + POINTER_AT]: central, [PORTAL + POINTER_AT]: pointerPom('library') };
+  stopped(refresh({ ...OLD, [POINTER]: sha256(central) }, { ...OLD, [POINTER]: B }, at), /trusted digest/);
+  stopped(refresh(OLD, { ...OLD, [POINTER]: B }, at), /Maven Central has digest/);
+});
+
+test('only a pointer may have a second digest in the trusted list', () => {
+  const second = (file) => refresh({ [file]: A }, { [file]: A }, {}, SETTINGS, `<also-trust value="${B}"/>`);
+  assert.ok(second(POINTER).ok, second(POINTER).text);
+  assert.deepEqual(second(POINTER).list[POINTER], [A, B], 'it is kept');
+  stopped(second('g.h:old:1:old-1.jar'), /needs exactly one SHA-256 and no alternative/);
 });
 
 test('looser settings in a fresh list stop the refresh', () => {
