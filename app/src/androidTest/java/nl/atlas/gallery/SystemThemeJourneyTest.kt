@@ -20,6 +20,8 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import nl.atlas.gallery.featuredesign.darkGalleryColors
 import nl.atlas.gallery.featuredesign.lightGalleryColors
@@ -105,12 +107,36 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
 
         compose.onNodeWithTag("atlas-nav-albums").performClick()
         waitFor(hasTestTag("atlas-nav-albums"))
-        compose.openPhotoDna()
+        openPhotoDnaInEitherApp()
         waitFor(hasTestTag("photo-dna-exact-group"))
         compose.onAllNodes(hasTestTag("atlas-photo-dna-thumb")).onFirst().performClick()
         waitFor(hasTestTag("atlas-photo-counter"))
         settle()
         saveUiEvidence("brand-l2-$revision-viewer-$mode-$scale.png")
+    }
+
+    /**
+     * The "before" pictures come from the app as it was, where Photo DNA may be elsewhere: behind
+     * Clean up (#1222), in a row of Collections (#1219), or still in the menu of Collections.
+     */
+    private fun openPhotoDnaInEitherApp() {
+        waitFor(hasTestTag("atlas-collections-list"))
+        fun isRow(tag: String) = try {
+            compose.onNodeWithTag("atlas-collections-list").performScrollToNode(hasTestTag(tag))
+            true
+        } catch (notThere: AssertionError) {
+            android.util.Log.i("BRAND-L2", "no row $tag in this app", notThere)
+            false
+        }
+        when {
+            isRow("atlas-collections-clean-up") -> compose.openPhotoDna()
+            isRow("atlas-collections-copies") ->
+                compose.openFromCollections("atlas-collections-copies", hasTestTag("atlas-photo-dna"))
+            else -> {
+                compose.onNodeWithTag("atlas-collections-list").performScrollToIndex(0)
+                openMenuItem("atlas-header-more", "atlas-albums-menu-photo-dna")
+            }
+        }
     }
 
     /**
