@@ -7,7 +7,7 @@ import java.io.DataOutputStream
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
-import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * #505: the last published MediaStore catalogue, kept in app-private
@@ -207,7 +207,7 @@ internal class GalleryInventoryCacheFile(fileProvider: () -> File) {
      * [beginRestore] that is not done on disk yet ([pending]).
      */
     private class Access(val revoked: Boolean, val times: Int, val pending: PendingRestore)
-    private val access = AtomicReference(Access(false, 0, PendingRestore.NONE))
+    private val access = java.util.concurrent.atomic.AtomicReference(Access(false, 0, PendingRestore.NONE))
     private val revoked: Boolean get() = access.get().revoked
     // Only the last successfully renamed snapshot may suppress a rewrite.
     // Guarded by fileLock; never treat an unverified cold read as persisted.
