@@ -36,7 +36,7 @@ assert.match(main, /key\(if \(filledPage != null\) grants else albumRoute \?: "p
 assert.match(main, /preserveScrollOnIncremental = if \(albumRoute != null\)\s+pageSorts\.album\(albumRoute\)\?\.shuffled\?\.not\(\) \?: \(sort\.key != MediaSortKey\.RANDOM\)\s+else publishedGallery\.incremental && albumRoute == null,/);
 // In every layout, within one visit, one search and one order of its own (#177), as every page's search (#2266) and every other album (#576).
 assert.match(main, /val keepPlaceFor = pageSearch\.placeIn\(grants, openOrder\?\.sourceSort \?: sort,\s+openOrder\?\.seed \?: pageSorts\.seed, visit = albumRoute != null\)/);
-assert.match(overview, /if \(active \|\| visit\) listOf\(grants, sort, seed, search, search\.query, search\.facets, scenes\?\.sorting\)\s+else Triple\(grants, sort, seed\)/);
+assert.match(overview, /if \(active \|\| visit\) listOf\(grants, sort, seed, search, search\.query, search\.facets, scenes\?\.sorting, album\?\.shown\)\s+else Triple\(grants, sort, seed\)/);
 // The three layouts of Pictures' own page; an imported person's page hands its own key on (#2266).
 assert.equal(main.split(`\n${' '.repeat(36)}keepPlaceFor = keepPlaceFor,`).length - 1, 3);
 // An opened album starts at its top: a scroll of a grid that was never shown would wait forever before that.

@@ -31,7 +31,7 @@ This map gives each component its owning unit for each part. A component without
 | Atlas overlay (pull down) | BRAND-L6 [#659](https://github.com/LPStruiksma/atlas-gallery/issues/659), next:dev | BRAND-L6 #659 (amended) |
 | Collections home, Trash, Hidden, Favourites, Settings gear | ONE-5 [#1219](https://github.com/LPStruiksma/atlas-gallery/issues/1219), hold | ONE-5 #1219 (amended) |
 | Albums list and album detail | ONE-10 [#1227](https://github.com/LPStruiksma/atlas-gallery/issues/1227), hold | ONE-10 #1227 (amended); BRAND-V16 #802, Lapis done |
-| Album picker, hidden and cover utilities | ONE-10 #1227 | BRAND-V09 [#793](https://github.com/LPStruiksma/atlas-gallery/issues/793), hold |
+| Album picker, hidden and cover utilities | ONE-10 #1227 | done on C with BRAND-V09 [#793](https://github.com/LPStruiksma/atlas-gallery/issues/793): New folder asks for its name in the one name sheet, Hide albums counts what is hidden in its headline, choosing a cover is a page of photos |
 | Living albums | ORG-LIVE [#1788](https://github.com/LPStruiksma/atlas-gallery/issues/1788), PR #1964 | ORG-LIVE, frames passed on C (#1917) |
 | People home | ONE-6 [#1221](https://github.com/LPStruiksma/atlas-gallery/issues/1221), hold | ONE-6 #1221 (amended) |
 | Person page | ONE-6 #1221 | BRAND-V04 [#788](https://github.com/LPStruiksma/atlas-gallery/issues/788), draft PR #2019 |
@@ -45,9 +45,9 @@ This map gives each component its owning unit for each part. A component without
 | Viewer details sheet | BRAND-V02 #786, done; #1813, done; #142: a state of the viewer, under the photo in portrait and beside it in landscape | #142 (Editorial headline, brand date line, `ground` in both themes). The place headline waits for a place-name source; until then the date is the headline |
 | You stood here before | SAME-SPOT #1774, done | done on C |
 | Editor and AI Edit (history, suggestions, settings) | ONE-14B [#1899](https://github.com/LPStruiksma/atlas-gallery/issues/1899), next:dev | BRAND-V11 [#795](https://github.com/LPStruiksma/atlas-gallery/issues/795), hold |
-| Swap person studio | ONE-14 FOLD inventory rows | BRAND-V12 [#796](https://github.com/LPStruiksma/atlas-gallery/issues/796), hold |
+| Swap person studio | ONE-14 FOLD inventory rows: its loose dialogs and menus are the shared question, a sheet and pages | done on C with BRAND-V12 [#796](https://github.com/LPStruiksma/atlas-gallery/issues/796): sheets and pages with a headline, portraits as rounded squares, Choose photos with the same bar, albums and order line as the picker for other apps; the studio itself stays black |
 | Settings, Help and diagnostics, What's new | ONE-4 [#1213](https://github.com/LPStruiksma/atlas-gallery/issues/1213), hold | ONE-4 #1213 (amended); BRAND-V07 #791, Lapis done |
-| External picker, share and edit handoffs | n/a | BRAND-V14 [#800](https://github.com/LPStruiksma/atlas-gallery/issues/800) |
+| External picker, share and edit handoffs | n/a | done on C with BRAND-V14 [#800](https://github.com/LPStruiksma/atlas-gallery/issues/800): one headline, which is the album or person while one is open; Pictures, Albums, People and Done on one line under the thumb. The share and edit windows are Android's own |
 | Notifications (swap model download) | n/a | BRAND-V17 [#803](https://github.com/LPStruiksma/atlas-gallery/issues/803) |
 
 ## Choke points (2026-12-13)

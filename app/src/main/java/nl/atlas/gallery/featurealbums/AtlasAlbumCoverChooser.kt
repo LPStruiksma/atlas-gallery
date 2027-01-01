@@ -2,18 +2,12 @@ package nl.atlas.gallery.featurealbums
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -27,11 +21,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
+import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
+import nl.atlas.gallery.featuredesign.AtlasHeadline
+import nl.atlas.gallery.featuredesign.AtlasSelectionSphere
 import nl.atlas.gallery.featuredesign.AtlasSpace
 
 /**
@@ -72,43 +68,15 @@ fun AtlasAlbumCoverChooser(
         projection, authorizedSource, accessEpoch, route, pageCursor,
         permissionScope = currentPermissionScope)
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Row(
-            Modifier.fillMaxWidth().padding(
-                horizontal = AtlasSpace.Gutter, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            IconButton(
-                onClick = onDismiss,
-                modifier = Modifier.size(AtlasSpace.MinimumTarget)
-                    .testTag("atlas-cover-picker-back")
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Close cover picker"
-                )
+        AtlasGalleryHeader(
+            title = "Cover photo", headline = AtlasHeadline.Sub, onBack = onDismiss,
+            backTag = "atlas-cover-picker-back",
+            subtitle = albumCoverRouteContext(route) + when (route.mediaFilter) {
+                AlbumMediaFilter.ALL -> ""
+                AlbumMediaFilter.PHOTOS -> ", photos only"
+                AlbumMediaFilter.VIDEOS -> ", videos only"
             }
-            Column(Modifier.weight(1f)) {
-                Text("Choose album cover", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    albumCoverRouteContext(route),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("atlas-cover-album-context")
-                )
-                Text(
-                    when (route.mediaFilter) {
-                        AlbumMediaFilter.ALL -> "Photos and videos"
-                        AlbumMediaFilter.PHOTOS -> "Photos only"
-                        AlbumMediaFilter.VIDEOS -> "Videos only"
-                    },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1
-                )
-            }
-        }
+        )
         when {
             isLoading -> {
                 // Background next-page work has not yet published a complete
@@ -136,39 +104,19 @@ fun AtlasAlbumCoverChooser(
                 bottomInset = 0.dp
             )
             else -> {
-                Text(
-                    if (pageCursor == null)
-                        "Most recent ${candidates.size} choices · No originals changed"
-                    else "Older album covers · No originals changed",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(
-                        horizontal = AtlasSpace.Gutter, vertical = 8.dp)
-                )
-                // Reversible, explicitly session-scoped cover editing: no silent
-                // permanent save or URI retained when Android access changes.
-                if (selectedCoverUri != null && onRestoreAutomatic != null) {
-                    val largeText = LocalDensity.current.fontScale >= 1.5f
-                    if (largeText) {
-                        Column(Modifier.fillMaxWidth().padding(
-                            horizontal = AtlasSpace.Gutter, vertical = 4.dp
-                        )) {
-                            Text("Custom cover for this session",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            RestoreAutomaticCoverButton(
-                                onRestoreAutomatic, Modifier.fillMaxWidth())
-                        }
-                    } else {
-                        Row(Modifier.fillMaxWidth().padding(
-                            horizontal = AtlasSpace.Gutter, vertical = 4.dp
-                        ), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Custom cover for this session",
-                                modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            RestoreAutomaticCoverButton(onRestoreAutomatic)
-                        }
+                // The choice is not saved: it lasts until the library changes or Atlas closes.
+                if (selectedCoverUri != null && onRestoreAutomatic != null) Row(
+                    Modifier.fillMaxWidth().heightIn(min = AtlasSpace.MinimumTarget)
+                        .clickable(role = Role.Button, onClick = onRestoreAutomatic)
+                        .testTag("atlas-cover-restore-automatic")
+                        .padding(horizontal = AtlasSpace.Gutter, vertical = 10.dp)
+                ) {
+                    Column {
+                        Text("Use automatic cover", style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary)
+                        Text("Your choice stays until your library changes or Atlas closes.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 // URI keys can enter Compose's saveable lazy-item registry.
@@ -177,10 +125,11 @@ fun AtlasAlbumCoverChooser(
                 // after another page/permission publication is displayed.
                 key(projection) {
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(136.dp),
+                    columns = GridCells.Adaptive(96.dp),
                     contentPadding = PaddingValues(
                         start = AtlasSpace.Gutter,
                         end = AtlasSpace.Gutter,
+                        top = 8.dp,
                         bottom = AtlasSpace.Section
                     ),
                     horizontalArrangement = Arrangement.spacedBy(AtlasSpace.TileGap),
@@ -192,8 +141,10 @@ fun AtlasAlbumCoverChooser(
                         val label = if (candidate.isVideo)
                             "Use video as cover: ${candidate.name}"
                         else "Use photo as cover: ${candidate.name}"
-                        Column(
-                            Modifier.clip(RoundedCornerShape(AtlasSpace.CoverCorner))
+                        Box(
+                            Modifier.fillMaxWidth().aspectRatio(1f)
+                                .clip(RoundedCornerShape(AtlasSpace.CoverCorner))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
                                 .clickable(
                                     role = Role.Button,
                                     onClickLabel = "Use as album cover"
@@ -212,41 +163,14 @@ fun AtlasAlbumCoverChooser(
                                 }
                                 .testTag("atlas-cover-choice")
                         ) {
-                            Box(
-                                Modifier.fillMaxWidth().aspectRatio(1f)
-                                    .clip(RoundedCornerShape(AtlasSpace.CoverCorner))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                            ) {
-                                coverRenderer(candidate, Modifier.fillMaxSize())
-                                if (isSelected) {
-                                    // Keep the video glyph visible on the opposite corner.
-                                    Box(Modifier.align(Alignment.TopStart).padding(8.dp)
-                                        .background(MaterialTheme.colorScheme.primary,
-                                            CircleShape)
-                                        .size(32.dp), contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(Icons.Filled.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onPrimary,
-                                            modifier = Modifier.size(20.dp))
-                                    }
-                                }
-                                if (candidate.isVideo) {
-                                    Icon(
-                                        Icons.Filled.PlayCircle,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.align(Alignment.BottomEnd)
-                                            .padding(8.dp).size(24.dp)
-                                    )
-                                }
-                            }
-                            Text(
-                                candidate.name,
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(6.dp)
+                            coverRenderer(candidate, Modifier.fillMaxSize())
+                            // Keep the video glyph visible on the opposite corner.
+                            if (isSelected) AtlasSelectionSphere(Modifier.align(Alignment.TopStart).padding(8.dp))
+                            if (candidate.isVideo) Icon(
+                                Icons.Filled.PlayCircle,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).size(24.dp)
                             )
                         }
                     }
@@ -264,11 +188,11 @@ fun AtlasAlbumCoverChooser(
                                 horizontal = AtlasSpace.Gutter, vertical = 6.dp)
                         ) {
                             if (previous != null) CoverPageButton(
-                                "Newer choices", "atlas-cover-page-back",
+                                "Newer photos", "atlas-cover-page-back",
                                 previous, Modifier.fillMaxWidth()
                             )
                             if (next != null && onOlderPage != null) CoverPageButton(
-                                "Older choices", "atlas-cover-page-next",
+                                "Older photos", "atlas-cover-page-next",
                                 { onOlderPage(next) }, Modifier.fillMaxWidth()
                             )
                         }
@@ -280,10 +204,10 @@ fun AtlasAlbumCoverChooser(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (previous != null) CoverPageButton(
-                                "Newer choices", "atlas-cover-page-back", previous
+                                "Newer photos", "atlas-cover-page-back", previous
                             ) else Spacer(Modifier.width(1.dp))
                             if (next != null && onOlderPage != null) CoverPageButton(
-                                "Older choices", "atlas-cover-page-next",
+                                "Older photos", "atlas-cover-page-next",
                                 { onOlderPage(next) }
                             )
                         }
@@ -304,16 +228,4 @@ private fun CoverPageButton(
         onClick = onClick,
         modifier = modifier.heightIn(min = AtlasSpace.MinimumTarget).testTag(testTag)
     ) { Text(label) }
-}
-
-/** An optional, functional undo control. Never shows without I's live-grant callback. */
-@Composable
-private fun RestoreAutomaticCoverButton(
-    onClick: () -> Unit, modifier: Modifier = Modifier
-) {
-    TextButton(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = AtlasSpace.MinimumTarget)
-            .testTag("atlas-cover-restore-automatic")
-    ) { Text("Use automatic cover") }
 }

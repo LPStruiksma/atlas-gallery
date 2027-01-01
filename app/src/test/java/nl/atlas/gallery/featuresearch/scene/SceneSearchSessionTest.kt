@@ -180,4 +180,39 @@ class SceneSearchSessionTest {
             listOf(SceneTile(b, null, .5f), SceneTile(c, null, .4f))))
         assertEquals(listOf(a), mergeSceneResults(listOf(a), emptyList()))
     }
+
+    /** #2322: loading the text model ahead, only where the search that may follow would use it. */
+    @Test fun theModelIsLoadedAheadOnlyWhereASearchCouldUseIt() {
+        fun loads(src: Source? = Source(version, rows), change: Port.() -> Unit = {}): Int {
+            var loads = 0
+            val port = object : SceneSearchPort by Port(src).apply(change) {
+                override val encoder = object : SceneTextEncoder {
+                    override fun encode(normalized: String, isCancelled: () -> Boolean) = error("nobody searched")
+                    override fun prepare(isCancelled: () -> Boolean) { loads++ }
+                }
+            }
+            val session = SceneSearchSession(port, Dispatchers.Unconfined)
+            runBlocking { session.prepare() }
+            assertEquals(SceneSearchState.Idle, session.state.value)
+            return loads
+        }
+        assertEquals(1, loads())
+        assertEquals("no photo access, or People is off", 0, loads { scope = null })
+        assertEquals("the index is off", 0, loads(src = null))
+        assertEquals("no language file", 0, loads { tokenizer = false })
+    }
+
+    @Test fun aModelThatDoesNotLoadIsTheSearchsToTell() {
+        val port = object : SceneSearchPort by Port(Source(version, rows)) {
+            override val encoder = object : SceneTextEncoder {
+                override fun encode(normalized: String, isCancelled: () -> Boolean) = throw java.io.IOException("No space left")
+                override fun prepare(isCancelled: () -> Boolean) = throw java.io.IOException("No space left")
+            }
+        }
+        val session = SceneSearchSession(port, Dispatchers.Unconfined)
+        runBlocking { session.prepare() }
+        assertEquals(SceneSearchState.Idle, session.state.value)
+        runBlocking { session.search("child on shoulders", Locale.ENGLISH, library) }
+        assertEquals("No space left", (session.state.value as SceneSearchState.Failed).cause.message)
+    }
 }

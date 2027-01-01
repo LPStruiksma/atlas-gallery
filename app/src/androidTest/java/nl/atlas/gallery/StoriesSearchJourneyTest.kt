@@ -6,7 +6,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performImeAction
-import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.KeyboardRule
@@ -50,9 +49,7 @@ abstract class StoriesSearchJourney(
 
     @Test fun aSearchInStoriesGoesToABlankSearchTabAndBackIsStories() {
         compose.tap(hasTestTag("atlas-nav-albums")) { compose.exists(hasTestTag(LANDING)) }
-        val stories = hasTestTag("atlas-collections-category-stories")
-        compose.onNodeWithTag(LANDING).performScrollToNode(stories)
-        compose.tap(stories) { compose.exists(hasTestTag("atlas-stories-back")) }
+        compose.openCollectionsCategory("stories", hasTestTag("atlas-stories-back"))
         compose.waitForNode(STORY)
 
         compose.tap(hasTestTag("atlas-nav-search")) { compose.exists(hasTestTag(FIELD)) }

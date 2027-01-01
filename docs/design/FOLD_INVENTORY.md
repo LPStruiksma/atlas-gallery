@@ -28,7 +28,7 @@ Verdicts use **keep** for an overlay whose modality matches the job, **fold** fo
 | `PhotoPeopleRow.kt:239` | Viewer details → person chip → remove | Confirm removing this face assignment | **Keep/merge** into shared confirm because the local identity edit is not system-covered. |
 | `DeclutterScreen.kt:211` | Keep/delete review → Start again | Confirm clearing kept decisions | **Keep/merge** into shared confirm; it discards review state. **Done ONE-14C #1900:** `DeclutterResetDialog` now renders `AtlasConfirm`. |
 | `DeclutterScreen.kt:371` | Leave review/search while choices are pending | Confirm discarding pending choices | **Keep/merge** into shared confirm; it prevents accidental state loss. **Done ONE-14C #1900:** the leave/search question now renders `AtlasConfirm`, still only with pending choices. |
-| `featurealbums/AlbumPickerScreen.kt:145` | Add-to-album picker; tap existing membership conflict | Explain/confirm replacement outcome | **Keep** until ORG-2; integrate the conflict inline in the picker if both choices stay visible. |
+| `featurealbums/AlbumPickerScreen.kt:145` | Add-to-album picker; tap existing membership conflict | Explain/confirm replacement outcome | **Keep** until ORG-2; integrate the conflict inline in the picker if both choices stay visible. The name of a new folder moved to the shared name sheet with #793. |
 | `featureaiedit/ui/AiEditScreen.kt:268` | AI Edit back/close with changes | Confirm discarding edit | **Keep/merge** into shared confirm; canonical irreversible-edit exception. |
 | `featureaiedit/ui/AiEditScreen.kt:569` | AI Edit → History | Show prompt history | **Fold** into an AI Edit secondary page; history is browseable content, not a question. Done by #1910. |
 | `featureaiedit/ui/AiEditScreen.kt:593` | AI Edit → Suggestions | Show prompt suggestions | **Fold** into the editing page as a suggestion rail/sheet. Done by #1910. |
@@ -37,9 +37,9 @@ Verdicts use **keep** for an overlay whose modality matches the job, **fold** fo
 | `featureaiedit/ui/AiEditScreen.kt:877` | AI Edit result/error notice | Explain provider/result state | **Fold** into the result canvas or shared message host, preserving retry/close. |
 | `featureaiedit/settings/AiEditSettingsPanel.kt:300` | AI Edit settings → explanation/info row | Explain a setting | **Fold** into the setting page supporting text or Help and diagnostics. |
 | `featureaiedit/settings/AiEditSettingsPanel.kt:928` | AI Edit service row → delete/reset | Confirm service-data removal | **Keep/merge** into shared confirm; destructive configuration change. |
-| `featureidentity/ui/ReferencePhotosSheet.kt:135` | Swap person → photos used → Forget | Confirm forgetting references | **Keep/merge** into shared confirm; saved photos remain but learned references change. |
-| `featureidentity/ui/SwapPersonFlow.kt:330` | Close swap flow with generated versions | Confirm discarding versions | **Keep/merge** into shared confirm. |
-| `featureidentity/ui/TargetPickerScreen.kt:142` | Pick a face that is too small | Warn that output may be soft; Try anyway | **Keep** as a risk choice, but use the shared decision shape. |
+| `featureidentity/ui/ReferencePhotosSheet.kt:135` | Swap person → photos used → Forget | Confirm forgetting references | **Keep/merge** into shared confirm; saved photos remain but learned references change. Done by #796. |
+| `featureidentity/ui/SwapPersonFlow.kt:330` | Close swap flow with generated versions | Confirm discarding versions | **Keep/merge** into shared confirm. Done by #796. |
+| `featureidentity/ui/TargetPickerScreen.kt:142` | Pick a face that is too small | Warn that output may be soft; Try anyway | **Keep** as a risk choice, but use the shared decision shape. Done by #796: a message on the photo, as the other messages of the flow. |
 | `featurepeopleui/UnknownFacesReviewScreen.kt:384` | Unknown group → See all faces | Browse all members | **Fold** into an expanded group/page; this is content, not confirmation. Done by #2009. |
 | `featurepeopleui/UnknownFacesReviewScreen.kt:651` | Unknown group → named destination | Confirm adding group to person | **Keep/merge** until identity assignment has undo; preserve preview comparison. |
 
@@ -71,8 +71,8 @@ Verdicts use **keep** for an overlay whose modality matches the job, **fold** fo
 | `GalleryViewer.kt:1166` | Viewer → More | AI Edit and conditional Swap person | **Keep/merge** into ONE-8/QUICK-1 context-aware action set; More stays always present. |
 | `featurealbums/AtlasAlbumsScreen.kt:284` | Albums headline order control | Choose album sort key/direction | **Fold** into #1797 anchored order line. |
 | `featuredesign/AtlasGalleryDesign.kt:772` | Reusable gallery header More | Render caller-provided actions | **Keep**, but ONE-3 audits callers so it contains actions, never places/Settings. |
-| `featureidentity/ui/CandidateStudioScreen.kt:214` | Swap studio → More | Change face/person; open photos used | **Keep**: actions on the current edit, consolidated with QUICK-1 conventions. |
-| `featureidentity/ui/ReferencePhotosSheet.kt:253` | Choose reference photos → order | Sort candidate photos | **Fold** into #1797 anchored order line inside the chooser. |
+| `featureidentity/ui/CandidateStudioScreen.kt:214` | Swap studio → More | Change face/person; open photos used | **Keep**: actions on the current edit, consolidated with QUICK-1 conventions. A sheet with rows since #796. |
+| `featureidentity/ui/ReferencePhotosSheet.kt:253` | Choose reference photos → order | Sort candidate photos | **Fold** into #1797 anchored order line inside the chooser. Done by #796. |
 | `featureorganization/SamsungSelectionChrome.kt:227` | Selection bar → More | Favourite and transfer overflow actions | **Keep/merge** into QUICK-1's single context-aware action set. |
 | `featuresearch/AtlasSearch.kt:429` | Search icon/field scope affordance | Anchored search-scope/results controls | **Keep**: this is an anchored control, not a destination menu; preserve query on dismiss. |
 | `featuresearch/LocalSearchControls.kt:178` | Search → More | Filters and Settings | **Fold** Filters visibly into Search (ONE-11); move Settings only after Collections gear exists (ONE-5). |

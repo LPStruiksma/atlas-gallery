@@ -363,12 +363,17 @@ fun AtlasAlbumCard(
  * catalog projection, user Custom order and persistence contract.
  */
 @Composable
-private fun AtlasAlbumOrderLine(sort: AlbumSort, onSort: (AlbumSort) -> Unit) = AtlasOrderLine(
+internal fun AtlasAlbumOrderLine(
+    sort: AlbumSort,
+    onSort: (AlbumSort) -> Unit,
+    /** False where the user's own order means nothing: the picker another app opens (#800). */
+    offersCustom: Boolean = true
+) = AtlasOrderLine(
     keys = AlbumSortKey.entries.map {
         AtlasOrderKey(it.name, albumSortLabel(it), albumSortDirection(it),
             "atlas-album-sort-" + it.name.lowercase(),
             labelTag = "atlas-album-sort-label-" + it.name.lowercase())
-    },
+    }.filter { offersCustom || it.id != AlbumSortKey.CUSTOM.name },
     selectedId = sort.key.name,
     descending = sort.descending,
     // The key already chosen keeps its direction.

@@ -271,13 +271,41 @@ if [[ "${ATLAS_PERF_A1_SCALE:-0}" == "1" ]]; then
   mkdir -p ui-evidence
   adb logcat -G 16M || true
   adb logcat -c
-  gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
-  adb install -r "$NEW"
+  # #603: a debug build runs interpreted, so its numbers say nothing about a phone. This arm measures the release
+  # code (signed with the runner's debug key), compiled ahead with the profile that ships in the release. That
+  # profile lies in the release source set only; without the copy this build would carry no line about Atlas.
+  mkdir -p app/src/nonMinifiedRelease/baselineProfiles
+  cp app/src/release/generated/baselineProfiles/baseline-prof.txt app/src/nonMinifiedRelease/baselineProfiles/
+  # One after the other: both compile all of the app's Kotlin, and side by side they ran the compiler out of
+  # memory ("GC overhead limit exceeded", run 53054231351).
+  gradle :app:assembleNonMinifiedRelease --no-daemon --stacktrace
+  gradle :app:assembleDebugAndroidTest --no-daemon --stacktrace
+  adb install -r app/build/outputs/apk/nonMinifiedRelease/app-nonMinifiedRelease.apk
   adb install -r "$TEST"
   # The arm itself stands below the suite, which runs it too; read its functions from there.
   source <(sed -n '/^perf_a1_read_fatal_events/,/^)$/p' "${BASH_SOURCE[0]}")
+  # After the long build the emulator can refuse this once ("unable to connect for root: closed", run 53058654171).
+  for attempt in 1 2 3 4 5; do
+    if adb root; then break; fi
+    echo "adb root refused, attempt $attempt of 5"
+    sleep 5
+    adb wait-for-device
+  done
+  adb wait-for-device
+  [[ "$(adb shell id -u | tr -d '\r')" == "0" ]] || { echo "::error::PERF-A1A the emulator image has no root shell"; exit 1; }
+  perf_a1_place_library 1 150000
+  # A failure at one size does not cost the numbers of the other. (Not `|| status=1`: that would switch off
+  # `set -e` inside the arm.)
+  scale_status=0
+  set +e
   run_perf_a1_cached_frame 150000
-  exit 0
+  (( $? == 0 )) || scale_status=1
+  set -e
+  perf_a1_place_library 150001 250000
+  set +e
+  run_perf_a1_cached_frame 250000
+  (( $? == 0 )) || scale_status=1
+  exit "$scale_status"
 fi
 
 launcher_anr_guard_1110
@@ -615,7 +643,7 @@ connected_status=0
 # process, so each test still runs exactly once per workflow run. (A shard filter
 # here could leave a shard with zero tests.) Tests, fixtures, assertions and
 # timeouts are unchanged. Under the U4 class partition (#989) these classes are
-# left out of every shard's selector and belong to shard 3, which runs this
+# left out of every shard's selector and belong to the last shard, which runs this
 # fresh-process pass; ci_suite_partition.py ISOLATED_1040 must name the same set.
 isolated_1040_classes="nl.atlas.gallery.featureaiedit.provider.local.LocalEraseInstrumentedTest,nl.atlas.gallery.benchmark.ExecutionProviderBenchmarkTest,nl.atlas.gallery.benchmark.VisualSearchModelBenchmarkTest"
 isolated_1040_status=0
@@ -626,8 +654,9 @@ adb logcat -G 16M || true
 adb logcat -c || true
 shard_args=()
 if [[ "$PHASES" == "suite" ]]; then
-  [[ "$SHARD_COUNT" == "4" && "${GITHUB_ACTIONS:-}" == "true" ]] || {
-    echo "::error::Class partition requires the four hosted suite shards"; exit 1;
+  partition_count="$(sed -n 's/^SHARD_COUNT = //p' scripts/ci_suite_partition.py)"
+  [[ "$SHARD_COUNT" == "$partition_count" && "${GITHUB_ACTIONS:-}" == "true" ]] || {
+    echo "::error::Class partition requires the ${partition_count:-?} hosted suite shards, not $SHARD_COUNT"; exit 1;
   }
   [[ "$(adb devices | awk '$2 == "device" {n++} END {print n+0}')" == "1" &&
      "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == "1" ]] || {
@@ -1985,15 +2014,104 @@ for group, prefix in (('entry_gap', 'entry_gap_'), ('entry_context', 'entry_cont
 PY
 }
 
+# #603: photos <first>..<last> of the scale library, unpacked on the emulator's media volume and scanned by its
+# own MediaProvider, as in PERF-SCAN-1B. Inserting them one by one took 81 minutes for 150,000 (run 52448386495).
+perf_a1_place_library() {
+  local first="$1" last="$2" started="$SECONDS" library record found
+  library="${RUNNER_TEMP:-/tmp}/perf-a1-library.tar.gz"
+  record="ui-evidence/perf-a1-library-$last.txt"
+  python3 scripts/generate_perf_a1_library.py "$library" --first "$first" --last "$last"
+  adb push "$library" /data/local/tmp/perf-a1-library.tar.gz
+  {
+    adb shell df -h /data
+    adb shell df -i /data
+    adb shell 'mkdir -p /data/media/0/Pictures && cd /data/media/0/Pictures &&
+      tar -xzf /data/local/tmp/perf-a1-library.tar.gz && rm /data/local/tmp/perf-a1-library.tar.gz &&
+      chown -R media_rw:media_rw /data/media/0/Pictures/ATLAS-PerfA1A'
+    printf 'unpacked_after_s=%s\n' "$((SECONDS - started))"
+    adb shell content call --uri content://media/ --method scan_volume --arg external_primary
+    printf 'scanned_after_s=%s\n' "$((SECONDS - started))"
+    adb shell df -h /data
+  } 2>&1 | tee "$record"
+  found="$(adb shell 'ls /data/media/0/Pictures/ATLAS-PerfA1A | wc -l' | tr -d '\r ')"
+  [[ "$found" == "$last" ]] || { echo "::error::PERF-A1A placed $found of $last photos"; return 1; }
+}
+# #603: compile Atlas as the phone does after an update, with the profile inside its own APK, and keep Android's
+# whole record of it. An APK installed by adb brings no profile of its own: Atlas's own receiver hands it to Android
+# first, or the compiler finds nothing to compile and leaves status=verify.
+# Sets PERF_A1_COMPILED to the state Android reports; only speed-profile decides anything.
+perf_a1_compile_ahead() {
+  local pkg="$1" record="ui-evidence/perf-a1-$2-dexopt.txt" apk began status=0
+  apk="$(adb shell pm path "$pkg" | head -1 | tr -d '\r')"
+  apk="${apk#package:}"
+  {
+    echo "===== before: dumpsys package dexopt"
+    adb shell dumpsys package dexopt
+    echo "===== the profile in the APK, handed to Android"
+    adb shell am broadcast --include-stopped-packages -a androidx.profileinstaller.action.INSTALL_PROFILE \
+      "$pkg/androidx.profileinstaller.ProfileInstallReceiver" || echo "broadcast exit=$?"
+    echo "===== cmd package compile -m speed-profile -f $pkg"
+    began="$(date +%s%N)"
+    adb shell cmd package compile -m speed-profile -f "$pkg" || status=$?
+    echo "exit=$status took_ms=$(( ($(date +%s%N) - began) / 1000000 ))"
+    echo "===== files beside $apk"
+    adb shell ls -lR "${apk%/*}" || echo "ls exit=$?"
+    echo "===== after: dumpsys package dexopt"
+    adb shell dumpsys package dexopt
+  } > "$record" 2>&1
+  PERF_A1_COMPILED="$(awk -v head="[$pkg]" '
+    /^===== after/ { after=1 }
+    after && $1 == head { on=1; next }
+    on && /^  \[/ { exit }
+    on && match($0, /\[status=[^]]*\]/) { print substr($0, RSTART + 8, RLENGTH - 9); exit }' "$record")"
+  PERF_A1_COMPILED="${PERF_A1_COMPILED:-not_reported}"
+  sed -n '/^===== the profile/,/^===== after/p' "$record"
+  echo "ATLAS_PERF_A1 compiled=$PERF_A1_COMPILED fixture_rows=$2 record=$record"
+  [[ "$PERF_A1_COMPILED" == "speed-profile" ]] ||
+    echo "::warning::PERF-A1A Android reports compiled=$PERF_A1_COMPILED: these numbers are diagnostic, not the decision"
+}
+# #603: the steps over the whole saved library in one cold start, from the app's own event=stage lines on stdin.
+# A step can run again after the scan, so the first one with every photo counts. A step without a line says so.
+perf_a1_stages() {
+  awk -v pid="pid=$1" -v rows="rows=$2" '
+    $1 == "event=stage" && $3 == pid && $4 == rows {
+      name = substr($2, 7)
+      if (name in took) next
+      took[name] = substr($5, 12); cpu[name] = substr($6, 8)
+    }
+    END {
+      count = split("decode sort first_rows all_rows", names, " ")
+      for (i = 1; i <= count; i++) {
+        name = names[i]
+        printf "%s%s_ms=%s %s_cpu_ms=%s", (i > 1 ? " " : ""), name, (name in took ? took[name] : "none"), name, (name in cpu ? cpu[name] : "none")
+      }
+      printf " decode_sort_ms=%s\n", ("decode" in took && "sort" in took ? sprintf("%.3f", took["decode"] + took["sort"]) : "none")
+    }'
+}
+# The middle value of every column of the lines perf_a1_stages printed, one line per start, on stdin.
+perf_a1_stage_medians() {
+  awk '
+    { for (i = 1; i <= NF; i++) { split($i, pair, "="); names[i] = pair[1]; if (pair[2] != "none") v[i, ++n[i]] = pair[2] + 0 }; columns = NF }
+    END {
+      for (i = 1; i <= columns; i++) {
+        for (a = 2; a <= n[i]; a++) { x = v[i, a]; for (b = a - 1; b > 0 && v[i, b] > x; b--) v[i, b + 1] = v[i, b]; v[i, b + 1] = x }
+        printf "%sp50_%s=%s(n=%d)", (i > 1 ? " " : ""), names[i], (n[i] ? sprintf("%.3f", v[i, int((n[i] * 50 + 99) / 100)]) : "none"), n[i]
+      }
+      printf "\n"
+    }'
+}
+
 # PERF-A1A #546: six-row arm after the connected suite; scale arm on a dedicated hosted invocation.
 # The shell owns process-cold boundaries (the test runner cannot kill itself).
 # Every destructive action is scoped to one GitHub-hosted emulator.
 run_perf_a1_cached_frame() (
   set -euo pipefail
-  local pkg=nl.atlas.gallery fixture_count="${1:-6}"
-  [[ "$fixture_count" == "6" || "$fixture_count" == "150000" ]] || {
-    echo "::error::Unsupported PERF-A1A fixture count: $fixture_count"; exit 1;
-  }
+  local pkg=nl.atlas.gallery fixture_count="${1:-6}" scale=1
+  case "$fixture_count" in
+    6) scale=0 ;;
+    150000|250000) ;;
+    *) echo "::error::Unsupported PERF-A1A fixture count: $fixture_count"; exit 1 ;;
+  esac
   [[ "${GITHUB_ACTIONS:-}" == "true" ]] || {
     echo "::error::PERF-A1A requires a hosted emulator"; exit 1;
   }
@@ -2149,7 +2267,7 @@ CONFIG
       -e class "nl.atlas.gallery.$test_class#$method" \
       "$RUNNER" > "$capture" 2>&1 || instrument_status=$?
     cp "$capture" "$phase_record"
-    if [[ "$fixture_count" == "150000" ]]; then
+    if [[ "$scale" == "1" ]]; then
       timeout 30 adb logcat -d -v threadtime -s ATLAS_PERF_A1_FIXTURE:I > "${phase_record%.txt}-fixture-logcat.txt" 2>&1 || echo "logcat exit=$?" >> "${phase_record%.txt}-fixture-logcat.txt"
       cat "${phase_record%.txt}-fixture-logcat.txt"
     fi
@@ -2169,7 +2287,8 @@ CONFIG
       echo "incomplete attempt exit=$status" >> "$trace_prefix.status"
       trace_report "$trace_prefix.incomplete" incomplete
     fi
-    if [[ "$seeded" == "1" ]]; then
+    # The scale library is not Atlas's to delete, and the next size builds on it; the emulator ends with the job.
+    if [[ "$seeded" == "1" && "$scale" == "0" ]]; then
       a1_phase cleanup cleanupOnlyPerfA1Fixture || status=1
     fi
     # The fixture marker/cache and grant are disposable; never leave them for
@@ -2191,18 +2310,20 @@ CONFIG
   adb shell pm clear "$pkg" >/dev/null
   adb shell pm grant "$pkg" android.permission.READ_MEDIA_IMAGES
   adb shell pm grant "$pkg" android.permission.READ_MEDIA_VIDEO
+  PERF_A1_COMPILED=debug_build
+  if [[ "$scale" == "1" ]]; then perf_a1_compile_ahead "$pkg" "$fixture_count"; fi
   seeded=1
-  echo "ATLAS_PERF_A1 fixture_rows=$fixture_count zoom_stop=MEDIUM head=$head"
+  echo "ATLAS_PERF_A1 fixture_rows=$fixture_count zoom_stop=MEDIUM head=$head compiled=$PERF_A1_COMPILED"
   a1_phase seed seedCachedPicturesOutsideTimedWindow
 
-  local -a times=() warm_times=() pids=() phase_samples=()
+  local -a times=() warm_times=() pids=() phase_samples=() stages=()
   local i attempt pid capture line ms logged_pid ready refreshed
   # A cold launch whose first Photos draw was already the *fresh* publication
   # (the cache was never drawn) measures nothing: it is an invalid attempt, not
   # a slow sample. Allow at most two such attempts per run, each a new process,
   # each printed; they never reach the latency aggregate. A cached draw whose
   # completed frame cannot be matched stays a hard failure.
-  # #1439: the 150,000-row scan takes seconds, so there a first draw that came only once the scan
+  # #1439: a scan of 150,000 rows takes seconds, so there a first draw that came only once the scan
   # had confirmed the cache means that the page waited for the scan: the same invalid attempt.
   # The six-row scan is over in half a second, before any page can be drawn (all three starts of
   # run 48248695158), so that arm cannot tell the two apart: it prints and counts them (after_scan).
@@ -2331,7 +2452,7 @@ CONFIG
     }
     cold_first="$(perf_a1_first_draw "$capture" "$pid")"
     if [[ "$cold_first" != "cache" ]]; then
-      if [[ "$fixture_count" == "150000" ]]; then
+      if [[ "$scale" == "1" ]]; then
         printf '%s\n' "$capture"
         (( invalid_attempts < max_invalid_attempts )) || {
           echo "::error::PERF-A1A the first Pictures page waited for the scan: pid=$pid ms=$ms first_draw=$cold_first"; exit 1;
@@ -2344,29 +2465,31 @@ CONFIG
       fi
       after_scan=$(( after_scan + 1 ))
     fi
-    if [[ "$fixture_count" == "150000" ]]; then
-      local scale_capture scale_first_draw
+    if [[ "$scale" == "1" ]]; then
+      local scale_capture scale_first_draw size="$(( fixture_count / 1000 ))k"
       scale_capture="$(timeout 30 adb logcat -d -v raw -s ATLAS_PICTURES_STARTUP:I)"
-      printf '%s\n' "$scale_capture" > "ui-evidence/pictures-startup-150k-medium-${i}.txt"
+      printf '%s\n' "$scale_capture" > "ui-evidence/pictures-startup-${size}-medium-${i}.txt"
       scale_first_draw="$(printf '%s\n' "$scale_capture" | grep "^pid=$pid " | head -1 || true)"
       if [[ "$scale_first_draw" != "pid=$pid surface=day stop=MEDIUM" ]]; then
-        cat "ui-evidence/pictures-startup-150k-medium-${i}.txt"
-        echo "::error::150k first decoded photo surface: $scale_first_draw"; exit 1
+        cat "ui-evidence/pictures-startup-${size}-medium-${i}.txt"
+        echo "::error::$size first decoded photo surface: $scale_first_draw"; exit 1
       fi
-      adb exec-out screencap -p > "ui-evidence/pictures-startup-150k-medium-${i}-post-witness.png"
+      adb exec-out screencap -p > "ui-evidence/pictures-startup-${size}-medium-${i}-post-witness.png"
       # Keep actual decoded draws, not plan-ready events. Match the epoch and
       # anchor to distinguish a real prefix handoff from a fresh publication.
-      local plan_record="ui-evidence/pictures-startup-150k-plan-${i}.txt" plan_status=0
+      local plan_record="ui-evidence/pictures-startup-${size}-plan-${i}.txt" plan_status=0
       timeout 30 adb logcat -d -v raw -s ATLAS_PICTURES_PLAN:I > "$plan_record" 2>&1 || plan_status=$?
       cat "$plan_record"
-      awk -v pid="$pid" -v status="$plan_status" '
-        $1 == "pid=" pid && $5 == "total=150000" {
+      awk -v pid="$pid" -v rows="$fixture_count" -v status="$plan_status" '
+        $1 == "pid=" pid && $5 == "total=" rows {
           key=$3 SUBSEP $6 SUBSEP $7
-          if ($2 == "stage=prefix" && $4 != "media=150000" && $6 != "anchor=-1") prefix[key]=1
-          if ($2 == "stage=full" && $4 == "media=150000" && prefix[key]) matched=1
+          if ($2 == "stage=prefix" && $4 != "media=" rows && $6 != "anchor=-1") prefix[key]=1
+          if ($2 == "stage=full" && $4 == "media=" rows && prefix[key]) matched=1
         }
         END { printf "ATLAS_PICTURES_PLAN pid=%s prefix_full_same_epoch_anchor=%s logcat_exit=%s\\n", pid, (matched ? "yes" : "not_observed"), status }
       ' "$plan_record"
+      stages+=("$(perf_a1_stages "$pid" "$fixture_count" <<<"$capture")")
+      echo "ATLAS_PERF_A1 sample stages index=$i pid=$pid ${stages[-1]} compiled=$PERF_A1_COMPILED fixture_rows=$fixture_count"
     fi
     times+=("$ms")
     # #1742: which signal proved this frame. "commit" is an upper bound (it holds the trip
@@ -2447,7 +2570,8 @@ CONFIG
 
   # The six-row arm owns the migration/choice matrix, not 28 extra scale launches.
   # The scale journey is separate from all timed samples and their aggregate.
-  if [[ "$fixture_count" == "150000" ]]; then
+  if [[ "$scale" == "1" ]]; then
+    echo "ATLAS_PERF_A1 aggregate stages $(printf '%s\n' "${stages[@]}" | perf_a1_stage_medians) compiled=$PERF_A1_COMPILED emulator=$model api=$api head=$head fixture_rows=$fixture_count"
     a1_phase scale-index exerciseFullIndexAfterColdSamples none PicturesScaleIndexJourneyTest
     exit 0
   fi
