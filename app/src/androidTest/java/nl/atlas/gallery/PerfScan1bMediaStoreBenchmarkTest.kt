@@ -68,6 +68,26 @@ class PerfScan1bMediaStoreBenchmarkTest {
     }
 
     /**
+     * The provider writes once more by itself soon after a write of ours, and a check that meets
+     * that write half-way ends. Waits until Android's generation has stood still for a while.
+     */
+    private fun awaitQuietProvider() {
+        fun generation() = MediaStore.getGeneration(context, MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val until = SystemClock.elapsedRealtime() + 120_000
+        var last = generation()
+        var since = SystemClock.elapsedRealtime()
+        while (SystemClock.elapsedRealtime() - since < 5_000) {
+            assertTrue("The provider kept writing for two minutes", SystemClock.elapsedRealtime() < until)
+            SystemClock.sleep(250)
+            val now = generation()
+            if (now != last) {
+                last = now
+                since = SystemClock.elapsedRealtime()
+            }
+        }
+    }
+
+    /**
      * Rounds of the ways the app reads the whole library: a full scan, a full scan
      * that reuses the shown rows, and the check from a checkpoint (#602, #2575),
      * after a write and with nothing written.
@@ -103,6 +123,7 @@ class PerfScan1bMediaStoreBenchmarkTest {
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }))
             assertEquals(1, context.contentResolver.delete(extra, null, null))
+            awaitQuietProvider()
             val (resumed, resumeMs) = timed { repo.loadSinceCheckpoint(items, full.checkpoint) }
             assertEquals("The cold-start check must list what the full scan lists", items, resumed.items)
             // An enum's own hash differs per process, and every step here is a new process:
