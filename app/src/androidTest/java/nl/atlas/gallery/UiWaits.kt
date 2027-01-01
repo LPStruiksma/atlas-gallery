@@ -7,6 +7,8 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.performClick
@@ -16,6 +18,13 @@ import androidx.compose.ui.test.performScrollToNode
 import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
+
+/**
+ * The count under the headline: the photos are there. "6 photos & videos" over the squares; over the
+ * day rows the count of the month on screen, "6 photos" (#2028).
+ */
+internal val headlineCount: SemanticsMatcher =
+    hasTestTag("atlas-header-subtitle") and hasText(" photo", substring = true)
 
 /**
  * Shared self-diagnosing wait for journey tests (#641 follow-up of #653):

@@ -52,6 +52,7 @@ import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import kotlin.math.abs
+import kotlin.math.ceil
 import java.io.ByteArrayOutputStream
 
 /**
@@ -571,7 +572,7 @@ private fun firstOneColourMismatch(pixels: PixelMap): String? {
     val ys = (0 until pixels.height step 3) + (pixels.height - 1)
     for (x in xs) for (y in ys) {
         val sampled = pixels[x, y]
-        if (!same(sampled)) return "at=($x,$y) sampled=$sampled centre=$centre"
+        if (!inRoundedCorner(pixels, x, y) && !same(sampled)) return "at=($x,$y) sampled=$sampled centre=$centre"
     }
     return null
 }
@@ -590,6 +591,13 @@ private fun stepOf(node: SemanticsNode): Int =
     }.first { it.startsWith("IMG_HEADER_FIXTURE_") }
         .removePrefix("IMG_HEADER_FIXTURE_").substringBefore('.').toInt()
 
+/** #2028: rows by day round a photo's corners; the page shows there, and only there. */
+private fun inRoundedCorner(pixels: PixelMap, x: Int, y: Int): Boolean {
+    val corner = ceil(DAY_CORNER_DP * InstrumentationRegistry.getInstrumentation().targetContext
+        .resources.displayMetrics.density).toInt()
+    return minOf(x, pixels.width - 1 - x) < corner && minOf(y, pixels.height - 1 - y) < corner
+}
+
 /** Every 3rd pixel, including the outermost rows and columns, matches the centre. */
 private fun tileIsOneColour(pixels: PixelMap): Boolean {
     val centre = pixels[pixels.width / 2, pixels.height / 2]
@@ -598,7 +606,7 @@ private fun tileIsOneColour(pixels: PixelMap): Boolean {
         abs(c.green - centre.green) < 0.04f && abs(c.blue - centre.blue) < 0.04f
     val xs = (0 until pixels.width step 3) + (pixels.width - 1)
     val ys = (0 until pixels.height step 3) + (pixels.height - 1)
-    return xs.all { x -> ys.all { y -> same(pixels[x, y]) } }
+    return xs.all { x -> ys.all { y -> inRoundedCorner(pixels, x, y) || same(pixels[x, y]) } }
 }
 
 /**

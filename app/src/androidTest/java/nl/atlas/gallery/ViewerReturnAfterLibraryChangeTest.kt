@@ -193,13 +193,16 @@ class ViewerReturnAfterLibraryChangeTest {
             after[first]?.let { kotlin.math.abs(it - top) <= 2 } == true)
     }
 
-    /** Tops of the media tiles on screen in px (unclipped), by photo id, in reading order. */
+    /**
+     * Tops of the media tiles on screen in px (unclipped), by photo id, in reading order. A row that the
+     * list only keeps ready is in the tree too, not placed, with the position it had before (#1839).
+     */
     private fun tileTops(): Map<Long, Int> {
         val height = compose.activity.window.decorView.height
         return compose.onAllNodes(SemanticsMatcher("a media tile") { node ->
             mediaIdOf(node.config.getOrNull(SemanticsProperties.TestTag).orEmpty()) != null
         }, useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false)
-            .filter { it.positionInRoot.y + it.size.height > 0f && it.positionInRoot.y < height }
+            .filter { it.layoutInfo.isPlaced && it.positionInRoot.y + it.size.height > 0f && it.positionInRoot.y < height }
             .sortedWith(compareBy({ it.positionInRoot.y }, { it.positionInRoot.x }))
             .associate { checkNotNull(mediaIdOf(it.config[SemanticsProperties.TestTag])) to it.positionInRoot.y.toInt() }
     }
