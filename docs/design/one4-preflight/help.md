@@ -1,6 +1,6 @@
 # Help
 
-[Frame index and row map](../ONE4_PREFLIGHT.md#coverage-matrix) · Tap a frame for 1080 × 2340. Scroll offsets include the headline. Each pair shares the note on its right.
+[Frame index and row map](../ONE4_PREFLIGHT.md#coverage-matrix) · Tap a frame for 1080 × 2340. Scroll offsets include the headline. Each pair shares the note on its right. One People row left the page on 1 January 2027; the frames below it moved up, and the scroll offsets are those of the earlier, slightly longer page.
 
 ## help
 
