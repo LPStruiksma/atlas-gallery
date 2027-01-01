@@ -34,6 +34,19 @@ data class SamePersonQueueItem(
     } + "|" + other.anchor.localHex
 }
 
+/** All faces of both sides of [item] in [state], the subject first; null when either is gone. */
+internal fun samePersonSideFaces(
+    state: PeopleClusterReviewState, item: SamePersonQueueItem
+): Pair<List<NativeFaceObservationId>, List<NativeFaceObservationId>>? {
+    fun group(id: FaceClusterId) = state.clusters.unknownClusters.firstOrNull { it.id == id }?.members
+    val subject = when (val side = item.subject) {
+        is PersonPageTarget.Unnamed -> group(side.cluster)
+        is PersonPageTarget.Named -> state.clusters.reviews.confirmed.entries
+            .filter { it.value == side.person && it.key in state.clusters }.map { it.key }.sortedBy { it.localHex }
+    }?.takeIf { it.isNotEmpty() } ?: return null
+    return subject to (group(item.other) ?: return null)
+}
+
 /**
  * HUB-1C: opaque Skip identity for this exact authorized scope and both actual
  * sets of faces. A same-sized membership edit on EITHER side invalidates it.
