@@ -14,7 +14,7 @@ import nl.atlas.gallery.featurepeople.cluster.ClusterPolicy
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterState
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterer
 import nl.atlas.gallery.featurepeople.cluster.FaceEmbedding
-import nl.atlas.gallery.featurepeopleui.KeptReview
+import nl.atlas.gallery.featurepeopleui.KeptNewFaces
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState
 import nl.atlas.gallery.featurepeopleui.UnknownFacesReviewScreen
 import nl.atlas.gallery.testkit.OpenWindows
@@ -45,7 +45,7 @@ class NewFacesKeptJvmTest {
     private val page: @Composable () -> Unit = { Page(keptWhileThePhoneTurns()) }
 
     @Composable
-    private fun Page(kept: KeptReview) = UnknownFacesReviewScreen(queue = null,
+    private fun Page(kept: KeptNewFaces) = UnknownFacesReviewScreen(queue = null,
         currentPermissionEpoch = review.permissionEpoch, currentSourceGeneration = "synthetic-index",
         liveReviewStateAtAction = { null }, reviewBackendReady = true, onDecide = {}, onClose = {},
         clusterReview = review, liveClusterReviewAtAction = { review }, onClusterReviewCommand = {},
