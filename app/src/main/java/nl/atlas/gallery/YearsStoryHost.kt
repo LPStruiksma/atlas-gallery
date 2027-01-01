@@ -29,6 +29,9 @@ import nl.atlas.gallery.featurestories.StoryDeck
 import nl.atlas.gallery.featurestories.StoryKind
 import nl.atlas.gallery.featurestories.StoryPerson
 import nl.atlas.gallery.featurestories.StoryPlaybackState
+import nl.atlas.gallery.featurestories.THEME_STORY_KEY
+import nl.atlas.gallery.featurestories.ThemeStories
+import nl.atlas.gallery.featurestories.momentsPerDay
 import nl.atlas.gallery.featurestories.YearsCandidate
 import nl.atlas.gallery.featurestories.YearsFace
 import nl.atlas.gallery.featurestories.YearsStory
@@ -58,14 +61,20 @@ internal fun storyPerson(person: PersonKey, name: String, faces: PersonYearsFace
     StoryPerson(person.value, name, faces.born, storyMediaFromAuthorized(
         faces.uris.filterNotNull().distinct().mapNotNull(records::find), checkpoint))
 
-/** The day the library had begun: a few photos with an impossible old date do not make it older. */
-internal fun libraryStart(records: List<MediaRecord>, zone: ZoneId, checkpoint: () -> Unit = {}): LocalDate? {
-    val dates = records.filterIndexed { index, record ->
+/** When everything on screen that says so was taken, oldest first. */
+internal fun takenTimes(records: List<MediaRecord>, checkpoint: () -> Unit = {}): LongArray {
+    val times = LongArray(records.size)
+    var size = 0
+    records.forEachIndexed { index, record ->
         if ((index and 1023) == 0) checkpoint()
-        record.takenAtOrNull() != null
-    }.map { it.takenAtMillis }.sorted()
-    return dates.getOrNull(minOf(20, dates.size - 1))?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+        record.takenAtOrNull()?.let { times[size++] = it }
+    }
+    return times.copyOf(size).also { it.sort() }
 }
+
+/** The day the library had begun, by its [takenTimes]: a few photos with an impossible old date do not make it older. */
+internal fun libraryStart(times: LongArray, zone: ZoneId): LocalDate? =
+    times.getOrNull(minOf(20, times.size - 1))?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
 
 /** The person whose page a Story was opened from: the page right under Stories on the back stack. */
 internal fun storyOfPersonPage(navigation: GalleryNavigation): PersonKey? =
@@ -149,6 +158,8 @@ internal class YearsStories {
         val shown: List<PersonKey>? = null,
         /** STORY-2 (#2532): the stories about more than one person, about somebody new, and birthdays. */
         val shared: List<PeopleStory> = emptyList(),
+        /** STORY-3 (#2533): what comes back over the years, from the tags. */
+        val themes: List<StoryCard> = emptyList(),
         /** The state of People that [shown] and [shared] were made of. */
         val generation: String? = null
     )
@@ -195,6 +206,21 @@ internal class YearsStories {
         }
     }
 
+    private suspend fun themes(host: PeopleDiscoveryHost, galleryGrant: String?, source: List<MediaRecord>,
+                               times: suspend () -> LongArray, today: LocalDate, zone: ZoneId): List<StoryCard> {
+        val tagged = host.readWhenPeopleFollows(keepWaiting = false) {
+            host.taggedUris(galleryGrant, ThemeStories.THEMES.map { it.tag })
+        }?.takeIf { found -> found.values.any { it.isNotEmpty() } } ?: return emptyList()
+        return withContext(Dispatchers.Default) {
+            val worker = currentCoroutineContext()
+            val index = recordsOf(source)
+            val moments = momentsPerDay(times(), zone)
+            ThemeStories.find(tagged.mapValues { (_, uris) ->
+                storyMediaFromAuthorized(uris.mapNotNull(index::find), { worker.ensureActive() })
+            }, moments, today, zone) { worker.ensureActive() }
+        }
+    }
+
     /**
      * [base], the deck of [tokens], with the people's cards among its suggestions. Everything
      * is planned off the main thread, and again only when the photo list or something in People
@@ -214,7 +240,7 @@ internal class YearsStories {
         }
         val alone = storyOfPersonPage(navigation)
         val waited = playback?.waitingFor(tokens?.grantEpoch, tokens?.catalogRevision)
-            ?.takeIf { it.startsWith(YEARS_KEY) || it.startsWith(PEOPLE_STORY_KEY) }
+            ?.takeIf { key -> listOf(YEARS_KEY, PEOPLE_STORY_KEY, THEME_STORY_KEY).any(key::startsWith) }
         val page = alone ?: navigation.state.nativePersonAlbum?.person
             ?: waited?.takeIf { it.startsWith(YEARS_KEY) }?.let { PersonKey(it.removePrefix(YEARS_KEY)) }
         val generation = people?.sourceGeneration
@@ -229,7 +255,19 @@ internal class YearsStories {
         LaunchedEffect(tokens, generation, open) {
             if (tokens == null || people == null) return@LaunchedEffect
             val before = held?.takeIf { it.tokens == tokens && it.shown != null }
-            if (before?.generation == generation) return@LaunchedEffect
+            val zone = ZoneId.systemDefault()
+            val today = Instant.now().atZone(zone).toLocalDate()
+            suspend fun times() = withContext(Dispatchers.Default) {
+                val worker = currentCoroutineContext()
+                takenTimes(source) { worker.ensureActive() }
+            }
+            if (before?.generation == generation) {
+                // New tags are no change in People: they are looked at whenever Stories opens.
+                if (open) themes(host, galleryGrant, source, ::times, today, zone).let { now ->
+                    held?.takeIf { it.tokens == tokens && it.themes != now }?.let { held = it.copy(themes = now) }
+                }
+                return@LaunchedEffect
+            }
             if (!open) {
                 // People changed while nobody looked: Stories does not open with what was made before that.
                 if (before != null) held = before.copy(shown = null, shared = emptyList())
@@ -240,8 +278,6 @@ internal class YearsStories {
                 stillOn(before.shared, host, galleryGrant, source).let { now ->
                     held?.takeIf { it.tokens == tokens }?.let { held = it.copy(shared = now) }
                 }
-            val zone = ZoneId.systemDefault()
-            val today = Instant.now().atZone(zone).toLocalDate()
             val everybody = withContext(Dispatchers.Default) {
                 people.people.entries
                     .sortedWith(compareByDescending<Map.Entry<PersonKey, PeopleHomePerson>> { it.value.photoCount }
@@ -258,11 +294,13 @@ internal class YearsStories {
                     if (years) yearsCard(person, summary.name, faces, index, zone, System.currentTimeMillis(), checkpoint) else null
                 }?.let { cards[person] = it }
             }
+            val times = times()
             val shared = withContext(Dispatchers.Default) {
                 val worker = currentCoroutineContext()
-                PeopleStories.find(known, today, zone, libraryStart(source, zone) { worker.ensureActive() }) { worker.ensureActive() }
+                PeopleStories.find(known, today, zone, libraryStart(times, zone)) { worker.ensureActive() }
             }
-            held = Held(tokens, held?.takeIf { it.tokens == tokens }?.cards.orEmpty() + cards, cards.keys.toList(), shared, generation)
+            val themes = themes(host, galleryGrant, source, { times }, today, zone)
+            held = Held(tokens, held?.takeIf { it.tokens == tokens }?.cards.orEmpty() + cards, cards.keys.toList(), shared, themes, generation)
         }
         val off = people == null && !host.discoveryOptedIn()
         val held = held?.takeIf { it.tokens == tokens }
@@ -281,7 +319,8 @@ internal class YearsStories {
             val shown = held?.shown.orEmpty().mapNotNull(::card)
             // Somebody who was just hidden or ignored takes every story about them along at once.
             val shared = held?.shared.orEmpty().filter { story -> story.people.all { PersonKey(it) in people?.people.orEmpty() } }
-            val cards = shown + listOfNotNull(back?.let(::card)?.takeIf { it !in shown }) + shared.map { it.card }
+            val cards = shown + listOfNotNull(back?.let(::card)?.takeIf { it !in shown }) +
+                shared.map { it.card } + held?.themes.orEmpty()
             if (cards.isEmpty()) base else {
                 val zone = ZoneId.systemDefault()
                 deckOf(arrangeStories(base!!.cards + cards, Instant.now().atZone(zone).toLocalDate(), zone))

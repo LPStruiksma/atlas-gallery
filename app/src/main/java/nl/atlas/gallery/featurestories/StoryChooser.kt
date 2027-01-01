@@ -11,7 +11,7 @@ data class StoryRank(val today: Float, val matters: Float)
 
 /** The kinds that make way when they mostly repeat another story. */
 private val GIVES_WAY = setOf(StoryKind.THIS_WEEK, StoryKind.SEASON, StoryKind.YEAR, StoryKind.BIG_DAY, StoryKind.PLACE,
-    StoryKind.TIME_OF_DAY, StoryKind.VIDEOS, StoryKind.PAIR)
+    StoryKind.TIME_OF_DAY, StoryKind.VIDEOS, StoryKind.PAIR, StoryKind.THEME)
 private const val REPEATS = 0.6
 
 /** Whether most of these photos are in [others] already. */

@@ -54,10 +54,7 @@ internal object PeopleStories {
     /** [people] in any order; [libraryStart] is the day of the oldest photo on screen that has a date. */
     fun find(people: List<StoryPerson>, today: LocalDate, zone: ZoneId, libraryStart: LocalDate?,
              checkpoint: () -> Unit = {}): List<PeopleStory> {
-        fun daysOf(items: List<StoryMedia>) = items.filter { it.date != StoryDate.FILE && !it.isScreenshot && !it.isHidden && !it.isTrashed }
-            .distinctBy { it.uri }.sortedWith(storyTime)
-            .groupBy { Instant.ofEpochMilli(it.takenAtMillis).atZone(zone).toLocalDate() }
-            .filterKeys { it <= today }.map { (date, own) -> StoryDay(date, own) }
+        fun daysOf(items: List<StoryMedia>) = storyDays(items, today, zone)
         val known = people.sortedBy { it.key }.map { person -> checkpoint(); person to daysOf(person.items) }
         val together = together(known.map { it.first }, ::daysOf, checkpoint)
         return listOfNotNull(together) + pairs(known, today, together, checkpoint) +
