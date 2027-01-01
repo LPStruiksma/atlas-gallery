@@ -54,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featuregrid.TimelineDisplayedSlots
@@ -112,6 +113,7 @@ import nl.atlas.gallery.featuregrid.AtlasTimelineGallery
 import nl.atlas.gallery.featuregrid.GalleryZoomStop
 import nl.atlas.gallery.featuregrid.GridDensity
 import nl.atlas.gallery.featuregrid.TimelineSort
+import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeopleui.NativePersonAlbum
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
@@ -148,11 +150,13 @@ internal class PersonPageView(
     val onKind: (SearchMediaKind) -> Unit
 )
 
-/** The modal step the page is in; one at a time, like Samsung. */
+/** The step the page is in; one at a time, like Samsung. */
 internal sealed interface PersonPageDialog {
     data object EditName : PersonPageDialog
     data object MergePicker : PersonPageDialog
-    data class ConfirmMerge(val into: NativePersonAlbum) : PersonPageDialog
+
+    /** The question before this person joins [into]. [typed]: the name given here that [into] already has. */
+    data class ConfirmMerge(val into: PersonKey, val typed: String? = null) : PersonPageDialog
 }
 
 /**
@@ -216,7 +220,7 @@ internal fun PersonPageScreen(
      * actions, so this page draws no Remove-only bar of its own.
      */
     hostedSelection: Boolean = false,
-    confirmMerge: @Composable (NativePersonAlbum) -> Unit,
+    confirmMerge: @Composable (PersonPageDialog.ConfirmMerge) -> Unit,
     /** #580: the person's open "Same person?" question, drawn under the header. */
     samePerson: (@Composable () -> Unit)? = null,
     /** Only a named person with current faces may open the profile chooser. */
@@ -255,6 +259,8 @@ internal fun PersonPageScreen(
     /** The row of faces of who else is on these photos; null when nobody is. */
     people: (@Composable () -> Unit)? = null
 ) {
+    // ONE-14A (#1898): a page of its own lies over this one, which is out of reach meanwhile.
+    val covered = dialog is PersonPageDialog.EditName || dialog is PersonPageDialog.ConfirmMerge
     val items = ui.items
     val selecting = selectedUris != null
     // The full header leaves only a few pixels of grid on an S24+
@@ -300,7 +306,8 @@ internal fun PersonPageScreen(
         onSquare = { returnDensity = it; originalProportions = false },
         onDismiss = { viewOpen = false })
     // #584: the app root colour, like Photos and People (one dark theme).
-    Box(Modifier.fillMaxSize().background(DeepBg).testTag("atlas-person-page")) {
+    Box(Modifier.fillMaxSize().background(DeepBg)
+        .then(if (covered) Modifier.clearAndSetSemantics {} else Modifier.testTag("atlas-person-page"))) {
         val header: @Composable () -> Unit = {
             // Keep Back and ⋮ clear of the status bar, like the album page.
             Column(Modifier.fillMaxWidth().background(DeepBg)
@@ -332,7 +339,8 @@ internal fun PersonPageScreen(
                                 returnDensity = null
                                 viewOpen = true
                             }
-                            searchAction?.invoke()
+                            // The sphere in the slab searches the page on top, and that one has no search.
+                            if (!covered) searchAction?.invoke()
                         })
                 }
                 Column(Modifier.leavesWithAtlasHeader()) {
@@ -506,7 +514,7 @@ internal fun PersonPageScreen(
     when (val step = dialog) {
         PersonPageDialog.EditName -> nameDialog()
         PersonPageDialog.MergePicker -> mergePicker()
-        is PersonPageDialog.ConfirmMerge -> confirmMerge(step.into)
+        is PersonPageDialog.ConfirmMerge -> confirmMerge(step)
         null -> Unit
     }
 }
@@ -610,9 +618,9 @@ internal fun PersonPortraitFallback() {
 }
 
 /**
- * Samsung's naming sheet: one field, existing names suggested as you type
- * (with their face), Cancel and Save. Picking a suggestion is the same as
- * typing that name: the route then offers a merge.
+ * "Edit name" on the Same person? question, which stays behind it: the faces it is about, one
+ * field, existing names suggested as you type, Cancel and Save. It stays open while it saves.
+ * A person page asks for a name in its own headline ([PersonNamePage]).
  */
 @Composable
 internal fun PersonNameDialog(
@@ -621,7 +629,7 @@ internal fun PersonNameDialog(
     suggestionPortrait: @Composable (NativePersonAlbum) -> Unit,
     onDismiss: () -> Unit,
     onSave: (String) -> Unit,
-    sourcePreview: (@Composable (Boolean) -> Unit)? = null,
+    sourcePreview: @Composable (Boolean) -> Unit,
     busy: Boolean = false,
     error: String? = null,
     valid: Boolean = true,
@@ -637,166 +645,112 @@ internal fun PersonNameDialog(
 ) {
     var text by remember { mutableStateOf(initial) }
     val original = remember { originalName }
-    // Both pages that ask for a name close this dialog when the phone turns.
+    // The page closes this dialog when the phone turns.
     val field = rememberNameFieldText(text, selected = initial == original, saved = false)
-    // One dialog, one write: Done and Save may both arrive before this dialog is gone. The
-    // question's own dialog stays open while it saves and has [busy] and Retry for that.
-    var sent by remember { mutableStateOf(false) }
-    fun send(name: String) {
-        if (sent) return
-        sent = sourcePreview == null
-        onSave(name)
-    }
     fun save(name: String) =
-        if (original.isNotEmpty() && name.trim() == original) onDismiss() else send(name)
+        if (original.isNotEmpty() && name.trim() == original) onDismiss() else onSave(name)
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    val shown = suggestions(text).filterNot { sourcePreview == null && it.name == text.trim() }
-    if (sourcePreview != null) {
-        val expanded = expandedMatches
-        Dialog(onDismissRequest = { if (!busy) onDismiss() },
-            properties = DialogProperties(usePlatformDefaultWidth = false,
-                dismissOnBackPress = !busy, dismissOnClickOutside = !busy)) {
-            BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                contentAlignment = Alignment.Center) {
-                val compact = maxHeight < 400.dp || LocalDensity.current.fontScale > 1.2f
-                Surface(Modifier.widthIn(max = 420.dp).fillMaxWidth()
-                    .testTag("atlas-person-name-dialog"),
-                    shape = MaterialTheme.shapes.extraLarge,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                    Column(Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(if (editing) "Edit name" else "Add name",
-                            style = MaterialTheme.typography.titleMedium)
-                        sourcePreview(compact)
-                        if (valid) {
-                            NameFieldFocus(focus)
-                            OutlinedTextField(value = field.value,
-                                onValueChange = { next ->
-                                    field.edit(next) { if (it.length <= 80) { text = it; onQueryChange(it) } }
-                                },
-                                enabled = !busy, singleLine = true,
-                                placeholder = { Text("Name") },
-                                keyboardOptions = KeyboardOptions(
-                                    capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
-                                keyboardActions = KeyboardActions(onDone = {
-                                    if (!busy && !loading && error == null && text.isNotBlank()) {
-                                        keyboard?.hide()
-                                        save(text)
-                                    }
-                                }),
-                                modifier = Modifier.fillMaxWidth().focusRequester(focus)
-                                    .testTag("atlas-person-name-field"))
-                        }
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Name search", style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+    val shown = suggestions(text)
+    val expanded = expandedMatches
+    Dialog(onDismissRequest = { if (!busy) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false,
+            dismissOnBackPress = !busy, dismissOnClickOutside = !busy)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center) {
+            val compact = maxHeight < 400.dp || LocalDensity.current.fontScale > 1.2f
+            Surface(Modifier.widthIn(max = 420.dp).fillMaxWidth()
+                .testTag("atlas-person-name-dialog"),
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Column(Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(if (editing) "Edit name" else "Add name",
+                        style = MaterialTheme.typography.titleMedium)
+                    sourcePreview(compact)
+                    if (valid) {
+                        NameFieldFocus(focus)
+                        OutlinedTextField(value = field.value,
+                            onValueChange = { next ->
+                                field.edit(next) { if (it.length <= 80) { text = it; onQueryChange(it) } }
+                            },
+                            enabled = !busy, singleLine = true,
+                            placeholder = { Text("Name") },
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = {
+                                if (!busy && !loading && error == null && text.isNotBlank()) {
+                                    keyboard?.hide()
+                                    save(text)
+                                }
+                            }),
+                            modifier = Modifier.fillMaxWidth().focusRequester(focus)
+                                .testTag("atlas-person-name-field"))
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Name search", style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f))
+                        if (compact && !expanded && shown.size > 5 && !busy &&
+                            !loading && valid && error == null)
+                            TextButton(onClick = { onExpandedChange(true) },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                                    .testTag("atlas-person-name-more")) { Text("More people") }
+                    }
+                    if (busy || loading || !valid || error != null) {
+                        Row(Modifier.heightIn(min = 48.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (busy || loading) QueueNamingProgress()
+                            Text(if (busy) "Saving name…" else if (loading) "Loading face…"
+                                else error ?: "Group changed.",
                                 modifier = Modifier.weight(1f))
-                            if (compact && !expanded && shown.size > 5 && !busy &&
-                                !loading && valid && error == null)
-                                TextButton(onClick = { onExpandedChange(true) },
-                                    modifier = Modifier.heightIn(min = 48.dp)
-                                        .testTag("atlas-person-name-more")) { Text("More people") }
+                            if (!busy && !loading && valid && onRetry != null)
+                                TextButton(onClick = { onRetry(text) }) { Text("Retry") }
                         }
-                        if (busy || loading || !valid || error != null) {
-                            Row(Modifier.heightIn(min = 48.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (busy || loading) QueueNamingProgress()
-                                Text(if (busy) "Saving name…" else if (loading) "Loading face…"
-                                    else error ?: "Group changed.",
-                                    modifier = Modifier.weight(1f))
-                                if (!busy && !loading && valid && onRetry != null)
-                                    TextButton(onClick = { onRetry(text) }) { Text("Retry") }
-                            }
-                        } else if (shown.isEmpty()) {
-                            Text(if (text.isBlank()) "Type a name" else "No matching names",
-                                Modifier.padding(vertical = 8.dp))
-                        } else {
-                            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)
-                                .heightIn(max = if (compact) 48.dp else 144.dp)
-                                .testTag("atlas-person-name-results")) {
-                                items(if (expanded) shown else shown.take(5),
-                                    key = { it.person.value }) { person ->
-                                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                        .clickable {
-                                            keyboard?.hide()
-                                            if (onPick == null) onSave(person.name) else onPick(person)
-                                        }.testTag("atlas-person-name-suggestion"),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        Box(Modifier.size(36.dp).clip(HeroShape)
-                                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                                            contentAlignment = Alignment.Center) { suggestionPortrait(person) }
-                                        Text(person.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
+                    } else if (shown.isEmpty()) {
+                        Text(if (text.isBlank()) "Type a name" else "No matching names",
+                            Modifier.padding(vertical = 8.dp))
+                    } else {
+                        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)
+                            .heightIn(max = if (compact) 48.dp else 144.dp)
+                            .testTag("atlas-person-name-results")) {
+                            items(if (expanded) shown else shown.take(5),
+                                key = { it.person.value }) { person ->
+                                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    .clickable {
+                                        keyboard?.hide()
+                                        if (onPick == null) onSave(person.name) else onPick(person)
+                                    }.testTag("atlas-person-name-suggestion"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Box(Modifier.size(36.dp).clip(HeroShape)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                                        contentAlignment = Alignment.Center) { suggestionPortrait(person) }
+                                    Text(person.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
-                            if (!compact && !expanded && shown.size > 5)
-                                TextButton(onClick = { onExpandedChange(true) },
-                                    modifier = Modifier.heightIn(min = 48.dp)
-                                        .testTag("atlas-person-name-more")) { Text("More people") }
                         }
-                        Row(Modifier.fillMaxWidth().testTag("atlas-person-name-footer"),
-                            horizontalArrangement = Arrangement.End) {
-                            TextButton(onClick = onDismiss, enabled = !busy,
-                                modifier = Modifier.heightIn(min = 48.dp)) {
-                                Text(if (valid) "Cancel" else "Return")
-                            }
-                            Button(onClick = { keyboard?.hide(); save(text) },
-                                enabled = valid && !busy && !loading && error == null && text.isNotBlank(),
+                        if (!compact && !expanded && shown.size > 5)
+                            TextButton(onClick = { onExpandedChange(true) },
                                 modifier = Modifier.heightIn(min = 48.dp)
-                                    .testTag("atlas-person-name-save")) { Text("Save") }
+                                    .testTag("atlas-person-name-more")) { Text("More people") }
+                    }
+                    Row(Modifier.fillMaxWidth().testTag("atlas-person-name-footer"),
+                        horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = onDismiss, enabled = !busy,
+                            modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text(if (valid) "Cancel" else "Return")
                         }
+                        Button(onClick = { keyboard?.hide(); save(text) },
+                            enabled = valid && !busy && !loading && error == null && text.isNotBlank(),
+                            modifier = Modifier.heightIn(min = 48.dp)
+                                .testTag("atlas-person-name-save")) { Text("Save") }
                     }
                 }
             }
         }
-        return
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (initial.isEmpty()) "Add name" else "Edit name") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                NameFieldFocus(focus)
-                OutlinedTextField(
-                    value = field.value,
-                    onValueChange = { next -> field.edit(next) { if (it.length <= 80) text = it } },
-                    singleLine = true,
-                    placeholder = { Text("Name") },
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = {
-                        if (text.isNotBlank()) save(text)
-                    }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus)
-                        .testTag("atlas-person-name-field")
-                )
-                shown.forEach { person ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
-                            .clickable { text = person.name; send(person.name) }
-                            .padding(vertical = 6.dp)
-                            .testTag("atlas-person-name-suggestion"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(Modifier.size(36.dp).clip(HeroShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                            contentAlignment = Alignment.Center) { suggestionPortrait(person) }
-                        Text(person.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { save(text) }, enabled = text.isNotBlank(),
-                modifier = Modifier.testTag("atlas-person-name-save")) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        modifier = Modifier.testTag("atlas-person-name-dialog")
-    )
 }
 
 /** Indeterminate held sphere: climbs its arc while working, without fake counts. */
@@ -875,14 +829,14 @@ internal fun PersonMergePicker(
     }
 }
 
-/** One plain confirmation, as Samsung asks before merging two people. */
+/** The merge question over the Same person? page. A person page asks it as [PersonSameNamePage]. */
 @Composable
 internal fun PersonMergeConfirm(
     currentName: String?,
     into: NativePersonAlbum,
     onDismiss: () -> Unit,
     onMerge: () -> Unit,
-    portraits: (@Composable () -> Unit)? = null,
+    portraits: @Composable () -> Unit,
     enabled: Boolean = true,
     busy: Boolean = false,
     error: String? = null,
@@ -891,12 +845,12 @@ internal fun PersonMergeConfirm(
 ) {
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(if (portraits == null) "Merge with ${into.name}?" else "Merge people?") },
+        title = { Text("Merge people?") },
         text = {
             // Scrolls when a short window or large text leaves too little room.
             Column(Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                portraits?.invoke()
+                portraits()
                 if (busy || loading) QueueNamingProgress()
                 Text(error ?: if (busy) "Saving name…" else if (loading) "Loading faces…"
                     else if (currentName == null) "These photos will be added to ${into.name}."
@@ -904,16 +858,10 @@ internal fun PersonMergeConfirm(
             }
         },
         confirmButton = {
-            if (portraits == null) {
-                TextButton(onClick = onMerge, modifier = Modifier.testTag("atlas-person-merge-confirm")) {
-                    Text("Merge")
-                }
-            } else {
-                Button(onClick = if (error != null && onRetry != null) onRetry else onMerge,
-                    enabled = enabled && !busy && !loading && (error == null || onRetry != null),
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-person-merge-confirm")) {
-                    Text(if (error != null && onRetry != null) "Retry" else "Merge")
-                }
+            Button(onClick = if (error != null && onRetry != null) onRetry else onMerge,
+                enabled = enabled && !busy && !loading && (error == null || onRetry != null),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-person-merge-confirm")) {
+                Text(if (error != null && onRetry != null) "Retry" else "Merge")
             }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") } },

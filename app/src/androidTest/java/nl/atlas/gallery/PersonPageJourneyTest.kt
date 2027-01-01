@@ -1289,6 +1289,9 @@ class PersonPageJourneyTest {
         assertTrue("no name left in the store", store.peopleReview(epoch)!!.names.isEmpty())
         capture("person-feedback-1649-named-undone-dark")
 
+        // This standalone page has no Scaffold that makes room for the line: it lies on Save.
+        messages.current?.let { messages.dismiss(it.generation) }
+        compose.waitForIdle()
         compose.tap(hasTestTag("atlas-person-name"))
         compose.typeText(hasTestTag("atlas-person-name-field"), "Synthetic Ada")
         compose.tap(hasTestTag("atlas-person-name-save"))

@@ -59,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.NonSkippableComposable
 import androidx.compose.runtime.SideEffect
@@ -72,6 +73,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -121,6 +123,7 @@ import nl.atlas.gallery.featurepeople.splitpreview.ReviewFaceTile
 import nl.atlas.gallery.featurepeople.splitpreview.ReviewLink
 import nl.atlas.gallery.featurepeople.splitpreview.reviewFaceCount
 import nl.atlas.gallery.featurepeople.splitpreview.reviewStacked
+import nl.atlas.gallery.featurepersistence.IndexedFacePageCursor
 
 // Diagnostic semantics use a synthetic-only scope token; no private IDs are exposed.
 internal val ReviewRowDiagnosticKey = SemanticsPropertyKey<String>("ReviewRowDiagnostic")
@@ -207,7 +210,9 @@ fun UnknownFacesReviewScreen(
     /** #170: the faces of a group with the ones to show first in front; null until they are chosen. */
     clearFaces: @Composable (UnknownFaceCluster) -> List<NativeFaceObservationId>? = { it.members },
     /** All faces of a group in the order of its Faces page; null until that is known. */
-    allFaces: @Composable (UnknownFaceCluster) -> List<NativeFaceObservationId>? = { it.members }
+    allFaces: @Composable (UnknownFaceCluster) -> List<NativeFaceObservationId>? = { it.members },
+    /** What a turn of the phone may not take away, for the host that outlives one. */
+    keptReview: KeptReview = remember { KeptReview() }
 ) {
     // Suppress a whole stale page; never briefly render old private previews.
     val display = LocalReviewDisplay.current
@@ -252,11 +257,20 @@ fun UnknownFacesReviewScreen(
     // group anew, and the person's place, typed name and open page must outlive that.
     var pagesTurned by remember { mutableIntStateOf(0) }
     val listState = remember(photoAccess, pagesTurned) { LazyListState() }
-    val kept = remember(photoAccess) { KeptGroups() }
-    var facesPage by remember(photoAccess) { mutableStateOf<OpenGroup?>(null) }
+    val kept = remember(keptReview, photoAccess) { keptReview.of(photoAccess) }
     // "Who is this?" on the Faces page: the group whose name field gets the cursor.
     var naming by remember(photoAccess) { mutableStateOf<OpenGroup?>(null) }
     val groups = visiblePeople?.clusters?.unknownClusters
+    // #1898: after a turn of the phone the list is read again before it can stand where it stood.
+    val here by rememberUpdatedState(listState)
+    DisposableEffect(kept) {
+        onDispose { if (kept.place == null) kept.place = here.firstVisibleItemIndex to here.firstVisibleItemScrollOffset }
+    }
+    LaunchedEffect(kept, groups != null) {
+        val (index, offset) = kept.place?.takeIf { groups != null } ?: return@LaunchedEffect
+        kept.place = null
+        listState.scrollToItem(index, offset)
+    }
     val places = remember(kept, selectionScope) { if (groups == null) kept.places else kept.follow(groups) }
     SideEffect { if (groups != null) kept.keep(places) }
     fun refused(action: String, why: PeopleReviewRefusal) {
@@ -384,7 +398,7 @@ fun UnknownFacesReviewScreen(
                     val faces = @Composable {
                         key(selectionScope) {
                             UnknownGroupHeader(group, clearFaces(group), clusterFacePreview, compact = false) {
-                                facesPage = OpenGroup(group, it)
+                                kept.facesPage = OpenGroup(group, it)
                             }
                         }
                     }
@@ -412,6 +426,7 @@ fun UnknownFacesReviewScreen(
                             coverByPerson = coverByPerson,
                             stickyHeaderPx = { if (compactHeader) 0 else stickyHeaderPx.intValue },
                             listPx = { listPx },
+                            split = kept.split(visiblePeople, group),
                             name = kept.name(place),
                             onName = { kept.type(place, group, it) },
                             onCursorHere = { kept.cursor(place, group, it) },
@@ -545,17 +560,17 @@ fun UnknownFacesReviewScreen(
 
     // The page is a window of its own, outside the list: the keyboard and a reload change the
     // rows under it. It follows its group and closes when that is gone.
-    facesPage?.let { open ->
+    kept.facesPage?.let { open ->
         val group = groups?.let(open::find)
         if (group != null) UnknownGroupAllFacesPage(group, allFaces(group), open.face,
-            onShow = { facesPage = OpenGroup(group, it) },
+            onShow = { kept.facesPage = OpenGroup(group, it) },
             preview = clusterFacePreview, large = clusterFaceLarge ?: clusterFacePreview,
-            onBack = { facesPage = null },
-            onName = { facesPage = null; naming = open })
+            onBack = { kept.facesPage = null },
+            onName = { kept.facesPage = null; naming = open })
     }
     LaunchedEffect(selectionScope, naming) {
         if (groups == null) return@LaunchedEffect
-        if (facesPage?.find(groups) == null) facesPage = null
+        if (kept.facesPage?.find(groups) == null) kept.facesPage = null
         val place = naming?.let { group -> peopleGroupsToShow(groups, showSmallGroups).indexOfFirst(group::isStill) }
             ?: return@LaunchedEffect
         if (place < 0) { naming = null; return@LaunchedEffect }
@@ -569,11 +584,35 @@ fun UnknownFacesReviewScreen(
  * A group the person opened, by its faces: a reload makes new groups, and an id can change when
  * a group grows. [face] is the one shown large.
  */
-private class OpenGroup(private val group: UnknownFaceCluster, val face: NativeFaceObservationId = group.members.first()) {
+internal class OpenGroup(private val group: UnknownFaceCluster, val face: NativeFaceObservationId = group.members.first()) {
     fun find(groups: List<UnknownFaceCluster>): UnknownFaceCluster? =
         groups.firstOrNull { face in it.members } ?: groups.firstOrNull(::isStill)
     fun isStill(other: UnknownFaceCluster): Boolean =
         other === group || other.id == group.id || other.members.any { it in group.members }
+}
+
+/**
+ * ONE-14A (#1898): what is kept of New faces when the phone turns. The host holds it in memory as
+ * long as the page is open, never in a Bundle, and each photo access has its own: after another
+ * choice of photos nothing of the last one comes back.
+ */
+class KeptReview {
+    private var access: Any? = null
+    private var groups: KeptGroups? = null
+
+    internal fun of(photoAccess: Any?): KeptGroups {
+        // No access is no place to keep anything; what was kept waits for the same access.
+        if (photoAccess == null) return KeptGroups()
+        return groups?.takeIf { access == photoAccess } ?: KeptGroups().also { access = photoAccess; groups = it }
+    }
+}
+
+/** "Some faces are different" of one group: open or not, the faces ticked and how many are shown. */
+@Stable
+internal class SplitChoice {
+    var open by mutableStateOf(false)
+    var selected by mutableStateOf(emptySet<NativeFaceObservationId>())
+    var shown by mutableIntStateOf(SPLIT_GRID_PAGE_FACES)
 }
 
 /**
@@ -582,7 +621,23 @@ private class OpenGroup(private val group: UnknownFaceCluster, val face: NativeF
  * the names typed and not yet saved. In memory only; a row is a number, never a face id.
  */
 @Stable
-private class KeptGroups {
+internal class KeptGroups {
+    /** The open Faces page with the face it shows. */
+    var facesPage by mutableStateOf<OpenGroup?>(null)
+    /** The page of older candidates this one continues from. */
+    var after by mutableStateOf<IndexedFacePageCursor?>(null)
+    /** The first row in sight and how far it was scrolled, for the next list. */
+    var place: Pair<Int, Int>? = null
+
+    private var splitScope: PeopleClusterReviewState? = null
+    private val splits = HashMap<FaceClusterId, SplitChoice>()
+
+    /** Ticks belong to exactly the groups they were made in: with new ones from People they are gone. */
+    fun split(scope: PeopleClusterReviewState, group: UnknownFaceCluster): SplitChoice {
+        if (scope !== splitScope) { splitScope = scope; splits.clear() }
+        return splits.getOrPut(group.id) { SplitChoice() }
+    }
+
     /** [name], typed for [faces], never for the faces taken [apart]. No name yet: the cursor is there. */
     private class Typed(val faces: Set<NativeFaceObservationId>, val name: String,
         val apart: Set<NativeFaceObservationId> = emptySet())
@@ -639,7 +694,7 @@ private class KeptGroups {
     }
 }
 
-private class GroupPlaces(val numbers: Map<FaceClusterId, Int>, val next: Int) {
+internal class GroupPlaces(val numbers: Map<FaceClusterId, Int>, val next: Int) {
     fun of(group: UnknownFaceCluster): Int = numbers.getValue(group.id)
 }
 
@@ -942,6 +997,7 @@ private fun UnknownIdentityGroupCard(
     coverByPerson: Map<PersonKey, NativeFaceObservationId>,
     stickyHeaderPx: () -> Int,
     listPx: () -> Int,
+    split: SplitChoice,
     /** The typed name, held by the screen so a reload does not take it. */
     name: String,
     onName: (String) -> Unit,
@@ -954,18 +1010,11 @@ private fun UnknownIdentityGroupCard(
 ) {
     var tooLong by remember(selectionScope, group) { mutableStateOf(false) }
     var searching by remember(selectionScope, group) { mutableStateOf(false) }
-    var splitting by remember(selectionScope, group) { mutableStateOf(false) }
     var selectedPosition by remember(selectionScope, group, albums) {
         mutableStateOf<Int?>(null)
     }
     var confirmPosition by remember(selectionScope, group, albums) {
         mutableStateOf<Int?>(null)
-    }
-    var selected by remember(selectionScope, group) {
-        mutableStateOf(emptySet<NativeFaceObservationId>())
-    }
-    var splitFacesShown by remember(selectionScope, group) {
-        mutableStateOf(SPLIT_GRID_PAGE_FACES)
     }
     val cleanedName = name.trim()
     val duplicates = if (cleanedName.isBlank()) emptyList() else albums.withIndex()
@@ -998,12 +1047,17 @@ private fun UnknownIdentityGroupCard(
                 // #448 brief: Create's bottom stays at least 16 dp above the
                 // keyboard. Ask for the form plus that margin below it, and, above
                 // the field, room for the sticky header so it never covers the
-                // field. On a short viewport "Who is this?" may sit under the header.
+                // field. On a short viewport "Who is this?" may sit under the header; where
+                // there is room it stays below it, also when the list stood further down.
                 val margin = with(density) { NAME_FORM_KEYBOARD_MARGIN.toPx() }
                 // Pinned header: keep the field below it. Unpinned (0): ask from the
                 // field itself, so the request stays shorter than the viewport and
                 // never overflows to a whole-window pan (the 87 px landscape shift).
-                val top = if (headerPx > 0) minOf(0f, nameFieldTop - headerPx) else nameFieldTop
+                val top = when {
+                    headerPx <= 0 -> nameFieldTop
+                    headerPx + nameFormSize.height + margin <= listPx() -> -headerPx.toFloat()
+                    else -> minOf(0f, nameFieldTop - headerPx)
+                }
                 // No more than the list can show: a longer request moves nothing once the field is scrolled partly away.
                 nameFormView.bringIntoView(Rect(0f, top, nameFormSize.width.toFloat(),
                     minOf(nameFormSize.height + margin, top + listPx())))
@@ -1088,7 +1142,7 @@ private fun UnknownIdentityGroupCard(
         }
 
         // Include eligible suggestions in the same keyboard-aware bring-into-view region.
-        if (!splitting && name.isBlank() && suggestions.isNotEmpty()) {
+        if (!split.open && name.isBlank() && suggestions.isNotEmpty()) {
             Text("Looks like someone you know?",
                 style = MaterialTheme.typography.titleSmall)
             suggestions.forEach { album ->
@@ -1140,9 +1194,9 @@ private fun UnknownIdentityGroupCard(
                 { searching = !searching },
                 Modifier.testTag("${destinationTagPrefix}-toggle-search"), enabled)
             // The same control turns it off again, so TalkBack keeps its place.
-            ReviewLink(if (splitting) "Cancel split" else "Some faces are different", {
-                splitting = !splitting
-                if (!splitting) selected = emptySet()
+            ReviewLink(if (split.open) "Cancel split" else "Some faces are different", {
+                split.open = !split.open
+                if (!split.open) split.selected = emptySet()
             }, enabled = enabled)
         }
         if (searching) {
@@ -1160,20 +1214,21 @@ private fun UnknownIdentityGroupCard(
                 Modifier.testTag("${destinationTagPrefix}-assign"), ReviewButtonKind.Filled,
                 enabled && selectedPosition != null)
         }
-        if (splitting) {
+        if (split.open) {
+            val selected = split.selected
             Text("Select faces that belong elsewhere.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             // #356: bound the grid; a large group must not compose and decode
             // every crop at once. Selection semantics are unchanged.
-            val gridFaces = group.members.take(splitFacesShown)
+            val gridFaces = group.members.take(split.shown)
             FaceChoiceGrid(gridFaces, group.members.size, selected, enabled, destinationTagPrefix,
-                preview) { selected = it }
+                preview) { split.selected = it }
             val hiddenFaces = group.members.size - gridFaces.size
             if (hiddenFaces > 0) ReviewLink(
                 if (hiddenFaces <= SPLIT_GRID_PAGE_FACES) "Show $hiddenFaces more"
                 else "Show $SPLIT_GRID_PAGE_FACES of $hiddenFaces more",
-                { splitFacesShown = nextSplitGridLimit(splitFacesShown, group.members.size) },
+                { split.shown = nextSplitGridLimit(split.shown, group.members.size) },
                 Modifier.testTag("${destinationTagPrefix}-show-more-faces"), enabled)
             Text("${selected.size} selected", style = MaterialTheme.typography.titleSmall)
             ReviewButton("Separate selected faces",

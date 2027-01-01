@@ -64,7 +64,7 @@ class DialogThemeEvidenceTest {
         rule.setContent {
             Backdrop(true) {
                 PersonNameDialog(initial = "Ada", suggestions = { emptyList() },
-                    suggestionPortrait = {}, onDismiss = {}, onSave = {})
+                    suggestionPortrait = {}, onDismiss = {}, onSave = {}, sourcePreview = {})
             }
         }
         check("dialog-657-edit-name.png", darkGalleryColors)
@@ -73,7 +73,7 @@ class DialogThemeEvidenceTest {
     @Test fun mergeConfirmFollowsAppTheme() {
         rule.setContent {
             Backdrop(true) { PersonMergeConfirm(currentName = null, into = ada,
-                onDismiss = {}, onMerge = {}) }
+                onDismiss = {}, onMerge = {}, portraits = {}) }
         }
         check("dialog-657-merge-confirm.png", darkGalleryColors)
     }

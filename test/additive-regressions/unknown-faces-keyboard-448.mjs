@@ -43,7 +43,9 @@ test('Unknown faces list uses atlasImePadding, keeps 16 dp under Create, compact
   assert.match(screen, /derivedStateOf \{[\s\S]*?reviewImeInsets\.getBottom\(reviewDensity\) > 0/);
   // The request keeps the field below the sticky header, which it measures.
   assert.match(screen, /onSizeChanged \{ stickyHeaderPx\.intValue = it\.height \}/);
-  assert.match(screen, /val top = if \(headerPx > 0\) minOf\(0f, nameFieldTop - headerPx\) else nameFieldTop/);
+  assert.match(screen, /else -> minOf\(0f, nameFieldTop - headerPx\)/);
+  // Without a pinned header it asks from the field itself; with room for the whole form, from "Who is this?".
+  assert.match(screen, /val top = when \{\s*headerPx <= 0 -> nameFieldTop\s*headerPx \+ nameFormSize\.height \+ margin <= listPx\(\) -> -headerPx\.toFloat\(\)/);
   // It never asks for more than the list shows: then the field itself would be cut off.
   assert.match(screen, /minOf\(nameFormSize\.height \+ margin, top \+ listPx\(\)\)/);
 });
