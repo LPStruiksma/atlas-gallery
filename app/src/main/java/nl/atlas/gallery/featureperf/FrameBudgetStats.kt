@@ -119,6 +119,22 @@ internal object FrameAttribution {
             .filter { it.second >= 0.5 }.sortedByDescending { it.second }
     }
 
+    /** A frame this long is a stop of the screen, and the report says when it came (#2606). */
+    const val LONG_MS = 100.0
+
+    /**
+     * e.g. `slowest frame 946 ms, 0.3 s into the step: animation 612 ms, delay 320 ms`, its two largest stages.
+     * Null when no frame took [LONG_MS].
+     */
+    fun slowest(samples: List<FrameSample>, beginNs: Long): String? {
+        val frame = samples.maxByOrNull { it.totalMs }?.takeIf { it.totalMs >= LONG_MS } ?: return null
+        val stages = STAGES.zip(frame.stagesMs.toList()).filter { it.second >= 1.0 }
+            .sortedByDescending { it.second }.take(2)
+            .joinToString(", ") { (name, ms) -> String.format(Locale.US, "%s %.0f ms", name, ms) }
+        return String.format(Locale.US, "slowest frame %.0f ms, %.1f s into the step", frame.totalMs,
+            (frame.vsyncNs - beginNs) / 1e9) + if (stages.isEmpty()) "" else ": $stages"
+    }
+
     /**
      * e.g. `display 120 Hz reported, frames every 16.7 ms (60 Hz) · janky frames: layout 54 %, draw 21 %, gpu 12 %`.
      * Null when there is nothing to say.
