@@ -23,20 +23,19 @@ import nl.atlas.gallery.featurepeopleui.SamePersonQueueCursor
  * Only while People is on the screen; what was read by then stays read.
  */
 internal class SamePersonCount {
-    private var epoch: String? = null
-    private var value by mutableStateOf<Int?>(0)
+    /** The number, and the grant it was counted under: one value, so that a page that has neither yet hears of both. */
+    private var shown by mutableStateOf<Pair<String, Int?>?>(null)
 
     /** Null: there are questions, their number is not known yet. 0 until the first one is found. */
     fun of(state: PeopleClusterReviewState?): Int? = when {
         state == null || state.clusters.unknownClusters.isEmpty() -> 0
-        else -> samePersonCount(state.questions, if (state.permissionEpoch == epoch) value else 0)
+        else -> shown.let { samePersonCount(state.questions, if (it?.first == state.permissionEpoch) it.second else 0) }
     }
 
     suspend fun follow(state: PeopleClusterReviewState) {
         val questions = state.questions ?: SamePersonQueueCursor(state).also { state.questions = it }
         fun show() {
-            value = of(state)
-            epoch = state.permissionEpoch
+            shown = state.permissionEpoch to of(state)
         }
         withContext(Dispatchers.Default) {
             val worker = currentCoroutineContext()
