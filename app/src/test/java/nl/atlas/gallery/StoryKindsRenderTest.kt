@@ -1,18 +1,33 @@
 package nl.atlas.gallery
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import java.time.LocalDate
 import java.time.ZoneId
+import nl.atlas.gallery.featuredesign.LocalAtlasScaffoldBottomPadding
 import nl.atlas.gallery.featurestories.AtlasStoriesScreen
 import nl.atlas.gallery.featurestories.StoryDeck
 import nl.atlas.gallery.featurestories.StoryKind
@@ -51,6 +66,26 @@ class StoryKindsRenderTest {
     @Test fun dark() = renders(dark = true, fontScale = 1f)
     @Test fun lightLargeFont() = renders(dark = false, fontScale = 2f)
 
+    /** #792: on its side the photo of the first story stands beside its title. */
+    @Test @Config(qualifiers = "w832dp-h384dp-land-450dpi")
+    fun onItsSide() {
+        val (records, places) = storyLibraryOfSixYears(zone)
+        deck = plan(records, places)
+        screen.show { AboveABar { AtlasStoriesScreen(deck, "grant", "revision", onBack = {}, onOpenMedia = {}) } }
+        compose.waitUntil(10_000L) { screen.has("atlas-stories-grid") }
+        shot("landscape")
+    }
+
+    /** What the app's scaffold does for this page: room for the bar, and the bar over it. */
+    @Composable
+    private fun AboveABar(page: @Composable () -> Unit) = Box(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalAtlasScaffoldBottomPadding provides 96.dp) {
+            Box(Modifier.fillMaxSize().padding(bottom = 96.dp)) { page() }
+        }
+        Box(Modifier.align(Alignment.BottomCenter).padding(top = 8.dp, bottom = 28.dp).height(60.dp).width(320.dp)
+            .background(MaterialTheme.colorScheme.primaryContainer, CircleShape).testTag("bar"))
+    }
+
     private fun renders(dark: Boolean, fontScale: Float) {
         val look = (if (dark) "dark" else "light") + if (fontScale == 2f) "-font200" else ""
         RuntimeEnvironment.setFontScale(fontScale)
@@ -60,11 +95,17 @@ class StoryKindsRenderTest {
         val kinds = deck!!.cards.map { it.kind }
         assertTrue("$kinds", kinds.toSet().containsAll(setOf(StoryKind.THIS_WEEK, StoryKind.SEASON, StoryKind.YEAR,
             StoryKind.BIG_DAY, StoryKind.PLACE, StoryKind.TIME_OF_DAY, StoryKind.VIDEOS, StoryKind.TRIP, StoryKind.LAST_MONTH)))
-        screen.show { AtlasStoriesScreen(deck, "grant", "revision", onBack = {}, onOpenMedia = {}) }
+        screen.show { AboveABar { AtlasStoriesScreen(deck, "grant", "revision", onBack = {}, onOpenMedia = {}) } }
         compose.waitUntil(10_000L) { screen.has("atlas-story-year") }
         shot("many-$look")
-        compose.onNodeWithTag("atlas-stories-grid").performScrollToIndex(8)
+        compose.onNodeWithTag("atlas-stories-grid").performScrollToIndex(2)
         shot("more-$look")
+        // #792: the page draws on under the bar, and its end stands clear of it.
+        compose.onNodeWithTag("atlas-stories-grid").performScrollToIndex(3)
+        val end = compose.onNodeWithTag("atlas-stories-grid").fetchSemanticsNode().children.maxOf { it.boundsInRoot.bottom }
+        val bar = compose.onNodeWithTag("bar").fetchSemanticsNode().boundsInRoot.top
+        assertTrue("the last row ends at $end, the bar begins at $bar", end <= bar - with(compose.density) { 15.dp.toPx() })
+        shot("end-$look")
         // A small library shows what it has, and nothing is filled up.
         compose.runOnIdle { deck = plan(records.filter { it.name.startsWith("IMG_202506") }, emptyMap()) }
         compose.waitForIdle()

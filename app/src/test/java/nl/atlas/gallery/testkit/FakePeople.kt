@@ -37,6 +37,9 @@ import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featurepersistence.StoredPeopleHome
+import nl.atlas.gallery.featurestories.StoryChoicesFile
+import nl.atlas.gallery.featurestories.StoryChoicesHolder
+import nl.atlas.gallery.featurevisual.tags.store.VisualTagHook
 import org.junit.rules.ExternalResource
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.shadows.ShadowLog
@@ -47,7 +50,10 @@ import org.robolectric.shadows.ShadowLog
  * Goes between [FakeMediaLibrary] and the Activity. No model runs; the store,
  * the grouping and the host are the app's own. Synthetic people only.
  */
-internal class FakePeople : ExternalResource() {
+internal class FakePeople(
+    /** Things in photos are found too, with these tags (STORY-3). */
+    private val tags: VisualTagHook? = null
+) : ExternalResource() {
     /** One face on a photo: whose it is, where, and how good the picture of it is. */
     class FakeFace(val identity: Int, val box: IndexedFaceBox = IndexedFaceBox(0.2f, 0.2f, 0.8f, 0.8f),
                    val quality: FaceQuality? = null)
@@ -84,6 +90,12 @@ internal class FakePeople : ExternalResource() {
 
     /** The photos scanned so far, the newest of each scan first. */
     private val scanned = ArrayList<String>()
+
+    /** The key and the revision People knows each scanned photo by, by its MediaStore id. */
+    private val revisions = HashMap<String, String>()
+    fun keyAndRevision(id: Long): Pair<String, String> =
+        FaceMediaSourceKey.canonicalKeysForMediaStoreRow(MediaStore.VOLUME_EXTERNAL_PRIMARY, id)
+            .firstNotNullOf { key -> revisions[key]?.let { key to it } }
 
     /** Scans everything: the photos at [positions] (0 is the newest) show [person], the others nobody. */
     fun name(person: String, positions: Set<Int>) {
@@ -128,6 +140,7 @@ internal class FakePeople : ExternalResource() {
         while (true) {
             val lease = store.claim(epoch, 1_000) ?: break
             scanned += lease.media.key
+            revisions[lease.media.key] = lease.media.revision
             val shown = facesOf(lease.media.key)
             check(store.completeEmbeddings(lease, shown.map { it.box },
                 shown.map { face -> FloatArray(SFaceModel.DIMENSION) { axis -> if (axis == face.identity) 1f else 0f } },
@@ -222,7 +235,8 @@ internal class FakePeople : ExternalResource() {
             store = store,
             photoGrantCurrent = ::granted,
             photoGrantToken = { "synthetic-full-grant" },
-            optInMemory = Memory(),
+            optInMemory = Memory(visual = tags != null),
+            visualTags = tags,
             inferenceFactory = { SameFaceEverywhere },
             readerFor = {
                 FaceFrameReader { _, _ -> AndroidBitmapFaceFrame(Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)) }
@@ -235,12 +249,16 @@ internal class FakePeople : ExternalResource() {
                 override fun later() = Unit
                 override fun cancel() = Unit
             },
-            personGroups = PersonGroupHolder(groupsFile()))
+            personGroups = PersonGroupHolder(groupsFile()),
+            storyChoices = StoryChoicesHolder(choicesFile()))
         PeopleDiscoveryHost.replaceAppForTest(host)
     }
 
     /** #1756: the app's own file of roles and associations. */
     fun groupsFile() = PersonGroupFileStore.inFilesDir(RuntimeEnvironment.getApplication().filesDir)
+
+    /** #2555: the app's own file of what is left out of Stories. */
+    fun choicesFile() = StoryChoicesFile.inFilesDir(RuntimeEnvironment.getApplication().filesDir)
 
     override fun after() {
         follow()
@@ -264,7 +282,8 @@ internal class FakePeople : ExternalResource() {
     }
 
     /** People was turned on before the app started. */
-    private class Memory : PeopleOptInMemory {
+    private class Memory(private val visual: Boolean) : PeopleOptInMemory {
+        override fun loadVisual() = visual
         private var optIn: PeopleOptIn? = PeopleOptIn(paused = false)
         private var published: PublishedFaceScope? = null
         override fun load() = optIn
