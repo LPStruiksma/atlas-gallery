@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
@@ -41,6 +42,7 @@ import nl.atlas.gallery.featurepeopleui.PeopleHomePerson
 import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepeopleui.PersonPageTarget
+import nl.atlas.gallery.featurepeopleui.personPageFacts
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
@@ -115,8 +117,14 @@ class PersonPageFilterJvmTest {
     private var people by mutableStateOf<PeopleHomeSummary?>(null)
     private var shown: List<Long>? = null
     private var open by mutableStateOf(true)
+    /** What the viewer was opened with: how many photos, and which one first. */
+    private var opened: Pair<Int, Long>? = null
+    private var returned by mutableStateOf<NativePersonViewerReturn?>(null)
+    private var applied = 0
     private var selected by mutableStateOf<Set<String>?>(null)
     private lateinit var keys: Map<String, PersonKey>
+    /** How the face index names each photo. */
+    private lateinit var keyOf: Map<Long, String>
 
     private fun boxOf(person: String) = who.indexOf(person).let { i ->
         IndexedFaceBox(0.05f + i * 0.24f, 0.2f, 0.23f + i * 0.24f, 0.6f) }
@@ -144,6 +152,7 @@ class PersonPageFilterJvmTest {
             modifiedAtSeconds = 1_700_000_000L, editorRevision = 0L, widthPixels = 480, heightPixels = 480,
             orientationDegrees = 0) }
         val idOf = media.associate { checkNotNull(it.durableFaceKeyOrNull()).canonicalMediaKey to it.id }
+        keyOf = idOf.entries.associate { (key, id) -> id to key }
         host.start("1", media)
         val epoch = checkNotNull(store.activeEpoch())
         while (true) {
@@ -164,7 +173,8 @@ class PersonPageFilterJvmTest {
         readPeople()
         screens.show {
             if (open) NativePersonAlbumRoute(host, "1", request, people, library, grid, 1L, onBack = {},
-                onOpen = { _, _ -> }, search = search, hostedSelection = PersonPageHostedSelection(selected, { selected = it },
+                onOpen = { list, photo -> opened = list.size to photo.id },
+                returnTarget = returned, onReturnApplied = { returned = null; applied++ }, search = search, hostedSelection = PersonPageHostedSelection(selected, { selected = it },
                     { list -> if (list != null) shown = list.map { it.id } }, {}))
         }
         wait("the faces of who else is on Ada's photos") { row() == listOf("Bo", "Mila", "Noor") }
@@ -278,11 +288,55 @@ class PersonPageFilterJvmTest {
     }
 
     private val albums = mapOf("Screenshots" to setOf(3L, 12L), "Harbour weekend" to setOf(2L, 5L, 6L, 7L, 11L))
+    /** #788: the face of Ada on photo [id]. */
+    private fun adaOn(id: Long): String {
+        val epoch = checkNotNull(store.activeEpoch())
+        return checkNotNull(personPageFacts(host.reviewState(epoch), PersonPageTarget.Named(keys.getValue("Ada")))).faces
+            .map { it.localHex }.single { checkNotNull(store.faceLocation(epoch, it)).media.key == keyOf.getValue(id) }
+    }
+
+    private fun largePhoto() = compose.onAllNodes(hasTestTag("atlas-person-hero")).fetchSemanticsNodes().firstOrNull()
+        ?.config?.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()
+
+    /** #788: the large photo is the one of the cover photo, and another cover is another large photo. */
+    @Test fun theLargePhotoFollowsTheCoverPhoto() {
+        openAda()
+        wait("a large photo") { largePhoto() != null }
+        for (id in listOf(9L, 14L)) {
+            assertNull(host.choosePersonCoverOrRefuse("1", keys.getValue("Ada"), adaOn(id)))
+            wait("photo $id, not ${largePhoto()}") { largePhoto() == "Still $id" }
+        }
+        // A face from a video has no photo: it stands there itself.
+        assertNull(host.choosePersonCoverOrRefuse("1", keys.getValue("Ada"), adaOn(12L)))
+        wait("the face") { compose.onAllNodes(hasTestTag("atlas-person-portrait-target")).fetchSemanticsNodes().isNotEmpty() &&
+            largePhoto() == null }
+    }
+
+    /** #788: the large photo opens where it is in the list; Back leads to the page as it was left. */
+    @Test fun backFromTheLargePhotoStaysAtTheTop() {
+        openAda()
+        assertNull(host.choosePersonCoverOrRefuse("1", keys.getValue("Ada"), adaOn(16L)))
+        wait("its photo") { largePhoto() == "Still 16" }
+        compose.onNodeWithTag("atlas-person-hero").performClick()
+        assertEquals(16 to 16L, opened)
+        compose.runOnIdle { returned = NativePersonViewerReturn(uri(16), library) }
+        wait("the return is done") { applied == 1 }
+        compose.runOnIdle { assertEquals(0, grid.firstVisibleItemIndex) }
+        // Also when a tapped face leaves it out of the photos below.
+        tap("Noor")
+        shows(listOf(5L, 6L, 11L), "3 items")
+        compose.onNodeWithTag("atlas-person-hero").performClick()
+        assertEquals(16 to 16L, opened)
+    }
+
     private fun inAlbums() {
         folderOf = { id -> albums.entries.firstOrNull { id in it.value }?.let { "Pictures/${it.key}/" } ?: "DCIM/Camera/" }
     }
 
     private fun heading(folder: String) = hasTestTag("atlas-timeline-header-header:ALBUM:external_primary:$folder/")
+    private fun toHeading(folder: String) {
+        compose.onNodeWithTag("atlas-timeline-grid").performScrollToNode(heading(folder))
+    }
     /** The headings on screen, as they are read. */
     private fun headings(): List<String> = compose.onAllNodes(hasText("", substring = true) and
         hasAnyAncestor(SemanticsMatcher("an album's heading") {
@@ -302,7 +356,10 @@ class PersonPageFilterJvmTest {
         byAlbum()
         val camera = (1L..16L) - albums.values.flatten().toSet()
         shows(camera + listOf(2L, 5L, 6L, 7L, 11L) + listOf(3L, 12L), "16 items")
-        wait("the headings on the first screen") { headings() == listOf("Camera 9", "Harbour weekend 5") }
+        wait("the first heading") { headings().firstOrNull() == "Camera 9" }
+        toHeading("Pictures/Harbour weekend")
+        wait("and the next one") { "Harbour weekend 5" in headings() }
+        compose.runOnIdle { grid.requestScrollToItem(0) }
         compose.onNodeWithTag("atlas-photos-sort-direction").performClick()
         shows(listOf(3L, 12L) + listOf(2L, 5L, 6L, 7L, 11L) + camera, "16 items")
         wait("Z to A") { headings().take(2) == listOf("Screenshots 2", "Harbour weekend 5") }
@@ -324,8 +381,9 @@ class PersonPageFilterJvmTest {
         inAlbums()
         openAda()
         byAlbum()
-        wait("the headings") { headings().size == 2 }
+        wait("the headings") { headings().firstOrNull() == "Camera 9" }
         compose.runOnIdle { selected = emptySet() }
+        toHeading("Pictures/Harbour weekend")
         wait("the heading can be tapped") { compose.onAllNodes(heading("Pictures/Harbour weekend")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(heading("Pictures/Harbour weekend")).performClick()
         compose.runOnIdle { assertEquals(albums.getValue("Harbour weekend").map(::uri).toSet(), selected) }

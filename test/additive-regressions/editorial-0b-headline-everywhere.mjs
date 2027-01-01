@@ -86,6 +86,6 @@ test('a selection bar in the headline\'s place never shrinks the rows\' top padd
   assert.match(read('featuredesign/AtlasHeaderMotion.kt'),
     /if \(!photos\.scrolledFromTop\(\) && !pinned \|\| size\.height > open\.px\) open\.px = size\.height/);
   assert.match(read('featuregrid/AtlasTimelineGallery.kt'), /AtlasHeaderOverGrid\(rememberAtlasHeaderMotion\(gridState, openHeader\), pinHeader\)/);
-  assert.match(read('featuregrid/AtlasRatioGallery.kt'), /AtlasHeaderOverGrid\(rememberAtlasHeaderMotion\(state, openHeader\), pinHeader, header\)/);
-  assert.match(read('featuredesign/AtlasGalleryDesign.kt'), /AtlasHeaderOverGrid\(rememberAtlasHeaderMotion\(gridState, openHeader\), pinned, header\)/);
+  assert.match(read('featuregrid/AtlasRatioGallery.kt'), /AtlasHeaderOverGrid\(rememberAtlasHeaderMotion\(state, openHeader\), pinHeader, Modifier\.zIndex\(2f\), header\)/);
+  assert.match(read('featuredesign/AtlasGalleryDesign.kt'), /AtlasHeaderOverGrid\(rememberAtlasHeaderMotion\(gridState, openHeader\), pinned, header = header\)/);
 });
