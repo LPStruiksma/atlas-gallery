@@ -223,6 +223,8 @@ internal fun rememberPageSearch(
     /** Another order is drawn: the page's grids go to their top. */
     toTop: () -> Unit
 ): PageSearch {
+    // The keyboard's letters do not pass through the Activity ([AtlasInUse]).
+    LaunchedEffect(search, search.query) { if (active && search.query.isNotEmpty()) AtlasInUse.touched() }
     val album = if (!inAlbum) null else rememberAlbumPageFilter(search, page, host, galleryGrant, roster, toTop)
     val base = if (album == null) page else album.items.orEmpty()
     val nativeUris = rememberNamedPersonPhotos(named,

@@ -61,8 +61,11 @@ internal class SpeedTestRunner(
         onProgress: (Int, Int, String) -> Unit,
         /** Cancel is cooperative: the run stops between rounds and still returns the partial report. */
         stopRequested: () -> Boolean = { false }
-    ): String = withContext(Dispatchers.IO) {
-        this@SpeedTestRunner.stopRequested = stopRequested
+    ): String = AtlasInUse.during { withContext(Dispatchers.IO) { timed(onProgress, stopRequested) } }
+
+    /** Each step is something the user would be waiting for, so background work gives way as it does then. */
+    private suspend fun timed(onProgress: (Int, Int, String) -> Unit, stopRequested: () -> Boolean): String {
+        this.stopRequested = stopRequested
         val started = SystemClock.elapsedRealtimeNanos()
         val conditionsAtStart = conditions()
         val steps = SpeedTestSteps.labels.entries.toList()
@@ -101,7 +104,7 @@ internal class SpeedTestRunner(
                 listOf(heapPeakRow())
         }.onFailure { android.util.Log.w("ATLAS_PERF", "Performance rows unavailable", it) }
             .getOrDefault(emptyList())
-        SpeedTestReport.format(contextLines(photos.size, media.size - photos.size, results) +
+        return SpeedTestReport.format(contextLines(photos.size, media.size - photos.size, results) +
             listOf("Conditions at start" to conditionsAtStart, "Conditions at end" to conditions()) +
             listOfNotNull(smoothness?.let { "Smoothness run" to it.note }), results, cancelled, total, passive,
             diagnostics = listOfNotNull(

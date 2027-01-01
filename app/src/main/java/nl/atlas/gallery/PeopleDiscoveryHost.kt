@@ -673,10 +673,12 @@ internal enum class NextBatch { NOW, LATER, NONE }
  * stop or one failed photo continues at once. A hold (thermal, unplugged,
  * battery, detector busy or stalled) retries after a delay, so the run never
  * ends silently while People still says it is scanning (#436 review F1).
- * A drained queue or a stale scope queues nothing.
+ * A drained queue or a stale scope queues nothing. A batch that gave way to
+ * the user is followed at once by one that first waits until Atlas is quiet.
  */
 internal fun nextBatchAfter(stop: FaceBatchStop): NextBatch = when (stop) {
-    FaceBatchStop.PHOTO_LIMIT, FaceBatchStop.TIME_LIMIT, FaceBatchStop.PHOTO_FAILED -> NextBatch.NOW
+    FaceBatchStop.PHOTO_LIMIT, FaceBatchStop.TIME_LIMIT, FaceBatchStop.PHOTO_FAILED,
+    FaceBatchStop.IN_USE -> NextBatch.NOW
     FaceBatchStop.HELD, FaceBatchStop.DETECTOR_PENDING, FaceBatchStop.DETECTOR_STALLED -> NextBatch.LATER
     FaceBatchStop.NO_PENDING, FaceBatchStop.PERMISSION_STALE -> NextBatch.NONE
 }
@@ -2658,7 +2660,9 @@ internal class PeopleDiscoveryHost(
             var publicationContinues = false
             var publicationFailed = false
             var partAt: Long? = null
-            try {
+            // The user is using Atlas: grouping waits too, with the batch that comes after.
+            val gaveWay = result.stop == FaceBatchStop.IN_USE
+            if (!gaveWay) try {
                 // This is a real grouping stage, not a queued scan; clear the marker
                 // in finally even when publication is cancelled or fails.
                 groupingEpoch = owned.epoch
@@ -2709,8 +2713,9 @@ internal class PeopleDiscoveryHost(
                 qualityCursor = if (qualityNext) owned.epoch to attempted!! else null
             }
             // A drained (or absent) visual queue frees the ~100 MB embedder; the
-            // next run that has visual work opens it again.
-            if (visualNext == NextBatch.NONE) closeEmbedder()
+            // next run that has visual work opens it again. So does a wait for the
+            // user, whose photos have more use for that memory.
+            if (visualNext == NextBatch.NONE || gaveWay) closeEmbedder()
             val paused = synchronized(lock) { pausedByUser }
             if (!manualForegroundActive && !paused && scopeCurrent()) when (
                 combineNextBatch(when {

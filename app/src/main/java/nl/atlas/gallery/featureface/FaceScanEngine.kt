@@ -208,7 +208,9 @@ object FaceGeometry {
 enum class FaceScanStep {
     HELD, NO_PENDING, INDEXED, RELEASED_STALE, RETRYABLE_FAILURE, DEFERRED, MODEL_UNAVAILABLE,
     /** VS-V1b: a typed, terminal skip (corrupt/DRM video), recorded by the index. */
-    SKIPPED
+    SKIPPED,
+    /** Nothing was read: the user is using Atlas, and the scan gives way. */
+    IN_USE
 }
 
 /** [frames]: frames decoded for this step (a video's keyframes), for the batch budget. */
