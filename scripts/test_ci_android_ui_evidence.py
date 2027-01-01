@@ -48,6 +48,103 @@ def remote_names(*names: str) -> dict[str, bytes]:
     return {PREFIX + n + ".png": PNG for n in names}
 
 
+class PerfA1AdbTest(unittest.TestCase):
+    script = SCRIPT.with_name("ci_android_upgrade_emulator.sh").read_text()
+    pull = "30 adb pull remote sample.pftrace.part"
+    wait = "60 adb wait-for-device"
+    remove = "10 adb shell rm -f remote"
+
+    def run_shell(self, body, status="ok\n", **codes):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "sample.pid").write_text("123\n")
+            (root / "sample.status").write_text(status)
+            fake = root / "adb"
+            fake.write_text(r"""#!/bin/bash
+case "$1" in
+  pull)
+    rc=$FIRST
+    if [[ -f attempted ]]; then rc=$RETRY; fi
+    touch attempted
+    if (( rc )); then
+      echo partial > "$3"
+      echo "[  0%] $2"
+      echo "adb: device offline ($rc)" >&2
+      exit "$rc"
+    fi
+    echo complete > "$3" ;;
+  wait-for-device) echo "waiting for device" >&2; exit "$WAIT" ;;
+  shell)
+    if [[ "$2" == pm ]]; then echo "$*" >> calls; exit "$CLEAR"; fi
+    if [[ "$2" == rm ]]; then exit "$REMOVE"; fi ;;
+  *) exit 99 ;;
+esac
+""")
+            fake.chmod(0o755)
+            env = dict(FIRST=0, RETRY=0, WAIT=0, CLEAR=0, REMOVE=0, CLEANUP=0)
+            env.update(codes)
+            proc = subprocess.run(["bash", "-c", r"""
+set -euo pipefail
+timeout() {
+  if [[ "$1" == 15 ]]; then echo stop >> calls; else echo "$*" >> calls; fi
+  shift
+  "$@"
+}
+a1_phase() { echo "$*" >> calls; return "$CLEANUP"; }
+trace_prefix=sample trace_remote=remote pkg=atlas seeded=1 scale=0
+""" + body], cwd=root, text=True, capture_output=True, timeout=5,
+                env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}",
+                     **{k: str(v) for k, v in env.items()}})
+            files = {p.name: p.read_text() for p in root.glob("sample.*")}
+            return proc, (root / "calls").read_text().splitlines(), files
+
+    def test_trace_pull(self):
+        stop = self.script[self.script.index("  trace_stop() {"):self.script.index("  trace_report() {")]
+        for first, wait, retry, remove, prior, error in [
+            (0, 0, 0, 0, "", ""),
+            (7, 0, 0, 0, "", ""),
+            (7, 0, 0, 4, "", "rm exit=4\n"),
+            (7, 124, 0, 0, "", "pull wait-for-device exit=124\n"),
+            (7, 0, 9, 0, "", "pull retry exit=9\n"),
+            (7, 0, 0, 0, "prelaunch uptime exit=3\n", ""),
+        ]:
+            with self.subTest(first=first, wait=wait, retry=retry, remove=remove, prior=prior):
+                proc, calls, files = self.run_shell(
+                    stop + "trace_stop >> sample.log 2>&1", "ok\n" + prior,
+                    FIRST=first, WAIT=wait, RETRY=retry, REMOVE=remove)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                expected = ["stop", self.pull]
+                log = files["sample.log"]
+                if first:
+                    expected.append(self.wait)
+                    self.assertIn("[  0%] remote\nadb: device offline (7)\npull exit=7", log)
+                    self.assertIn(f"waiting for device\npull wait-for-device exit={wait}", log)
+                    if not wait:
+                        expected.append(self.pull)
+                        self.assertIn(f"pull retry exit={retry}", log)
+                    if retry:
+                        self.assertIn("adb: device offline (9)", log)
+                self.assertEqual(calls, expected + [self.remove])
+                self.assertEqual(files["sample.status"], "ok\n" + prior + error)
+                self.assertEqual(files.get("sample.pftrace"), None if wait or retry else "complete\n")
+
+    def test_finish(self):
+        finish = self.script[self.script.index("  a1_cleanup() {"):self.script.index("  trap a1_finish EXIT")]
+        for benchmark, wait, cleanup, clear, expected in [
+            (0, 0, 0, 0, 0), (0, 124, 0, 0, 1), (0, 0, 1, 0, 1),
+            (0, 0, 0, 1, 1), (42, 0, 0, 0, 42), (42, 124, 1, 1, 42),
+        ]:
+            with self.subTest(benchmark=benchmark, wait=wait, cleanup=cleanup, clear=clear):
+                proc, calls, _ = self.run_shell(
+                    finish + f'trace_prefix=""\ntrap a1_finish EXIT\nexit {benchmark}',
+                    WAIT=wait, CLEANUP=cleanup, CLEAR=clear)
+                self.assertEqual(calls, [self.wait, "cleanup cleanupOnlyPerfA1Fixture", "shell pm clear atlas"])
+                self.assertEqual(proc.returncode, expected, proc.stderr)
+                self.assertEqual("PASS: PERF-A1A" in proc.stdout, expected == 0)
+                if wait:
+                    self.assertIn("cleanup wait-for-device exit=124", proc.stderr)
+
+
 class EvidenceCollectionTest(unittest.TestCase):
     def run_script(self, mode: str, *, files: dict[str, bytes] | None = None,
                    listing: bytes | None = None, list_status: int = 0,
