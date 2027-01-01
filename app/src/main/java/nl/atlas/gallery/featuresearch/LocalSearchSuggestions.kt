@@ -71,6 +71,26 @@ internal fun plainSearchText(value: String): String {
 }
 
 /**
+ * Whether [plainSearchText] of [value] holds [word], which is folded already. Asked for every photo of
+ * the library while somebody types, so a plain ASCII [value] is compared where it stands.
+ */
+internal fun plainSearchTextContains(value: String, word: String): Boolean {
+    for (i in value.indices) if (value[i].code >= 128) return plainSearchText(value).contains(word)
+    var start = 0
+    while (start <= value.length - word.length) {
+        var same = 0
+        while (same < word.length) {
+            val c = value[start + same]
+            if ((if (c in 'A'..'Z') c + 32 else c) != word[same]) break
+            same++
+        }
+        if (same == word.length) return true
+        start++
+    }
+    return false
+}
+
+/**
  * A single lexical admission shared by visible Search results, suggestions,
  * and session-only recent searches. Never drop restrictive terms to turn an
  * invalid search into a broader query; keep blank text valid for All photos.
