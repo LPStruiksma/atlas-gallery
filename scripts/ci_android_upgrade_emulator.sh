@@ -284,7 +284,13 @@ if [[ "${ATLAS_PERF_A1_SCALE:-0}" == "1" ]]; then
   adb install -r "$TEST"
   # The arm itself stands below the suite, which runs it too; read its functions from there.
   source <(sed -n '/^perf_a1_read_fatal_events/,/^)$/p' "${BASH_SOURCE[0]}")
-  adb root
+  # After the long build the emulator can refuse this once ("unable to connect for root: closed", run 53058654171).
+  for attempt in 1 2 3 4 5; do
+    if adb root; then break; fi
+    echo "adb root refused, attempt $attempt of 5"
+    sleep 5
+    adb wait-for-device
+  done
   adb wait-for-device
   [[ "$(adb shell id -u | tr -d '\r')" == "0" ]] || { echo "::error::PERF-A1A the emulator image has no root shell"; exit 1; }
   perf_a1_place_library 1 150000
