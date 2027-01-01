@@ -336,8 +336,24 @@ internal fun holdPendingPeople(
  */
 internal fun shownPeopleStatus(
     host: PeopleDiscoveryHost, previous: PeopleDiscoveryStatus?, next: PeopleDiscoveryStatus?
-): PeopleDiscoveryStatus? =
-    holdPendingPeople(previous, next, next != null && host.restageReadGap(next.displayEpoch))
+): PeopleDiscoveryStatus? = holdFacesToName(previous,
+    holdPendingPeople(previous, next, next != null && host.restageReadGap(next.displayEpoch)))
+
+/**
+ * #2571: after every step of a scan the faces are grouped, and a status made in that moment has no
+ * counts ([PeopleDiscoveryHost.status] does not wait for the database then). The faces that wait for a
+ * name are still there, so People keeps their number for the same epoch. Without it the row "New faces
+ * to name" went away and came back, and everything below it moved up and down each time.
+ */
+internal fun holdFacesToName(
+    previous: PeopleDiscoveryStatus?, next: PeopleDiscoveryStatus?
+): PeopleDiscoveryStatus? {
+    if (previous == null || next?.ui?.phase != FaceDiscoveryPhase.GROUPING || next.ui.eligible > 0 ||
+        next.displayEpoch == null || next.displayEpoch != previous.displayEpoch) return next
+    return next.copy(
+        ui = next.ui.copy(unknownObservations = previous.ui.unknownObservations),
+        actions = next.actions.copy(mayOpenReview = previous.actions.mayOpenReview))
+}
 
 /**
  * The visual search index panel's facts. It rides on the face discovery run
