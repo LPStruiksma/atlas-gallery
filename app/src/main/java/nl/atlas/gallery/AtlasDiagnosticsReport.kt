@@ -103,7 +103,9 @@ internal data class AtlasDiagnosticsSnapshot(
     val exits: List<AtlasProcessExitDiagnostic> = emptyList(),
     val scans: List<AtlasScanDiagnostic> = emptyList(),
     val logLines: List<String> = emptyList(),
-    val nearbySound: NearbySoundCount? = null
+    val nearbySound: NearbySoundCount? = null,
+    val compiledWithProfile: Boolean? = null,
+    val profileResultCode: Int? = null
 )
 
 /** `ApplicationExitInfo.REASON_ANR`. */
@@ -235,6 +237,9 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     append("ATLAS diagnostics v2 (aggregate-only)\n")
     line("Version", s.version.takeIf(VERSION::matches) ?: "unknown")
     line("Build", count(s.build))
+    line("Compiled with profile", s.profileResultCode?.let {
+        "${yesNo(s.compiledWithProfile)} (ProfileVerifier=$it)"
+    } ?: "pending")
     line("Android API", count(s.androidApi))
     line("Device model", s.deviceModel.takeIf(DEVICE::matches) ?: "unknown")
     line("Heap memory class MiB", count(s.memoryClassMb))

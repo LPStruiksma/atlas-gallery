@@ -10,6 +10,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import android.provider.MediaStore
+import androidx.profileinstaller.ProfileVerifier
 import androidx.work.WorkManager
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -144,7 +145,12 @@ internal suspend fun captureAtlasDiagnostics(
             readSoundVideo(context, video, places)
         }).takeIf { places == hasMediaLocationAccess(context) }
     } else null
+    // ProfileInstaller runs after startup. Never hold an early report for it.
+    val verification = ProfileVerifier.getCompilationStatusAsync()
+    val profile = if (verification.isDone) verification.get() else null
     val snapshot = AtlasDiagnosticsSnapshot(
+        compiledWithProfile = profile?.isCompiledWithProfile,
+        profileResultCode = profile?.profileInstallResultCode,
         nearbySound = sound,
         version = info?.versionName ?: "unknown",
         build = info?.longVersionCode ?: 0L,
