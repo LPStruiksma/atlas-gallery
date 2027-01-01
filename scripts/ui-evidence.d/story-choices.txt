@@ -1,0 +1,13 @@
+# STORY-4 (#2555): what of a story can be left out, the message with Undo, the line under the page and the list; the two sheets also at 200% text. Invented people, stock photos.
+story-choices-2555-menu-light
+story-choices-2555-undo-light
+story-choices-2555-line-light
+story-choices-2555-list-light
+story-choices-2555-list-200-light
+story-choices-2555-menu-200-light
+story-choices-2555-menu-dark
+story-choices-2555-undo-dark
+story-choices-2555-line-dark
+story-choices-2555-list-dark
+story-choices-2555-list-200-dark
+story-choices-2555-menu-200-dark

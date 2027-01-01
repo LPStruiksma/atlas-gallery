@@ -16,18 +16,19 @@ import kotlin.math.abs
 /** One named person and the photos on screen they are in. */
 class StoryPerson(val key: String, val name: String, val born: LocalDate?, val items: List<StoryMedia>)
 
-/** A card and everybody it is about, so that it goes at once when one of them is hidden or ignored. */
+/** A card and everybody it is about, so that it goes at once when one of them is hidden or ignored, or no longer in [group]. */
 class PeopleStory(
     val card: StoryCard,
     val people: Set<String>,
     /** Who the story has each photo for. */
-    private val on: Map<String, Set<String>> = card.items.associate { it.uri to people }
+    private val on: Map<String, Set<String>> = card.items.associate { it.uri to people },
+    val group: String? = null
 ) {
     /** The story with the photos that are still theirs in [photos], by person; null when none is left. */
     fun with(photos: Map<String, Set<String>>): PeopleStory? {
         val items = card.items.filter { item -> on.getValue(item.uri).all { item.uri in photos[it].orEmpty() } }
         return if (items.size == card.items.size) this
-        else if (items.isEmpty()) null else PeopleStory(card.copy(items = items), people, on)
+        else if (items.isEmpty()) null else PeopleStory(card.copy(items = items), people, on, group)
     }
 }
 
@@ -54,10 +55,7 @@ internal object PeopleStories {
     /** [people] in any order; [libraryStart] is the day of the oldest photo on screen that has a date. */
     fun find(people: List<StoryPerson>, today: LocalDate, zone: ZoneId, libraryStart: LocalDate?,
              checkpoint: () -> Unit = {}): List<PeopleStory> {
-        fun daysOf(items: List<StoryMedia>) = items.filter { it.date != StoryDate.FILE && !it.isScreenshot && !it.isHidden && !it.isTrashed }
-            .distinctBy { it.uri }.sortedWith(storyTime)
-            .groupBy { Instant.ofEpochMilli(it.takenAtMillis).atZone(zone).toLocalDate() }
-            .filterKeys { it <= today }.map { (date, own) -> StoryDay(date, own) }
+        fun daysOf(items: List<StoryMedia>) = storyDays(items, today, zone)
         val known = people.sortedBy { it.key }.map { person -> checkpoint(); person to daysOf(person.items) }
         val together = together(known.map { it.first }, ::daysOf, checkpoint)
         return listOfNotNull(together) + pairs(known, today, together, checkpoint) +

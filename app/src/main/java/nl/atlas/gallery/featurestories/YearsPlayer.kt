@@ -31,6 +31,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -163,6 +164,8 @@ internal fun YearsPlayer(
     onPlaying: (Boolean) -> Unit,
     onOpenPhoto: () -> Unit,
     onClose: () -> Unit,
+    /** STORY-4 (#2555): asks what to leave out of Stories; null on the way from a person's own page. */
+    onChoose: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val header: @Composable (small: Boolean) -> Unit = { small ->
@@ -171,6 +174,9 @@ internal fun YearsPlayer(
             headline = if (small) AtlasHeadline.Sub else AtlasHeadline.Page, actions = {
                 IconButton(onClick = onOpenPhoto, modifier = Modifier.testTag("atlas-story-open-gallery")) {
                     Icon(Icons.Filled.OpenInFull, contentDescription = "Open photo", modifier = Modifier.size(20.dp))
+                }
+                if (onChoose != null) IconButton(onClick = onChoose, modifier = Modifier.testTag("atlas-story-more")) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = "Leave out of Stories")
                 }
             })
     }

@@ -144,7 +144,8 @@ class StoriesVideoJourneyTest {
         await(hasTestTag("atlas-story-video-surface"))
         compose.runOnIdle { grant = null } // simulated revoked permission/publication
         compose.onNodeWithTag("atlas-story-video-surface").assertDoesNotExist()
-        compose.onNodeWithTag("atlas-stories-empty").assertExists()
+        compose.onNodeWithTag("atlas-stories-grid").assertDoesNotExist()
+        await(hasTestTag("atlas-stories-empty"))
         compose.runOnIdle { assertEquals("grant revocation releases its decoder", 3, released) }
         compose.onNodeWithTag("atlas-stories-back").performClick()
         assertEquals(1, backs)

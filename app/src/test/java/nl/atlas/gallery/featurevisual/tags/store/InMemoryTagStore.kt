@@ -60,6 +60,10 @@ class InMemoryTagStore : VisualTagStorePort {
             .filter { scope !is TagScope.Media || it in scope.keys }
             .take(limit)
 
+    override fun revisionsWithTag(tagId: String, fence: String): Map<String, String> =
+        if (fence != this.fence) emptyMap()
+        else rows.values.filter { row -> row.hits.any { it.id == tagId } }.associate { it.key.mediaKey to it.revision }
+
     override fun counts() = TagStoreCounts(rows.size, rows.values.sumOf { it.hits.size },
         rows.values.filter { it.hits.isNotEmpty() }.map { it.key.mediaKey }.toSet().size)
 

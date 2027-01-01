@@ -232,6 +232,16 @@ class VisualTagStore(context: Context, name: String = DB_NAME) :
             .take(limit).map { it.first }
     }
 
+    @Synchronized override fun revisionsWithTag(tagId: String, fence: String): Map<String, String> =
+        readableDatabase.rawQuery("""SELECT i.media_key, i.revision FROM tags t JOIN hits h ON h.tag=t.id
+            JOIN items i ON i.id=h.item
+            WHERE t.tag_id=? AND EXISTS(SELECT 1 FROM meta WHERE fence=?)
+            ORDER BY i.media_key""", arrayOf(tagId, fence)).use { c ->
+            val out = LinkedHashMap<String, String>()
+            while (c.moveToNext()) out[c.getString(0)] = c.getString(1)
+            out
+        }
+
     @Synchronized override fun counts(): TagStoreCounts {
         val db = readableDatabase
         fun count(sql: String) = db.rawQuery(sql, null).use { check(it.moveToFirst()); it.getInt(0) }
