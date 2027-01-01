@@ -35,6 +35,8 @@ internal class ThemeStoriesInTheAppJvmTest : PersonYearsDriver(milaAndDaan() + w
 
     @Test fun photosWithTheSameTagOverTheYearsAreAStoryAndOnesThatChangedAreNot() {
         openPeople()
+        // The app opens its tags on a worker of its own, when it first needs them.
+        waitFor("the tag store") { store != null }
         checkNotNull(store).apply {
             useFence(MATRIX.fence)
             putRows((WALK until WALK + WALKS).map { id ->
@@ -62,7 +64,7 @@ internal class ThemeStoriesInTheAppJvmTest : PersonYearsDriver(milaAndDaan() + w
     private companion object {
         const val WALK = 100L
         const val WALKS = 12
-        var store: VisualTagStore? = null
+        @Volatile var store: VisualTagStore? = null
         val MATRIX by lazy { TagMatrixCodec.decode(RuntimeEnvironment.getApplication().assets.open(VisualTagHook.MATRIX_ASSET).use { it.readBytes() }) }
 
         val tags get() = VisualTagHook(open = {
