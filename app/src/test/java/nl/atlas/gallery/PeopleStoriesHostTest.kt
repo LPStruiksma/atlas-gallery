@@ -47,9 +47,15 @@ internal class PeopleStoriesHostTest {
 
     private fun navigation(open: Boolean) = navRootOf(NavPageState(tab = 1, storiesOpen = open))
 
+    /** How far it was read once nothing was read for a second: what was found still has to be put down. */
     private fun Library.stopsAt(): Int {
         var last = -1
-        compose.waitUntil(20_000) { Thread.sleep(100); (read.get() == last).also { last = read.get() } }
+        var still = 0
+        compose.waitUntil(30_000) {
+            Thread.sleep(50)
+            if (read.get() == last) still++ else { last = read.get(); still = 0 }
+            still == 20
+        }
         return last
     }
 
