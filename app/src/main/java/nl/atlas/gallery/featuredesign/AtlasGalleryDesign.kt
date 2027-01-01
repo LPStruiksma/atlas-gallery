@@ -715,7 +715,7 @@ fun AtlasScrollAwayHeader(
     val openHeader = rememberOpenHeaderHeight(gridState, "scroll-away")
     Box(modifier.clipToBounds()) {
         content(with(LocalDensity.current) { openHeader.px.toDp() })
-        AtlasHeaderOverGrid(rememberAtlasHeaderMotion(gridState, openHeader), pinned, header)
+        AtlasHeaderOverGrid(rememberAtlasHeaderMotion(gridState, openHeader), pinned, header = header)
     }
 }
 

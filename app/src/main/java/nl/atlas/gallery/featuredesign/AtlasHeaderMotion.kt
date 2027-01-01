@@ -33,11 +33,16 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
@@ -167,16 +172,39 @@ internal fun rememberAtlasHeaderMotion(rows: LazyListState, open: OpenHeaderHeig
     remember(rows, open) { AtlasHeaderMotion(RowsScroll(rows), open) }
 
 /**
+ * Touches on the open header reach the photos' layout too, so a drag or a pinch that begins on a
+ * large picture in it moves the page. What the header itself uses (a tap, a sideways scroll) it
+ * has consumed by then. Only while no photo lies under the header: a press on a button of the bar
+ * never selects what is behind it.
+ */
+private object TouchesReachPhotos : ModifierNodeElement<TouchesReachPhotos.Node>() {
+    class Node : Modifier.Node(), PointerInputModifierNode {
+        override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) = Unit
+        override fun onCancelPointerInput() = Unit
+        override fun sharePointerInputWithSiblings() = true
+    }
+    override fun create() = Node()
+    override fun update(node: Node) = Unit
+    override fun InspectorInfo.inspectableProperties() { name = "touchesReachPhotos" }
+    override fun hashCode() = 1
+    override fun equals(other: Any?) = other === this
+}
+
+/**
  * Draws [header] over the top of a grid whose content starts [OpenHeaderHeight.px] lower. [pinned]:
- * a selection bar stands in the header's place and nothing moves.
+ * a selection bar stands in the header's place and nothing moves. Put it right beside the grid, in
+ * the same parent.
  */
 @Composable
-internal fun AtlasHeaderOverGrid(motion: AtlasHeaderMotion, pinned: Boolean, header: @Composable () -> Unit) {
+internal fun AtlasHeaderOverGrid(
+    motion: AtlasHeaderMotion, pinned: Boolean, modifier: Modifier = Modifier, header: @Composable () -> Unit
+) {
     val passed by remember(motion) { derivedStateOf { motion.passed } }
     // Composed again with the photos when their room grows, and so in time for their layout.
     val roomPx = motion.roomPx
     SideEffect { if (roomPx > 0) motion.keepPhotosInPlace() }
-    Box(Modifier.fillMaxWidth()
+    Box(modifier.fillMaxWidth()
+        .then(if (passed || pinned) Modifier else TouchesReachPhotos)
         .onSizeChanged { motion.sizeChanged(it, pinned) }
         .testTag("atlas-scrolling-header")) {
         CompositionLocalProvider(

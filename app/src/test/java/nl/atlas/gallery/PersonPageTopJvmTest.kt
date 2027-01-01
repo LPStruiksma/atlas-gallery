@@ -25,6 +25,11 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.TouchInjectionScope
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -121,7 +126,7 @@ class PersonPageTopJvmTest {
             null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) },
         picture = picture, onPicture = { did += "picture ${it.name}" },
         onBack = {}, onOpen = { did += "open ${it.name}" }, onDialog = { did += "dialog $it" },
-        nameDialog = {}, mergePicker = {}, onHide = {}, selectedUris = selected, onSelectionChange = {},
+        nameDialog = {}, mergePicker = {}, onHide = {}, selectedUris = selected, onSelectionChange = { did += "select" },
         onRemoveSelected = null, confirmMerge = {}, samePerson = samePerson, onChangePortrait = onChangePortrait,
         sort = MediaSort.default, onSort = {}, narrowed = narrowed, onGroups = { did += "groups" })
 
@@ -184,6 +189,43 @@ class PersonPageTopJvmTest {
         assertEquals(listOf("picture ${lake.name}", "chooser", "dialog ${PersonPageDialog.EditName}"), did)
         compose.onNodeWithTag("atlas-header-more").performClick()
         compose.onNodeWithText("Cover photo").assertExists()
+    }
+
+    private fun top(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes()
+        .singleOrNull()?.takeIf { it.layoutInfo.isPlaced }?.positionInRoot?.y
+
+    private fun touchPhoto(block: TouchInjectionScope.() -> Unit) {
+        compose.onNodeWithTag("atlas-person-hero").performTouchInput(block)
+        compose.waitForIdle()
+    }
+
+    private fun tiles() = compose.onAllNodes(TILE, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    /** It is most of the first screen: a finger that lands on it must move the page as it does on the photos. */
+    @Test fun aDragOrAPinchOnTheLargePhotoReachesThePhotos() {
+        show { Page() }
+        compose.waitUntil(20_000L) { compose.waitForIdle(); tiles() }
+        val rest = checkNotNull(top("atlas-person-hero"))
+        val up = Offset(0f, -200f)
+        touchPhoto { down(center); repeat(4) { moveBy(up / 4f) }; advanceEventTime(200); up() }
+        val moved = rest - checkNotNull(top("atlas-person-hero"))
+        assertTrue("the page moved $moved px", moved in 100f..210f)
+        touchPhoto { down(center); repeat(4) { moveBy(-up / 2f) }; advanceEventTime(200); up() }
+        assertEquals(rest, top("atlas-person-hero"))
+        touchPhoto { down(center); advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100); up() }
+        val pinch: TouchInjectionScope.() -> Unit = {
+            pinch(center - Offset(40f, 0f), center - Offset(width * .4f, 0f),
+                center + Offset(40f, 0f), center + Offset(width * .4f, 0f), 400L)
+        }
+        repeat(3) { if (!exists("atlas-ratio-gallery")) touchPhoto(pinch) }
+        assertTrue("the real shapes", exists("atlas-ratio-gallery"))
+        assertTrue("nothing was opened or selected: $did", did.none { it.startsWith("open") || it.startsWith("select") })
+
+        // The rows of real shapes: the page is the same, and she leaves with them too.
+        assertEquals(rest, top("atlas-person-hero"))
+        touchPhoto { down(center); repeat(4) { moveBy(up / 4f) }; advanceEventTime(200); up() }
+        val leaving = rest - checkNotNull(top("atlas-person-hero"))
+        assertTrue("the rows moved $leaving px", leaving in 100f..210f)
     }
 
     @Test fun whoHasNoChooserHasNoPencil() {
