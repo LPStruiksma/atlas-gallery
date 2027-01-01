@@ -2222,7 +2222,30 @@ CONFIG
           done
         done" || echo "wait exit=$?" >> "$trace_prefix.status"
     fi
-    timeout 30 adb pull "$trace_remote" "$trace_prefix.pftrace" || echo "pull exit=$?" >> "$trace_prefix.status"
+    # Publish only a complete pull. A recovered disconnect belongs in the log
+    # only, since the analyzer requires an exact ok and earlier errors stand.
+    local attempt wait_rc
+    for attempt in pull "pull retry"; do
+      rc=0
+      timeout 30 adb pull "$trace_remote" "$trace_prefix.pftrace.part" || rc=$?
+      echo "$attempt exit=$rc"
+      if (( rc == 0 )); then
+        mv "$trace_prefix.pftrace.part" "$trace_prefix.pftrace" || echo "publish exit=$?" >> "$trace_prefix.status"
+        break
+      fi
+      rm -f "$trace_prefix.pftrace.part" || echo "discard partial exit=$?" >> "$trace_prefix.status"
+      if [[ "$attempt" == "pull retry" ]]; then
+        echo "$attempt exit=$rc" >> "$trace_prefix.status"
+        break
+      fi
+      wait_rc=0
+      timeout 60 adb wait-for-device || wait_rc=$?
+      echo "pull wait-for-device exit=$wait_rc"
+      if (( wait_rc )); then
+        echo "pull wait-for-device exit=$wait_rc" >> "$trace_prefix.status"
+        break
+      fi
+    done
     timeout 10 adb shell rm -f "$trace_remote" || echo "rm exit=$?" >> "$trace_prefix.status"
     echo "stop_host_ns=$(date +%s%N)"
     cat "$trace_prefix.status"
@@ -2285,8 +2308,15 @@ CONFIG
       return 1
     fi
   }
+  a1_cleanup() {
+    local wait_rc=0
+    timeout 60 adb wait-for-device || wait_rc=$?
+    if (( wait_rc )); then echo "PERF-A1A cleanup wait-for-device exit=$wait_rc" >&2; fi
+    a1_phase cleanup cleanupOnlyPerfA1Fixture || return 1
+    return "$wait_rc"
+  }
   a1_finish() {
-    local status="$?"
+    local status="$?" cleanup_status=0
     trap - EXIT
     if [[ -n "$trace_prefix" ]]; then
       timeout 15 adb logcat -d -v threadtime -s ATLAS_PERF_A1:I > "$trace_prefix.incomplete" 2>&1 || echo "logcat exit=$?" >> "$trace_prefix.incomplete"
@@ -2295,11 +2325,12 @@ CONFIG
     fi
     # The scale library is not Atlas's to delete, and the next size builds on it; the emulator ends with the job.
     if [[ "$seeded" == "1" && "$scale" == "0" ]]; then
-      a1_phase cleanup cleanupOnlyPerfA1Fixture || status=1
+      a1_cleanup || cleanup_status=1
     fi
     # The fixture marker/cache and grant are disposable; never leave them for
     # the following #31 / #43 test lanes, even on a failing benchmark.
-    adb shell pm clear "$pkg" >/dev/null || status=1
+    adb shell pm clear "$pkg" >/dev/null || cleanup_status=1
+    if (( status == 0 )); then status=$cleanup_status; fi
     if [[ "$status" == "0" ]]; then
       echo "PASS: PERF-A1A completed-frame witness, synthetic cached Pictures, five distinct cold PIDs, five same-PID warm returns, refresh and cleanup"
     fi
@@ -2826,7 +2857,7 @@ CONFIG
   a1_capture_startup_variants failure
   # Clean only our invented MediaStore rows before the actual empty/denied
   # captures. Set the outer trap's ownership flag only after cleanup succeeds.
-  a1_phase cleanup cleanupOnlyPerfA1Fixture
+  a1_cleanup
   seeded=0
   a1_capture_startup_variants quiet
 )
