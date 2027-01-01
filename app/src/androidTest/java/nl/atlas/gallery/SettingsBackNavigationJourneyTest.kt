@@ -95,6 +95,13 @@ class SettingsBackNavigationJourneyTest {
     }
 
     private fun openSettings(tab: String) {
+        if (tab == "albums") {
+            // ONE-5 (#1219): Collections has the gear in its header, and no menu.
+            compose.tap(hasTestTag("atlas-collections-settings"))
+            waitFor(hasTestTag("atlas-settings-screen"))
+            compose.onNodeWithTag("atlas-header-back").assertIsDisplayed()
+            return
+        }
         val opener = if (tab == "search") "atlas-search-overflow" else "atlas-header-more"
         waitFor(hasTestTag(opener))
         compose.tap(hasTestTag(opener))

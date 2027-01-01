@@ -39,6 +39,7 @@ import nl.atlas.gallery.MediaSort
 import nl.atlas.gallery.MediaSortKey
 import nl.atlas.gallery.NavPageState
 import nl.atlas.gallery.SortDirection
+import nl.atlas.gallery.featurecollections.albumCountWords
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
 import nl.atlas.gallery.featuredesign.CollectionLandingMember
@@ -224,11 +225,10 @@ internal class MediaTypeCollections(
     fun countWords(route: AlbumRoute?, words: String?): String? =
         if (words != null && reading && mediaTypeOf(route)?.fromFiles == true) "$words so far" else words
 
-    fun band(dateLabel: (Long?) -> String?, onOpen: (AlbumRoute) -> Unit) = CollectionTypeBand(
+    fun band(onOpen: (AlbumRoute) -> Unit) = CollectionTypeBand(
         rows = rows.map { row ->
             CollectionTypeRow(row.type.name.lowercase(), CollectionLandingMember(
-                name = row.type.label, kindLabel = "",
-                countLabel = favouritesCountLine(row.photoCount, row.videoCount, dateLabel(row.latestAtMillis)),
+                name = row.type.label, countLabel = albumCountWords(row.photoCount, row.videoCount),
                 latestDateLabel = null, photos = row.recentMedia, onOpen = { onOpen(row.type.album) }))
         },
         // One line and one Retry when nothing could be counted.

@@ -137,11 +137,7 @@ class AcceptanceDailyJourneyTest : AcceptanceJourney() {
             compose.tap(hasTestTag("atlas-nav-albums")) {
                 compose.exists(hasTestTag("atlas-collections-landing"))
             }
-            compose.tap(hasTestTag("atlas-header-more"))
-            compose.awaitThat("the Stories menu entry") {
-                compose.exists(hasTestTag("atlas-albums-menu-stories"))
-            }
-            compose.tap(hasTestTag("atlas-albums-menu-stories"))
+            compose.openStories()
             compose.awaitThat("the story grid", 60_000L) { compose.exists(hasTestTag("atlas-stories-grid")) }
             compose.tap(hasTestTag("atlas-story-on_this_day"))
             compose.awaitThat("the story player", 30_000L) { compose.exists(hasTestTag("atlas-story-player")) }

@@ -45,11 +45,7 @@ class PhotoDnaKeepJourneyTest {
 
     @Test fun keeperIsRememberedUntilTheFamilyChanges() {
         waitFor("gallery shown", hasTestTag("atlas-nav-albums"))
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
-        waitFor("Albums tab", hasTestTag("atlas-header-more"))
-        compose.onNodeWithTag("atlas-header-more").performClick()
-        waitFor("Photo DNA menu", hasTestTag("atlas-albums-menu-photo-dna"))
-        compose.onNodeWithTag("atlas-albums-menu-photo-dna").performClick()
+        compose.openPhotoDna()
         waitFor("three copies grouped", hasText("3 copies", substring = true))
         waitFor("default keeper", hasTestTag("photo-dna-keeper") and isSelected())
 
@@ -60,10 +56,8 @@ class PhotoDnaKeepJourneyTest {
 
         // Leave and reopen: still decided.
         compose.onNodeWithTag("atlas-photo-dna-back").performClick()
-        waitFor("back on Albums", hasTestTag("atlas-header-more"))
-        compose.onNodeWithTag("atlas-header-more").performClick()
-        waitFor("Photo DNA menu", hasTestTag("atlas-albums-menu-photo-dna"))
-        compose.onNodeWithTag("atlas-albums-menu-photo-dna").performClick()
+        waitFor("back on Collections", hasTestTag("atlas-collections-landing"))
+        compose.openPhotoDna()
         logKeepSnapshot("after-reopen")
         waitFor("decided after reopen", hasTestTag("photo-dna-keeper") and
             hasText("ATLAS_DNA_KEEP_B.png") and isSelected())

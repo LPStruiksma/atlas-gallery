@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -121,7 +122,7 @@ class ResultCardClearanceJvmTest {
 
     /** [ownDp]: what the page itself keeps below its last row, on top of the bar. */
     private enum class Page(val list: String, val lastRow: String, val opens: Any, val ownDp: Int) {
-        COLLECTIONS("atlas-collections-list", "atlas-collections-trash-row", "trash", 28),
+        COLLECTIONS("atlas-collections-list", "atlas-albums-hidden-row", "hidden", 28),
         ALBUMS("atlas-album-grid", "atlas-albums-trash-row", "trash", 28),
         PEOPLE("atlas-people-home", "atlas-people-profile-12", 12L, 12 + 20),
         PICTURES_TIMELINE("atlas-timeline-grid", "atlas-timeline-media-119", 119L, 0),
@@ -172,12 +173,12 @@ class ResultCardClearanceJvmTest {
         when (page) {
             Page.COLLECTIONS -> CollectionsLanding(
                 members = List(4) { i ->
-                    CollectionLandingMember("Synthetic album $i", "Album", "5 items", "Dec 22, 2026",
+                    CollectionLandingMember("Synthetic album $i", "5 items", "Dec 22, 2026",
                         photos.subList(i * 3, i * 3 + 3)) {}
                 },
                 access = CollectionAccess.FULL, load = CollectionLoad.READY,
                 listState = rememberLazyListState(), modifier = modifier,
-                onCategory = {}, onSettings = {}, onPhotoDna = {}, onHideAlbums = {}, onRetry = {},
+                onCategory = {}, onSettings = {}, onPhotoDna = {}, onRetry = {},
                 hiddenCount = 1, onOpenHidden = { opened = "hidden" }, onOpenTrash = { opened = "trash" }
             ) { photo, m -> Still(photo, m) }
             Page.ALBUMS -> Column(modifier) {
@@ -367,8 +368,9 @@ class ResultCardClearanceJvmTest {
         copied()
         dragToEnd()
         val row = bounds(page.lastRow)
-        assertTrue("card ${bounds(CARD)} row $row", bounds(CARD).contains(row.center))
-        compose.onNodeWithTag(page.lastRow).performClick()
+        val covered = Offset(row.center.x, row.bottom - px(8))
+        assertTrue("card ${bounds(CARD)} row $row", bounds(CARD).contains(covered))
+        compose.onNodeWithTag(page.lastRow).performTouchInput { click(covered - row.topLeft) }
         compose.runOnIdle { assertNull(opened) }
     }
 
@@ -457,7 +459,7 @@ class ResultCardClearanceJvmTest {
         assertTrue("two cards: $upper $lower", upper.bottom <= lower.top)
         assertTrue("row ${bounds(page.lastRow)} cards from ${upper.top}", bounds(page.lastRow).bottom <= upper.top)
         compose.onNodeWithTag(page.lastRow).performClick()
-        compose.runOnIdle { assertEquals("trash", opened) }
+        compose.runOnIdle { assertEquals(page.opens, opened) }
         // One of the two goes: the page settles onto the other.
         compose.runOnUiThread { hidden.dismiss(hidden.current!!.generation) }
         compose.waitForIdle()

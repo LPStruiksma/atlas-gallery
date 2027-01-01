@@ -34,7 +34,7 @@ class CollectionsScrollRestorationTest {
                 name = "synthetic-$id", relativePath = "Pictures/Synthetic/",
                 sizeBytes = 1024, takenAtMillis = id, isVideo = false,
                 widthPixels = 800, heightPixels = 1200)
-            CollectionLandingMember("Synthetic member $id", "Person", "1 photo",
+            CollectionLandingMember("Synthetic member $id", "1 photo",
                 null, listOf(photo), onOpen = {})
         }
         lateinit var scroll: CollectionsScrollStates
@@ -47,8 +47,7 @@ class CollectionsScrollRestorationTest {
                         listState = scroll.forContent(
                             access.value != CollectionAccess.OFF &&
                                 load.value == CollectionLoad.READY),
-                        onCategory = {}, onSettings = {}, onPhotoDna = {},
-                        onHideAlbums = {}, onRetry = {}
+                        onCategory = {}, onSettings = {}, onPhotoDna = {}, onRetry = {}
                     ) { _, modifier -> Box(modifier.testTag("synthetic-strip")) }
                 }
             }

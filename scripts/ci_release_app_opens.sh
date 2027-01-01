@@ -38,9 +38,10 @@ screen() {
   adb shell cat /data/local/tmp/atlas-release.xml > "$WORK/screen.xml" 2> /dev/null || true
 }
 
-# place <words>: the middle of the lowest thing on screen that has or says exactly these words.
+# place <words> [clear]: the middle of the lowest thing on screen that has or says exactly these words.
+# With "clear" only where the floating bar does not lie over it.
 place() {
-  python3 - "$WORK/screen.xml" "$1" <<'PY'
+  python3 - "$WORK/screen.xml" "$1" "${2:-}" <<'PY'
 import re, sys, xml.etree.ElementTree as ET
 try:
     nodes = list(ET.parse(sys.argv[1]).iter("node"))
@@ -48,6 +49,9 @@ except ET.ParseError:
     sys.exit(0)
 found = [tuple(map(int, re.findall(r"\d+", n.get("bounds")))) for n in nodes
          if n.get("package") == "nl.atlas.gallery" and sys.argv[2] in (n.get("text"), n.get("content-desc"))]
+if found and sys.argv[3]:
+    low = max(int(re.findall(r"\d+", n.get("bounds"))[3]) for n in nodes if n.get("bounds"))
+    found = [box for box in found if box[3] < low * 0.78]
 if found:
     l, t, r, b = max(found, key=lambda box: box[1])
     print((l + r) // 2, (t + b) // 2)
@@ -64,6 +68,22 @@ see() {
     AT="$(place "$1")"
     [[ -z "$AT" ]] || return 0
     (( SECONDS < until )) || fail "could not reach $2 within $WAIT_SECONDS s (missing '$1')"
+    sleep 1
+  done
+}
+
+# reach <words> <what it is>: the same for a row that may stand further down the page.
+reach() {
+  local until=$((SECONDS + WAIT_SECONDS)) size width height
+  size="$(adb shell wm size | tr -d '\r' | grep -oE '[0-9]+x[0-9]+' | tail -1)"
+  width="${size%x*}"; height="${size#*x}"
+  while :; do
+    if adb logcat -d -b crash 2>/dev/null | grep -q "Process: $PACKAGE,"; then fail "crashed before $2 showed"; fi
+    screen
+    AT="$(place "$1" clear)"
+    [[ -z "$AT" ]] || return 0
+    (( SECONDS < until )) || fail "could not reach $2 within $WAIT_SECONDS s (missing '$1')"
+    adb shell input swipe $((width / 2)) $((height * 6 / 10)) $((width / 2)) $((height * 4 / 10)) 600
     sleep 1
   done
 }
@@ -92,8 +112,9 @@ adb logcat -b all -c || true
 adb shell am start -W -n "$PACKAGE/.MainActivity"
 see "Sort: Date taken, newest first" "Pictures"
 echo "PASS: the release app shows Pictures"
-open "Collections" "People and pets" "Collections"
+open "Collections" "Settings" "Collections"
 adb exec-out screencap -p > "$EVIDENCE/release-app-collections.png"
+reach "People and pets" "the row of People"
 open "People and pets" "People" "People"
 open "Search" "Search" "Search"
 open "Pictures" "Sort: Date taken, newest first" "Pictures again"
@@ -102,11 +123,10 @@ OPEN_START=$SECONDS
 open "$PHOTO_NAME" "Photo viewer: $PHOTO_NAME" "Photo"
 adb shell input keyevent KEYCODE_BACK
 see "Sort: Date taken, newest first" "Pictures after Photo"
-open "Collections" "People and pets" "Collections for Stories"
-open "More options" "Stories" "Collections menu for Stories"
+open "Collections" "Settings" "Collections for Stories"
+reach "Stories" "the row of Stories"
 open "Stories" "Back to gallery" "Stories"
-open "Back to gallery" "People and pets" "Collections after Stories"
-open "More options" "Settings" "Collections menu for Settings"
+open "Back to gallery" "Settings" "Collections after Stories"
 open "Settings" "People and search" "Settings"
 ADDED_SECONDS=$((PREP_SECONDS + SECONDS - OPEN_START))
 echo "Release app added pages time: ${ADDED_SECONDS}s"

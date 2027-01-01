@@ -63,9 +63,9 @@ class CollectionsLoadStatesEvidenceTest {
         var view by mutableStateOf(CollectionsLoadView(CollectionLoad.READY,
             CollectionSourceState.READY, CollectionSourceState.READY))
         val retries = mutableListOf<Unit>()
-        val person = CollectionLandingMember("Synthetic Ada", "Person", "12 photos",
+        val person = CollectionLandingMember("Synthetic Ada", "12 photos",
             "1 Jan 2001", (1L..4L).map(::image), onOpen = {})
-        val album = CollectionLandingMember("Synthetic trip", "Album", "40 items",
+        val album = CollectionLandingMember("Synthetic trip", "40 items",
             "2 Jan 2001", (5L..8L).map(::image), onOpen = {})
         compose.setContent {
             Design6SystemBars(dark)
@@ -84,8 +84,7 @@ class CollectionsLoadStatesEvidenceTest {
                             CollectionsLanding(
                                 members = members, access = CollectionAccess.FULL,
                                 load = v.page, listState = rememberLazyListState(),
-                                onCategory = {}, onSettings = {}, onPhotoDna = {},
-                                onHideAlbums = {}, onRetry = { retries += Unit },
+                                onCategory = {}, onSettings = {}, onPhotoDna = {}, onRetry = { retries += Unit },
                                 albumsState = v.albums, peopleState = v.people
                             ) { record, modifier ->
                                 Box(modifier.background(swatches[(record.id % 4).toInt()]))

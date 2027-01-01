@@ -7973,8 +7973,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         val albumMembers = if (collectionsGrant == null) emptyList() else
                             recentCollectionMembers(albums, 2) { it.latestAtMillis }.map { row ->
                                 CollectionLandingMember(
-                                    row.locationLabel?.let { "${row.title} · $it" } ?: row.title, "Album", countLabel(row.mediaCount, "item", "items"),
-                                    dateLabel(row.latestAtMillis), row.recentPhotos,
+                                    row.locationLabel?.let { "${row.title}, $it" } ?: row.title,
+                                    albumCountWords(row.photoCount, row.videoCount),
+                                    dateLabel(row.recentPhotos.firstOrNull()?.takenAtMillis), row.recentPhotos,
                                     onOpen = {
                                         if (actionCurrent() &&
                                             collectionsActionCheck("albumVisible",
@@ -7990,8 +7991,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             }
                         val importedMembers = recentCollectionMembers(reviewedRows.orEmpty(), 4) { it.latestAtMillis }.map { row ->
                             row.latestAtMillis to CollectionLandingMember(
-                                row.name, "Person", countLabel(row.accessiblePhotos, "photo", "photos"),
-                                dateLabel(row.latestAtMillis), row.photos,
+                                row.name, countLabel(row.accessiblePhotos, "photo", "photos"),
+                                dateLabel(row.latestAtMillis), row.photos, photosPending = row.photos.isEmpty(),
                                 onOpen = {
                                     if (actionCurrent() &&
                                         collectionsActionCheck("peopleIdentical",
@@ -8008,8 +8009,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         }
                         val nativeMembers = recentCollectionMembers(nativeRows.orEmpty(), 4) { it.latestAtMillis }.map { row ->
                             row.latestAtMillis to CollectionLandingMember(
-                                row.name, "Person", countLabel(row.accessiblePhotos, "photo", "photos"),
-                                dateLabel(row.latestAtMillis), row.photos,
+                                row.name, countLabel(row.accessiblePhotos, "photo", "photos"),
+                                dateLabel(row.latestAtMillis), row.photos, photosPending = row.photos.isEmpty(),
                                 onOpen = {
                                     if (actionCurrent() &&
                                         collectionsActionCheck("nativeMemberPresent",
@@ -8086,7 +8087,6 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             onCategory = onSelectCollectionsSection,
                             onSettings = { settingsOpen = true },
                             onPhotoDna = { photoDnaOpen = true },
-                            onHideAlbums = { hideAlbumsOpen = true },
                             hiddenCount = hiddenKeys?.let { allMedia.size - media.size },
                             onOpenHidden = { hiddenOpen = true },
                             onOpenTrash = if (trashSupported) ({ trashOpen = true }) else null,
@@ -8097,15 +8097,21 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             onRequestAccess = { permissionLauncher.launch(necessaryPermissions()) },
                             albumsState = collectionsLoad.albums,
                             peopleState = collectionsLoad.people,
-                            favourites = favouritesLandingMember(filled.favourites.projection, ::dateLabel) {
+                            favourites = favouritesLandingMember(filled.favourites.projection) {
                                 openFilled(FavouritesRoute.album)
                             },
                             favouritesState = filled.favourites.state,
                             favouritesFailure = filled.favourites.failure,
-                            types = filled.types.band(::dateLabel, ::openFilled)
+                            types = filled.types.band(::openFilled),
+                            categories = collectionCategories(collectionsGrant, albums, listAlbums.size, nativeRows, reviewedRows),
+                            heroPreview = { record, modifier ->
+                                Box(modifier.clearAndSetSemantics {}) {
+                                    MediaPreview(record, Modifier.fillMaxSize(), ContentScale.Crop, 1600)
+                                }
+                            }
                         ) { record, modifier ->
                             Box(modifier.clearAndSetSemantics {}) {
-                                MediaPreview(record, Modifier.fillMaxSize(), ContentScale.Fit, 512)
+                                MediaPreview(record, Modifier.fillMaxSize(), ContentScale.Crop, 256)
                             }
                         }
                     }

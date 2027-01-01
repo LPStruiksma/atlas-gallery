@@ -97,13 +97,13 @@ class MediaTypesJvmScreenshotTest {
 
     @Composable
     private fun Landing(types: MediaTypeCollections, first: Int) {
-        val album = CollectionLandingMember("Coastal weekend", "Album", "84 items", "12 Nov 2025",
+        val album = CollectionLandingMember("Coastal weekend", "84 photos", "12 Nov 2025",
             listOf(record(3), record(4), record(6)), onOpen = {})
         CollectionsLanding(
             members = listOf(album), access = CollectionAccess.FULL, load = CollectionLoad.READY,
-            listState = rememberLazyListState(first), onCategory = {}, onSettings = {}, onPhotoDna = {}, onHideAlbums = {},
+            listState = rememberLazyListState(first), onCategory = {}, onSettings = {}, onPhotoDna = {},
             onRetry = {}, hiddenCount = 3, onOpenHidden = {}, onOpenTrash = {},
-            types = types.band({ "13 Nov 2025" }) {}
+            types = types.band {}
         ) { media, modifier -> Image(bitmaps[(media.id - 1).toInt()], null, modifier, contentScale = ContentScale.Fit) }
     }
 

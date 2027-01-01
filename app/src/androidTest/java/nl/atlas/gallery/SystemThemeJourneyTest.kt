@@ -21,6 +21,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import nl.atlas.gallery.featuredesign.darkGalleryColors
 import nl.atlas.gallery.featuredesign.lightGalleryColors
@@ -106,12 +108,32 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
 
         compose.onNodeWithTag("atlas-nav-albums").performClick()
         waitFor(hasTestTag("atlas-nav-albums"))
-        openMenuItem("atlas-header-more", "atlas-albums-menu-photo-dna")
+        openPhotoDnaInEitherApp()
         waitFor(hasTestTag("photo-dna-exact-group"))
         compose.onAllNodes(hasTestTag("atlas-photo-dna-thumb")).onFirst().performClick()
         waitFor(hasTestTag("atlas-photo-counter"))
         settle()
         saveUiEvidence("brand-l2-$revision-viewer-$mode-$scale.png")
+    }
+
+    /**
+     * The "before" pictures come from the app as it was, where Photo DNA may still be in the menu
+     * of Collections (until #1219) and not among its rows.
+     */
+    private fun openPhotoDnaInEitherApp() {
+        waitFor(hasTestTag("atlas-collections-list"))
+        val isRow = try {
+            compose.onNodeWithTag("atlas-collections-list").performScrollToNode(hasTestTag("atlas-collections-copies"))
+            true
+        } catch (notThere: AssertionError) {
+            android.util.Log.i("BRAND-L2", "no row for copies in this app", notThere)
+            false
+        }
+        if (isRow) compose.openPhotoDna()
+        else {
+            compose.onNodeWithTag("atlas-collections-list").performScrollToIndex(0)
+            openMenuItem("atlas-header-more", "atlas-albums-menu-photo-dna")
+        }
     }
 
     /**
@@ -162,7 +184,7 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
         compose.awaitThat("the Albums tab selected") {
             compose.exists(hasTestTag("atlas-nav-albums") and isSelected())
         }
-        openMenuItem("atlas-header-more", "atlas-albums-menu-photo-dna")
+        compose.openPhotoDna()
         waitFor(hasTestTag("photo-dna-exact-group"))
         settle()
         compose.onNodeWithTag("atlas-photo-dna-title").assertTextEquals("Photo DNA")
@@ -384,26 +406,33 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
         }
     }
 
-    /** #664: Settings is reached from all three Samsung-style ⋮ menus. */
+    /** Settings is reached from the gear of Collections (ONE-5, #1219) and, until its part 2, two ⋮ menus. */
     @Test fun settingsFromPhotosAlbumsPeopleFollowSystemTheme() {
         waitFor(hasTestTag("atlas-nav-photos"))
         listOf("photos", "albums", "people").forEach { tab ->
             openPlace(tab)
-            waitFor(hasTestTag("atlas-header-more"))
+            val opener = if (tab == "albums") "atlas-collections-settings" else "atlas-header-more"
+            waitFor(hasTestTag(opener))
             if (tab == "photos") {
                 // The Photos sort icon remains available on the Photos route.
                 compose.onNodeWithTag("atlas-photos-sort").assertExists()
             }
-            compose.tap(hasTestTag("atlas-header-more"))
-            compose.awaitThat("the $tab overflow menu open") {
-                compose.exists(hasTestTag("atlas-library-status"))
+            if (tab == "albums") {
+                settle()
+                saveUiEvidence("settings-664-menu-$tab-$mode.png")
+                compose.tap(hasTestTag(opener))
+            } else {
+                compose.tap(hasTestTag(opener))
+                compose.awaitThat("the $tab overflow menu open") {
+                    compose.exists(hasTestTag("atlas-library-status"))
+                }
+                settle()
+                saveUiEvidence("settings-664-menu-$tab-$mode.png")
+                // Assert the Settings menu entry is still visible before tapping,
+                // then observe the destination header before inspecting its content.
+                compose.onNodeWithTag("atlas-library-status").assertIsDisplayed()
+                compose.tap(hasTestTag("atlas-library-status"))
             }
-            settle()
-            saveUiEvidence("settings-664-menu-$tab-$mode.png")
-            // Assert the Settings menu entry is still visible before tapping,
-            // then observe the destination header before inspecting its content.
-            compose.onNodeWithTag("atlas-library-status").assertIsDisplayed()
-            compose.tap(hasTestTag("atlas-library-status"))
             waitFor(hasTestTag("atlas-header-title") and hasText("Settings"))
             waitFor(hasTestTag("atlas-settings-screen"))
             if (tab == "photos") {

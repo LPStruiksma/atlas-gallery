@@ -170,6 +170,30 @@ fun ComposeTestRule.openAlbumsSection(timeoutMillis: Long = 60_000L) {
     waitForNode(grid, timeoutMillis)
 }
 
+/** ONE-5 (#1219): opens a page from a row of Collections, from wherever the slab is on screen. */
+fun ComposeTestRule.openFromCollections(
+    row: String, destination: SemanticsMatcher, timeoutMillis: Long = 60_000L
+) {
+    val slab = androidx.compose.ui.test.hasTestTag("atlas-nav-albums")
+    val landing = androidx.compose.ui.test.hasTestTag("atlas-collections-landing")
+    waitForNode(slab, timeoutMillis)
+    if (!exists(landing)) tap(slab, timeoutMs = timeoutMillis) { exists(landing) }
+    val wanted = androidx.compose.ui.test.hasTestTag(row)
+    waitForNode(landing, timeoutMillis)
+    onNodeWithTag("atlas-collections-list").performScrollToNode(wanted)
+    liftAboveNavPill(wanted, "atlas-collections-list")
+    tap(wanted, timeoutMs = timeoutMillis) { exists(destination) }
+}
+
+/** Exact copies and similar photos, from its row in Collections. */
+fun ComposeTestRule.openPhotoDna(timeoutMillis: Long = 60_000L) =
+    openFromCollections("atlas-collections-copies", androidx.compose.ui.test.hasTestTag("atlas-photo-dna"), timeoutMillis)
+
+/** Stories, from its row in Collections. */
+fun ComposeTestRule.openStories(timeoutMillis: Long = 60_000L) =
+    openFromCollections("atlas-collections-category-stories",
+        androidx.compose.ui.test.hasTestTag("atlas-stories-back"), timeoutMillis)
+
 /** The category can be below the fold after named rows or at large font scale. */
 fun ComposeTestRule.openCollectionsCategory(
     name: String,
