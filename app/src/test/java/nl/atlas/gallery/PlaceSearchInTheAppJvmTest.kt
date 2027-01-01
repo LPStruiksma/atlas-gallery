@@ -6,6 +6,7 @@ import android.media.ExifInterface
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performImeAction
@@ -84,6 +85,8 @@ internal class PlaceSearchInTheAppJvmTest : PersonYearsDriver(pictures(), ::face
         waitFor("both chips") { exists("atlas-search-group-chip") && exists(CHIP) }
         assertEquals("Paris", text(CHIP))
         assertEquals("", field().orEmpty())
+        // The keyboard covered half of the answer: Search puts it away.
+        compose.onNodeWithTag(FIELD).assertIsNotFocused()
         awaitPhotos("Nora and Daan in Paris", listOf(16, 13, 12))
         turnThePhone()
         waitFor("the chip again") { exists(CHIP) }

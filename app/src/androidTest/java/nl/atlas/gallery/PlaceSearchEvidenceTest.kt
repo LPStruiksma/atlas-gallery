@@ -18,6 +18,7 @@ import nl.atlas.gallery.featureplaces.SameSpotService
 import nl.atlas.gallery.testkit.KeyboardAfter
 import nl.atlas.gallery.testkit.awaitKeyboardShown
 import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.keyboardInsetPx
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 import nl.atlas.gallery.testkit.typeText
@@ -80,6 +81,8 @@ abstract class PlaceSearchEvidence(dark: Boolean) : PersonYearsSetup(dark, "2553
         compose.onNodeWithTag(FIELD).performImeAction()
         shows("atlas-search-group-chip")
         shows(hasTestTag(CHIP) and hasAnyDescendant(hasText("Paris")))
+        // Search puts the keyboard away: the answer and the bar at the bottom are free.
+        compose.awaitThat("the keyboard is away", WAIT_MS) { compose.keyboardInsetPx() == 0 }
         evidence("chips")
 
         // The same place in the bar of Pictures.

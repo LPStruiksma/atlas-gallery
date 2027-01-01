@@ -56,6 +56,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -143,6 +145,8 @@ fun LocalSearchControls(
     peopleWords: SearchPeople? = null
 ) {
     val searchPeople = peopleWords ?: remember(namedPeople) { SearchPeople(namedPeople) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     // #1919: Either resets to Together once fewer than two people are picked,
     // on every path that changes the facets (chip ✕, Clear people, recents).
     @Suppress("NAME_SHADOWING")
@@ -220,6 +224,9 @@ fun LocalSearchControls(
                     if (read != null) onFiltersChange(next)
                     beforePlaces = next.text.takeIf { places.known == PlacesKnown.Starting }
                     submitted(next)
+                    // As in the bar of every other page (#1599): the keyboard makes room for the answer.
+                    keyboard?.hide()
+                    focusManager.clearFocus()
                 }),
                 modifier = Modifier.weight(1f).heightIn(min = 56.dp).testTag("atlas-search-field"),
                 colors = TextFieldDefaults.colors(
