@@ -2,6 +2,7 @@ package nl.atlas.gallery
 
 import android.database.sqlite.SQLiteException
 import android.graphics.Bitmap
+import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -9,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
@@ -22,6 +24,8 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.AnnotatedString
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicReference
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.featureface.FaceFrameReader
 import nl.atlas.gallery.featureface.FaceVisibleMedia
@@ -81,7 +85,10 @@ class PeopleReviewRefusalTest {
     private val store = FaceIndexStore(RuntimeEnvironment.getApplication())
     private val host = PeopleDiscoveryHost(
         store = store,
-        photoGrantCurrent = { granted },
+        photoGrantCurrent = {
+            if (Looper.myLooper() != Looper.getMainLooper()) reading.get().await()
+            granted
+        },
         photoGrantToken = { token },
         optInMemory = memory,
         inferenceFactory = { OnDeviceFaceLocator { emptyList() } },
@@ -106,6 +113,9 @@ class PeopleReviewRefusalTest {
 
     @Volatile private var granted = true
 
+    /** Everything the page reads off the main thread waits for this one. */
+    private val reading = AtomicReference(CountDownLatch(0))
+
     /** Names full access; null: hand-picked photos. */
     @Volatile private var token: String? = "synthetic-full-grant"
 
@@ -115,6 +125,7 @@ class PeopleReviewRefusalTest {
     private var shown by mutableStateOf(true)
 
     @After fun cleanup() {
+        reading.get().countDown()
         shown = false
         compose.waitForIdle()
         awaitStoreReaders()
@@ -272,6 +283,36 @@ class PeopleReviewRefusalTest {
         }
         wait("its page closes") { !open() }
         waitForPerson()
+    }
+
+    /** #2526: a running scan signals several times per batch, mostly about nothing on this page. */
+    @Test fun theButtonsStayAsTheyAreWhileTheGroupsOnThePageAreTheLiveOnes() {
+        val epoch = openPage()
+        compose.onNode(hasTestTag("atlas-group-name"))
+            .performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString("Ada")) }
+        compose.waitForIdle()
+        fun signal() {
+            val before = host.changes.value
+            compose.runOnUiThread { host.resume() }
+            compose.waitForIdle()
+            assertTrue(host.changes.value > before)
+        }
+        repeat(3) {
+            reading.set(CountDownLatch(1))
+            signal()
+            assertTrue("grey while the page is read again", ready())
+            compose.onNode(hasTestTag("atlas-group-create-person")).assertIsEnabled()
+            reading.get().countDown()
+            compose.waitForIdle()
+        }
+        // And a tap in the middle of it counts.
+        reading.set(CountDownLatch(1))
+        signal()
+        tap("atlas-group-create-person")
+        reading.get().countDown()
+        waitForPerson()
+        assertEquals(listOf("Ada"), names(epoch))
+        assertEquals("nothing was refused", emptyList<String>(), refusals())
     }
 
     /** "Add to Bea" compares the page with the live one before it even knows whom to add to. */
