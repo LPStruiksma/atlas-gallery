@@ -124,6 +124,8 @@ import nl.atlas.gallery.featureface.work.PeopleScanWorkScheduler
 import nl.atlas.gallery.featureface.work.PeopleVisualScanStep
 import nl.atlas.gallery.featureface.work.PeopleQualityBackfillStep
 import nl.atlas.gallery.featurevisual.ImageEmbedder
+import nl.atlas.gallery.featurevisual.SceneModelThreads
+import nl.atlas.gallery.featurevisual.TunedImageEmbedder
 import nl.atlas.gallery.featurevisual.VisualEmbedOutcome
 import nl.atlas.gallery.featurevisual.VisualKeyframe
 import nl.atlas.gallery.featurevisual.VisualQueue
@@ -849,7 +851,12 @@ internal class PeopleDiscoveryHost(
             faceCropDecoder = MediaStoreFaceCropDecoder(context.contentResolver),
             visualStore = VisualIndexStore(context),
             visualTags = VisualTagHook.forApp(context),
-            visualEmbedderFactory = { SiglipImageEmbedder.open(context) },
+            visualEmbedderFactory = {
+                // #2613: verified once, then opened again when another number of threads is tried.
+                val file = SiglipImageEmbedder.modelFile(context)
+                TunedImageEmbedder(SceneModelThreads.shared) { threads, ran ->
+                    SiglipImageEmbedder.fromModelFile(file, threads, ran) }
+            },
             visualDecoderFor = { directory ->
                 { media ->
                     // Same gate as faces: only a URI the live grant resolves.

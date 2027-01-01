@@ -3,18 +3,15 @@ package nl.atlas.gallery.featureintents
 import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
@@ -25,23 +22,23 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import nl.atlas.gallery.FaceCropPreview
 import nl.atlas.gallery.GalleryMediaGrant
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.PeopleDiscoveryHost
-import nl.atlas.gallery.FaceCropPreview
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
+import nl.atlas.gallery.featuredesign.AtlasSpace
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
 import nl.atlas.gallery.featurepeopleui.peopleHomeAlbumsForGrant
-import nl.atlas.gallery.featuresearch.AtlasSearch
+import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featuresearch.scopedNamedMatches
 import nl.atlas.gallery.rememberPeopleDiscovery
 
@@ -50,9 +47,7 @@ internal object ExternalPickerPeopleTags {
     const val TAB = "atlas-picker-tab-people"
     const val LIST = "atlas-picker-people"
     const val EMPTY = "atlas-picker-people-empty"
-    const val NO_MATCH = "atlas-picker-people-no-match"
     const val PERSON_BACK = "atlas-picker-person-back"
-    const val PERSON_TITLE = "atlas-picker-person-title"
     const val PERSON_EMPTY = "atlas-picker-person-empty"
     fun row(key: String) = "atlas-picker-person-$key"
 }
@@ -159,7 +154,7 @@ internal fun rememberPickerPeople(grants: GalleryMediaGrant, published: nl.atlas
             revision = revision,
             avatar = { person, modifier ->
                 val face = person.coverFaceUid
-                Box(modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                Box(modifier.clip(RoundedCornerShape(AtlasSpace.CoverCorner)).background(MaterialTheme.colorScheme.surfaceVariant)) {
                     if (face != null) {
                         FaceCropPreview(host, epoch, face, person.name,
                             imageModifier = Modifier.fillMaxSize(),
@@ -178,59 +173,45 @@ private fun PersonFallback() {
 }
 
 /**
- * The People tab: the shared Atlas search field over named people, then one
- * row per person. Tapping a person opens their photos in the picker grid.
+ * The People page: portraits with a name, as the albums beside it, and the header's search.
+ * Tapping a person opens their photos in the picker grid.
  */
 @Composable
 internal fun PickerPeopleList(
+    title: String,
     people: List<PickerPerson>?,
     available: Boolean,
-    query: String,
-    onQueryChange: (String) -> Unit,
+    search: ScopedSearchState,
     onOpen: (PickerPerson) -> Unit,
+    onCancel: () -> Unit,
     avatar: @Composable (PickerPerson, Modifier) -> Unit
 ) {
-    when {
-        people == null -> AtlasGalleryLoading(bottomInset = 0.dp)
-        !available || people.isEmpty() -> AtlasEmptyState(
-            title = "No people yet",
-            explanation = "Name people in Atlas under People, then choose photos by person here.",
-            bottomInset = 0.dp,
-            modifier = Modifier.testTag(ExternalPickerPeopleTags.EMPTY)
-        )
-        else -> Column(Modifier.fillMaxSize()) {
-            AtlasSearch(
-                query = query,
-                onQueryChange = onQueryChange,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                initialExpanded = true,
-                persistentInline = true,
-                showScopeChips = false
+    if (people == null || !available || people.isEmpty()) {
+        Column(Modifier.fillMaxSize()) {
+            PickerHeader(title, onCancel)
+            if (people == null) AtlasGalleryLoading(bottomInset = 0.dp)
+            else AtlasEmptyState(
+                title = "No people yet",
+                explanation = "Name people in Atlas under People, then choose photos by person here.",
+                bottomInset = 0.dp,
+                modifier = Modifier.testTag(ExternalPickerPeopleTags.EMPTY)
             )
-            val shown = remember(people, query) { pickerPeopleMatching(people, query) }
-            if (shown.isEmpty()) {
-                Text("No one called \"${query.trim()}\"",
-                    Modifier.fillMaxWidth().padding(20.dp).testTag(ExternalPickerPeopleTags.NO_MATCH),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                LazyColumn(Modifier.fillMaxSize().testTag(ExternalPickerPeopleTags.LIST)) {
-                    items(shown, key = { it.key }) { person ->
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 64.dp)
-                                .clickable(role = Role.Button, onClickLabel = "Show photos") { onOpen(person) }
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
-                                .testTag(ExternalPickerPeopleTags.row(person.key)),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            avatar(person, Modifier.size(48.dp))
-                            Text(person.name, Modifier.weight(1f),
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
+        }
+        return
+    }
+    val shown = remember(people, search.query) { pickerPeopleMatching(people, search.query) }
+    PickerCoverGrid(ExternalPickerPeopleTags.LIST, header = {
+        PickerHeader(title, onCancel) {
+            PickerSearch(search, if (shown.isEmpty()) "No one called “${search.query.trim()}”" else null)
+        }
+    }) {
+        items(shown, key = { it.key }) { person ->
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(AtlasSpace.CoverCorner))
+                .clickable(role = Role.Button, onClickLabel = "Show photos") { onOpen(person) }
+                .testTag(ExternalPickerPeopleTags.row(person.key))) {
+                avatar(person, Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(AtlasSpace.CoverCorner)))
+                Text(person.name, Modifier.padding(start = 2.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
