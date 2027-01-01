@@ -105,6 +105,10 @@ class PinchAllJvmScreenshotTest {
                 Phone(scale, AtlasDestination.PEOPLE) { People(0, it) } }
             shots += jvmScreenshot("pinch-1643-people-compact-$pct") {
                 Phone(scale, AtlasDestination.PEOPLE) { People(1, it) } }
+            shots += jvmScreenshot("people-2527-medium-$pct") {
+                Phone(scale, AtlasDestination.PEOPLE) { People(2, it) } }
+            shots += jvmScreenshot("people-2527-small-$pct") {
+                Phone(scale, AtlasDestination.PEOPLE) { People(3, it) } }
             shots += jvmScreenshot("pinch-1643-people-view-sheet-$pct") {
                 Phone(scale, AtlasDestination.PEOPLE) { m ->
                     val control = TileDensityControl("people", PEOPLE_TILE_LABELS, 1)
@@ -112,10 +116,15 @@ class PinchAllJvmScreenshotTest {
                 }
             }
         }
+        // As the catalogue orders them: Camera and Screenshots keep their place at the top.
+        val pinned = listOf("Camera", "Screenshots")
+        val lastNameFirst = albums.sortedWith(compareBy<AlbumSummary> { it.title !in pinned }
+            .thenBy { if (it.title in pinned) pinned.indexOf(it.title) else 0 }.thenByDescending { it.title })
         for (stop in ALBUMS_TILE_LABELS.indices) {
             shots += jvmScreenshot("pinch-1643-albums-${ALBUMS_TILE_LABELS[stop].lowercase()}") {
                 Phone(1f, AtlasDestination.ALBUMS) { m ->
-                    AtlasAlbumsScreen(albums = albums, sort = AlbumSort.CUSTOM, onSort = {},
+                    AtlasAlbumsScreen(albums = if (stop == 1) lastNameFirst else albums,
+                        sort = if (stop == 1) AlbumSort.NAME_REVERSED else AlbumSort.CUSTOM, onSort = {},
                         onOpenAlbum = {}, mediaFilter = AlbumMediaFilter.ALL, onMediaFilterChange = {},
                         coverIllustration = { a -> PaintedStill(a.latestAtMillis, Modifier.fillMaxSize()) },
                         onReorderAlbums = {}, columnsMinSize = 96.dp,
