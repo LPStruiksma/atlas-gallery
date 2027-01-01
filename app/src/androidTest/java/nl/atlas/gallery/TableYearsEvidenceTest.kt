@@ -162,14 +162,16 @@ abstract class TableYearsEvidence(private val look: String, dark: Boolean = fals
     protected fun open() {
         seedPeople()
         back()
-        val stories = hasTestTag("atlas-collections-category-stories")
-        compose.waitForNode(hasTestTag("atlas-collections-list"), WAIT_MS, useUnmergedTree = true)
-        compose.onNodeWithTag("atlas-collections-list").performScrollToNode(stories)
+        val stories = hasTestTag("atlas-stories-grid")
+        val card = hasTestTag(CARD)
+        compose.openCollectionsCategory("stories", stories, WAIT_MS)
+        compose.awaitThat("the gathering among the stories", WAIT_MS) {
+            compose.exists(card) || runCatching { compose.onNode(stories).performScrollToNode(card) }.isSuccess
+        }
         compose.awaitScreenStill(LOG)
-        compose.tap(stories)
-        compose.waitForNode(hasTestTag(CARD), WAIT_MS, useUnmergedTree = true)
+        compose.liftAboveNavPill(card, "atlas-stories-grid")
         evidence("stories")
-        compose.tap(hasTestTag(CARD))
+        compose.tap(card)
         compose.waitForNode(hasTestTag("atlas-table-names"), WAIT_MS, useUnmergedTree = true)
         compose.awaitThat("the first year", WAIT_MS) { shown(2016, 0) }
     }
