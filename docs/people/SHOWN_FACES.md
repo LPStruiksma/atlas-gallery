@@ -23,6 +23,7 @@ Nothing is drawn until the choice is there, so no face is replaced by a better o
 | Place | Faces |
 |---|---|
 | Same person? | both sides, the next question ahead of time, and its name dialog |
+| Same person?, a side opened with "+N" or a tap on a face | every face of that side, the clearest of each moment first, hidden photos last; only the pictures in view are read |
 | New faces | a group's header, its Faces page (clearest of each moment first), the "Add these faces" dialog |
 | People home, Needs splitting, a group's page, the question on a person's page | the one face of an unnamed group |
 | Same person?, picking an existing name | that person's own cover |
