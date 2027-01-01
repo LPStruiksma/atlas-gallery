@@ -11,8 +11,8 @@ import java.io.InputStream
  * EditorAssets for the actual Atlas looks. The owning editor supplies its existing raster
  * assets, packaged asset opener and app-private custom filter store. No secondary store.
  *
- * The two LUT implementations share encoded sRGB and R-fastest lattice order. Convert only
- * verified reference samples; the renderer keeps its own wide-gamut residual handling.
+ * The two LUT implementations share encoded sRGB and R-fastest lattice order. Only a
+ * verified reference is taken over; the renderer keeps its own wide-gamut residual handling.
  * Conflicting or missing IDs/hashes resolve to null, so strict rendering refuses the edit.
  * Load exceptions retain their original cause and stack in local diagnostics.
  * As with PlanRenderer, use one instance on the render thread.
@@ -52,9 +52,7 @@ class FilterEditorAssets(
         }
     }
 
-    private fun convert(reference: AtlasLut): Lut3D =
-        Lut3D.of(reference.size) { r, g, b, out ->
-            val sample = reference.sample(r.toDouble(), g.toDouble(), b.toDouble())
-            for (channel in 0..2) out[channel] = sample[channel].toFloat()
-        }
+    // Both tables have the same points in the same order, so nothing is looked up between them. Doing that
+    // for all 35,937 points cost over a second a look on an emulator, before its thumbnail could show.
+    private fun convert(reference: AtlasLut): Lut3D = Lut3D(reference.size, reference.table())
 }
