@@ -181,7 +181,7 @@ internal fun PageHero(
         contentAlignment = Alignment.BottomStart) {
         if (photo != null) {
             val whole = maxWidth / (photo.displayAspectRatioOrNull() ?: 1f)
-            Box(Modifier.matchParentSize(), contentAlignment = Alignment.TopStart) {
+            Box(Modifier.matchParentSize().testTag("atlas-page-hero-photo"), contentAlignment = Alignment.TopStart) {
                 if (whole > height) preview(photo, Modifier.fillMaxWidth()
                     .wrapContentHeight(Alignment.Top, unbounded = true)
                     .offset(y = (whole - height) * -.25f).height(whole))
