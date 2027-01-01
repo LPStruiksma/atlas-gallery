@@ -17,6 +17,11 @@
 #        new file (a new version too)      looked up at Google Maven, Maven Central or the Gradle
 #                                          Plugin Portal itself. Only an equal digest is accepted.
 #        no longer requested               kept and listed
+#      One kind of file may have two digests: a plugin pointer, <plugin id>.gradle.plugin-<version>.pom.
+#      It only names the library that holds the plugin. The Gradle Plugin Portal writes its own text
+#      for it, and Gradle takes that one when Maven Central refuses a request (429). The Portal's
+#      digest is added (also-trust) when both texts name the same one library and nothing else. That
+#      library has its own digest in the list.
 #   3. Lists AAPT2 for Linux and for macOS, whichever of the two this runs on, so that CI and the
 #      Mac fallback can both build.
 #   4. Writes gradle/verification-metadata.xml, or nothing at all when one file did not pass.
@@ -134,7 +139,10 @@ class Stop(Exception):
 
 
 def read_list(path):
-    """{(group, module, version, file): (digest, origin)}. Refuses anything but plain SHA-256."""
+    """{(group, module, version, file): (digest, origin, other)}. Refuses anything but plain SHA-256.
+
+    other is the digest of the Gradle Plugin Portal's own text of a plugin pointer, else "".
+    """
     top = ET.parse(path).getroot()
     settings = {}
     for item in top.find(NS + "configuration"):
@@ -148,17 +156,26 @@ def read_list(path):
         for artifact in component:
             key = (component.get("group"), component.get("name"), component.get("version"),
                    artifact.get("name"))
-            digests = [(d.tag.replace(NS, ""), d.get("value", "").lower(), len(d)) for d in artifact]
-            if len(digests) != 1 or digests[0][0] != "sha256" or digests[0][2] \
-                    or not HEX.fullmatch(digests[0][1]):
+            digests = [(d.tag.replace(NS, ""), d.get("value", "").lower()) for d in artifact.iter()
+                       if d is not artifact]
+            others = [d.get("value", "").lower() for d in artifact.iter(NS + "also-trust")]
+            plain = ["sha256"] + ["also-trust"] * (len(others) if is_pointer(key) else 0)
+            if [tag for tag, _ in digests] != plain or len(others) > 1 \
+                    or not all(HEX.fullmatch(value) for _, value in digests):
                 raise Stop(f"{path}: {':'.join(key)} needs exactly one SHA-256 and no alternative; "
                            f"found {digests}")
             if key in out:
                 raise Stop(f"{path}: {':'.join(key)} is listed twice")
-            out[key] = (digests[0][1], artifact[0].get("origin", ""))
+            out[key] = (digests[0][1], artifact[0].get("origin", ""), others[0] if others else "")
     if not out:
         raise Stop(f"{path}: no files listed")
     return out
+
+
+def is_pointer(key):
+    """The small POM that tells Gradle which library holds a plugin."""
+    _, module, version, file = key
+    return module.endswith(".gradle.plugin") and file == f"{module}-{version}.pom"
 
 
 def write_list(path, entries):
@@ -178,10 +195,12 @@ def write_list(path, entries):
                 lines.append('      </component>')
             last = key[:3]
             lines.append('      <component group=%s name=%s version=%s>' % tuple(map(quoteattr, last)))
-        digest, origin = entries[key]
-        lines += ['         <artifact name=%s>' % quoteattr(key[3]),
-                  '            <sha256 value="%s" origin=%s/>' % (digest, quoteattr(origin)),
-                  '         </artifact>']
+        digest, origin, other = entries[key]
+        line = '            <sha256 value="%s" origin=%s' % (digest, quoteattr(origin))
+        lines.append('         <artifact name=%s>' % quoteattr(key[3]))
+        lines += [line + '>', '               <also-trust value="%s"/>' % other, '            </sha256>'] \
+            if other else [line + '/>']
+        lines.append('         </artifact>')
     lines += ['      </component>', '   </components>', '</verification-metadata>', '']
     with open(path, "w", encoding="utf-8", newline="\n") as out:
         out.write("\n".join(lines))
@@ -296,6 +315,44 @@ def check_source(key, digest, generated):
     return f"{found[1]}, {found[2]}{alias}", found[3]
 
 
+def pointed_at(key, text):
+    """The one library a plugin pointer names. Stop when the text says anything else of effect."""
+    group, module, version, _ = key
+    top = ET.fromstring(text)
+    parts = {}
+    for item in top:
+        parts.setdefault(item.tag.split("}")[-1], []).append(item)
+    no_effect = {"modelVersion", "packaging", "name", "description", "url", "licenses", "developers", "scm"}
+    strange = sorted(set(parts) - no_effect - {"groupId", "artifactId", "version", "dependencies"})
+    own = [[(item.text or "").strip() for item in parts.get(tag, [])] for tag in ("groupId", "artifactId", "version")]
+    if strange or own != [[group], [module], [version]] or len(parts.get("dependencies", [])) != 1:
+        raise Stop(f"this plugin pointer is more than a pointer: {own}, also holds {strange}")
+    libraries = [sorted((part.tag.split("}")[-1], (part.text or "").strip()) for part in library)
+                 for library in parts["dependencies"][0]]
+    if len(libraries) != 1 or [tag for tag, _ in libraries[0]] != ["artifactId", "groupId", "version"]:
+        raise Stop(f"this plugin pointer must name one library by group, name and version: {libraries}")
+    return libraries[0]
+
+
+def portal_text(key, digest):
+    """The digest of the Plugin Portal's own text of a pointer, "" when it has no other text."""
+    path = location(*key)
+    portal, url = ask(REPOSITORIES[2][1], path, whole=True)
+    if not portal or portal[0] == digest:
+        return ""
+    for name, roots in REPOSITORIES[:2]:
+        trusted, trusted_url = ask(roots, path, whole=True)
+        if trusted:
+            break
+    if not trusted or trusted[0] != digest:
+        raise Stop(f"the Gradle Plugin Portal has digest {portal[0]}, and {trusted_url} does not have "
+                   f"the trusted {digest} to compare it with")
+    if pointed_at(key, trusted[1]) != pointed_at(key, portal[1]):
+        raise Stop(f"{trusted_url} names {pointed_at(key, trusted[1])}, {url} names "
+                   f"{pointed_at(key, portal[1])}")
+    return portal[0]
+
+
 def both_systems(generated, baseline):
     """AAPT2 is the one tool with a file per system. The Linux and macOS files come as a pair."""
     extra = {}
@@ -308,13 +365,21 @@ def both_systems(generated, baseline):
                 found = published(location(*key))
                 if not found:
                     raise Stop(f"{':'.join(key)} is in no repository, so that system cannot build")
-                extra[key] = (found[0], "")
+                extra[key] = (found[0], "", "")
     return extra
 
 
 def main(baseline_path, generated_path, out_path, report_path):
     baseline, generated = read_list(baseline_path), read_list(generated_path)
     rows, stops = [], []
+    # Gradle lists one text of a pointer, whichever repository answered. Go on with the trusted one.
+    for key in filter(is_pointer, generated):
+        got, known = generated[key][0], baseline.get(key)
+        trusted = known or published(location(*key))
+        if trusted and trusted[0] != got:
+            other = known[2] if known and known[2] else portal_text(key, trusted[0])
+            if got == other:
+                generated[key] = (trusted[0], "", "")
     for key in sorted(set(baseline) & set(generated)):
         if baseline[key][0] != generated[key][0]:
             stops.append((key, f"trusted digest {baseline[key][0]}, Gradle now got {generated[key][0]}. "
@@ -336,10 +401,22 @@ def main(baseline_path, generated_path, out_path, report_path):
                 stops.append((key, problem))
                 rows.append(("STOP", key, generated[key][0], problem))
             else:
-                result[key] = (generated[key][0], good[0])
+                result[key] = (generated[key][0], good[0], "")
                 rows.append(("new", key, generated[key][0], good[0] + "\t" + good[1]))
+    for key in sorted(k for k in generated if is_pointer(k) and k in result and not result[k][2]):
+        digest, origin, _ = result[key]
+        try:
+            other = portal_text(key, digest)
+        except Stop as error:
+            stops.append((key, str(error)))
+            rows.append(("STOP", key, digest, str(error)))
+            continue
+        if other:
+            result[key] = (digest, origin + "; also-trust is the Gradle Plugin Portal's own text, same library", other)
+            rows.append(("pointer", key, other, "the Gradle Plugin Portal's own text, names the same library"))
     rows += [("no longer requested", key, baseline[key][0], baseline[key][1]) for key in gone]
-    rows += [("STOP", key, generated[key][0], why) for key, why in stops if key in baseline]
+    told = {row[1] for row in rows if row[0] == "STOP"}
+    rows += [("STOP", key, generated[key][0], why) for key, why in stops if key not in told]
     if report_path:
         with open(report_path, "w", encoding="utf-8") as out:
             for what, key, digest, note in rows:
@@ -355,7 +432,7 @@ def main(baseline_path, generated_path, out_path, report_path):
             print(f"STOP {':'.join(key)}: {why}", file=sys.stderr)
         raise Stop(f"{len(stops)} file(s) did not pass. Nothing was written")
     write_list(out_path, result)
-    if {k: v[0] for k, v in read_list(out_path).items()} != {k: v[0] for k, v in result.items()}:
+    if read_list(out_path) != result:
         raise Stop("the written list does not read back the same")
 
 
