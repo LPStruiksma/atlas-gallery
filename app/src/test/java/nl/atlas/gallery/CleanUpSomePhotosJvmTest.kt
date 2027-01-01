@@ -6,9 +6,12 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import nl.atlas.gallery.testkit.AppDriver
 import nl.atlas.gallery.testkit.FakeMediaLibrary
 import nl.atlas.gallery.testkit.FakePicture
@@ -41,8 +44,10 @@ class CleanUpSomePhotosJvmTest {
         image.compress(Bitmap.CompressFormat.PNG, 100, out)
     }.toByteArray().let { bytes ->
         FakePicture(name, "Pictures/ATLAS-Harbour/", 1_790_000_000_000L + bytes.size, sizeBytes = bytes.size.toLong(),
-            file = { bytes })
+            file = { held?.await(60, TimeUnit.SECONDS); bytes })
     }
+    /** While this is there, no photo can be read. */
+    @Volatile private var held: CountDownLatch? = null
     private val library = FakeMediaLibrary(listOf(scene("one.png", dot = false), scene("two.png", dot = true)))
     private val app = AppDriver(compose)
     @get:Rule val chain: RuleChain = RuleChain.outerRule(library).around(compose)
@@ -58,11 +63,35 @@ class CleanUpSomePhotosJvmTest {
         return compose.onNode(row).fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text }.getOrNull(1)
     }
 
-    @Test fun photosThatSomebodyPickedAreComparedToo() {
+    private fun openCleanUp(images: Boolean, videos: Boolean) {
         app.waitFor("Pictures") { app.photos().isNotEmpty() }
-        app.leaveAndReturn { library.access(images = false, videos = false, selected = true) }
+        app.leaveAndReturn { library.access(images, videos, selected = true) }
         app.tap("atlas-nav-albums")
         press("atlas-collections-list", "atlas-collections-clean-up")
+    }
+
+    @Test fun backInTheMiddleOfAFirstLookThatAReviewStartedGoesOnWithIt() {
+        openCleanUp(images = false, videos = false)
+        app.waitFor("nothing looked at yet") { app.exists("atlas-clean-up-start") }
+        val reading = CountDownLatch(1).also { held = it }
+        press("atlas-clean-up-list", "atlas-clean-up-similar")
+        app.waitFor("the review, still looking") { app.exists("photo-dna-pairs-look") }
+        app.back()
+        app.waitFor("Clean up, still looking") { app.exists("atlas-clean-up") && line("similar") == "Checking pairs…" }
+        held = null
+        reading.countDown()
+        app.waitFor("their pair") { line("similar") == "1 pair" }
+    }
+
+    @Test fun accessToEverythingIsNotCalledSelected() {
+        openCleanUp(images = true, videos = true)
+        app.waitFor("the totals") { line("largest") != null }
+        app.node("atlas-clean-up-list").performScrollToIndex(0)
+        assertFalse(app.exists("atlas-clean-up-limited"))
+    }
+
+    @Test fun photosThatSomebodyPickedAreComparedToo() {
+        openCleanUp(images = false, videos = false)
         app.waitFor("Clean up") { app.exists("atlas-clean-up-limited") }
         app.waitFor("the first look") { app.exists("atlas-clean-up-start") }
         app.tap("atlas-clean-up-start")
