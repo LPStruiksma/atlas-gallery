@@ -147,8 +147,8 @@ class NavPageStateTest {
         assertEquals(collections, nav.commit(cleanUp).commit(collections).state)
         val restored = restoredNavigation(GalleryNavigationCodec.encode(nav)).getOrThrow()
         assertEquals(nav.pages.map { it.pageState }, restored.pages.map { it.pageState })
-        // The app may have saved its place just before the update that brought Clean up.
-        val before = album.encode().dropLast(2)
+        // The app may have saved its place just before the update that brought Clean up and "Same person?".
+        val before = album.encode().dropLast(3)
         assertEquals(21, before.size)
         assertEquals(album, NavPageState.decode(before).first)
     }
