@@ -1,6 +1,8 @@
 package nl.atlas.gallery.featureface.work
 
 import android.content.Context
+import android.os.Build
+import android.os.PowerManager
 import android.os.SystemClock
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
@@ -36,7 +38,8 @@ class PeopleScanWorker(
         // Never spin or spend WorkManager retry on a transient hold: the
         // session decides in afterBatch whether a next bounded batch follows.
         // #552: "now" runs here, in this execution, for up to MAX_RUN_MS.
-        when (runPeopleScanRun(applicationContext) { isStopped }) {
+        when (runPeopleScanRun(applicationContext,
+            stopCode = { if (Build.VERSION.SDK_INT >= 31) stopReason else null }) { isStopped }) {
             PeopleScanRunPlan.Decision.ENQUEUE_NOW ->
                 PeopleScanWorkScheduler.enqueueNextBatch(applicationContext)
             PeopleScanRunPlan.Decision.ENQUEUE_LATER ->
@@ -52,13 +55,20 @@ class PeopleScanWorker(
  * asking for the next one now. Returns how the run ended; the caller hands
  * over to WorkManager (after the plan is no longer active) when asked to.
  */
-suspend fun runPeopleScanRun(
+internal suspend fun runPeopleScanRun(
     context: Context,
     plan: PeopleScanRunPlan = PeopleScanRunPlan(clockMs = { SystemClock.elapsedRealtime() }),
     thermalAllowed: () -> Boolean = { thermalAllowsScan(context.applicationContext) },
+    log: ScanRunLog = ScanRunLog.of(context),
+    /** Why Android stopped the worker; asked only once [isStopped] says it did. */
+    stopCode: () -> Int? = { null },
     isStopped: () -> Boolean
 ): PeopleScanRunPlan.Decision {
+    val power = { ScanPower.now(context.applicationContext) }
+    log.begin(power())
     PeopleScanWorkScheduler.beginRun(plan)
+    var ended = ScanEnd.FAILED
+    var error: Throwable? = null
     val startMs = SystemClock.elapsedRealtime()
     var photos = 0
     var batches = 0
@@ -67,21 +77,46 @@ suspend fun runPeopleScanRun(
         while (true) {
             // Null: no granted host session; nothing asked for a next batch.
             val batch = runPeopleScanBatch(context, thermalAllowed = thermalAllowed,
-                isStopped = isStopped) ?: break
+                isStopped = isStopped)
+            if (batch == null) {
+                ended = ScanEnd.NO_SESSION
+                break
+            }
+            log.batch(power)
             photos += batch.photosIndexed
             batches++
             // #43: one count per batch, so a run cut off by process death still
             // left a trace. Counts only: never a URI, ID, name or face.
             android.util.Log.i("ATLAS_FACE", "scan_batch photos=${batch.photosIndexed}")
             decision = plan.afterBatch(isStopped())
-            if (decision != PeopleScanRunPlan.Decision.CONTINUE) break
+            if (decision != PeopleScanRunPlan.Decision.CONTINUE) {
+                ended = endOf(decision, power())
+                break
+            }
             currentCoroutineContext().ensureActive()
         }
         return decision
+    } catch (e: Throwable) {
+        error = e
+        throw e
     } finally {
         PeopleScanWorkScheduler.endRun(plan)
+        // A stop by Android arrives as a cancellation: nothing above says so.
+        if (isStopped()) log.end(ScanEnd.STOPPED, power(), "code ${stopCode()}")
+        else log.end(ended, power(), error?.javaClass?.name)
         logScanRate(photos, batches, SystemClock.elapsedRealtime() - startMs, decision)
     }
+}
+
+/** #2610: what a hold was for, by what the phone says right after it. */
+private fun endOf(decision: PeopleScanRunPlan.Decision, power: ScanPower): ScanEnd = when (decision) {
+    PeopleScanRunPlan.Decision.ENQUEUE_NOW -> ScanEnd.TIME_USED
+    PeopleScanRunPlan.Decision.ENQUEUE_LATER -> when {
+        power.heat >= PowerManager.THERMAL_STATUS_MODERATE -> ScanEnd.HEAT
+        !power.plugged -> ScanEnd.UNPLUGGED
+        else -> ScanEnd.HELD
+    }
+    PeopleScanRunPlan.Decision.STOP, PeopleScanRunPlan.Decision.CONTINUE -> ScanEnd.NOTHING_LEFT
 }
 
 /**
@@ -151,6 +186,7 @@ suspend fun runPeopleScanBatch(
             "face_photos_min", scan.photosIndexed,
             SystemClock.elapsedRealtime() - faceStageStartMs
         )
+        ScanTally.add(ScanWork.FACES, SystemClock.elapsedRealtime() - faceStageStartMs, scan.photosIndexed)
         // Second stage: its own bounded step, rechecking every guard per item,
         // so a thermal or grant change mid-batch stops it before the next image.
         val guard = {
@@ -166,16 +202,27 @@ suspend fun runPeopleScanBatch(
             "visual_photos_min", visual.indexed,
             SystemClock.elapsedRealtime() - visualStageStartMs
         )
+        if (visual != null) ScanTally.add(ScanWork.SCENES,
+            SystemClock.elapsedRealtime() - visualStageStartMs, visual.indexed + visual.skipped)
         // Maintenance starts only after the normal face queue drains. Foreground
         // Scan now can run unplugged; legacy-quality backfill must never do so.
         if (!manualForeground && scan.stop == nl.atlas.gallery.featureface.FaceBatchStop.NO_PENDING) {
             PeopleWorkStage.now = PeopleWorkStage.BACKFILL
-            session.qualityBackfill?.run(guard)?.let(session::afterQualityBackfill)
+            val startMs = SystemClock.elapsedRealtime()
+            val covers = session.qualityBackfill?.run(guard)
+            if (covers != null) {
+                session.afterQualityBackfill(covers)
+                ScanTally.add(ScanWork.COVERS, SystemClock.elapsedRealtime() - startMs,
+                    if (covers.attemptedMediaKey == null) 0 else 1)
+            }
         }
         jobContext.ensureActive()
         // Cluster publication and any next batch are the host's decision,
         // made against the same live session checks.
+        PeopleWorkStage.now = PeopleWorkStage.GROUPS
+        val groupsStartMs = SystemClock.elapsedRealtime()
         session.afterBatch(scan, visual)
+        ScanTally.add(ScanWork.GROUPS, SystemClock.elapsedRealtime() - groupsStartMs, 0)
         return scan
     } catch (cancelled: CancellationException) {
         throw cancelled
@@ -202,6 +249,7 @@ internal object PeopleWorkStage {
     const val FACES = "faces"
     const val VISUAL = "visual"
     const val BACKFILL = "quality backfill"
+    const val GROUPS = "people groups"
     @Volatile var now: String = IDLE
 }
 

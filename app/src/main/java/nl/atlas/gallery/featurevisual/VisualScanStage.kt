@@ -63,8 +63,8 @@ data class VisualScanBudget(val maxItems: Int = 8, val maxElapsedMs: Long = 2_00
  * faces), so videos never block photos:
  * - catalogue: at most [MAX_CATALOG_VIDEOS] videos are published, in
  *   inventory order; later ones are deferred, never a reason to fail photos;
- * - step: a step runs photos when its window has any; only a window without
- *   photos runs ONE video ([VisualStepPlan]);
+ * - step: a step runs photos while any waits, and only then ONE video
+ *   ([VisualQueue]);
  * - video: VS-V1a's bounded keyframes (at most 60, scene changes only), of
  *   which at most [maxMoments], spread evenly, are embedded. The guard is
  *   checked before every keyframe; once [maxElapsedMs] is spent, the moments
@@ -93,20 +93,6 @@ data class VisualVideoBudget(val maxMoments: Int = 12, val maxElapsedMs: Long = 
     }
 }
 
-/**
- * VS-V2: which candidates one step may claim. Photos first: when the window
- * holds any authorised photo, the step claims photos only; otherwise it claims
- * the first video alone. So a video costs at most one step, and only when no
- * photo in the window is waiting.
- */
-object VisualStepPlan {
-    fun <T> select(authorized: List<T>, isVideo: (T) -> Boolean): List<T> {
-        val photos = authorized.filterNot(isVideo)
-        if (photos.isNotEmpty()) return photos
-        return authorized.take(1)
-    }
-}
-
 /** One decoded keyframe of a video, at [frameMs]; [image] is owned by the sampler's caller. */
 class VisualKeyframe<out B>(val frameMs: Long, val image: B)
 
@@ -123,43 +109,6 @@ sealed interface VisualVideoFrames<out B> {
      * holding the video lane for ever (review #486 note 3).
      */
     data class Failed(val reason: String) : VisualVideoFrames<Nothing>
-}
-
-/**
- * #482 follow-up (b): finds the next window of queued candidates with at least
- * one authorised item, from [cursor] on. A window with none moves past it, so
- * items further in key order are reached; the end wraps to the start once; at
- * most [maxWindows] windows are read. [read] returns the queued window strictly
- * after its argument (null: the epoch is gone); [resolve] says whether an item
- * is an authorised video (true), photo (false) or not authorised (null).
- * Returns null when [read] does, else the window (empty: nothing found) and the
- * cursor the next step starts from.
- */
-object VisualWindowScan {
-    class Result(val window: List<Pair<VisualMedia, Boolean>>, val cursor: VisualMedia?)
-
-    fun next(
-        cursor: VisualMedia?, maxWindows: Int,
-        read: (after: VisualMedia?) -> List<VisualMedia>?,
-        resolve: (VisualMedia) -> Boolean?
-    ): Result? {
-        require(maxWindows >= 1)
-        var after = cursor
-        var wrapped = after == null
-        repeat(maxWindows) {
-            val queued = read(after) ?: return null
-            if (queued.isEmpty()) {
-                if (wrapped) return Result(emptyList(), null)
-                after = null
-                wrapped = true
-                return@repeat
-            }
-            val authorized = queued.mapNotNull { media -> resolve(media)?.let { media to it } }
-            if (authorized.isNotEmpty()) return Result(authorized, after)
-            after = queued.last()
-        }
-        return Result(emptyList(), after)
-    }
 }
 
 /** What reading and embedding one authorised item produced. */

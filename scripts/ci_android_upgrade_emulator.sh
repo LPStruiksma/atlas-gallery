@@ -643,7 +643,7 @@ connected_status=0
 # process, so each test still runs exactly once per workflow run. (A shard filter
 # here could leave a shard with zero tests.) Tests, fixtures, assertions and
 # timeouts are unchanged. Under the U4 class partition (#989) these classes are
-# left out of every shard's selector and belong to shard 3, which runs this
+# left out of every shard's selector and belong to the last shard, which runs this
 # fresh-process pass; ci_suite_partition.py ISOLATED_1040 must name the same set.
 isolated_1040_classes="nl.atlas.gallery.featureaiedit.provider.local.LocalEraseInstrumentedTest,nl.atlas.gallery.benchmark.ExecutionProviderBenchmarkTest,nl.atlas.gallery.benchmark.VisualSearchModelBenchmarkTest"
 isolated_1040_status=0
@@ -654,8 +654,9 @@ adb logcat -G 16M || true
 adb logcat -c || true
 shard_args=()
 if [[ "$PHASES" == "suite" ]]; then
-  [[ "$SHARD_COUNT" == "4" && "${GITHUB_ACTIONS:-}" == "true" ]] || {
-    echo "::error::Class partition requires the four hosted suite shards"; exit 1;
+  partition_count="$(sed -n 's/^SHARD_COUNT = //p' scripts/ci_suite_partition.py)"
+  [[ "$SHARD_COUNT" == "$partition_count" && "${GITHUB_ACTIONS:-}" == "true" ]] || {
+    echo "::error::Class partition requires the ${partition_count:-?} hosted suite shards, not $SHARD_COUNT"; exit 1;
   }
   [[ "$(adb devices | awk '$2 == "device" {n++} END {print n+0}')" == "1" &&
      "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == "1" ]] || {

@@ -12,6 +12,9 @@ import androidx.compose.ui.platform.LocalContext
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.memory.MemoryCache
+import coil3.request.ImageRequest
+import coil3.size.Precision
+import coil3.size.Scale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -116,6 +119,16 @@ internal fun GridThumbnailPrefetch(
     }
 }
 
+/**
+ * The request of a grid tile for a picture that is decoded before its tile is there. A tile fills its
+ * square with the photo, and its AsyncImage therefore asks for the smallest picture that covers the
+ * size. Coil's own choice, without a tile, is the largest one that fits inside it: under the same key,
+ * but too small for the tile, which then decodes the original once more.
+ */
+internal fun gridTileRequest(context: Context, media: MediaRecord, pixels: Int, epoch: Long): ImageRequest =
+    mediaPreviewRequest(context, media, pixels, epoch).newBuilder()
+        .scale(Scale.FILL).precision(Precision.INEXACT).build()
+
 /** One window to warm, beside the slots [onScreen]: nearest slot first; the first [sharpLimit] also at tile size. */
 private class Ahead(
     val slots: IntArray, val sharpLimit: Int, val micro: Boolean, val onScreen: IntRange,
@@ -153,7 +166,7 @@ private suspend fun warmAhead(
             if (loader.memoryCache?.get(MemoryCache.Key(key)) != null) return null
             // The app's loader runs its chain on the main thread, for the painters that
             // follow a request (#530). Nothing follows this one: only the cache fills.
-            val request = mediaPreviewRequest(context, media, pixels, epoch).newBuilder()
+            val request = gridTileRequest(context, media, pixels, epoch).newBuilder()
                 .interceptorCoroutineContext(Dispatchers.Default).build();
             { loader.execute(request) }
         } else {
