@@ -125,7 +125,6 @@ private val ACCESS = setOf("NONE", "FULL", "SELECTED", "PARTIAL")
 private val OUTCOMES = setOf("SUCCESS", "FAILED", "SNAPSHOT_CHANGED", "OUT_OF_MEMORY",
     "CANCELLED", "SUPERSEDED", "PROVIDER_ERROR", "PERMISSION_DENIED")
 private val SCAN_ASKS = GalleryScanAsk.entries.mapTo(HashSet()) { it.code }
-private val FULL_READS = GalleryFullRead.entries.mapTo(HashSet()) { it.words }
 private val SCAN_FROM = setOf("checkpoint", "every_photo")
 private val STATES = setOf("ENQUEUED", "RUNNING", "SUCCEEDED", "FAILED", "BLOCKED", "CANCELLED")
 private val CRASH_TIME = Regex("(?m)^Time: (\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z)$")
@@ -152,9 +151,17 @@ internal fun safeLog(raw: String): String? {
     return raw.takeIf { it.length <= 240 }
 }
 
-/** A failure as [stepFailure] takes it. */
-internal fun exceptionLine(failure: Throwable): String =
-    failure.javaClass.name + failure.message?.let { ": $it" }.orEmpty()
+/**
+ * #2575: the whole record of a look for changes that failed or had to start over: class, message, causes and
+ * where it happened. Atlas' own refusals say everything in their words, so they need no trace.
+ */
+internal fun scanFailure(failure: Throwable): String =
+    if (failure.cause == null && (failure is GalleryDeltaUnavailable || failure is GalleryProviderSnapshotChanged))
+        failure.javaClass.name + failure.message?.let { ": $it" }.orEmpty()
+    else failure.stackTraceToString().trimEnd()
+
+/** [record] line by line; an address, a path or a photo's file name is replaced where it stood, and nothing else. */
+internal fun withoutPrivateLines(record: String): List<String> = record.lines().map(::withoutPrivateText)
 
 private val STEP_FAILURE = Regex("[A-Za-z0-9_.$]{1,120}(?:: [ -~]{0,400})?")
 
@@ -377,9 +384,14 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
         }
         scan.from?.let { append(" from=").append(code(it, SCAN_FROM)) }
         append('\n')
-        scan.deltaGaveUp?.let { line("  Delta gave up", stepFailure(it)) }
-        scan.because?.let { line("  Every photo because", if (it in FULL_READS) it else stepFailure(it)) }
-        scan.failure?.let { line("  Failure", stepFailure(it)) }
+        fun record(name: String, text: String?) {
+            val lines = withoutPrivateLines(text ?: return)
+            line("  $name", lines.first())
+            lines.drop(1).forEach { append("    ").append(it.trim()).append('\n') }
+        }
+        record("Delta gave up", scan.deltaGaveUp)
+        record("Every photo because", scan.because)
+        record("Failure", scan.failure)
     }
     if (s.logLines.isEmpty()) line("ATLAS log ring", "unavailable")
     s.logLines.takeLast(500).mapNotNull(::safeLog).forEach {

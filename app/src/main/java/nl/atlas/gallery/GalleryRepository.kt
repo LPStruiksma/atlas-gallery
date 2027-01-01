@@ -780,6 +780,13 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     // last completed but rejected IO query or an unvalidated disk cache.
     private var publishedCheckpoint: GalleryMediaCheckpoint? = null
     /**
+     * #2575: the newest checkpoint at which Atlas asked which photos there are. A delta reads only the
+     * items Android named, so it can pass the removal of a photo Android has not spoken of yet; the
+     * checkpoint it ends at then proves nothing about that photo. Looks for changes and the saved list
+     * therefore start from this one. Together with [publishedCheckpoint] null or not.
+     */
+    private var presenceCheckpoint: GalleryMediaCheckpoint? = null
+    /**
      * #602: the checkpoint saved with the cached catalogue now on screen, under
      * exactly the live full grant. Only the first scan of this process may
      * resume from it; anything else clears it.
@@ -905,8 +912,9 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             } catch (failure: Exception) {
                 // Unsupported provider filters, snapshot churn and ambiguous
                 // IDs fail closed to the existing fully validated inventory read.
-                deltaGaveUp = exceptionLine(failure)
-                android.util.Log.i("ATLAS_SCAN", "event=delta_gave_up why=${stepFailure(deltaGaveUp)}")
+                val why = scanFailure(failure)
+                deltaGaveUp = why
+                android.util.Log.i("ATLAS_SCAN", "event=delta_gave_up why=${withoutPrivateLines(why).joinToString("\n")}")
                 if (!clearing && !mediaAccessRevoked) rescan(GalleryScanAsk.DELTA)
                 return@launch
             } finally {
@@ -925,6 +933,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             }
             if (unchanged) {
                 publishedCheckpoint = result.checkpoint
+                if (resumeCheck) presenceCheckpoint = result.checkpoint
                 pendingChangedItems.clear()
                 pendingUnknownChange = false
                 inventoryDirty = false
@@ -942,12 +951,13 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 ticket, result.items, grant, incremental = true
             ))
             publishedCheckpoint = result.checkpoint
+            if (resumeCheck) presenceCheckpoint = result.checkpoint
             pendingChangedItems.clear()
             pendingUnknownChange = false
             inventoryDirty = false
             _error.value = null
             refreshQueue.finish(ticket)
-            saveInventoryCache(grant, result.items, result.checkpoint)
+            saveInventoryCache(grant, result.items, presenceCheckpoint)
             val elapsed = ((System.nanoTime() - firstBurstObservedNanos) /
                 1_000_000L).coerceAtLeast(0L)
             firstBurstObservedNanos = 0L
@@ -1146,6 +1156,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         if (mediaAccessRevoked) return
         cancelIncremental()
         publishedCheckpoint = null
+        presenceCheckpoint = null
         cachedCheckpoint = null
         pendingSnapshotRetry?.cancel()
         pendingSnapshotRetry = null
@@ -1184,6 +1195,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     fun refreshForAccessChange(): Long {
         cancelIncremental()
         publishedCheckpoint = null
+        presenceCheckpoint = null
         pendingSnapshotRetry?.cancel()
         pendingSnapshotRetry = null
         mediaAccessRevoked = false
@@ -1270,7 +1282,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 // #602, #2575: a scan resumes from the checkpoint of what is
                 // shown: the cache's after a cold start, the last one's later.
                 val start = galleryScanStart(_publishedInventory.value, shownAtStart,
-                    observedGrantAtStart, cachedCheckpoint, publishedCheckpoint,
+                    observedGrantAtStart, cachedCheckpoint, presenceCheckpoint,
                     everything = GalleryScanAsk.BUTTON in asks)
                 readFrom = start
                 cachedCheckpoint = null
@@ -1291,9 +1303,10 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                             throw cancelled
                         } catch (refused: Exception) {
                             // Any doubt or provider error: the authoritative full scan.
-                            checkpointRefused = exceptionLine(refused)
+                            val why = scanFailure(refused)
+                            checkpointRefused = why
                             android.util.Log.i("ATLAS_SCAN",
-                                "event=cold_delta_fallback why=${stepFailure(checkpointRefused)}")
+                                "event=cold_delta_fallback why=${withoutPrivateLines(why).joinToString("\n")}")
                             null
                         }
                     }
@@ -1343,6 +1356,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                         if (!keepsShown) publish(_publishedInventory.value
                             .refreshedWith(ticket, inventory, observedGrantAtStart))
                         publishedCheckpoint = scan.checkpoint
+                        presenceCheckpoint = scan.checkpoint
                         // #676: a change during the scan (observed, or seen as
                         // moved generations) follows as the delta from the
                         // checkpoint; keep its hints for that delta.
@@ -1388,10 +1402,10 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 throw cancelled
             } catch (oom: OutOfMemoryError) {
                 diagnosticOutcome = "OUT_OF_MEMORY"
-                failedBecause = exceptionLine(oom)
+                failedBecause = scanFailure(oom)
                 throw oom
             } catch (e: Exception) {
-                failedBecause = exceptionLine(e)
+                failedBecause = scanFailure(e)
                 diagnosticOutcome = if (refreshQueue.mayPublish(ticket))
                     atlasScanFailureOutcome(e) else "SUPERSEDED"
                 inventoryDirty = true

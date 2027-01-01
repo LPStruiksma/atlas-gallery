@@ -2,6 +2,8 @@ package nl.atlas.gallery
 
 import android.Manifest
 import android.app.Application
+import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.pm.ProviderInfo
 import android.os.Environment
@@ -150,6 +152,66 @@ class LookForChangesTest {
         assertEquals("a removed photo needs no read", 0, provider.fullRows)
         assertEquals(299, vm.publishedInventory.value.items.size)
         vm.assertShowsWhatAFullReadLists()
+    }
+
+    /** Android says that photo [id] is new, and Atlas shows it. */
+    private fun GalleryViewModel.hearsOf(id: Long) {
+        app.contentResolver.notifyChange(ContentUris.withAppendedId(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id), null, ContentResolver.NOTIFY_INSERT)
+        val deadline = System.nanoTime() + 20_000_000_000L
+        while (publishedInventory.value.items.none { it.id == id }) {
+            assertTrue("the new photo never came", System.nanoTime() < deadline)
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(10))
+            Thread.sleep(2)
+        }
+    }
+
+    /** Photo 40 is gone and Android has not said so yet; then a new photo arrives, and Android names that one. */
+    private fun GalleryViewModel.newPhotoBeforeTheNewsOfARemovedOne() {
+        change("DELETE FROM files WHERE _id = 40")
+        provider.generation++
+        photo(1_000L)
+        hearsOf(1_000L)
+        assertTrue("only the named photo was looked at", publishedInventory.value.items.any { it.id == 40L })
+    }
+
+    @Test fun aRemovalThatTheReadOfANewPhotoPassedIsStillFound() {
+        val vm = opened()
+        vm.newPhotoBeforeTheNewsOfARemovedOne()
+        // The library's counter does not move any more.
+        assertEquals("checkpoint", vm.notice().single().from)
+        vm.assertShowsWhatAFullReadLists()
+        assertTrue("${provider.fullRows} rows read in full", provider.fullRows <= 3)
+
+        val queries = provider.queries.size
+        vm.notice()
+        assertEquals("looked at once", queries, provider.queries.size)
+    }
+
+    @Test fun aNoticeAfterANewPhotoLeavesThePageAsItIs() {
+        val vm = opened()
+        provider.generation++
+        photo(1_000L)
+        provider.db.execSQL("UPDATE files SET date_added = 1800000000 WHERE _id = 1000")
+        vm.hearsOf(1_000L)
+        val shown = vm.publishedInventory.value
+        assertEquals("checkpoint", vm.notice().single().from)
+        assertSame(shown, vm.publishedInventory.value)
+    }
+
+    @Test fun aRemovalThatTheReadOfANewPhotoPassedIsFoundAtTheNextStart() {
+        val before = opened()
+        before.newPhotoBeforeTheNewsOfARemovedOne()
+        val kept = java.io.File(app.noBackupFilesDir, GALLERY_INVENTORY_CACHE_FILE)
+        val cache = GalleryInventoryCacheFile { kept }
+        val deadline = System.nanoTime() + 20_000_000_000L
+        while (cache.read()?.items?.any { it.id == 1_000L } != true) {
+            assertTrue("the list was never saved", System.nanoTime() < deadline)
+            Thread.sleep(20)
+        }
+        val next = GalleryViewModel(app)
+        assertEquals("checkpoint", next.scans { next.refresh() }.single().from)
+        next.assertShowsWhatAFullReadLists()
     }
 
     @Test fun aPageThatChangedSomethingItselfGetsItsAnswerWithoutAFullRead() {

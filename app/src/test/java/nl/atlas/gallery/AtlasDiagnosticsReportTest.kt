@@ -192,6 +192,20 @@ class AtlasDiagnosticsReportTest {
                 IllegalStateException("Face catalogue permission or provider revision changed"))))
     }
 
+    @Test fun aLookForChangesThatGaveUpKeepsItsWholeRecord() {
+        val broken = IllegalStateException("window 3/8 of content://media/external/images/media/42 is gone",
+            java.io.IOException("/storage/emulated/0/DCIM/Jane at the beach.jpg: open failed: ENOENT (No such file)"))
+        val report = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(scans = listOf(AtlasScanDiagnostic(
+            1_200, null, null, 1L, 2L, "FAILED", asked = "notice", from = "every_photo",
+            because = scanFailure(GalleryDeltaUnavailable("3/4 volumes")), deltaGaveUp = scanFailure(broken)))))
+        assertTrue(report, "  Delta gave up: java.lang.IllegalStateException: window 3/8 of <address> is gone\n" in report)
+        assertTrue("where it happened", "    at nl.atlas.gallery.AtlasDiagnosticsReportTest." in report)
+        assertTrue(report, "    Caused by: java.io.IOException: <storage path>: open failed: ENOENT (No such file)\n" in report)
+        assertTrue("Atlas' own refusal needs no trace", ("  Every photo because: nl.atlas.gallery.GalleryDeltaUnavailable: " +
+            "Incremental provider query unavailable: 3/4 volumes\n") in report)
+        for (secret in listOf("Jane", "content://", "/storage", "withheld")) assertFalse(secret, secret in report)
+    }
+
     @Test fun swapPersonTimingsAreNumbersOnly() {
         // SWAP-L1 (#1531) & SPEED-TEST-4 (#2192): every Swap step has a line; numbers and sample counts only.
         val report = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(swapTimings = mapOf(
