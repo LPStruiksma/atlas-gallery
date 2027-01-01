@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
@@ -91,18 +92,65 @@ class CleanUpInTheAppJvmTest {
 
         tool("exact")
         app.waitFor("Exact copies") { app.exists("photo-dna-exact-group") }
-        assertEquals("Exact copies", compose.onNode(hasTestTag("atlas-photo-dna-title")).fetchSemanticsNode()
+        assertEquals("Exact copies", compose.onNode(hasTestTag("atlas-header-title")).fetchSemanticsNode()
             .config[SemanticsProperties.Text].joinToString("") { it.text })
         assertFalse("only the copies", app.exists(hasText("Similar photos", substring = true)))
+        // A copy is selected, looked at and still selected.
+        val second = compose.onAllNodes(hasTestTag("photo-dna-stage"))[1]
+        second.performSemanticsAction(SemanticsActions.OnClick)
+        app.waitFor("one selected") { app.exists(hasTestTag("photo-dna-final-review") and isEnabled()) }
+        app.frame("one7-app-copies")
+        compose.onAllNodes(hasTestTag("atlas-photo-dna-thumb")).onFirst().performSemanticsAction(SemanticsActions.OnClick)
+        app.waitFor("the viewer") { app.exists("atlas-viewer") }
+        app.back()
+        app.waitFor("Exact copies again") { app.exists("photo-dna-exact-group") && !app.exists("atlas-viewer") }
+        assertTrue("still selected", app.exists(hasTestTag("photo-dna-final-review") and isEnabled()))
+
+        // The same three one at a time; Back is the page they came from.
+        app.node("photo-dna-declutter-group").performSemanticsAction(SemanticsActions.OnClick)
+        app.waitFor("the three copies") { app.exists(hasTestTag("atlas-declutter-progress") and hasText("Reviewed 0 of 3")) }
+        app.back()
+        app.waitFor("Exact copies after the deck") { app.exists("photo-dna-exact-group") }
         app.back()
         cleanUp()
         tool("similar")
-        app.waitFor("Similar photos") { app.exists(hasTestTag("atlas-photo-dna-title") and hasText("Similar photos")) }
+        app.waitFor("Similar photos") { app.exists(hasTestTag("atlas-header-title") and hasText("Similar photos")) }
         assertFalse("only the pairs", app.exists("photo-dna-exact-group"))
         app.back()
         cleanUp()
         app.back()
         app.waitFor("Collections") { app.exists("atlas-collections-landing") }
+    }
+
+    /** What was selected on the page is gone with it, however it was left. */
+    @Test fun aSelectedCopyIsNotSelectedAnymoreOnALaterVisit() {
+        openCleanUp()
+        app.waitFor("the copies") {
+            // After an earlier look it starts by itself, without the button.
+            if (app.exists("atlas-clean-up-start")) app.node("atlas-clean-up-start").performSemanticsAction(SemanticsActions.OnClick)
+            line("exact")?.startsWith("2 extra copies, up to ") == true
+        }
+        val ways = listOf<Pair<String, () -> Unit>>(
+            "Collections in the bar" to { app.tap("atlas-nav-albums") },
+            "Pictures in the bar" to {
+                app.tap("atlas-nav-photos")
+                app.waitFor("Pictures") { app.photos().isNotEmpty() }
+                app.tap("atlas-nav-albums")
+            },
+            "Back" to { app.back(); cleanUp(); app.back() })
+        for ((way, leave) in ways) {
+            tool("exact")
+            app.waitFor("Exact copies") { app.exists("photo-dna-exact-group") }
+            assertFalse("nothing selected before $way", app.exists(hasTestTag("photo-dna-final-review") and isEnabled()))
+            compose.onAllNodes(hasTestTag("photo-dna-stage"))[1].performSemanticsAction(SemanticsActions.OnClick)
+            app.waitFor("one selected") { app.exists(hasTestTag("photo-dna-final-review") and isEnabled()) }
+            leave()
+            press("atlas-collections-list", "atlas-collections-clean-up")
+            cleanUp()
+        }
+        tool("exact")
+        app.waitFor("Exact copies") { app.exists("photo-dna-exact-group") }
+        assertFalse("nothing selected after Back", app.exists(hasTestTag("photo-dna-final-review") and isEnabled()))
     }
 
     @Test fun largestFilesAreAListOfTheirOwnAndBackIsCleanUp() {

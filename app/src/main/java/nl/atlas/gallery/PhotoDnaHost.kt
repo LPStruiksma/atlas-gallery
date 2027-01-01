@@ -24,13 +24,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,7 +34,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
@@ -72,16 +67,22 @@ import nl.atlas.gallery.featurecuration.CurationPairKind
 import nl.atlas.gallery.featurecuration.CurationReviewPlan
 import nl.atlas.gallery.featurecuration.CurationReviewRequest
 import nl.atlas.gallery.featurecuration.CurationVisualHash
+import nl.atlas.gallery.featurecuration.PairsLook
+import nl.atlas.gallery.featurecuration.PhotoDnaChoices
+import nl.atlas.gallery.featurecuration.PhotoDnaPage
 import nl.atlas.gallery.featurecuration.PhotoDnaReviewScreen
 import nl.atlas.gallery.featureaiedit.save.AiEditLineageStore
 import nl.atlas.gallery.featureaiedit.save.AiEditProvenanceGroup
 import nl.atlas.gallery.featureaiedit.save.aiEditProvenanceGroups
-import nl.atlas.gallery.featurecuration.PairsLook
 import nl.atlas.gallery.featurecuration.PhotoDnaPart
 import nl.atlas.gallery.featurecuration.curationDHash
 import nl.atlas.gallery.featurecuration.findCurationVisualPairs
 import nl.atlas.gallery.featurecuration.hashCurationBytes
 import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featuredesign.AtlasTokens
+import nl.atlas.gallery.featuredesign.AtlasToolPrimary
+import nl.atlas.gallery.featuredesign.AtlasToolWorking
+import nl.atlas.gallery.featuredesign.atlasToolNameStyle
 import nl.atlas.gallery.featurepersistence.CurationKeepStore
 import nl.atlas.gallery.featurepersistence.KeepReceipt
 import nl.atlas.gallery.featurepersistence.KeepReceiptContract
@@ -352,6 +353,9 @@ internal class PhotoDnaResult(
     /** Images the last visual pass left for a later pass (decode budget reached). */
     var visualDeferred: Int = 0
         private set
+
+    /** ONE-7 (#1222): what was chosen on the review pages for this plan. */
+    val choices = PhotoDnaChoices()
 
     /** Another visual pass is due: none ran yet, or the last one left images waiting. */
     val needsVisualPass: Boolean get() = !visualPlanned || visualDeferred > 0
@@ -1158,7 +1162,8 @@ internal fun rememberPhotoDna(
     val state = remember { PhotoDnaPlanning() }
     val active = enabled || onCleanUp && (state.asked || state.checkedBefore == true)
     // Opening a review is asking too: Back to Clean up in the middle of the first look goes on with it.
-    LaunchedEffect(enabled) { if (enabled) state.start() }
+    // Left with Back or for another place in the app: nothing stays selected for Trash.
+    LaunchedEffect(enabled) { if (enabled) state.start() else state.result?.choices?.unselect() }
     LaunchedEffect(tokens, CatalogSourceKey(source), active, freshScan, state.attempt) {
         // A lightweight grant-header check only; no ordinary startup reads hashes.
         state.checkedBefore = withContext(Dispatchers.IO) {
@@ -1362,9 +1367,9 @@ internal fun PhotoDnaRoute(
     /** ONE-7 (#1222): the row of Clean up that opened it; null shows both parts (Albums ⋮). */
     part: PhotoDnaPart? = null
 ) {
+    val shown = result?.takeIf { accessible }
     // System Back closes Photo DNA and lands on the page that opened it.
     BackHandler(onBack = onBack)
-    val shown = result?.takeIf { accessible }
     val context = LocalContext.current
     var provenance by remember { mutableStateOf(emptyList<AiEditProvenanceGroup>()) }
     LaunchedEffect(shown, accessible) {
@@ -1384,12 +1389,9 @@ internal fun PhotoDnaRoute(
     val saving = remember { HashMap<String, Job>() }
     // #449 receipt note 1: a Keep that is refused or ignored puts the radio
     // back on the stored or suggested keeper instead of the refused choice.
-    val keeperResets = remember { mutableStateMapOf<String, Int>() }
-    fun resetKeeper(groupKey: String) {
-        keeperResets[groupKey] = (keeperResets[groupKey] ?: 0) + 1
-    }
     fun keep(groupKey: String, keeperUri: String) {
-        val held = latest ?: return resetKeeper(groupKey)
+        val held = latest ?: return
+        fun resetKeeper(key: String) = held.choices.resetKeeper(key)
         val grant = readGalleryMediaGrant(context)
         val hashOne = hashForKeep ?: { record, check ->
             if (!grant.hasAny) null
@@ -1431,52 +1433,20 @@ internal fun PhotoDnaRoute(
     }
     // #73: this route replaces the Albums scaffold and must consume its own
     // top system inset under Android edge-to-edge, in either theme.
-    Column(modifier.fillMaxSize().statusBarsPadding().testTag("atlas-photo-dna")) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("atlas-photo-dna-back")) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = if (part == null) "Back to Albums" else "Back to Clean up")
+    Box(modifier.fillMaxSize().statusBarsPadding().testTag("atlas-photo-dna")) {
+        if (!accessible) PhotoDnaPage(part, onBack, listState) {
+            item(key = "state") {
+                PhotoDnaState(PhotoDnaCopy.NO_ACCESS_STATUS, PhotoDnaCopy.NO_ACCESS_BODY,
+                    "atlas-photo-dna-no-access")
             }
-            Text(part?.title ?: PhotoDnaCopy.TITLE,
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.weight(1f).testTag("atlas-photo-dna-title"))
-            // Only show a status when the route genuinely needs attention.
-            if (!accessible || shown == null || verifying) {
-                Text(when {
-                    !accessible -> PhotoDnaCopy.NO_ACCESS_STATUS
-                    shown == null && failed -> PhotoDnaCopy.FAILED_STATUS
-                    shown == null -> PhotoDnaCopy.SEARCHING
-                    else -> PhotoDnaCopy.RECHECKING
-                }, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("atlas-photo-dna-status"))
+        } else if (shown == null && failed) PhotoDnaPage(part, onBack, listState) {
+            item(key = "state") {
+                PhotoDnaState(PhotoDnaCopy.FAILED_STATUS, PhotoDnaCopy.FAILED_BODY, "atlas-photo-dna-failed")
+                AtlasToolPrimary(PhotoDnaCopy.RETRY, "atlas-photo-dna-retry", onRetry)
             }
-        }
-        if (!accessible) {
-            Box(Modifier.fillMaxSize().padding(28.dp), contentAlignment = Alignment.Center) {
-                Text(
-                    PhotoDnaCopy.NO_ACCESS_BODY,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("atlas-photo-dna-no-access")
-                )
-            }
-        } else if (shown == null && failed) {
-            Column(
-                Modifier.fillMaxSize().padding(28.dp).testTag("atlas-photo-dna-failed"),
-                verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(PhotoDnaCopy.FAILED_BODY, style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FilledTonalButton(onClick = onRetry,
-                    modifier = Modifier.testTag("atlas-photo-dna-retry")) {
-                    Text(PhotoDnaCopy.RETRY)
-                }
-            }
-        } else if (shown == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(Modifier.testTag("atlas-photo-dna-progress"))
+        } else if (shown == null) PhotoDnaPage(part, onBack, listState) {
+            item(key = "state") {
+                AtlasToolWorking(PhotoDnaCopy.SEARCHING, null, "atlas-photo-dna-status", "atlas-photo-dna-progress")
             }
         } else {
             PhotoDnaReviewScreen(
@@ -1492,7 +1462,7 @@ internal fun PhotoDnaRoute(
                     val record = shown.records[asset.uri]
                     if (record != null) {
                         MediaPreview(record,
-                            thumbModifier.clip(RoundedCornerShape(8.dp))
+                            thumbModifier.clip(RoundedCornerShape(AtlasTokens.Radii.PhotoTile))
                                 .clickable(role = Role.Image) { onOpenPhoto(asset.uri) }
                                 .testTag("atlas-photo-dna-thumb"),
                             ContentScale.Crop, 512)
@@ -1508,15 +1478,28 @@ internal fun PhotoDnaRoute(
                 // A visual pair opens exactly its two photos; it never stages anything.
                 onComparePair = { onComparePhotos(it.left.uri, it.right.uri) },
                 listState = listState,
-                modifier = Modifier.weight(1f),
                 onKeeperChosen = { group, keeper ->
-                    if (!verifying) keep(group, keeper) else resetKeeper(group)
+                    if (!verifying) keep(group, keeper) else shown.choices.resetKeeper(group)
                 },
-                keeperResets = keeperResets,
+                choices = shown.choices,
                 part = part,
+                onBack = onBack,
+                notice = if (!verifying) null else ({
+                    AtlasToolWorking(PhotoDnaCopy.RECHECKING, null, "atlas-photo-dna-status",
+                        "atlas-photo-dna-progress")
+                }),
                 pairsLook = look(shown),
                 moreCopies = shown.deferredFiles > 0
             )
         }
     }
 }
+
+/** Why there is nothing to review here, and that nothing was changed. */
+@Composable
+private fun PhotoDnaState(title: String, body: String, tag: String) =
+    Column(Modifier.padding(horizontal = AtlasSpace.Gutter).padding(top = 16.dp, bottom = 12.dp)) {
+        Text(title, Modifier.testTag("atlas-photo-dna-status"), style = atlasToolNameStyle())
+        Text(body, Modifier.padding(top = 6.dp).testTag(tag), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }

@@ -144,7 +144,7 @@ internal fun CleanUpPage(
                 Text("No access to photos or videos",
                     Modifier.padding(horizontal = AtlasSpace.Gutter).padding(top = 48.dp, bottom = 12.dp)
                         .testTag("atlas-clean-up-no-access"), style = atlasToolNameStyle())
-                PrimaryAction("Allow access", "atlas-clean-up-allow-access", actions.onAllowAccess)
+                AtlasToolPrimary("Allow access", "atlas-clean-up-allow-access", actions.onAllowAccess)
             }
             return@AtlasToolPage
         }
@@ -164,7 +164,7 @@ internal fun CleanUpPage(
             if (needsCheck && !empty) TextButton(onClick = actions.onManageAccess,
                 Modifier.padding(start = 4.dp).heightIn(min = AtlasSpace.MinimumTarget)
                     .testTag("atlas-clean-up-manage-access")) { Text("Manage access") }
-            else PrimaryAction("Manage access", "atlas-clean-up-manage-access", actions.onManageAccess)
+            else AtlasToolPrimary("Manage access", "atlas-clean-up-manage-access", actions.onManageAccess)
         }
         if (empty) {
             item(key = "empty") {
@@ -202,7 +202,7 @@ private fun LazyListScope.totals(state: CleanUpState, actions: CleanUpActions) =
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         TextButton(onClick = actions.onRetryTotals, Modifier.heightIn(min = AtlasSpace.MinimumTarget)
             .testTag("atlas-clean-up-totals-retry")) { Text("Try again") }
-    } else if (totals == null) Working("Adding up the sizes", null, "atlas-clean-up-totals-checking")
+    } else if (totals == null) AtlasToolWorking("Adding up the sizes", null, "atlas-clean-up-totals-checking")
 }
 
 private fun LazyListScope.checkLine(check: CopiesCheck, actions: CleanUpActions) {
@@ -210,46 +210,25 @@ private fun LazyListScope.checkLine(check: CopiesCheck, actions: CleanUpActions)
     when (check.phase) {
         CopiesPhase.WAITING, CopiesPhase.DONE -> Unit
         CopiesPhase.UNSTARTED -> item(key = "check") {
-            PrimaryAction("Start checking", "atlas-clean-up-start", actions.onStartCheck)
+            AtlasToolPrimary("Start checking", "atlas-clean-up-start", actions.onStartCheck)
         }
         CopiesPhase.RUNNING -> item(key = "check") {
             val known = check.total > 0
-            Working(if (known) "Checking ${count.format(check.checked)} of ${count.format(check.total)} photos"
+            AtlasToolWorking(if (known) "Checking ${count.format(check.checked)} of ${count.format(check.total)} photos"
                 else "Checking for copies", if (known) check.checked.toFloat() / check.total else null,
                 "atlas-clean-up-checking")
         }
         CopiesPhase.PARTIAL -> item(key = "check") {
-            CheckNote("${numbered(check.checked, "photo", "photos", Locale.getDefault())} checked, " +
+            AtlasToolNote("${numbered(check.checked, "photo", "photos", Locale.getDefault())} checked, " +
                 "${count.format(check.total - check.checked)} left", "atlas-clean-up-partial")
-            PrimaryAction("Continue checking", "atlas-clean-up-continue", actions.onContinueCheck)
+            AtlasToolPrimary("Continue checking", "atlas-clean-up-continue", actions.onContinueCheck)
         }
         CopiesPhase.FAILED -> item(key = "check") {
-            CheckNote(if (check.extraCopies == null) "Atlas couldn't check for copies or pairs."
+            AtlasToolNote(if (check.extraCopies == null) "Atlas couldn't check for copies or pairs."
                 else "Atlas couldn't check for pairs.", "atlas-clean-up-failed")
-            PrimaryAction("Try again", "atlas-clean-up-retry", actions.onContinueCheck)
+            AtlasToolPrimary("Try again", "atlas-clean-up-retry", actions.onContinueCheck)
         }
     }
-}
-
-@Composable
-private fun CheckNote(text: String, tag: String) = Text(text,
-    Modifier.padding(horizontal = AtlasSpace.Gutter).padding(top = 14.dp).testTag(tag),
-    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-@Composable
-private fun PrimaryAction(label: String, tag: String, onClick: () -> Unit) = AtlasQuietAction(label, onClick,
-    Modifier.fillMaxWidth().padding(horizontal = AtlasSpace.Gutter, vertical = 12.dp), tag = tag)
-
-@Composable
-private fun Working(text: String, progress: Float?, tag: String) = Row(
-    Modifier.fillMaxWidth().heightIn(min = AtlasSpace.MinimumTarget).padding(horizontal = AtlasSpace.Gutter)
-        // A running count is not read aloud each time it grows; the arc carries how far it is.
-        .semantics(mergeDescendants = true) { if (progress == null) liveRegion = LiveRegionMode.Polite }.testTag(tag),
-    verticalAlignment = Alignment.CenterVertically
-) {
-    AtlasLoadingArc(progress, size = 28.dp, tag = "$tag-arc")
-    Spacer(Modifier.width(10.dp))
-    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** The widths of the three photos, the first one widest. */

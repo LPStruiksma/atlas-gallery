@@ -27,6 +27,10 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
 import java.io.File
 import java.util.Locale
+import nl.atlas.gallery.featurecuration.CurationAsset
+import nl.atlas.gallery.featurecuration.CurationPairEvidence
+import nl.atlas.gallery.featurecuration.CurationPairKind
+import nl.atlas.gallery.featurecuration.CurationReviewPlan
 import nl.atlas.gallery.featurecuration.PairsLook
 import nl.atlas.gallery.featurecuration.PhotoDnaPart
 import nl.atlas.gallery.featurecuration.PhotoDnaReviewScreen
@@ -225,6 +229,7 @@ class CleanUpPageJvmTest {
         compose.waitForIdle()
         return compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)).fetchSemanticsNodes()
             .map { node -> node.config[SemanticsProperties.Text].joinToString("") { it.text } }
+            .filter { it != part?.title }
     }
     private val shown = mutableStateOf<Triple<PhotoDnaPart?, PairsLook, Boolean>>(Triple(null, PairsLook.DONE, false))
 
@@ -243,6 +248,26 @@ class CleanUpPageJvmTest {
         assertEquals(listOf("No access to photos"), said(similar, PairsLook.NO_PHOTOS))
         assertEquals(listOf("No exact copies"), said(PhotoDnaPart.EXACT, PairsLook.RUNNING))
         assertEquals(listOf("No exact copies so far"), said(PhotoDnaPart.EXACT, PairsLook.DONE, moreCopies = true))
+    }
+
+    /** One group or a few pairs are not all there is either, as long as the look is not over. */
+    @Test fun aPageWithSomethingOnItSaysSoToo() {
+        fun file(i: Int, digest: Char? = null) = CurationAsset("content://synthetic/so-far/$i", "r1", 1_000L, "Lake $i.jpg",
+            digest?.toString()?.repeat(64), digest?.let { "r1" })
+        val copies = CurationReviewPlan.build("e", listOf(file(1, 'a'), file(2, 'a')), emptyList())
+        val pairs = CurationReviewPlan.build("e", listOf(file(3), file(4)), listOf(CurationPairEvidence(
+            file(3).uri, file(4).uri, CurationPairKind.GEOMETRIC_CANDIDATE, "e", "r1", "r1")))
+        show {
+            val (part, look, more) = shown.value
+            PhotoDnaReviewScreen(if (part == PhotoDnaPart.EXACT) copies else pairs, { _, _ -> }, {}, {},
+                part = part, pairsLook = look, moreCopies = more)
+        }
+        fun count(part: PhotoDnaPart, look: PairsLook, more: Boolean = false) =
+            said(part, look, more).filter { it.startsWith("1 ") }
+        assertEquals(listOf("1 group so far"), count(PhotoDnaPart.EXACT, PairsLook.DONE, more = true))
+        assertEquals("one group is its own count", emptyList<String>(), count(PhotoDnaPart.EXACT, PairsLook.DONE))
+        assertEquals(listOf("1 pair so far"), count(PhotoDnaPart.SIMILAR, PairsLook.PARTIAL))
+        assertEquals(emptyList<String>(), count(PhotoDnaPart.SIMILAR, PairsLook.DONE))
     }
 
     @Test fun anEmptyLibraryOffersNoToolsAndNoAccessOnlyAccess() {

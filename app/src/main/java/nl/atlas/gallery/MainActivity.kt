@@ -6824,7 +6824,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         // bars swap, or the 150k-row layout re-plans, the grid blanks and the
         // long-press drag under the finger is cancelled after one photo.
         val drawUnderBar = access && !statusOpen && !settingsOpen && personFilter == null &&
-            (tab == 0 || (tab == 1 && !storiesOpen && !photoDnaOpen))
+            (tab == 0 || (tab == 1 && !storiesOpen))
         val layoutDirection = LocalLayoutDirection.current
         // #448: consume the exact scaffold bottom padding before the IME inset.
         val appliedBottom = if (drawUnderBar) 0.dp else insets.calculateBottomPadding()

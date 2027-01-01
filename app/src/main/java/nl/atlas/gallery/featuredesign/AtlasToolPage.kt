@@ -5,11 +5,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -30,9 +32,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -54,6 +58,9 @@ internal fun AtlasToolPage(
     modifier: Modifier = Modifier,
     headline: AtlasHeadline = AtlasHeadline.Sub,
     backDescription: String = "Back",
+    backTag: String = "atlas-header-back",
+    /** What the page is busy with. It stays under the bar, wherever the list stands. */
+    notice: (@Composable () -> Unit)? = null,
     content: LazyListScope.() -> Unit
 ) {
     val inBar = atlasShortWindow(LocalConfiguration.current.screenHeightDp) || atlasImeUp()
@@ -61,9 +68,11 @@ internal fun AtlasToolPage(
     val named = inBar || passed
     Column(modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalAtlasHeaderCollapsed provides named) {
-            AtlasGalleryHeader(title = "", passedTitle = title, onBack = onBack, backDescription = backDescription)
+            AtlasGalleryHeader(title = "", passedTitle = title, onBack = onBack, backDescription = backDescription,
+                backTag = backTag)
         }
         AtlasToolRule(if (named) atlasRuleColor() else Color.Transparent)
+        notice?.invoke()
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag(listTag), state = listState,
             contentPadding = PaddingValues(
                 // Without the headline the first line stands clear of the bar's rule.
@@ -137,4 +146,29 @@ internal fun AtlasToolRow(
             Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     AtlasToolRule()
+}
+
+/** One quiet sentence under the headline or between the rows. */
+@Composable
+internal fun AtlasToolNote(text: String, tag: String) = Text(text,
+    Modifier.padding(horizontal = AtlasSpace.Gutter).padding(top = 14.dp).testTag(tag),
+    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+/** The one filled button, as wide as the page. */
+@Composable
+internal fun AtlasToolPrimary(label: String, tag: String, onClick: () -> Unit, enabled: Boolean = true) =
+    AtlasQuietAction(label, onClick,
+        Modifier.fillMaxWidth().padding(horizontal = AtlasSpace.Gutter, vertical = 12.dp), enabled, tag)
+
+/** What the page is busy with: the arc, and a few words. */
+@Composable
+internal fun AtlasToolWorking(text: String, progress: Float?, tag: String, arcTag: String = "$tag-arc") = Row(
+    Modifier.fillMaxWidth().heightIn(min = AtlasSpace.MinimumTarget).padding(horizontal = AtlasSpace.Gutter)
+        // A running count is not read aloud each time it grows; the arc carries how far it is.
+        .semantics(mergeDescendants = true) { if (progress == null) liveRegion = LiveRegionMode.Polite }.testTag(tag),
+    verticalAlignment = Alignment.CenterVertically
+) {
+    AtlasLoadingArc(progress, size = 28.dp, tag = arcTag)
+    Spacer(Modifier.width(10.dp))
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

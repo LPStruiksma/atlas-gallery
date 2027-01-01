@@ -1,31 +1,49 @@
 package nl.atlas.gallery.featurecuration
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.draw.clip
-import nl.atlas.gallery.featureorganization.SelectionCheckCircle
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import nl.atlas.gallery.featureaiedit.save.AiEditProvenanceGroup
+import androidx.compose.ui.unit.min
 import nl.atlas.gallery.AI_EDITED_LABEL
+import nl.atlas.gallery.featureaiedit.save.AiEditProvenanceGroup
+import nl.atlas.gallery.featuredesign.AtlasHeadline
+import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featuredesign.AtlasTokens
+import nl.atlas.gallery.featuredesign.AtlasToolGroup
+import nl.atlas.gallery.featuredesign.AtlasToolNote
+import nl.atlas.gallery.featuredesign.AtlasToolPage
+import nl.atlas.gallery.featuredesign.AtlasToolPrimary
+import nl.atlas.gallery.featuredesign.atlasShortWindow
+import nl.atlas.gallery.featuredesign.atlasToolNameStyle
+import nl.atlas.gallery.featureorganization.SelectionCheckCircle
 
 /** A request for more verification, NOT authorization for a MediaStore operation. */
 data class CurationReviewRequest(
@@ -35,13 +53,27 @@ data class CurationReviewRequest(
     val explicitlySelectedUris: Set<String>
 )
 
+/** What was chosen on the page, per group key. Nothing here is saved or stages anything for Trash. */
+@Stable
+internal class PhotoDnaChoices {
+    internal val keepers = mutableStateMapOf<String, String>()
+    internal val picks = mutableStateMapOf<String, Set<String>>()
+
+    /** A Keep tap was refused or ignored: Keep goes back to the group's stored or suggested keeper. */
+    fun resetKeeper(groupKey: String) { keepers.remove(groupKey) }
+
+    /** The page was left: nothing stays selected for Trash. */
+    fun unselect() = picks.clear()
+}
+
 /** What the host says about the look for pairs, for a page that would otherwise claim there are none. */
 internal enum class PairsLook { DONE, PARTIAL, RUNNING, FAILED, NO_PHOTOS }
 
 /**
- * Photo-first, independent Samsung-style cleanup surface. Its thumbnail slot
- * leaves decoding/access control with the host. No files or permissions are
- * accessed here. Unreviewed visual pairs never expose a Trash action.
+ * ONE-7 (#1222): the copies of one file in a group, or two photos that look alike, on the page
+ * itself: a line, the photos, what happens to each, and what can be done. Its thumbnail slot
+ * leaves decoding/access control with the host. No files or permissions are accessed here.
+ * Unreviewed visual pairs never expose a Trash action.
  *
  * Integration must call plan.prepareManualTrashReview with FRESH data, then
  * rehash the selected photos and keeper, run DeclutterTrashPreflight and obtain
@@ -58,11 +90,8 @@ internal fun PhotoDnaReviewScreen(
     modifier: Modifier = Modifier,
     /** An explicit Keep tap (group key, keeper URI). It never stages anything for Trash. */
     onKeeperChosen: (String, String) -> Unit = { _, _ -> },
-    /**
-     * Per group key, bumped by the host when a Keep tap was refused or
-     * ignored: the Keep badge goes back to the group's stored or suggested keeper.
-     */
-    keeperResets: Map<String, Int> = emptyMap(),
+    /** The host keeps it while a copy is open in the viewer or the group in the deck. */
+    choices: PhotoDnaChoices = remember(plan.scopeEpoch) { PhotoDnaChoices() },
     /** Provenance is display-only and never enters duplicate/Trash review. */
     provenance: List<AiEditProvenanceGroup> = emptyList(),
     provenanceThumbnail: @Composable (String, Modifier) -> Unit = { _, _ -> },
@@ -70,218 +99,231 @@ internal fun PhotoDnaReviewScreen(
     listState: LazyListState = rememberLazyListState(),
     /** ONE-7 (#1222): only this part, without the other's heading; null shows both. */
     part: PhotoDnaPart? = null,
+    onBack: () -> Unit = {},
+    notice: (@Composable () -> Unit)? = null,
     pairsLook: PairsLook = PairsLook.DONE,
     /** More files wait for another time, so there can be more exact copies. */
     moreCopies: Boolean = false
 ) {
-    val exact = part != PhotoDnaPart.SIMILAR
-    val similar = part != PhotoDnaPart.EXACT
-    LazyColumn(modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("photo-dna-list"),
-        state = listState, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (similar && provenance.isNotEmpty()) item(key = "ai-heading") {
-            Text("AI edits (${provenance.size})", style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.testTag("photo-dna-provenance-heading"))
-        }
-        if (similar) items(provenance, key = { "ai:" + it.originalUri }) { family ->
-            Card(
-                modifier = Modifier.fillMaxWidth().testTag("photo-dna-provenance-group"),
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-            ) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Original + AI versions (${family.editedUris.size})",
-                        style = MaterialTheme.typography.titleSmall)
-                    LazyRow(modifier = Modifier.testTag("photo-dna-provenance-tiles"),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(listOf(family.originalUri) + family.editedUris) { uri ->
-                            // #458: saved edits read "Edited with AI", the original never does.
-                            val tileLabel = if (uri == family.originalUri) "Original" else AI_EDITED_LABEL
-                            Column(Modifier.width(144.dp)) {
-                                Box(Modifier.fillMaxWidth().height(112.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable(onClickLabel = "Open $tileLabel photo") { onOpenProvenancePhoto(uri) }
-                                    .semantics { contentDescription = "Open $tileLabel photo" }
-                                    .testTag(if (uri == family.originalUri) {
-                                        "photo-dna-provenance-original"
-                                    } else {
-                                        "photo-dna-provenance-edit-${uri.substringAfterLast('/')}"
-                                    })) {
-                                    provenanceThumbnail(uri, Modifier.fillMaxSize())
-                                }
-                                Text(tileLabel,
-                                    style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
+    val keepers = choices.keepers
+    val picks = choices.picks
+    val groups = plan.exactGroups
+    val pairs = plan.visualPairs
+    val copiesSoFar = if (moreCopies) PhotoDnaCopy.SO_FAR else ""
+    PhotoDnaPage(part, onBack, listState, modifier, notice) {
+        if (part != PhotoDnaPart.SIMILAR) {
+            if (part == null) item(key = "exact-heading") {
+                AtlasToolGroup(PhotoDnaCopy.duplicatesHeader(groups.size) + copiesSoFar, "photo-dna-exact-heading")
+            } else if (groups.isEmpty()) item(key = "exact-none") {
+                Line(part.nothing + copiesSoFar, Modifier.testTag("photo-dna-nothing"))
+            } else if (groups.size > 1 || moreCopies) item(key = "exact-count") {
+                Count(countOf(groups.size, "group", "groups") + copiesSoFar)
+            }
+            items(groups, key = { "exact:" + it.key }) { group ->
+                val keeperUri = keepers[group.key] ?: group.suggestedKeeperUri
+                val picked = picks[group.key].orEmpty()
+                // The keeper is never staged, including after a refused Keep tap.
+                val selected = picked - keeperUri
+                Column(Modifier.testTag("photo-dna-exact-group")) {
+                    Line(PhotoDnaCopy.groupHeader(group.members.size, group.potentialBytes))
+                    Photos(group.members) { photo, width ->
+                        Copy(photo, width, kept = photo.uri == keeperUri, selected = photo.uri in selected,
+                            onSelect = { picks[group.key] = if (it) picked + photo.uri else picked - photo.uri },
+                            onKeep = {
+                                keepers[group.key] = photo.uri
+                                picks[group.key] = picked - photo.uri
+                                onKeeperChosen(group.key, photo.uri)
+                            }, thumbnail = thumbnail)
                     }
-                    Text("Saved edit history. Not a visual similarity match.",
-                        style = MaterialTheme.typography.bodySmall)
+                    AtlasToolPrimary(PhotoDnaCopy.REVIEW_SELECTED, "photo-dna-final-review", {
+                        onReviewRequested(CurationReviewRequest(
+                            plan.scopeEpoch, group.key, keeperUri, selected.toSet()))
+                    }, enabled = selected.isNotEmpty() && selected.size <= 200)
+                    OneByOne({ onDeclutterSource("exact:${group.key}", group.members.map { it.uri }) },
+                        "photo-dna-declutter-group")
                 }
             }
         }
-        if (exact) item {
-            Text((if (part == null) PhotoDnaCopy.duplicatesHeader(plan.exactGroups.size)
-                else if (plan.exactGroups.isEmpty()) part.nothing
-                else countOf(plan.exactGroups.size, "group", "groups")) + if (moreCopies) PhotoDnaCopy.SO_FAR else "",
-                style = MaterialTheme.typography.titleMedium)
-        }
-        if (exact) items(plan.exactGroups, key = { "exact:" + it.key }) { group ->
-            var keeperUri by remember(plan.scopeEpoch, group.key, keeperResets[group.key] ?: 0) {
-                mutableStateOf(group.suggestedKeeperUri)
+        if (part != PhotoDnaPart.EXACT) {
+            if (part == null) item(key = "pairs-heading") {
+                AtlasToolGroup(PhotoDnaCopy.similarHeader(pairs.size) +
+                    if (pairsLook == PairsLook.DONE) "" else PhotoDnaCopy.SO_FAR, "photo-dna-pairs-heading")
             }
-            var picked by remember(plan.scopeEpoch, group.key) {
-                mutableStateOf(emptySet<String>())
+            val said = when (pairsLook) {
+                PairsLook.RUNNING -> PhotoDnaCopy.PAIRS_RUNNING
+                PairsLook.FAILED -> PhotoDnaCopy.PAIRS_FAILED
+                PairsLook.NO_PHOTOS -> PhotoDnaCopy.PAIRS_NO_PHOTOS
+                PairsLook.PARTIAL, PairsLook.DONE -> null
             }
-            // The keeper is never staged, including after a refused Keep tap.
-            val selected = picked - keeperUri
-            Card(
-                modifier = Modifier.fillMaxWidth().testTag("photo-dna-exact-group"),
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-            ) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(PhotoDnaCopy.groupHeader(group.members.size, group.potentialBytes),
-                        style = MaterialTheme.typography.titleMedium)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(group.members, key = { it.uri }) { photo ->
-                            Column(Modifier.width(144.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Box(Modifier.fillMaxWidth().height(112.dp)) {
-                                    thumbnail(photo, Modifier.fillMaxSize())
-                                    // Exactly one visible check circle on each copy.
-                                    // A protected or kept copy cannot be staged.
-                                    Box(
-                                        Modifier.align(Alignment.TopEnd).size(48.dp)
-                                            .toggleable(
-                                                value = photo.uri in selected,
-                                                enabled = !photo.protected && photo.uri != keeperUri,
-                                                role = Role.Checkbox,
-                                                onValueChange = { checked ->
-                                                    picked = if (checked) picked + photo.uri
-                                                        else picked - photo.uri
-                                                }
-                                            )
-                                            .semantics {
-                                                stateDescription = if (photo.uri in selected) "Selected" else "Not selected"
-                                                contentDescription = when {
-                                                    photo.protected -> "${photo.title}, protected"
-                                                    photo.uri == keeperUri -> "${photo.title}, kept"
-                                                    else -> "Select ${photo.title}"
-                                                }
-                                            }
-                                            .testTag("photo-dna-stage"),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        SelectionCheckCircle(photo.uri in selected, size = 24)
-                                    }
-                                    if (keeperUri == photo.uri) {
-                                        Surface(
-                                            modifier = Modifier.align(Alignment.BottomStart)
-                                                .padding(6.dp),
-                                            shape = RoundedCornerShape(22.dp),
-                                            color = MaterialTheme.colorScheme.primaryContainer
-                                        ) {
-                                            Text(PhotoDnaCopy.KEEP,
-                                                modifier = Modifier.padding(
-                                                    horizontal = 8.dp, vertical = 3.dp)
-                                                    .testTag("photo-dna-keep-badge"),
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                style = MaterialTheme.typography.labelSmall)
-                                        }
-                                    }
-                                }
-                                // Tapping a copy's caption moves the Keep badge. The
-                                // thumbnail still opens the viewer as before.
-                                Text(photo.title, maxLines = 2,
-                                    modifier = Modifier.fillMaxWidth()
-                                        .heightIn(min = 48.dp)
-                                        .clickable(onClickLabel = "Keep ${photo.title}") {
-                                            keeperUri = photo.uri
-                                            picked = picked - photo.uri
-                                            onKeeperChosen(group.key, photo.uri)
-                                        }
-                                        .semantics { this.selected = keeperUri == photo.uri }
-                                        .testTag("photo-dna-keeper"),
-                                    style = MaterialTheme.typography.bodySmall)
-                            }
+            if (said != null) item(key = "pairs-look") {
+                AtlasToolNote(said, "photo-dna-pairs-look")
+            } else if (part != null && pairs.isEmpty()) item(key = "pairs-none") {
+                Line(if (pairsLook == PairsLook.PARTIAL) part.nothing + PhotoDnaCopy.SO_FAR else part.nothing, Modifier.testTag("photo-dna-nothing"))
+            } else if (part != null && pairsLook == PairsLook.PARTIAL) item(key = "pairs-count") {
+                // Each pair says "1 of 3": without this line that reads as all there are.
+                Count(countOf(pairs.size, "pair", "pairs") + PhotoDnaCopy.SO_FAR)
+            }
+            itemsIndexed(pairs, key = { _, it -> "pair:" + it.left.uri + ":" + it.right.uri }) { index, pair ->
+                Column(Modifier.testTag("photo-dna-visual-pair")) {
+                    Line(PhotoDnaCopy.pairHeader(index + 1, pairs.size))
+                    Photos(listOf(pair.left, pair.right)) { photo, width ->
+                        Column(width) {
+                            thumbnail(photo, Modifier.fillMaxWidth().height(tileHeight()))
+                            Name(photo.title, Modifier.padding(top = 8.dp))
                         }
                     }
-                    Button(
-                        onClick = {
-                            onReviewRequested(CurationReviewRequest(
-                                plan.scopeEpoch, group.key, keeperUri, selected.toSet()))
-                        },
-                        enabled = selected.isNotEmpty() && selected.size <= 200,
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("photo-dna-final-review")
-                    ) { Text(PhotoDnaCopy.REVIEW_SELECTED) }
-                    TextButton(
-                        onClick = {
-                            onDeclutterSource("exact:${group.key}", group.members.map { it.uri })
-                        },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            .testTag("photo-dna-declutter-group")
-                    ) { Text("Review group with Declutter") }
+                    AtlasToolPrimary(PhotoDnaCopy.COMPARE, "photo-dna-compare", { onComparePair(pair) })
+                    OneByOne({
+                        onDeclutterSource("visual:${pair.left.uri}:${pair.right.uri}",
+                            listOf(pair.left.uri, pair.right.uri))
+                    }, "photo-dna-declutter-pair")
                 }
             }
+            aiEdits(provenance, provenanceThumbnail, onOpenProvenancePhoto)
         }
-        if (similar) item {
-            Column {
-                // While the look goes on or stopped, "none" would not be true.
-                val said = when (pairsLook) {
-                    PairsLook.RUNNING -> PhotoDnaCopy.PAIRS_RUNNING
-                    PairsLook.FAILED -> PhotoDnaCopy.PAIRS_FAILED
-                    PairsLook.NO_PHOTOS -> PhotoDnaCopy.PAIRS_NO_PHOTOS
-                    PairsLook.PARTIAL, PairsLook.DONE -> null
-                }
-                if (said == null || plan.visualPairs.isNotEmpty()) Text(
-                    (if (part == null) PhotoDnaCopy.similarHeader(plan.visualPairs.size)
-                        else if (plan.visualPairs.isEmpty()) part.nothing
-                        else countOf(plan.visualPairs.size, "pair", "pairs")) +
-                        if (pairsLook == PairsLook.DONE) "" else PhotoDnaCopy.SO_FAR,
-                    Modifier.testTag("photo-dna-pairs-count"), style = MaterialTheme.typography.titleMedium)
-                if (said != null) Text(said, Modifier.testTag("photo-dna-pairs-look"),
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        if (similar) items(plan.visualPairs, key = { "pair:" + it.left.uri + ":" + it.right.uri }) { pair ->
-            Card(
-                modifier = Modifier.fillMaxWidth().testTag("photo-dna-visual-pair"),
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-            ) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(when (pair.kind) {
-                        CurationPairKind.GEOMETRIC_CANDIDATE -> PhotoDnaCopy.PAIR_RELATED
-                        CurationPairKind.GEOMETRIC_REVIEW -> PhotoDnaCopy.PAIR_REVIEW
-                        CurationPairKind.UNKNOWN -> PhotoDnaCopy.PAIR_UNKNOWN
-                    }, style = MaterialTheme.typography.titleSmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            thumbnail(pair.left, Modifier.fillMaxWidth().height(120.dp))
-                            Text(pair.left.title, maxLines = 1)
-                        }
-                        Column(Modifier.weight(1f)) {
-                            thumbnail(pair.right, Modifier.fillMaxWidth().height(120.dp))
-                            Text(pair.right.title, maxLines = 1)
-                        }
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(
-                            onClick = { onComparePair(pair) },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        ) { Text(PhotoDnaCopy.COMPARE) }
-                        TextButton(
-                            onClick = {
-                                onDeclutterSource(
-                                    "visual:${pair.left.uri}:${pair.right.uri}",
-                                    listOf(pair.left.uri, pair.right.uri))
-                            },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                .testTag("photo-dna-declutter-pair")
-                        ) { Text("Review with Declutter") }
-                    }
-                }
-            }
-        }
-        item { Spacer(Modifier.height(18.dp)) }
     }
+}
+
+/** The page of one part, or of both: the headline and Back are there in every state. */
+@Composable
+internal fun PhotoDnaPage(
+    part: PhotoDnaPart?, onBack: () -> Unit, listState: LazyListState, modifier: Modifier = Modifier,
+    notice: (@Composable () -> Unit)? = null, content: LazyListScope.() -> Unit
+) = AtlasToolPage(part?.title ?: PhotoDnaCopy.TITLE, onBack, listState, "photo-dna-list", modifier,
+    AtlasHeadline.Sub, if (part == null) "Back to Albums" else "Back to Clean up", "atlas-photo-dna-back",
+    notice, content)
+
+/** What was made with AI, next to its original. Nothing here is a copy, and nothing can be deleted. */
+private fun LazyListScope.aiEdits(
+    families: List<AiEditProvenanceGroup>, thumbnail: @Composable (String, Modifier) -> Unit,
+    onOpen: (String) -> Unit
+) {
+    if (families.isEmpty()) return
+    item(key = "ai-heading") { AtlasToolGroup("AI edits (${families.size})", "photo-dna-provenance-heading") }
+    items(families, key = { "ai:" + it.originalUri }) { family ->
+        Column(Modifier.testTag("photo-dna-provenance-group")) {
+            Line("Original + AI versions (${family.editedUris.size})")
+            LazyRow(Modifier.testTag("photo-dna-provenance-tiles"),
+                contentPadding = PaddingValues(horizontal = AtlasSpace.Gutter),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                items(listOf(family.originalUri) + family.editedUris) { uri ->
+                    // #458: saved edits read "Edited with AI", the original never does.
+                    val tileLabel = if (uri == family.originalUri) "Original" else AI_EDITED_LABEL
+                    Column(Modifier.width(peekingTile())) {
+                        Box(Modifier.fillMaxWidth().height(tileHeight())
+                            .clip(RoundedCornerShape(AtlasTokens.Radii.PhotoTile))
+                            .clickable(onClickLabel = "Open $tileLabel photo") { onOpen(uri) }
+                            .semantics { contentDescription = "Open $tileLabel photo" }
+                            .testTag(if (uri == family.originalUri) {
+                                "photo-dna-provenance-original"
+                            } else {
+                                "photo-dna-provenance-edit-${uri.substringAfterLast('/')}"
+                            })) {
+                            thumbnail(uri, Modifier.fillMaxSize())
+                        }
+                        Name(tileLabel, Modifier.padding(top = 8.dp))
+                    }
+                }
+            }
+            AtlasToolNote("Saved edit history. Not a visual similarity match.", "photo-dna-provenance-note")
+        }
+    }
+}
+
+/** How many there are, at the top of a page of one part. */
+@Composable
+private fun Count(text: String) = Text(text,
+    Modifier.padding(horizontal = AtlasSpace.Gutter).testTag("photo-dna-count"),
+    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+/** What a group is, above its photos. */
+@Composable
+private fun Line(text: String, modifier: Modifier = Modifier) = Text(text,
+    Modifier.padding(horizontal = AtlasSpace.Gutter).padding(top = 16.dp, bottom = 14.dp)
+        .semantics { heading() }.then(modifier), style = atlasToolNameStyle().copy(lineBreak = LineBreak.Heading))
+
+@Composable
+private fun Name(title: String, modifier: Modifier = Modifier) = Text(title, modifier, maxLines = 2,
+    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
+    color = MaterialTheme.colorScheme.onBackground)
+
+/** Two photos share the width; of more the third one shows its edge, so the row asks to be moved. */
+@Composable
+private fun Photos(photos: List<CurationAsset>, tile: @Composable (CurationAsset, Modifier) -> Unit) {
+    if (photos.size <= 2) Row(Modifier.fillMaxWidth().padding(horizontal = AtlasSpace.Gutter),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        photos.forEach { tile(it, Modifier.weight(1f, fill = false).widthIn(max = WIDEST_TILE).fillMaxWidth()) }
+    } else LazyRow(Modifier.testTag("photo-dna-copies"),
+        contentPadding = PaddingValues(horizontal = AtlasSpace.Gutter),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        items(photos, key = { it.uri }) { tile(it, Modifier.width(peekingTile())) }
+    }
+}
+
+private val WIDEST_TILE = 290.dp
+
+@Composable
+private fun peekingTile(): Dp = min(WIDEST_TILE, (LocalConfiguration.current.screenWidthDp * 0.43f).dp)
+
+@Composable
+private fun tileHeight(): Dp = if (atlasShortWindow(LocalConfiguration.current.screenHeightDp)) 126.dp else 172.dp
+
+/**
+ * One copy. The photo opens it, its corner selects it for Trash, and its name keeps it. A kept or
+ * protected copy has no mark to tap: under its name stands why.
+ */
+@Composable
+private fun Copy(
+    photo: CurationAsset, width: Modifier, kept: Boolean, selected: Boolean,
+    onSelect: (Boolean) -> Unit, onKeep: () -> Unit,
+    thumbnail: @Composable (CurationAsset, Modifier) -> Unit
+) = Column(width) {
+    Box(Modifier.fillMaxWidth().height(tileHeight())) {
+        thumbnail(photo, Modifier.fillMaxSize())
+        val free = !photo.protected && !kept
+        Box(
+            Modifier.align(Alignment.TopEnd).size(AtlasSpace.MinimumTarget)
+                .then(if (free) Modifier.toggleable(value = selected, role = Role.Checkbox, onValueChange = onSelect)
+                    else Modifier)
+                .semantics {
+                    if (!free) disabled()
+                    stateDescription = if (selected) "Selected" else "Not selected"
+                    contentDescription = when {
+                        photo.protected -> "${photo.title}, protected"
+                        kept -> "${photo.title}, kept"
+                        else -> "Select ${photo.title}"
+                    }
+                }
+                .testTag("photo-dna-stage"),
+            contentAlignment = Alignment.Center
+        ) { if (free) SelectionCheckCircle(selected, size = 24) }
+    }
+    Column(Modifier.fillMaxWidth().heightIn(min = AtlasSpace.MinimumTarget)
+        .clickable(onClickLabel = "Keep ${photo.title}", onClick = onKeep)
+        .semantics { this.selected = kept }
+        .testTag("photo-dna-keeper").padding(top = 8.dp, bottom = 4.dp)) {
+        Name(photo.title)
+        val state = when {
+            kept -> PhotoDnaCopy.KEEP
+            photo.protected -> PhotoDnaCopy.PROTECTED
+            selected -> PhotoDnaCopy.SELECTED
+            else -> null
+        }
+        // The line keeps its height, so the buttons below do not move under a finger.
+        Text(state ?: " ",
+            if (state == null) Modifier.clearAndSetSemantics {}
+                else Modifier.testTag(if (kept) "photo-dna-keep-badge" else "photo-dna-copy-state"),
+            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground)
+    }
+}
+
+/** The same photos one at a time. */
+@Composable
+private fun OneByOne(onClick: () -> Unit, tag: String) = TextButton(onClick,
+    Modifier.fillMaxWidth().padding(horizontal = AtlasSpace.Gutter).padding(bottom = 20.dp)
+        .heightIn(min = AtlasSpace.MinimumTarget).testTag(tag),
+    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onBackground)) {
+    Text(PhotoDnaCopy.ONE_BY_ONE, style = MaterialTheme.typography.labelLarge.copy(lineBreak = LineBreak.Heading),
+        textAlign = TextAlign.Center)
 }

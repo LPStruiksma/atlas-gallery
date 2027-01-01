@@ -14,6 +14,7 @@ import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
 import nl.atlas.gallery.testkit.awaitScreenStill
+import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 
@@ -37,6 +38,12 @@ fun ComposeTestRule.waitForNode(
             "${matcher.description}; on screen: ${screenDump(matcher.description)}", timeout)
     }
 }
+
+/** Brings a row of a lazy list on screen that may still have to be read: a row below the fold is not composed. */
+fun ComposeTestRule.awaitInList(listTag: String, matcher: SemanticsMatcher, timeoutMillis: Long = 60_000L) =
+    awaitThat("${matcher.description} in $listTag", timeoutMillis) {
+        runCatching { onNodeWithTag(listTag).performScrollToNode(matcher) }.isSuccess
+    }
 
 /**
  * Every root's unmerged tree, logged in full. Returned on one line as a
