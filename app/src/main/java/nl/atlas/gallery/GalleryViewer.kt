@@ -51,6 +51,8 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import android.provider.MediaStore
 import androidx.compose.runtime.saveable.rememberSaveable
+import nl.atlas.gallery.featurenotes.PhotoMemoryField
+import nl.atlas.gallery.featurenotes.PhotoMemorySlot
 import android.os.Build
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Face
@@ -279,6 +281,8 @@ internal fun GalleryViewer(
     // its neighbour starts by its own rule: a video full screen, a photo as the user left photos.
     val restoredSource = remember { CatalogSourceKey(items) }
     val messagePlace = messageArea?.place()
+    // NOTE-1 (#2414): this viewer, also when the library is read again or the phone is turned.
+    val memoryPlace = rememberSaveable { kotlin.random.Random.nextInt() }
     key(CatalogSourceKey(items), startUri) {
         GalleryViewerSnapshot(items, startUri, timingProbe, onEdit, onAiEdit, onPrint, onExitSettledUri,
             faceSearch, faceHighlights, findSimilar, videoStartPositions, onTrashed,
@@ -287,7 +291,7 @@ internal fun GalleryViewer(
             onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, onFileRenamed, sameSpot, topLabel,
             rotationPlayback, albums, onLibraryChanged, videoAutoplay, autoplayActivatedPage, onGesturePerformed, tipOverlay,
             restoredDetailsOpen && restoredSource == CatalogSourceKey(items), onDetailsOpenChanged, photoSheet,
-            messagePlace, videoSpeed, onBack)
+            messagePlace, videoSpeed, memoryPlace, onBack)
     }
 }
 
@@ -336,6 +340,7 @@ private fun GalleryViewerSnapshot(
     photoSheet: MutableState<Boolean>,
     messagePlace: MutableState<(() -> PaddingValues)?>?,
     videoSpeed: ViewerSpeedMemory,
+    memoryPlace: Int,
     onBack: () -> Unit
 ) {
     if (items.isEmpty()) {
@@ -368,7 +373,11 @@ private fun GalleryViewerSnapshot(
     }
     // Toolbar and Android Back must execute the SAME callback, even when
     // immersive chrome is hidden. No upstream Activity code modified.
-    BackHandler(onBack = ::returnToGallery)
+    // NOTE-1 (#2414): while a memory is typed, Back first leaves the field.
+    val memories = albums?.memories?.takeIf { access == ViewerAccess.LIBRARY }
+    fun typedMemory() = memories?.draft?.takeIf { typed ->
+        items.getOrNull(pagerState.currentPage)?.let { typed.isOf(it, memoryPlace) } == true }
+    BackHandler(onBack = { typedMemory()?.let { memories?.finish(it) } ?: returnToGallery() })
     val stripState = rememberLazyListState(initialFirstVisibleItemIndex = start)
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current
@@ -920,6 +929,7 @@ private fun GalleryViewerSnapshot(
     // DESIGN-8 (#142): where the sheet lies and the photo rests for item [index]. Bars and
     // cutout count while hidden too, so hiding the chrome moves neither.
     val sheetInsets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+    val keyboardInsets = WindowInsets.ime
     // Read through the updated state: gestures and collectors below outlive the page they started on.
     fun decodedSize(index: Int): IntSize =
         if (index == pagerState.currentPage) latestFocusedReturnSize.value else IntSize.Zero
@@ -930,7 +940,9 @@ private fun GalleryViewerSnapshot(
             right = sheetInsets.getRight(density, safeDirection).toFloat(),
             bottom = sheetInsets.getBottom(density).toFloat(),
             topRow = VIEWER_TOP_ROW.toPx(), gap = VIEWER_SHEET_GAP.toPx(),
-            sideMin = VIEWER_SHEET_SIDE_MIN.toPx(), sideMax = VIEWER_SHEET_SIDE_MAX.toPx()),
+            sideMin = VIEWER_SHEET_SIDE_MIN.toPx(), sideMax = VIEWER_SHEET_SIDE_MAX.toPx(),
+            keyboard = if (typedMemory() == null) 0f else keyboardInsets.getBottom(density).toFloat(),
+            typing = VIEWER_TARGET.toPx() + VIEWER_TYPED_TEXT.toPx(), photoMin = VIEWER_TYPED_PHOTO.toPx()),
             viewerAspect(viewerOrientedSize(media, decodedSize(index))))
     }
     /** How the sheet at [progress] poses item [index] in a page of [width] x [height] px. */
@@ -1002,6 +1014,7 @@ private fun GalleryViewerSnapshot(
     /** [chosen]: the user asked for this, so the next photos open alike. */
     fun settleDetails(open: Boolean, velocityPerSecond: Float = 0f, chosen: Boolean = true) {
         detailsJob?.cancel()
+        if (!open) typedMemory()?.let { memories?.finish(it) }
         // #580: 2x ends while its player is still there.
         if (open) videoControls.interrupt()
         detailsOpen = open
@@ -1913,6 +1926,10 @@ private fun GalleryViewerSnapshot(
         // the user committed (provider reads run) or is still dragging.
         // #142: it follows the pager, so it stays open from photo to photo.
         if (detailsShown) {
+            // A touch on the photo ends typing, before the photo itself hears of touches again.
+            typedMemory()?.let { typed -> Box(Modifier.fillMaxSize().pointerInput(typed) {
+                detectTapGestures { memories?.finish(typed) }
+            }) }
             val shownIndex by remember { derivedStateOf {
                 viewerVisibleActionIndex(scrubOverlayState.value, pagerState.currentPage, items.size) } }
             // A move can give the file another name than the one typed here before it (#1966).
@@ -1962,6 +1979,9 @@ private fun GalleryViewerSnapshot(
                     ?.let { port -> { result, visit -> port.openVisit(result, visit) } },
                 inAlbums = shownAlbums,
                 onOpenAlbum = albumPort?.onOpenAlbum,
+                memory = memories?.let { { PhotoMemorySlot(it, shown, memoryPlace, read = settledForReads) } },
+                typing = memories?.draft?.takeIf { it.isOf(shown, memoryPlace) }
+                    ?.let { typed -> { PhotoMemoryField(memories, typed, it) } },
                 actions = if (sheetBar.isEmpty) null else { { ViewerSheetActions(sheetBar) } },
                 sameTime = sameTime?.let { near -> { ViewerSameTimeRow(items, near) { requestViewerSelection(it) } } },
                 onHide = { settleDetails(false) },
@@ -2014,6 +2034,9 @@ private val VIEWER_MENU_RADIUS = 22.dp
 // and 12 dp from its sheet; the landscape sheet is 300 to 360 dp wide.
 internal val VIEWER_TOP_ROW = VIEWER_TARGET + 16.dp
 private val VIEWER_SHEET_GAP = 12.dp
+/** While a memory is typed: four lines of it under the grab bar, and what stays of the photo above. */
+private val VIEWER_TYPED_TEXT = 100.sp
+private val VIEWER_TYPED_PHOTO = 120.dp
 private val VIEWER_SHEET_SIDE_MIN = 300.dp
 private val VIEWER_SHEET_SIDE_MAX = 360.dp
 /** Nothing stands over the middle fifth of a landscape video: its lower edge, from the top. */
