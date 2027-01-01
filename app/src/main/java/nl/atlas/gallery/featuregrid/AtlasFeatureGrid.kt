@@ -84,6 +84,7 @@ import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuremedia.AnimatedImageBadge
 import nl.atlas.gallery.featuremedia.isAnimatedMedia
 import nl.atlas.gallery.SharedPhotoOrigins
+import nl.atlas.gallery.featureperf.GridFramePath
 import nl.atlas.gallery.measureViewerReturn
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -230,6 +231,9 @@ fun AtlasFeatureGrid(
     val selectionCurrent by rememberUpdatedState(selectedMediaUris)
     val selectionChangeCurrent by rememberUpdatedState(onSelectionChange)
     val toggleCurrent by rememberUpdatedState(onMediaToggle)
+    // #2592: the callbacks are new after every run of the host; read inside the list they ran all its tiles again.
+    val canSelect = onSelectionChange != null
+    val canToggle = onMediaToggle != null
 
     // VIEW-R2 (#2241): the grid leaves the screen while a photo is open (and on a
     // republish, which mounts it anew); keep the photos, not an item number.
@@ -680,11 +684,12 @@ fun AtlasFeatureGrid(
             } })
         ) {
             itemsIndexed(items, key = { index, _ -> gridLazySaveablePositionKey(index) }) { _, media ->
+                GridFramePath.measureComposition(GridFramePath.TILE) {
                 // Keep LayoutCoordinates outside Compose state and compute window
                 // bounds only on tap, not on every scroll frame (#1216).
                 val mediaUri = remember(media) { media.uri }
                 val tileCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
-                val selecting = selectedMediaUris != null && onMediaToggle != null
+                val selecting = selectedMediaUris != null && canToggle
                 val isSelected = selecting && mediaUri in selectedMediaUris.orEmpty()
                 val handleClick = {
                     // Live state at click time: never open mid-selection.
@@ -709,7 +714,7 @@ fun AtlasFeatureGrid(
                             handleClick()
                             true
                         }
-                        if (onSelectionChange != null && !selecting) {
+                        if (canSelect && !selecting) {
                             onLongClick("Select ${media.name}") {
                                 selectionChangeCurrent?.invoke(selectionCurrent.orEmpty() + mediaUri)
                                 true
@@ -735,6 +740,7 @@ fun AtlasFeatureGrid(
                     // Samsung: every tile shows its circle while selecting.
                     if (selecting) SelectionCheckCircle(isSelected,
                         Modifier.align(Alignment.TopStart).padding(5.dp))
+                }
                 }
             }
         }
