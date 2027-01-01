@@ -37,6 +37,11 @@ private fun rankOf(card: StoryCard, today: LocalDate, zone: ZoneId): StoryRank =
     StoryKind.LAST_MONTH -> StoryRank(if (today.dayOfMonth <= 7) 0.8f else 0.3f, 0.5f)
     StoryKind.FAVORITES -> StoryRank(0.3f, 0.7f)
     StoryKind.PERSON_YEARS -> StoryRank(0.3f, 0.8f)
+    // A dinner that comes back matters most around its own date.
+    StoryKind.TABLE_YEARS -> {
+        val days = daysFromAnniversary(card.table!!.date.atYear(today.year - 2), today)
+        StoryRank(if (days <= 14) 1f else if (days <= 30) 0.6f else 0.3f, 0.9f)
+    }
     StoryKind.TRIP -> {
         fun day(millis: Long) = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
         val sinceEnd = ChronoUnit.DAYS.between(day(card.items.maxOf { it.takenAtMillis }), today)
@@ -83,7 +88,7 @@ fun arrangeStories(cards: List<StoryCard>, today: LocalDate, zone: ZoneId): List
 
 /** Two stories of one day would show the same photo twice; the later one takes another of its own. */
 private fun StoryCard.withCoverNotIn(taken: Set<String>): StoryCard {
-    if (years != null || cover.uri !in taken) return this
+    if (years != null || table != null || cover.uri !in taken) return this
     val free = items.filter { it.uri !in taken }
     val photos = free.filter { !it.isVideo }.ifEmpty { free }
     return copy(otherCover = photos.firstOrNull { it.isFavorite } ?: photos.getOrNull(photos.size / 2) ?: return this)

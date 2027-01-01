@@ -176,6 +176,12 @@ class StoryPlaybackState {
             restoredRoute = null
         }
 
+    /** TABLE-1 (#2413): the open page of a gathering, if any. */
+    var table: OpenTable? by mutableStateOf(null)
+
+    /** The page of one story that is open over the cards: a search of the cards does not belong to it. */
+    internal val openPage: String? get() = route?.storyKey ?: table?.key
+
     /** The route page while it belongs to the live tokens, or a restored one re-bound to [deck]. */
     fun resolvedRouteOrNull(deck: StoryDeck?, grantEpoch: String?, catalogRevision: String?): TripRoutePosition? {
         liveRoute?.let {
@@ -267,6 +273,7 @@ class StoryPlaybackState {
     fun close() {
         position = null
         route = null
+        table = null
     }
 
     internal fun restore(saved: RestoredStoryPosition) {
@@ -340,14 +347,20 @@ private fun storyPlaybackSaver(deck: () -> StoryDeck?) = listSaver<StoryPlayback
         val route = state.savedRouteOrNull(d)?.let {
             listOf(it.storyKey, it.fingerprint, it.selectedDay ?: -1, it.openDay ?: -1)
         } ?: listOf("", "", -1, -1)
-        if (slideshow[0] == "" && route[0] == "") emptyList() else slideshow + route
+        // TABLE-1 (#2413): and an open gathering, with the year and the person it is scrolled to.
+        val table = state.table?.let {
+            listOf(it.key, it.years.firstVisibleItemIndex, it.years.firstVisibleItemScrollOffset, it.people.value)
+        } ?: listOf("", 0, 0, 0)
+        if (slideshow[0] == "" && route[0] == "" && table[0] == "") emptyList() else slideshow + route + table
     },
     restore = { saved ->
         StoryPlaybackState().apply {
             if (saved.size >= 4 && saved[0] != "") restore(RestoredStoryPosition(saved[0] as String,
                 saved[1] as String, saved[2] as Int, saved[3] as Boolean))
-            if (saved.size == 8 && saved[4] != "") restoreRoute(RestoredTripRoute(saved[4] as String,
+            if (saved.size >= 8 && saved[4] != "") restoreRoute(RestoredTripRoute(saved[4] as String,
                 saved[5] as String, (saved[6] as Int).takeIf { it > 0 }, (saved[7] as Int).takeIf { it > 0 }))
+            if (saved.size == 12 && saved[8] != "") table = OpenTable(saved[8] as String,
+                year = saved[9] as Int, yearOffset = saved[10] as Int, across = saved[11] as Int)
         }
     }
 )
@@ -446,6 +459,16 @@ internal fun AtlasStoriesScreen(
             onVideoPlayerReleased = onVideoPlayerReleased,
             modifier = modifier
         )
+        return
+    }
+    // TABLE-1 (#2413): the host says what of it may be seen now, so it needs no tokens of its own.
+    playback.table?.takeIf { !alone }?.let { open ->
+        val back = { playback.table = null }
+        val table = deck?.table?.takeIf { it.key == open.key }?.table
+        if (table != null) TableYearsPage(table, open, back, onOpenMedia, modifier) else {
+            BackHandler(onBack = back)
+            Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { StoriesPlanningPlaceholder() }
+        }
         return
     }
     // TRIP-ROUTE (#1786): a trip with a route opens on its route page; its days
@@ -563,7 +586,9 @@ internal fun AtlasStoriesScreen(
                     StoryTile(story, match.momentUri, onClick = {
                         if (currentGrantEpoch != null && currentCatalogRevision != null) {
                             val moment = match.momentIndex
-                            if (moment != null) {
+                            if (story.table != null) {
+                                playback.table = story.openTable(match.momentUri)
+                            } else if (moment != null) {
                                 // A described scene opens its story at that moment.
                                 playback.position = StoryPlaybackPosition(
                                     currentGrantEpoch, currentCatalogRevision, story.key, moment)
@@ -615,6 +640,7 @@ private fun StoryTile(story: StoryCard, momentUri: String?, onClick: () -> Unit)
             }
         }
         Spacer(Modifier.height(8.dp))
+        // The date is all a gathering is called by: whole, also on a narrow phone or in large text.
         Text(story.title, style = MaterialTheme.typography.titleMedium,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(story.caption, style = MaterialTheme.typography.labelSmall,
