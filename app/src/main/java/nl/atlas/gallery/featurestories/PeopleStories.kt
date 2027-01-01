@@ -16,18 +16,19 @@ import kotlin.math.abs
 /** One named person and the photos on screen they are in. */
 class StoryPerson(val key: String, val name: String, val born: LocalDate?, val items: List<StoryMedia>)
 
-/** A card and everybody it is about, so that it goes at once when one of them is hidden or ignored. */
+/** A card and everybody it is about, so that it goes at once when one of them is hidden or ignored, or no longer in [group]. */
 class PeopleStory(
     val card: StoryCard,
     val people: Set<String>,
     /** Who the story has each photo for. */
-    private val on: Map<String, Set<String>> = card.items.associate { it.uri to people }
+    private val on: Map<String, Set<String>> = card.items.associate { it.uri to people },
+    val group: String? = null
 ) {
     /** The story with the photos that are still theirs in [photos], by person; null when none is left. */
     fun with(photos: Map<String, Set<String>>): PeopleStory? {
         val items = card.items.filter { item -> on.getValue(item.uri).all { item.uri in photos[it].orEmpty() } }
         return if (items.size == card.items.size) this
-        else if (items.isEmpty()) null else PeopleStory(card.copy(items = items), people, on)
+        else if (items.isEmpty()) null else PeopleStory(card.copy(items = items), people, on, group)
     }
 }
 

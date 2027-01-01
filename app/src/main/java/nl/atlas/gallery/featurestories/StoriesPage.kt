@@ -76,8 +76,8 @@ import nl.atlas.gallery.featuredesign.atlasShortWindow
 
 /** The rows of the page and the kinds of story in each. */
 internal enum class StoriesRowKind(val heading: String, vararg kinds: StoryKind) {
-    PEOPLE("People", StoryKind.PERSON_YEARS, StoryKind.PAIR, StoryKind.TOGETHER, StoryKind.SOMEBODY_NEW,
-        StoryKind.BIRTHDAY, StoryKind.TABLE_YEARS),
+    PEOPLE("People", StoryKind.PERSON_YEARS, StoryKind.GROUP, StoryKind.PAIR, StoryKind.TOGETHER,
+        StoryKind.SOMEBODY_NEW, StoryKind.BIRTHDAY, StoryKind.TABLE_YEARS),
     PLACES("Trips and places", StoryKind.TRIP, StoryKind.PLACE),
     DAYS("Days and years", StoryKind.ON_THIS_DAY, StoryKind.THIS_WEEK, StoryKind.BIG_DAY, StoryKind.LAST_MONTH,
         StoryKind.SEASON, StoryKind.YEAR),

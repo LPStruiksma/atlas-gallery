@@ -14,6 +14,11 @@ private val GIVES_WAY = setOf(StoryKind.THIS_WEEK, StoryKind.SEASON, StoryKind.Y
     StoryKind.TIME_OF_DAY, StoryKind.VIDEOS, StoryKind.PAIR, StoryKind.THEME)
 private const val REPEATS = 0.6
 
+/** Whether [kind] is left out when it mostly repeats a story of kind [other]. */
+private fun givesWay(kind: StoryKind, other: StoryKind): Boolean = other != StoryKind.PERSON_YEARS &&
+    // Everybody together is less than the same people under the owner's own word.
+    (kind in GIVES_WAY || kind == StoryKind.TOGETHER && other == StoryKind.GROUP)
+
 /** Whether most of these photos are in [others] already. */
 internal fun Set<String>.repeats(others: Set<String>): Boolean = count { it in others } >= REPEATS * size
 
@@ -75,9 +80,7 @@ fun arrangeStories(cards: List<StoryCard>, today: LocalDate, zone: ZoneId): List
             it.score - 0.12f * (perKind[it.card.kind] ?: 0) - if (it.card.kind == last) 0.25f else 0f
         }
         left -= next
-        val repeats = next.card.kind in GIVES_WAY && (stays + placed).any { other ->
-            other.card.kind != StoryKind.PERSON_YEARS && next.uris.repeats(other.uris)
-        }
+        val repeats = (stays + placed).any { other -> givesWay(next.card.kind, other.card.kind) && next.uris.repeats(other.uris) }
         if (repeats) continue
         placed += next
         perKind.merge(next.card.kind, 1, Int::plus)
