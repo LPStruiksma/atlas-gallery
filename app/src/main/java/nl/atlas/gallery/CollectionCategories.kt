@@ -12,12 +12,14 @@ import nl.atlas.gallery.featurepeopleui.ReviewedPersonCollectionRow
 /**
  * ONE-5 (#1219): what the rows Albums and People and pets say on Collections: how many there are,
  * and the newest photo of each of the last three. Only from the lists the page already shows under
- * the present photo access; a list that is not there yet gives no number.
+ * the present photo access; a list that is not there yet gives no number. Without a [grant] the
+ * access is being read again: the lists are still those of the former one, so nothing is said.
  */
 internal fun collectionCategories(
+    grant: String?,
     folders: List<AlbumSummary>, ownAlbums: Int,
     native: List<NativePersonCollectionRow>?, reviewed: List<ReviewedPersonCollectionRow>?
-): Map<AtlasCollectionsSection, CollectionCategoryFacts> = buildMap {
+): Map<AtlasCollectionsSection, CollectionCategoryFacts> = if (grant == null) emptyMap() else buildMap {
     val albums = folders.size + ownAlbums
     if (albums > 0) put(AtlasCollectionsSection.ALBUMS, CollectionCategoryFacts(
         countOf(albums, "album", "albums"),

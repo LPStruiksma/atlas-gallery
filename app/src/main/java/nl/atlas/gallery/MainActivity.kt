@@ -7962,7 +7962,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 CollectionLandingMember(
                                     row.locationLabel?.let { "${row.title}, $it" } ?: row.title,
                                     albumCountWords(row.photoCount, row.videoCount),
-                                    dateLabel(row.latestAtMillis), row.recentPhotos,
+                                    dateLabel(row.recentPhotos.firstOrNull()?.takenAtMillis), row.recentPhotos,
                                     onOpen = {
                                         if (actionCurrent() &&
                                             collectionsActionCheck("albumVisible",
@@ -8090,7 +8090,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             favouritesState = filled.favourites.state,
                             favouritesFailure = filled.favourites.failure,
                             types = filled.types.band(::openFilled),
-                            categories = collectionCategories(albums, listAlbums.size, nativeRows, reviewedRows),
+                            categories = collectionCategories(collectionsGrant, albums, listAlbums.size, nativeRows, reviewedRows),
                             heroPreview = { record, modifier ->
                                 Box(modifier.clearAndSetSemantics {}) {
                                     MediaPreview(record, Modifier.fillMaxSize(), ContentScale.Crop, 1600)
