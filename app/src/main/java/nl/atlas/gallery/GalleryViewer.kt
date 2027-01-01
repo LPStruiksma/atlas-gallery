@@ -1713,7 +1713,7 @@ private fun GalleryViewerSnapshot(
             val besideMin = if (current.isVideo) VIEWER_TRANSPORT_MIN
                 else if (hasStrip) STRIP_ITEM_WIDTH * 3 else 0.dp
             val fullBar = actionBar(inSheet = false)
-            val namedWidth = viewerSlabNamedWidth(fullBar)
+            val namedWidth = if (landscapeChrome && !largeChromeText) viewerSlabNamedWidth(fullBar) else 0.dp
             val namedSlab = !landscapeChrome ||
                 !largeChromeText && bandWidth >= namedWidth + 8.dp + besideMin
             val iconRoom = bandWidth - 8.dp - (if (current.isVideo) VIEWER_TARGET + 8.dp else 0.dp)
@@ -1882,13 +1882,17 @@ private fun GalleryViewerSnapshot(
             }
             ViewerChromeBand(landscapeChrome, Modifier.fillMaxWidth().then(
                 if (landscapeChrome) Modifier.padding(horizontal = 8.dp, vertical = 8.dp) else Modifier)) {
+            // While Details closes, reserve the strip's space in the first frame of the fade.
+            var stripReady by remember { mutableStateOf(!detailsShown || current.isVideo || !stripFits) }
+            if (!stripReady) LaunchedEffect(Unit) { withFrameNanos { stripReady = true } }
             // Landscape video: play, seek and the times beside the slab, the strip above them where it fits.
             if (landscapeChrome && current.isVideo) ViewerTransportColumn(stripWidth, clearOfCentre,
                 strip = filmstrip.takeIf { stripFits }, stripHeight = STRIP_HEIGHT) { stripShown ->
                 // #580: without room for the strip the held seek bar shows the frames.
                 ViewerVideoTransport(videoScrubBridge, enabled = videoScrubBridge.uri == current.uri,
                     media = current.takeIf { !stripShown })
-            } else if (stripFits) filmstrip()
+            } else if (stripFits && !stripReady) Spacer(Modifier.width(stripWidth).height(STRIP_HEIGHT))
+            else if (stripFits) filmstrip()
             else if (landscapeChrome) Spacer(Modifier.width(besideWidth))
             if (landscapeChrome) Spacer(Modifier.width(8.dp))
             else Spacer(Modifier.height(10.dp))

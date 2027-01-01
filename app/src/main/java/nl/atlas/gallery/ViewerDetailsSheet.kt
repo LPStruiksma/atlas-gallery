@@ -19,11 +19,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -127,6 +129,8 @@ internal val LineageAiEditDetailsReader = AiEditDetailsReader { context, uri ->
 internal val LocalAiEditDetailsReader =
     staticCompositionLocalOf { LineageAiEditDetailsReader }
 
+private enum class SheetStage { Title, Actions, Photos, Facts }
+
 /**
  * Samsung-like ordering: capture date, file name/path, physical file facts,
  * then photo/video camera facts.
@@ -165,7 +169,8 @@ internal fun ViewerDetailsContent(
     memory: (@Composable () -> Unit)? = null,
     /** DESIGN-8 (#142): the named actions and "More from this evening", between People and the facts. */
     actions: (@Composable () -> Unit)? = null,
-    sameTime: (@Composable () -> Unit)? = null
+    sameTime: (@Composable () -> Unit)? = null,
+    stageOpening: Boolean = false
 ) {
     val context = LocalContext.current
     val dimensionsReader = LocalViewerDimensionsReader.current
@@ -247,6 +252,17 @@ internal fun ViewerDetailsContent(
                 lineModifier = { line, isDate -> copyOnLongPress(actionsEnabled, line, ::copyValue,
                     onTap = openDay.takeIf { isDate }) },
                 openDay = openDay?.let { { DetailsOpenChevron("Open this day", "atlas-details-open-day", it) } })
+            // Stage only the first rise, never a page change (#2592). Measuring a short
+            // column would clamp a restored scroll position before the rows return.
+            var stage by remember {
+                mutableStateOf(if (stageOpening && scrollState.value == 0) SheetStage.Title else SheetStage.Facts)
+            }
+            if (stage != SheetStage.Facts) LaunchedEffect(Unit) {
+                withFrameNanos { stage = SheetStage.Actions }
+                withFrameNanos { stage = SheetStage.Photos }
+                withFrameNanos { stage = SheetStage.Facts }
+            }
+            if (stage == SheetStage.Title) return@Column
             // #553 preserved: the same interactive People section and callbacks.
             // Keyed by the photo: nobody of the last one is named under this one while its own are looked up.
             val people = key(media.uri) { photoPeople?.let { rememberViewerPhotoPeople(media, it) } }
@@ -257,7 +273,9 @@ internal fun ViewerDetailsContent(
             memory?.invoke()
             Spacer(Modifier.height(if (memory == null) 16.dp else 8.dp))
             actions?.let { it(); Spacer(Modifier.height(20.dp)) }
+            if (stage == SheetStage.Actions) return@Column
             sameTime?.let { it(); Spacer(Modifier.height(24.dp)) }
+            if (stage == SheetStage.Photos) return@Column
             // SAME-SPOT (#1774): above the file rows; it may arrive late, so nothing
             // a finger is heading for sits under it.
             if (sameSpot != null && sameSpot.currentUri == media.uri && onOpenSameSpotVisit != null) key(media.uri) {
@@ -347,8 +365,8 @@ internal fun ViewerDetailsContent(
  * the phone uses) with a grab bar and the Details content, under the photo or,
  * in landscape, beside it (DESIGN-8 #142). The rows' scroll viewport ends
  * above the navigation bar while the ground runs to the screen edge (#680).
- * [contentAlpha] is read in the draw phase only, so a drag never recomposes
- * the rows (Samsung fades its rows in over the second half of the slide).
+ * Sample [contentAlpha] once on entry to stage invisible rows. Subsequent
+ * changes only affect drawing, so a drag never recomposes the rows.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -402,9 +420,13 @@ internal fun ViewerDetailsSurface(
                 if (typing != null) key(media.uri) {
                     typing(Modifier.weight(1f).padding(horizontal = VIEWER_SHEET_MARGIN))
                 }
-                else Box(Modifier.weight(1f).graphicsLayer { alpha = contentAlpha() }) {
+                else Box(Modifier.weight(1f).graphicsLayer {
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                    alpha = contentAlpha()
+                }) {
                     ViewerDetailsContent(media, photoPeople, loadMetadata, scroll,
                         modifier = Modifier.testTag("atlas-details-content"),
+                        stageOpening = remember { Snapshot.withoutReadObservation { contentAlpha() == 0f } },
                         actionsEnabled = actionsEnabled, onOpenFolder = onOpenFolder,
                         fullScreen = fullScreen, onOpenDay = onOpenDay, onRename = onRename,
                         sameSpot = sameSpot, onOpenSameSpotVisit = onOpenSameSpotVisit,

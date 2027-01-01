@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.net.Uri
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,6 +34,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
@@ -377,6 +379,53 @@ class ViewerSheetJvmTest {
             "atlas-viewer-trash", "atlas-viewer-add-to-album"))
 
     // ---- the two states ------------------------------------------------------------
+
+    @Test fun theFirstMovesBuildTheTitleThenActionsThenPhotosThenFacts() {
+        show(sheetFirst = false, withPeople = false)
+        rule.mainClock.autoAdvance = false
+        val viewer = rule.onNodeWithTag("atlas-viewer")
+        viewer.performTouchInput { down(center); moveBy(Offset(0f, -2f * viewConfiguration.touchSlop)) }
+        fun frame(actions: Int, photos: Int, facts: Int) {
+            rule.mainClock.advanceTimeByFrame()
+            rule.onNodeWithTag("atlas-details-capture-date").assertExists()
+            rule.onAllNodesWithTag("atlas-viewer-sheet-actions").assertCountEquals(actions)
+            rule.onAllNodesWithTag("atlas-viewer-same-time").assertCountEquals(photos)
+            rule.onAllNodesWithTag("atlas-details-value-Name").assertCountEquals(facts)
+        }
+        frame(0, 0, 0)
+        frame(1, 0, 0)
+        frame(1, 1, 0)
+        frame(1, 1, 1)
+        viewer.performTouchInput { up() }
+        rule.mainClock.autoAdvance = true
+    }
+
+    @Test fun aScrolledSheetHasAllItsRowsAtFirstMeasure() {
+        val scroll = ScrollState(120)
+        val photo = library()[2]
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            AtlasGalleryTheme(dark = false) {
+                ViewerDetailsContent(photo, loadMetadata = false, scrollState = scroll,
+                    modifier = Modifier.size(300.dp, 160.dp), stageOpening = true)
+            }
+        }
+        rule.onNodeWithTag("atlas-details-value-Album").assertExists()
+        rule.runOnIdle { assertEquals(120, scroll.value) }
+        rule.mainClock.autoAdvance = true
+    }
+
+    @Test fun theFilmstripFollowsTheButtonsByOneFrameWhenDetailsCloses() {
+        show(withPeople = false)
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("atlas-viewer-sheet-handle").performSemanticsAction(SemanticsActions.OnClick)
+        rule.mainClock.advanceTimeByFrame()
+        rule.onNodeWithTag("atlas-viewer-action-slab").assertExists()
+        rule.onAllNodesWithTag("atlas-filmstrip").assertCountEquals(0)
+        rule.mainClock.advanceTimeByFrame()
+        rule.onNodeWithTag("atlas-filmstrip").assertExists()
+        rule.mainClock.autoAdvance = true
+    }
 
     @Test fun dragUpHidesTheSheetAndEveryWayBackShowsIt() {
         show()
