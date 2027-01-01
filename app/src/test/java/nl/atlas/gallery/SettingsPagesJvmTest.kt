@@ -68,6 +68,7 @@ class SettingsPagesJvmTest {
     private var visualOn by mutableStateOf<Boolean?>(true)
     private var swap by mutableStateOf<InstallState>(InstallState.NotInstalled)
     private var access by mutableStateOf(true)
+    private var recording by mutableStateOf(true)
     private val upload = MutableStateFlow(UsageUploadState())
     private val sharing = UsageSharing(upload, MutableStateFlow(OwnTraceState.Idle),
         { upload.value = upload.value.copy(on = it) },
@@ -105,7 +106,8 @@ class SettingsPagesJvmTest {
                         onReadDiagnostics = { "ATLAS diagnostics\nversion 0.49.15\n" + "line of the report\n".repeat(60) },
                         onReadLastCrash = { "java.lang.IllegalStateException: synthetic\n" + "    at Atlas.line(Atlas.kt)\n".repeat(40) },
                         onRunSpeedTest = { _, _ -> "report" },
-                        usageEnabled = true, usageHasData = false, usageSharing = sharing)
+                        usageEnabled = recording, onUsageEnabled = { recording = it; calls += "record $it" },
+                        usageHasData = false, usageSharing = sharing)
                 }
             }
         }
@@ -197,7 +199,7 @@ class SettingsPagesJvmTest {
             Triple(FaceDiscoveryPhase.QUEUED, true, "pause"),
             Triple(FaceDiscoveryPhase.WAITING_FOR_CHARGER, true, "pause"),
             Triple(FaceDiscoveryPhase.FINISHED, true, "pause"),
-            Triple(FaceDiscoveryPhase.FAILED, true, "pause"))) {
+            Triple(FaceDiscoveryPhase.FAILED, false, "start"))) {
             scan = FaceDiscoveryUiState(phase)
             compose.waitForIdle()
             assertEquals("$phase", if (on) ToggleableState.On else ToggleableState.Off, switch(row))
@@ -253,6 +255,30 @@ class SettingsPagesJvmTest {
         assertTrue(upload.value.on && upload.value.keySet)
         assertEquals(SettingsPlace.HELP, state.place)
         value("atlas-settings-usage-upload-key").assertTextEquals("Set")
+    }
+
+    /** Recording may be off while the upload stays on: only turning the upload on records again. */
+    @Test fun aNewKeyLeavesRecordingAsItIs() {
+        recording = false
+        show()
+        state.open(SettingsPlace.HELP)
+        compose.waitForIdle()
+        tap("atlas-settings-usage-upload")
+        fun save(key: String) {
+            compose.onNodeWithTag("atlas-usage-key-field").performTextInput(key)
+            tap("atlas-usage-key-save")
+        }
+        save("github_pat_SYNTHETIC0000000000")
+        assertEquals("the upload needs something to send", listOf("record true"), calls)
+        recording = false
+        calls.clear()
+        compose.waitForIdle()
+        tap("atlas-settings-usage-upload-key")
+        save("github_pat_SYNTHETIC1111111111")
+        assertEquals(SettingsPlace.HELP, state.place)
+        assertTrue(upload.value.on)
+        assertEquals(emptyList<String>(), calls)
+        assertFalse(recording)
     }
 
     @Test fun swapPersonSaysWhereItsDownloadIs() {
