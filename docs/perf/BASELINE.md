@@ -235,15 +235,51 @@ The whole catalogue is still written when the process has not seen the library t
 
 On the phone: 48,495 ms for 0.40.1 (`DEVICE_BASELINE.md`, last step `restage`). To compare, read `publication_update … rows=… ms=…` in the log, or "last step `update`" in the next speed test.
 
-## PERF-TILE-2 (#1229): sharp tile cost after a decoded-memory miss, measurement definitions
+## PERF-TILE-2 (#1229): a sharp copy of each photo on the phone
 
-Refs #119 A2 (grid scroll), A4 (thumbnail/decode), A12 and A15. Two opt-in emulator experiments answer whether a stored mid-size tier could beat decoding the original; nothing here ships a cache.
+Refs #119 A2 (grid scroll), A4 (thumbnail/decode), A12 and A15. Atlas keeps a copy of each photo you look at, its shortest side 544 pixels, and reads that instead of the camera's file when the photo is no longer in memory. Everything below is the emulator with invented photos: 2 cores, Android 15. Phone figures come from the speed test (`DEVICE_BASELINE.md`).
 
-| Question | Experiment | Definition | Status |
-|---|---|---|---|
-| Original 384 px decode vs stored 384 px JPEG read+decode (and `loadThumbnail` for video) | `MediaThumbnailBenchmarkTest`, `-e atlas_media_benchmark_opt_in true` | 1 first + 30 successful operations per arm and type; p50/p95 ms; caches disabled; memory hits rejected; derivative creation timed apart and isolated per arm; cross-arm output dimensions and full-color quality validated before admitting comparisons; every applicable arm required (`provider_384` included for video); failures and unsupported fixtures logged with full stack traces | Measured value: pending the exact-head emulator run (this branch was built without an emulator) |
-| Time from gesture end to every visible tile showing its sharp layer | `GridThumbnailFlingBenchmarkTest`, `-e atlas_thumbnail_fling_opt_in true` | `time_to_sharp`: `Success` of the current sharp request on all visible photo tiles, strict 6 s deadline reported as `incomplete`; existing frame, placeholder, grey-tile and 1 s `settle_*` metrics freeze at the end of the original 1 s settlement window; alternate-size fallback (`fallback`), micro (`micro_only`), loading/stale painters (`other_painter`) and failed requests (`failed`) are tracked distinctly and excluded from `sharp` | Measured value: pending the exact-head emulator run |
+### One picture
 
-Proxies and gaps: emulator CPU and a synthetic 1280x960 corpus stand in for a phone (A2/A4 device numbers stay in DEVICE_BASELINE.md); the audit's decode estimates stay hypotheses until the rows above exist. Decision rule: original within 2x of the equivalent stored/provider read at both p50 and p95 for every type (with all applicable arms measured and comparable) is `measured_no_gain`; any comparable type above 2x reports `exceeds_2x` and returns #1229 to Strategy with the evidence. Missing arms, unsupported fixtures or dimension/quality mismatches report `incomplete` (naming the missing arms and mismatches) and do not establish no gain.
+`MediaThumbnailBenchmarkTest`, a tile of 544 pixels through the app's own image loader, 30 samples after the first, [run 53117449248, shard 0](https://github.com/LPStruiksma/atlas-gallery/actions/runs/53117449248/job/164498708971). p50 / p95 in ms:
 
-Reproduce: `adb shell am instrument -w -e atlas_media_benchmark_opt_in true -e class nl.atlas.gallery.MediaThumbnailBenchmarkTest nl.atlas.gallery.test/androidx.test.runner.AndroidJUnitRunner` and the same with `-e atlas_thumbnail_fling_opt_in true -e class nl.atlas.gallery.featuregrid.GridThumbnailFlingBenchmarkTest`; read logcat tags `ATLAS_M_BENCH` and `ATLAS_SCALE`.
+| Photo | Without copies | No copy yet | With a copy | Android's own thumbnail | Making a copy | Size of the copy |
+|---|---:|---:|---:|---:|---:|---:|
+| JPEG, 12 MP, 4.5 MB | 89.0 / 109.5 | 89.8 / 92.5 | 6.2 / 13.4 | 3.0 / 4.9 | 91.0 | 108 KB |
+| JPEG, 50 MP, 18.2 MB | 300.9 / 305.7 | 300.2 / 315.2 | 6.1 / 7.6 | 3.0 / 3.3 | 299.8 | 107 KB |
+| HEIC, 12 MP, 5.1 MB | 529.9 / 568.3 | 532.7 / 570.7 | 6.2 / 8.4 | 3.2 / 3.8 | 529.6 | 120 KB |
+
+- A tile without a copy is as fast as before: the copy is made after the tile has its picture, on one thread with background priority.
+- Android's own thumbnail is no source for the copy. Asked for 544 pixels, `loadThumbnail` gave 571x428 and 544x408, shorter than a tile needs at three columns, and the first one took as long as the original (84.9, 291.8, 558.2 ms).
+- The copies look like the original at that size: likeness to the exact average of the photo 24.0, 23.7 and 23.0 dB, against 24.4, 23.7 and 21.7 dB for the original's own decode, and 20.7 to 21.4 dB for Android's thumbnail.
+- These photos are full of noise, so the copies are large. The plain ones of the scroll test take 32 KB.
+
+The older comparison at 384 pixels, which led to this tier, gave the same picture in [run 52638968799](https://github.com/LPStruiksma/atlas-gallery/actions/runs/52638968799) and again in the run above: original 73.2, 282.8 and 520.4 ms against 1.0 to 1.2 ms for a stored file, and for a 1080p video 78.0 ms against 0.57 ms stored and 1.69 ms from Android. The emulator has no encoder for 4K video, so that row is missing. Videos follow in #2630.
+
+### A whole screen
+
+Time from the end of a movement until every picture of the screen is sharp. 1,200 photos of 12 megapixels, three rounds on one emulator, [run 53127880811](https://github.com/LPStruiksma/atlas-gallery/actions/runs/53127880811), p95:
+
+| Columns | Small copies only | With sharp copies | Ratio | Late frames |
+|---|---:|---:|---:|---:|
+| 4 | 2,251 ms | 1,423 ms | 0.63 | 60.3 % to 65.6 % |
+| 3 | 1,268 ms | 623 ms | 0.49 | 58.5 % to 64.6 % |
+
+Every movement ended sharp, without grey tiles in either arm. The goal was half the time and no more late frames, so **on the emulator the goal is not met**. A system trace of the same run shows what is left:
+
+- Reading and decoding a picture, without the graphics part: 204 ms from the original, 37 ms from a copy (p50, all threads busy).
+- With copies the emulator's drawing thread is busy 87 to 101 % of the longer waits, some 30 frames of 60 ms, nearly all of it waiting for the emulated graphics card. Handing one picture to that card takes another 82 ms. So this test then measures the emulated card. The extra late frames have the same cause: more pictures arrive while the grid still moves.
+
+Photos of 1.2 megapixels hardly gain anything in this test. What a phone gains has to come from its own speed test.
+
+### How much fits
+
+At most 4 GB, a thirty-second of the phone's storage if that is less (below 128 GB), and never so much that less than 2 GB stays free. At some 50 KB a copy that is 80,000 photos, 30 % of a library of 270,000, the newest first. The two kinds of test photos show the limits: 133,000 (49 %) at 32 KB and 39,000 (14 %) at 110 KB. How large the copies of real photos are is in the report of the speed test ("sharp pictures"). Without a copy a photo is shown as it was before.
+
+Not served from a copy: the day view (up to 900 pixels), an open photo, the editor, a photo whose short side is at most 680 pixels or six times as long as it is high, videos, and a photo that has just been edited. On a screen 1,440 pixels wide three columns ask for more than 544 pixels and read the original too; four and more use the copy.
+
+Under test instrumentation no copies are made or swept unless a test asks for it, and the budget of an emulator is 256 MB.
+
+### Repeat it
+
+`adb shell am instrument -w -e atlas_media_benchmark_opt_in true -e class nl.atlas.gallery.MediaThumbnailBenchmarkTest nl.atlas.gallery.test/androidx.test.runner.AndroidJUnitRunner`, and the same with `-e atlas_thumbnail_fling_opt_in true -e atlas_thumbnail_fling_photo 12mp -e class nl.atlas.gallery.featuregrid.GridThumbnailFlingBenchmarkTest`. Results are in logcat under `ATLAS_M_BENCH` and `ATLAS_SCALE`.

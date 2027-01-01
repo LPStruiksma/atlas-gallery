@@ -18,6 +18,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshots.Snapshot
+import nl.atlas.gallery.featuremedia.SharpThumbnails
 import nl.atlas.gallery.featuremedia.ThumbnailPipeline
 import nl.atlas.gallery.featuremedia.WorkOverlap
 import nl.atlas.gallery.featureorganization.SelectionRotationState
@@ -45,10 +46,11 @@ internal data class GalleryMediaScan(
      * scan's START, and the caller must run the generation delta from it.
      */
     val trailingChanges: Boolean = false,
-    /** A full scan that answered with exactly the previous inventory's own rows (#2280). */
+    /** A read that answered with exactly the previous inventory's own rows (#2280). */
     val nothingChanged: Boolean = false
 )
-internal class GalleryDeltaUnavailable : RuntimeException("Incremental provider query unavailable")
+internal class GalleryDeltaUnavailable(detail: String? = null) : RuntimeException(
+    "Incremental provider query unavailable" + detail?.let { ": $it" }.orEmpty())
 
 /** Where one collection's read spent its time; durations and counts only. */
 internal class GalleryReadTiming {
@@ -189,13 +191,13 @@ class GalleryRepository(private val context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R ||
             checkpoint.versions.isEmpty() ||
             checkpoint.generations.keys != checkpoint.versions.keys)
-            throw GalleryDeltaUnavailable()
+            throw GalleryDeltaUnavailable("the checkpoint has no generations")
         val versions = mediaProviderVersions()
         val generations = mediaProviderGenerations(versions.keys)
         if (versions != checkpoint.versions || generations.keys != versions.keys ||
             generations.any { (volume, current) ->
                 current == null || current < (checkpoint.generations[volume] ?: Long.MAX_VALUE)
-            }) throw GalleryDeltaUnavailable()
+            }) throw GalleryDeltaUnavailable(checkpointMismatch(checkpoint, versions, generations))
         val changes = LinkedHashMap<GalleryMediaDeltaKey, GalleryMediaDeltaChange>()
         // The delta merge itself preserves unchanged record objects. Avoid
         // sorting all 150k previous records just to canonicalize a tiny cursor.
@@ -203,7 +205,7 @@ class GalleryRepository(private val context: Context) {
         val zone = java.time.ZoneId.systemDefault()
         val maxChanges = 256
         for ((volume, since) in checkpoint.generations) {
-            val generation = since ?: throw GalleryDeltaUnavailable()
+            val generation = since ?: throw GalleryDeltaUnavailable("a volume without a generation")
             for (video in listOf(false, true)) {
                 checkActive()
                 val rows = ArrayList<MediaRecord>()
@@ -216,7 +218,8 @@ class GalleryRepository(private val context: Context) {
                 for (row in rows) {
                     val key = GalleryMediaDeltaKey.of(row)
                     changes[key] = GalleryMediaDeltaChange(key, row)
-                    if (changes.size > maxChanges) throw GalleryDeltaUnavailable()
+                    if (changes.size > maxChanges)
+                        throw GalleryDeltaUnavailable("more than $maxChanges changed rows")
                 }
             }
         }
@@ -232,7 +235,7 @@ class GalleryRepository(private val context: Context) {
                 val row = rows.single()
                 if (row.id != hint.id ||
                     (hint.volume != "external" && hint.volume != row.volumeName))
-                    throw GalleryDeltaUnavailable()
+                    throw GalleryDeltaUnavailable("the notified item is another one")
                 val key = GalleryMediaDeltaKey.of(row)
                 changes[key] = GalleryMediaDeltaChange(key, row)
             } else {
@@ -240,13 +243,15 @@ class GalleryRepository(private val context: Context) {
                     it.id == hint.id && it.isVideo == hint.video &&
                         (hint.volume == "external" || it.volumeName == hint.volume)
                 }
-                if (possible.size > 1) throw GalleryDeltaUnavailable()
+                if (possible.size > 1)
+                    throw GalleryDeltaUnavailable("a removed item's number is on ${possible.size} volumes")
                 possible.singleOrNull()?.let { deleted ->
                     val key = GalleryMediaDeltaKey.of(deleted)
                     changes[key] = GalleryMediaDeltaChange(key, null)
                 }
             }
-            if (changes.size > maxChanges) throw GalleryDeltaUnavailable()
+            if (changes.size > maxChanges)
+                throw GalleryDeltaUnavailable("more than $maxChanges changed rows")
         }
         val endVersions = mediaProviderVersions()
         val endGenerations = mediaProviderGenerations(endVersions.keys)
@@ -261,7 +266,8 @@ class GalleryRepository(private val context: Context) {
     /**
      * #602: a cold start (an app update always is one) resumes from the
      * checkpoint saved with the cached catalogue instead of rereading every
-     * row: one presence pass per collection (`_ID`, volume and generations,
+     * row, and every later look (#2575) from the checkpoint of the list on
+     * screen: nothing at all when Android's generation has not moved, else one presence pass per collection (`_ID`, volume and generations,
      * in the full scan's `DATE_ADDED DESC` order) finds deleted and changed
      * rows and the order to publish; full-projection rows are read only for
      * the volumes and collections that changed. The result equals the full
@@ -279,34 +285,43 @@ class GalleryRepository(private val context: Context) {
         checkActive: () -> Unit = {}
     ): GalleryMediaScan = failGalleryScanOnHeapExhaustion {
         lastReusedCount = null
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R ||
-            !coldDeltaCheckpointUsable(checkpoint)) throw GalleryDeltaUnavailable()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !coldDeltaCheckpointUsable(checkpoint))
+            throw GalleryDeltaUnavailable("the checkpoint has no generations")
         val versions = mediaProviderVersions()
         val generations = mediaProviderGenerations(versions.keys)
         if (!coldDeltaMayResume(checkpoint, versions, generations))
-            throw GalleryDeltaUnavailable()
+            throw GalleryDeltaUnavailable(checkpointMismatch(checkpoint, versions, generations))
+        // The same generation is the same list. Android 11 and later raise it with every
+        // write, removals too: "We force wrap in a transaction to ensure that all mutations
+        // increment the generation counter" (MediaProvider, SQLiteQueryBuilder).
+        if (generations == checkpoint.generations) {
+            lastReusedCount = previous.size
+            android.util.Log.i("ATLAS_SCAN", "event=same_generation rows=${previous.size}")
+            return@failGalleryScanOnHeapExhaustion GalleryMediaScan(previous, checkpoint, nothingChanged = true)
+        }
         val zone = java.time.ZoneId.systemDefault()
         // One cheap pass per collection, in the full scan's order: identity,
         // volume and generations only. It finds deletions (absent rows),
         // changes (generation above the checkpoint) and the order to publish.
-        val images = ArrayList<GalleryColdPresence>(previous.size)
-        val videos = ArrayList<GalleryColdPresence>()
+        val volumes = checkpoint.generations.keys.toList()
+        val presence = listOf(GalleryPresence(video = false, volumes, expectedRows = previous.size),
+            GalleryPresence(video = true, volumes))
         var changedCount = 0
-        for (video in listOf(false, true)) {
+        for (rows in presence) {
             checkActive()
-            changedCount += readColdPresence(if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-                else MediaStore.Images.Media.EXTERNAL_CONTENT_URI, video, checkpoint.generations,
-                if (video) videos else images, COLD_DELTA_MAX_CHANGES - changedCount, checkActive)
+            changedCount += readColdPresence(rows, checkpoint.generations,
+                COLD_DELTA_MAX_CHANGES - changedCount, checkActive)
         }
         // Full-projection rows only where the presence pass saw a change.
         val changedVolumes = LinkedHashSet<Pair<String, Boolean>>()
-        for (row in images) if (row.changed) changedVolumes += row.key.volume to false
-        for (row in videos) if (row.changed) changedVolumes += row.key.volume to true
+        for (rows in presence) for (row in 0 until rows.size)
+            if (rows.changed(row)) changedVolumes += rows.volume(row) to rows.video
         val reuse = GalleryScanRecordReuse(previous)
         val changed = LinkedHashMap<GalleryMediaDeltaKey, MediaRecord>()
         for ((volume, video) in changedVolumes) {
             checkActive()
-            val since = checkpoint.generations[volume] ?: throw GalleryDeltaUnavailable()
+            val since = checkpoint.generations[volume]
+                ?: throw GalleryDeltaUnavailable("a volume without a generation")
             val rows = ArrayList<MediaRecord>()
             val collection = if (video) MediaStore.Video.Media.getContentUri(volume)
                 else MediaStore.Images.Media.getContentUri(volume)
@@ -325,32 +340,33 @@ class GalleryRepository(private val context: Context) {
         if (!coherent && !trailing) throw GalleryProviderSnapshotChanged()
         // A present row without a record (changed between the two reads and
         // not re-read): any doubt, the authoritative full scan.
-        val items = assembleColdDelta(previous, images, videos, changed)
+        val items = assembleColdDelta(previous, reuse, presence, changed)
             ?: throw GalleryProviderSnapshotChanged()
         lastReusedCount = (items.size - changed.size).coerceAtLeast(0)
         android.util.Log.i("ATLAS_SCAN", "event=cold_delta rows=${items.size} " +
             "changed=${changed.size} deleted=${(previous.size + changed.size - items.size)
                 .coerceAtLeast(0)} trailing=$trailing")
+        val nothingChanged = items === previous || reuse.isPrevious(items)
         if (trailing) GalleryMediaScan(items, GalleryMediaCheckpoint(versions, generations),
-            trailingChanges = true)
-        else GalleryMediaScan(items, GalleryMediaCheckpoint(endVersions, endGenerations))
+            trailingChanges = true, nothingChanged = nothingChanged)
+        else GalleryMediaScan(items, GalleryMediaCheckpoint(endVersions, endGenerations),
+            nothingChanged = nothingChanged)
     }
 
     /**
-     * #602: the cold delta's presence pass over one collection, in the full
-     * scan's order. Returns how many rows changed since [since]; more than
+     * #602: the cold delta's presence pass over one collection. Returns how many rows changed since [since]; more than
      * [maxChanged] makes the full scan simpler.
      */
     @androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
     private fun readColdPresence(
-        uri: android.net.Uri, video: Boolean, since: Map<String, Long?>,
-        target: MutableList<GalleryColdPresence>, maxChanged: Int, checkActive: () -> Unit
+        target: GalleryPresence, since: Map<String, Long?>, maxChanged: Int, checkActive: () -> Unit
     ): Int {
+        val video = target.video
+        val uri = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         val projection = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.VOLUME_NAME,
             MediaStore.MediaColumns.GENERATION_ADDED, MediaStore.MediaColumns.GENERATION_MODIFIED,
             MediaStore.MediaColumns.DATE_ADDED)
-        val from = target.size
-        val order = NewestAddedOrder()
         var changed = 0
         var rowIndex = 0
         var lastId = Long.MIN_VALUE
@@ -368,18 +384,18 @@ class GalleryRepository(private val context: Context) {
                     val id = requireMediaStoreItemId(it.getLong(idxId))
                     lastId = requireAscendingMediaId(lastId, id)
                     val volume = requireMountedMediaVolume(it.stringOr(idxVolume, ""), since.keys)
-                    val saved = since[volume] ?: throw GalleryDeltaUnavailable()
+                    val saved = since[volume]
+                        ?: throw GalleryDeltaUnavailable("a volume without a generation")
                     val isChanged = it.getLong(idxAdded) > saved || it.getLong(idxModified) > saved
-                    if (isChanged && ++changed > maxChanged) throw GalleryDeltaUnavailable()
-                    target += GalleryColdPresence(GalleryMediaDeltaKey(volume, video, id), isChanged)
-                    order.add(it.longOr(idxDate))
+                    if (isChanged && ++changed > maxChanged)
+                        throw GalleryDeltaUnavailable("more than $COLD_DELTA_MAX_CHANGES changed rows")
+                    target.add(id, volume, isChanged, it.longOr(idxDate))
                 }
             }
         } catch (unsupported: GalleryPagingUnsupported) {
             android.util.Log.w("ATLAS_SCAN", "event=paged_read_unsupported read=presence video=$video", unsupported)
-            throw GalleryDeltaUnavailable()
+            throw GalleryDeltaUnavailable(unsupported.message)
         }
-        order.applyTo(target, from)
         return changed
     }
 
@@ -486,7 +502,7 @@ class GalleryRepository(private val context: Context) {
                 cursor.getColumnIndex(MediaStore.MediaColumns.IS_FAVORITE) else -1
             val idxDuration = if (video) cursor.getColumnIndex(MediaStore.Video.Media.DURATION) else -1
             while (cursor.moveToNext()) {
-                if (rowIndex >= maxRows) throw GalleryDeltaUnavailable()
+                if (rowIndex >= maxRows) throw GalleryDeltaUnavailable("more than $maxRows changed rows")
                 checkGalleryScanCancellation(rowIndex++, checkActive)
                 // NULL getLong() becomes zero; zero/negative IDs are not
                 // addressable MediaStore items. Reject the entire cursor
@@ -746,6 +762,13 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     // last completed but rejected IO query or an unvalidated disk cache.
     private var publishedCheckpoint: GalleryMediaCheckpoint? = null
     /**
+     * #2575: the newest checkpoint at which Atlas asked which photos there are. A delta reads only the
+     * items Android named, so it can pass the removal of a photo Android has not spoken of yet; the
+     * checkpoint it ends at then proves nothing about that photo. Looks for changes and the saved list
+     * therefore start from this one. Together with [publishedCheckpoint] null or not.
+     */
+    private var presenceCheckpoint: GalleryMediaCheckpoint? = null
+    /**
      * #602: the checkpoint saved with the cached catalogue now on screen, under
      * exactly the live full grant. Only the first scan of this process may
      * resume from it; anything else clears it.
@@ -757,6 +780,10 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     private var firstBurstObservedNanos = 0L
     /** [refresh] was called and no scan has published since. */
     private var publicationAsked = false
+    /** #2575: who asked since the last scan began, in order; that scan answers all of them. */
+    private val scanAsks = LinkedHashSet<GalleryScanAsk>()
+    /** Why the delta before the next scan gave up, in its own words. */
+    private var deltaGaveUp: String? = null
     // Prevent an unbounded automatic rescan loop on a busy import/reindex.
     // A second provider change requires a later explicit refresh/resume.
     private val automaticRetryBudget = GalleryAutomaticRetryBudget()
@@ -827,11 +854,12 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 // Do not discard a callback while a full scan is in flight.
                 // Queue exactly one authoritative follow-up via the existing
                 // refresh gate; its finally block starts the queued scan.
-                rescan()
+                rescan(GalleryScanAsk.NOTICE)
                 return@launch
             }
             if (pendingUnknownChange && !resumeCheck) {
-                rescan() // no safely identifiable delta: authoritative scan
+                // No item to look at: the scan compares every photo with the checkpoint.
+                rescan(GalleryScanAsk.NOTICE)
                 return@launch
             }
             val snapshot = _publishedInventory.value
@@ -843,7 +871,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 snapshot.fromCache || snapshot.observedGrant != grant) {
                 // A resume check has no callback to wait for: without a usable
                 // delta, the moved generation still needs the full scan.
-                if (resumeCheck) { inventoryDirty = true; rescan() }
+                if (resumeCheck) { inventoryDirty = true; rescan(GalleryScanAsk.RESUME) }
                 return@launch
             }
             val hints = pendingChangedItems.values.toList()
@@ -863,10 +891,13 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
                 // Unsupported provider filters, snapshot churn and ambiguous
                 // IDs fail closed to the existing fully validated inventory read.
-                if (!clearing && !mediaAccessRevoked) rescan()
+                val why = scanFailure(failure)
+                deltaGaveUp = why
+                android.util.Log.i("ATLAS_SCAN", "event=delta_gave_up why=${withoutPrivateLines(why).joinToString("\n")}")
+                if (!clearing && !mediaAccessRevoked) rescan(GalleryScanAsk.DELTA)
                 return@launch
             } finally {
                 WorkOverlap.shared.finish(WorkOverlap.REFRESH)
@@ -884,6 +915,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             }
             if (unchanged) {
                 publishedCheckpoint = result.checkpoint
+                if (resumeCheck) presenceCheckpoint = result.checkpoint
                 pendingChangedItems.clear()
                 pendingUnknownChange = false
                 inventoryDirty = false
@@ -892,7 +924,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             }
             val ticket = refreshQueue.request()
             if (refreshQueue.begin() != ticket) {
-                rescan()
+                rescan(GalleryScanAsk.NOTICE)
                 return@launch
             }
             // Main dispatcher: no suspend from the final provider/grant/
@@ -901,12 +933,13 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 ticket, result.items, grant, incremental = true
             ))
             publishedCheckpoint = result.checkpoint
+            if (resumeCheck) presenceCheckpoint = result.checkpoint
             pendingChangedItems.clear()
             pendingUnknownChange = false
             inventoryDirty = false
             _error.value = null
             refreshQueue.finish(ticket)
-            saveInventoryCache(grant, result.items, result.checkpoint)
+            saveInventoryCache(grant, result.items, presenceCheckpoint)
             val elapsed = ((System.nanoTime() - firstBurstObservedNanos) /
                 1_000_000L).coerceAtLeast(0L)
             firstBurstObservedNanos = 0L
@@ -918,7 +951,9 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     /** #1209: the fence decides first which decoded pictures this catalogue may still show. */
     private fun publish(inventory: GalleryPublishedInventory) {
         inventory.observedGrant?.let(decodedImageFence::publishing)
+        val before = _publishedInventory.value.items
         _publishedInventory.value = inventory
+        SharpThumbnails.published(before, inventory)
         startupTrace?.inventory(if (inventory.fromCache) StartupPhase.PUBLISHED else StartupPhase.FRESH, inventory)
         if (!inventory.fromCache) publicationAsked = false
     }
@@ -964,6 +999,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     private fun loadCachedInventory() {
         cachedInventoryLoad = viewModelScope.launch {
             var hidden: Set<String>? = null
+            var opening: OpeningLists? = null
             val read = try {
                 startupTrace?.mark(StartupPhase.ENQUEUE)
                 withContext(Dispatchers.IO) {
@@ -975,8 +1011,12 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                     val readContext = currentCoroutineContext()
                     startupStage("decode", { it?.items?.size ?: -1 }) {
                         inventoryCache.read { readContext.ensureActive() }
-                    }.also {
+                    }.also { cached ->
                         startupTrace?.mark(StartupPhase.READ)
+                        // The screen is being made meanwhile; what it is going to ask for first is ready then.
+                        val known = hidden
+                        if (cached != null && known != null) opening = getApplication<Application>()
+                            .openingPictures(cached.items, known) { readContext.ensureActive() }
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -993,6 +1033,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             startupTrace?.mark(StartupPhase.CHECKED)
             if (mayShowCachedGalleryInventory(current, liveGrant, mediaAccessRevoked,
                     cached.grant)) {
+                opening?.let(listsAhead::open)
                 publish(GalleryPublishedInventory(
                     current.epoch, cached.items, liveGrant, fromCache = true))
                 cachedCheckpoint = cached.checkpoint?.takeIf {
@@ -1024,7 +1065,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         // #676: a running delta-following scan picks the change up itself.
         if (_busy.value && runningScanFollowsUp) return
         if (inventoryDirty) {
-            rescan()
+            rescan(GalleryScanAsk.RESUME)
             return
         }
         // Resume can miss a provider notification (including changes while the
@@ -1047,7 +1088,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             } catch (e: Exception) {
                 android.util.Log.w("ATLAS_SCAN", "event=resume_freshness_failed", e)
                 inventoryDirty = true
-                if (!_busy.value && !clearing && !mediaAccessRevoked) rescan()
+                if (!_busy.value && !clearing && !mediaAccessRevoked) rescan(GalleryScanAsk.RESUME)
                 return@launch
             }
             if (clearing || mediaAccessRevoked || _publishedInventory.value !== atStart ||
@@ -1106,6 +1147,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         if (mediaAccessRevoked) return
         cancelIncremental()
         publishedCheckpoint = null
+        presenceCheckpoint = null
         cachedCheckpoint = null
         pendingSnapshotRetry?.cancel()
         pendingSnapshotRetry = null
@@ -1144,12 +1186,14 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     fun refreshForAccessChange(): Long {
         cancelIncremental()
         publishedCheckpoint = null
+        presenceCheckpoint = null
         pendingSnapshotRetry?.cancel()
         pendingSnapshotRetry = null
         mediaAccessRevoked = false
         // #435: decide on Main, delete on IO; reads and writes settle it first.
         inventoryCache.beginRestore(readGalleryMediaGrant(getApplication<Application>()))
         viewModelScope.launch(Dispatchers.IO) { inventoryCache.settle() }
+        scanAsks += GalleryScanAsk.ACCESS
         val ticket = refreshQueue.request()
         // Unlike ordinary refresh, a new grant invalidates the old scan.
         // Cancel both its provider IPC and its IO coroutine immediately.
@@ -1158,15 +1202,22 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         return ticket
     }
 
-    /** Asked for by the user or a page: always ends in a new publication, also when nothing changed. */
+    /** Asked for by a page: always ends in a new publication, also when nothing changed. */
     fun refresh() {
         publicationAsked = true
-        rescan()
+        rescan(GalleryScanAsk.PAGE)
+    }
+
+    /** The Refresh photos button: reads every photo again, whatever the checkpoint says. */
+    fun refreshEverything() {
+        publicationAsked = true
+        rescan(GalleryScanAsk.BUTTON)
     }
 
     /** The app's own look for changes: publishes only when there are any (#2280). */
-    private fun rescan() {
+    private fun rescan(ask: GalleryScanAsk) {
         if (mediaAccessRevoked) return
+        scanAsks += ask
         cancelIncremental()
         pendingSnapshotRetry?.cancel()
         pendingSnapshotRetry = null
@@ -1187,6 +1238,14 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         var diagnosticOutcome = "SUPERSEDED"
         var diagnosticRows: Int? = null
         var diagnosticReused: Int? = null
+        // #2575: who asked, how it was read and why not from the checkpoint.
+        val asks = scanAsks.toList()
+        scanAsks.clear()
+        val gaveUp = deltaGaveUp
+        deltaGaveUp = null
+        var readFrom: GalleryScanStart? = null
+        var checkpointRefused: String? = null
+        var failedBecause: String? = null
         // The scope belongs to the scan, not whichever Activity grant happens
         // to be visible when an asynchronous MediaStore cursor finishes.
         val observedGrantAtStart = readGalleryMediaGrant(getApplication<Application>())
@@ -1211,14 +1270,12 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 val shownAtStart = inventoryShownAfterCacheSettles(cachedInventoryLoad) {
                     _publishedInventory.value.items
                 }
-                // #602: the first scan after a cold start resumes from the
-                // cached checkpoint when the cache is still what is shown.
-                val resumeFrom = cachedCheckpoint?.takeIf {
-                    followsUp && _publishedInventory.value.let { shown ->
-                        shown.fromCache && shown.items === shownAtStart &&
-                            shown.observedGrant == observedGrantAtStart
-                    }
-                }
+                // #602, #2575: a scan resumes from the checkpoint of what is
+                // shown: the cache's after a cold start, the last one's later.
+                val start = galleryScanStart(_publishedInventory.value, shownAtStart,
+                    observedGrantAtStart, cachedCheckpoint, presenceCheckpoint,
+                    everything = GalleryScanAsk.BUTTON in asks)
+                readFrom = start
                 cachedCheckpoint = null
                 // Snapshot the authorized catalogue before the IO work, then
                 // compare scanned record identities off the UI thread.
@@ -1229,15 +1286,18 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                     val scanContext = currentCoroutineContext()
                     startupTrace?.milestone(StartupPhase.SCAN, ticket)
                     picturesScanTestBoundary(ticket)
-                    val resumed = resumeFrom?.let { checkpoint ->
+                    val resumed = start.checkpoint?.let { checkpoint ->
                         try {
                             repo.loadSinceCheckpoint(shownAtStart, checkpoint,
                                 allowTrailingChanges = true) { scanContext.ensureActive() }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
-                        } catch (_: Exception) {
+                        } catch (refused: Exception) {
                             // Any doubt or provider error: the authoritative full scan.
-                            android.util.Log.i("ATLAS_SCAN", "event=cold_delta_fallback")
+                            val why = scanFailure(refused)
+                            checkpointRefused = why
+                            android.util.Log.i("ATLAS_SCAN",
+                                "event=cold_delta_fallback why=${withoutPrivateLines(why).joinToString("\n")}")
                             null
                         }
                     }
@@ -1287,6 +1347,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                         if (!keepsShown) publish(_publishedInventory.value
                             .refreshedWith(ticket, inventory, observedGrantAtStart))
                         publishedCheckpoint = scan.checkpoint
+                        presenceCheckpoint = scan.checkpoint
                         // #676: a change during the scan (observed, or seen as
                         // moved generations) follows as the delta from the
                         // checkpoint; keep its hints for that delta.
@@ -1320,6 +1381,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                                 versionAtStart, changeVersionAtPublication,
                                 oneRetryStillAvailable =
                                     automaticRetryBudget.availableFor(ticket) && !clearing)) {
+                            scanAsks += GalleryScanAsk.RETRY
                             automaticRetryBudget.recordFollowup(refreshQueue.request())
                         }
                     }
@@ -1331,8 +1393,10 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 throw cancelled
             } catch (oom: OutOfMemoryError) {
                 diagnosticOutcome = "OUT_OF_MEMORY"
+                failedBecause = scanFailure(oom)
                 throw oom
             } catch (e: Exception) {
+                failedBecause = scanFailure(e)
                 diagnosticOutcome = if (refreshQueue.mayPublish(ticket))
                     atlasScanFailureOutcome(e) else "SUPERSEDED"
                 inventoryDirty = true
@@ -1378,7 +1442,13 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 }
             } finally {
                 AtlasDiagnosticsRing.scan(scanElapsedMilliseconds(), diagnosticRows,
-                    diagnosticOutcome, reused = diagnosticReused)
+                    diagnosticOutcome, reused = diagnosticReused,
+                    asked = asks.joinToString("+") { it.code },
+                    from = readFrom?.let {
+                        if (it.checkpoint != null && checkpointRefused == null) "checkpoint" else "every_photo"
+                    },
+                    because = checkpointRefused ?: readFrom?.full?.words,
+                    deltaGaveUp = gaveUp, failure = failedBecause)
                 // A notification during IO marks the inventory dirty. Explicit
                 // new requests (not arbitrary continuous observer churn) get
                 // coalesced into a guaranteed follow-up read.
@@ -1420,6 +1490,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                         // authorization, queue ownership and shared budget
                         // were all checked on the Main dispatcher above.
                         if (eligible) {
+                            scanAsks += GalleryScanAsk.RETRY
                             val next = refreshQueue.request()
                             automaticRetryBudget.recordFollowup(next)
                             android.util.Log.i("ATLAS_SCAN",

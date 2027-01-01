@@ -37,7 +37,7 @@ import nl.atlas.gallery.presentationCacheKeyOrNull
  *   flinging, nearest first (Samsung T4).
  * - Every slot in the window gets its micro thumbnail (a small file read);
  *   only the nearest rows, and only when not scrubbing, also get the sharp
- *   tile (T8 small first, sharp later).
+ *   tile (T8 small first, sharp later). With [copyOnly] none do.
  * - At most [MAX_IN_FLIGHT] requests ahead at a time; a slot that leaves the
  *   window is cancelled at once (T7), except when it comes on screen: its tile
  *   then waits for the same thumbnail.
@@ -59,6 +59,7 @@ internal fun GridThumbnailPrefetch(
     pixels: Int,
     layoutKey: Any?,
     scrubbing: Boolean = false,
+    copyOnly: Boolean = false,
     mediaAtSlot: (Int) -> MediaRecord?
 ) {
     DisposableEffect(gridState) {
@@ -72,7 +73,7 @@ internal fun GridThumbnailPrefetch(
     val epoch = LocalGalleryPublicationEpoch.current
     val mediaAt by rememberUpdatedState(mediaAtSlot)
     val scrubbingNow by rememberUpdatedState(scrubbing)
-    LaunchedEffect(gridState, columns, pixels, layoutKey, epoch) {
+    LaunchedEffect(gridState, columns, pixels, layoutKey, epoch, copyOnly) {
         if (columns <= 0 || epoch < 0L) return@LaunchedEffect
         val loader = SingletonImageLoader.get(context)
         val tracker = ScrollVelocityTracker()
@@ -110,7 +111,7 @@ internal fun GridThumbnailPrefetch(
                     // would only take the read threads from the visible tiles.
                     val slots = if (scrubbingNow) IntArray(0) else ThumbnailPrefetchPlan.slots(
                         window.first, window.last, window.count, columns, direction, rowsPerSecond)
-                    val sharpLimit = if (scrub) 0 else ThumbnailPrefetchPlan.IDLE_ROWS_AHEAD * columns
+                    val sharpLimit = if (scrub || copyOnly) 0 else ThumbnailPrefetchPlan.IDLE_ROWS_AHEAD * columns
                     ahead.trySend(Ahead(slots, sharpLimit, MicroThumbnails.active,
                         window.first..window.last, mediaAt))
                 }
