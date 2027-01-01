@@ -137,7 +137,7 @@ import nl.atlas.gallery.featurepeopleui.NativeFaceScanDisplayEvidence
 import nl.atlas.gallery.featurepeopleui.NativeReviewActionSnapshot
 import nl.atlas.gallery.featurepeopleui.NativeReviewScope
 import nl.atlas.gallery.featurepeopleui.UnknownFacesReviewScreen
-import nl.atlas.gallery.featurepeopleui.KeptReview
+import nl.atlas.gallery.featurepeopleui.KeptNewFaces
 import nl.atlas.gallery.featurepeopleui.PeopleActionAvailability
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
@@ -4386,18 +4386,18 @@ internal fun PeopleReviewRoute(
     )
 }
 
-/** ONE-14A (#1898): holds [KeptReview] while the phone turns. In memory only: a restarted app starts anew. */
+/** ONE-14A (#1898): holds [KeptNewFaces] while the phone turns. In memory only: a restarted app starts anew. */
 internal class PeopleReviewModel : ViewModel() {
-    var kept = KeptReview()
+    var kept = KeptNewFaces()
 }
 
 /** Only a turn of the phone opens New faces again as it was; who leaves the page starts anew. */
 @Composable
-internal fun keptWhileThePhoneTurns(): KeptReview {
+internal fun keptWhileThePhoneTurns(): KeptNewFaces {
     val activity = LocalContext.current as? Activity
     val model: PeopleReviewModel = viewModel()
     DisposableEffect(model) {
-        onDispose { if (activity?.isChangingConfigurations != true) model.kept = KeptReview() }
+        onDispose { if (activity?.isChangingConfigurations != true) model.kept = KeptNewFaces() }
     }
     return model.kept
 }

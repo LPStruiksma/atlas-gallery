@@ -212,7 +212,7 @@ fun UnknownFacesReviewScreen(
     /** All faces of a group in the order of its Faces page; null until that is known. */
     allFaces: @Composable (UnknownFaceCluster) -> List<NativeFaceObservationId>? = { it.members },
     /** What a turn of the phone may not take away, for the host that outlives one. */
-    keptReview: KeptReview = remember { KeptReview() }
+    keptReview: KeptNewFaces = remember { KeptNewFaces() }
 ) {
     // Suppress a whole stale page; never briefly render old private previews.
     val display = LocalReviewDisplay.current
@@ -596,7 +596,7 @@ internal class OpenGroup(private val group: UnknownFaceCluster, val face: Native
  * long as the page is open, never in a Bundle, and each photo access has its own: after another
  * choice of photos nothing of the last one comes back.
  */
-class KeptReview {
+class KeptNewFaces {
     private var access: Any? = null
     private var groups: KeptGroups? = null
 
