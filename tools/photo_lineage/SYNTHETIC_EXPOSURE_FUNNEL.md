@@ -66,7 +66,7 @@ authenticated camera captures. Even if a different step passes both
 retrieval and geometry, it must remain a **manual human-review offer**,
 not evidence of a common exposure, duplicate identity or permission to
 delete. No production matcher, ORB word budget, SQLite schema/fingerprint,
-native Android UI, V4/V5-owned code or original photographs change.
+native Android UI, V5-owned code or original photographs change.
 Before any rollout: multiple exact-source-revision/hash-pinned,
 rights-cleared *physical separately captured* same-camera negatives,
 source/scene-heldout analysis, real 150k-index posting budgets and

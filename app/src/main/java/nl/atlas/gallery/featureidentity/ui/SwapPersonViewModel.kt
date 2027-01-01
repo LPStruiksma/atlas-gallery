@@ -474,6 +474,7 @@ class SwapPersonMachine(
     // ---- S2 target ----
 
     fun tapFace(face: TargetFace) {
+        if (state.notice is SwapNotice.FaceSmall) return // Its two buttons are the only answers.
         update { it.copy(notice = null) }
         startBatch(face)
     }
