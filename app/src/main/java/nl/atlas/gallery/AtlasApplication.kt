@@ -7,6 +7,9 @@ import coil3.SingletonImageLoader
 import coil3.memory.MemoryCache
 import coil3.video.VideoFrameDecoder
 import nl.atlas.gallery.featuremedia.MicroThumbnails
+import nl.atlas.gallery.featuremedia.SharpThumbnailFetcher
+import nl.atlas.gallery.featuremedia.SharpThumbnailInterceptor
+import nl.atlas.gallery.featuremedia.SharpThumbnails
 import nl.atlas.gallery.featuremedia.ThumbnailPipeline
 import nl.atlas.gallery.featuremedia.runningUnderInstrumentation
 import nl.atlas.gallery.featuremedia.thumbnailMemoryCacheBytes
@@ -45,7 +48,7 @@ class AtlasApplication : Application() {
                 override fun onActivityPaused(activity: android.app.Activity) = PerformanceSession.flushOnPause()
                 override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) = Unit
                 override fun onActivityStarted(activity: android.app.Activity) = Unit
-                override fun onActivityResumed(activity: android.app.Activity) = Unit
+                override fun onActivityResumed(activity: android.app.Activity) = SharpThumbnails.sweepWhenDue()
                 override fun onActivityStopped(activity: android.app.Activity) = Unit
                 override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) = Unit
                 override fun onActivityDestroyed(activity: android.app.Activity) = Unit
@@ -75,6 +78,7 @@ class AtlasApplication : Application() {
             startupTrace?.mark(StartupPhase.THUMBNAILS)
             MicroThumbnails.install(this)
             ThumbnailPipeline.autoWarm = !runningUnderInstrumentation()
+            SharpThumbnails.making = ThumbnailPipeline.autoWarm
             startupTrace?.mark(StartupPhase.GRANT)
             readGalleryMediaGrant(this).let { MicroThumbnails.applyGrant(it.images, it.videos, it.selected) }
             startupTrace?.mark(StartupPhase.GRANTED)
@@ -82,6 +86,9 @@ class AtlasApplication : Application() {
                 ImageLoader.Builder(context)
                     .components {
                         add(VideoFrameDecoder.Factory())
+                        // #1229: a tile's photo from Atlas's own sharp copy, before the original.
+                        add(SharpThumbnailInterceptor)
+                        add(SharpThumbnailFetcher)
                     }
                     // #555: hold several screens of tiles, sized to the device class (Samsung T1).
                     .memoryCache {

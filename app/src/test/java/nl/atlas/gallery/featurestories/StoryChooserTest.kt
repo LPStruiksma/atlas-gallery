@@ -41,6 +41,17 @@ class StoryChooserTest {
         assertEquals(setOf(trip.key, month.key, other.key), arrange(listOf(trip, month, same, other)).map { it.key }.toSet())
     }
 
+    @Test fun aStoryAboutTwoPeopleStaysBesideTheYearsOfOneOfThem() {
+        val years = card(StoryKind.PERSON_YEARS, items = items(10))
+        val pair = card(StoryKind.PAIR, items = years.items.take(6), rank = StoryRank(0f, 0f))
+        assertEquals(2, arrange(listOf(years, pair)).size)
+        val group = card(StoryKind.TOGETHER, items = pair.items.take(4), rank = StoryRank(0f, 0f))
+        assertEquals("a group stands first in line for its photos", setOf(years.key, group.key),
+            arrange(listOf(years, pair.copy(items = pair.items.take(5)), group)).map { it.key }.toSet())
+        assertEquals("also when a pair has all of them and more", 3,
+            arrange(listOf(years, pair.copy(items = pair.items.take(4) + items(9)), group)).size)
+    }
+
     @Test fun noTwoStoriesShowTheSameCoverWhileOneHasAnother() {
         val shared = items(1)
         val day = card(StoryKind.ON_THIS_DAY, items = shared + items(3))

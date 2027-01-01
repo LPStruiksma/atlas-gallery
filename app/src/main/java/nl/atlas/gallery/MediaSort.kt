@@ -70,34 +70,41 @@ private fun String.indexOfFirstDigitEnd(from: Int): Int {
     return index
 }
 
-/** Stable comparator: direction flips the requested key, never the ID tie-break. */
+/** Stable comparator: direction flips the requested key, never the ID tie-break. Threads may share it. */
 fun mediaComparator(sort: MediaSort, seed: Long, locale: Locale = Locale.getDefault()): Comparator<MediaRecord> {
-    val collator = if (sort.key == MediaSortKey.FILE_NAME)
-        Collator.getInstance(locale).apply { strength = Collator.SECONDARY }
-    else null
     val direction = if (sort.direction == SortDirection.ASCENDING) 1 else -1
-    return Comparator { a, b ->
-        val primary = when (sort.key) {
-            MediaSortKey.DATE_CREATED -> a.takenAtMillis.compareTo(b.takenAtMillis)
-            MediaSortKey.DATE_MODIFIED -> a.modifiedAtSeconds.compareTo(b.modifiedAtSeconds)
-            MediaSortKey.FILE_NAME -> naturalNameCompare(a.name, b.name, checkNotNull(collator))
-            MediaSortKey.SIZE -> a.sizeBytes.compareTo(b.sizeBytes)
-            MediaSortKey.RANDOM -> shuffleSortKey(a.randomShuffleDiscriminator(), seed)
+    return when (sort.key) {
+        MediaSortKey.DATE_CREATED -> by(direction) { a, b -> a.takenAtMillis.compareTo(b.takenAtMillis) }
+        MediaSortKey.DATE_MODIFIED -> by(direction) { a, b -> a.modifiedAtSeconds.compareTo(b.modifiedAtSeconds) }
+        MediaSortKey.SIZE -> by(direction) { a, b -> a.sizeBytes.compareTo(b.sizeBytes) }
+        MediaSortKey.RANDOM -> by(direction) { a, b ->
+            shuffleSortKey(a.randomShuffleDiscriminator(), seed)
                 .compareTo(shuffleSortKey(b.randomShuffleDiscriminator(), seed))
-            MediaSortKey.ALBUM -> error("sortMedia puts albums in order as a whole")
         }
-        if (primary != 0) primary.sign * direction
-        else compareValuesBy(a, b, { it.id }, { it.uri })
+        MediaSortKey.FILE_NAME -> {
+            val collators = ThreadLocal.withInitial {
+                Collator.getInstance(locale).apply { strength = Collator.SECONDARY }
+            }
+            by(direction) { a, b -> naturalNameCompare(a.name, b.name, collators.get()!!) }
+        }
+        MediaSortKey.ALBUM -> error("sortMedia puts albums in order as a whole")
     }
 }
 
-private val Int.sign: Int get() = when {
-    this < 0 -> -1
-    this > 0 -> 1
-    else -> 0
-}
+private inline fun by(direction: Int, crossinline key: (MediaRecord, MediaRecord) -> Int) =
+    Comparator<MediaRecord> { a, b ->
+        val primary = key(a, b)
+        when {
+            primary != 0 -> if (primary < 0) -direction else direction
+            a.id != b.id -> if (a.id < b.id) -1 else 1
+            else -> a.uri.compareTo(b.uri)
+        }
+    }
 
-/** Cancellation is checked outside and during TimSort, including large catalogues. */
+/**
+ * Cancellation is checked outside and during the sort, including large catalogues.
+ * #603: a large one is sorted in pieces on all cores, which keeps equal items in place as TimSort does.
+ */
 fun sortMedia(
     items: List<MediaRecord>,
     sort: MediaSort,
@@ -109,11 +116,19 @@ fun sortMedia(
     if (sort.key == MediaSortKey.ALBUM) return sortByAlbum(items, sort.direction, locale, cancellationCheckpoint)
     val comparator = mediaComparator(sort, seed, locale)
     var comparisons = 0
-    val guarded = Comparator<MediaRecord> { left, right ->
-        if ((++comparisons and 1023) == 0) cancellationCheckpoint?.invoke()
+    val guarded = if (cancellationCheckpoint == null) comparator
+    else if (items.size < 8192) Comparator { left, right ->
+        if ((++comparisons and 1023) == 0) cancellationCheckpoint()
+        comparator.compare(left, right)
+    } else Comparator { left, right ->
+        // A count would go back and forth between the cores; one photo in 1024 asks instead.
+        if ((left.id * -7046029254386353131L) ushr 54 == 0L) cancellationCheckpoint()
         comparator.compare(left, right)
     }
-    return items.sortedWith(guarded).also { cancellationCheckpoint?.invoke() }
+    val sorted = items.toTypedArray()
+    sortInPieces(sorted, guarded)
+    cancellationCheckpoint?.invoke()
+    return sorted.asList()
 }
 
 /** Same avalanche permutation as the established random sort, without allocations. */
