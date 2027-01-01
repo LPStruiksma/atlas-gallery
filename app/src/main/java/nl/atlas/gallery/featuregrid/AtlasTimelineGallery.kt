@@ -795,8 +795,10 @@ fun AtlasTimelineGallery(
                 Box(Modifier.fillMaxSize()
                     .padding(top = with(localDensity) { shellHeaderPx.toDp() })) {
                     if (items.isEmpty() && !busy) {
-                        val title = emptyTitle ?: "No photos yet"
-                        if (title.isNotBlank()) AtlasEmptyState(title = title, titleTag = "atlas-timeline-empty")
+                        if (emptyTitle == null) AtlasEmptyState(title = "No photos yet",
+                            titleTag = "atlas-timeline-empty")
+                        else if (emptyTitle.isNotBlank()) AtlasEmptyState(title = emptyTitle,
+                            titleTag = "atlas-timeline-empty")
                     }
                 }
             } else {
