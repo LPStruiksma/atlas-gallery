@@ -85,6 +85,21 @@ internal fun coldDeltaMayResume(
         now != null && saved != null && now >= saved
     }
 
+/** #2575: what [coldDeltaMayResume] refused, in counts and generations; no volume name. */
+internal fun checkpointMismatch(
+    checkpoint: GalleryMediaCheckpoint, versions: Map<String, String?>, generations: Map<String, Long?>
+): String = when {
+    versions.keys != checkpoint.versions.keys ->
+        "the mounted volumes changed (${checkpoint.versions.size} then, ${versions.size} now, " +
+            "${versions.keys.intersect(checkpoint.versions.keys).size} the same)"
+    versions != checkpoint.versions -> "Android rebuilt its media list (another version)"
+    else -> generations.entries.firstOrNull { (volume, now) ->
+        val then = checkpoint.generations[volume]
+        now == null || then == null || now < then
+    }?.let { (volume, now) -> "generation $now now, ${checkpoint.generations[volume]} then" }
+        ?: "the generations are of other volumes"
+}
+
 /** #602: every cached row whose identity the provider no longer lists. */
 internal fun coldDeltaDeletions(
     previous: List<MediaRecord>, present: Set<GalleryMediaDeltaKey>
@@ -94,41 +109,74 @@ internal fun coldDeltaDeletions(
 }
 
 /**
- * #602: one row of the cold delta's presence pass, in the full scan's own
- * order (`DATE_ADDED DESC` per collection). [changed] is true when the row's
- * GENERATION_ADDED or GENERATION_MODIFIED is above the saved checkpoint.
+ * #602: the rows of one collection as the cold delta's presence pass read them: which
+ * photo ([video], volume and number) and whether its GENERATION_ADDED or
+ * GENERATION_MODIFIED is above the checkpoint. #2575: nine bytes a row and no objects,
+ * because every look for changes makes one of the whole library.
  */
-internal data class GalleryColdPresence(val key: GalleryMediaDeltaKey, val changed: Boolean)
+internal class GalleryPresence(val video: Boolean, private val volumes: List<String>, expectedRows: Int = 0) {
+    private var ids = LongArray(maxOf(expectedRows, 1_024))
+    private var marks = ByteArray(ids.size)
+    private val order = NewestAddedOrder(ids.size)
+    var size = 0
+        private set
+
+    init { require(volumes.size <= 64) { "${volumes.size} mounted volumes" } }
+
+    fun add(id: Long, volume: String, changed: Boolean, addedSeconds: Long) {
+        if (size == ids.size) {
+            ids = ids.copyOf(size * 2)
+            marks = marks.copyOf(size * 2)
+        }
+        val at = volumes.indexOf(volume)
+        require(at >= 0) { "a row of a volume that is not mounted" }
+        ids[size] = id
+        marks[size] = (at * 2 + if (changed) 1 else 0).toByte()
+        order.add(addedSeconds)
+        size++
+    }
+
+    /** The rows as the full scan lists them, newest added first: numbers for [id], [volume] and [changed]. */
+    fun newestFirst(): IntArray = order.positions()
+    fun id(row: Int): Long = ids[row]
+    fun volume(row: Int): String = volumes[marks[row] / 2]
+    fun changed(row: Int): Boolean = marks[row] % 2 == 1
+}
 
 /**
- * #602: the catalogue a full scan would list, in its order (images, then
- * videos, each as the provider sorted them), built from the presence pass,
- * the re-read [changed] rows and the cached [previous] rows. Rows the
- * presence pass did not see but [changed] holds (added during the read) go
- * first in their collection, as the newest. Null when a present row has no
- * record at all, or a changed one was not re-read: the caller then runs the
- * full scan. Returns [previous] itself when nothing differs.
+ * #602: the catalogue a full scan would list, in its order (each of [collections],
+ * images before videos, newest first), built from the presence pass, the re-read
+ * [changed] rows and the cached [previous] rows, which [known] finds by number. Rows
+ * the presence pass did not see but [changed] holds (added during the read) go first
+ * in their collection, as the newest. Null when a present row has no record at all,
+ * or a changed one was not re-read: the caller then runs the full scan. Returns
+ * [previous] itself when nothing differs.
  */
 internal fun assembleColdDelta(
     previous: List<MediaRecord>,
-    images: List<GalleryColdPresence>,
-    videos: List<GalleryColdPresence>,
+    known: GalleryScanRecordReuse,
+    collections: List<GalleryPresence>,
     changed: Map<GalleryMediaDeltaKey, MediaRecord>
 ): List<MediaRecord>? {
-    val cached = HashMap<GalleryMediaDeltaKey, MediaRecord>(previous.size * 2)
-    for (record in previous) cached[GalleryMediaDeltaKey.of(record)] = record
-    val seen = HashSet<GalleryMediaDeltaKey>(images.size + videos.size)
-    images.forEach { seen += it.key }
-    videos.forEach { seen += it.key }
-    val result = ArrayList<MediaRecord>(images.size + videos.size + changed.size)
-    for ((video, presence) in listOf(false to images, true to videos)) {
-        for ((key, record) in changed) {
-            if (key.video == video && key !in seen) result += record
-        }
-        for (row in presence) {
-            val record = if (row.changed) changed[row.key]
-                else changed[row.key] ?: cached[row.key]
-            result += record ?: return null
+    // A few rows changed at most: their numbers decide whether a row needs a key at all.
+    val changedIds = changed.keys.mapTo(ArrayList(changed.size)) { it.id }.toLongArray().apply { sort() }
+    fun reread(rows: GalleryPresence, row: Int): GalleryMediaDeltaKey? =
+        if (java.util.Arrays.binarySearch(changedIds, rows.id(row)) < 0) null
+        else GalleryMediaDeltaKey(rows.volume(row), rows.video, rows.id(row)).takeIf { it in changed }
+
+    val duringTheRead = LinkedHashSet(changed.keys)
+    if (changed.isNotEmpty()) for (rows in collections)
+        for (row in 0 until rows.size) reread(rows, row)?.let(duringTheRead::remove)
+    val result = ArrayList<MediaRecord>(collections.sumOf { it.size } + duringTheRead.size)
+    for (rows in collections) {
+        for (key in duringTheRead) if (key.video == rows.video) result += changed.getValue(key)
+        for (row in rows.newestFirst()) {
+            val key = reread(rows, row)
+            result += when {
+                key != null -> changed.getValue(key)
+                rows.changed(row) -> return null
+                else -> known.previous(rows.volume(row), rows.video, rows.id(row)) ?: return null
+            }
         }
     }
     if (result.size == previous.size &&

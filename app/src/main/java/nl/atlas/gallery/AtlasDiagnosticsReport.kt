@@ -16,10 +16,20 @@ internal data class AtlasScanDiagnostic(
     val reused: Int?,
     val heapUsedBytes: Long,
     val heapLimitBytes: Long,
-    val outcome: String
+    val outcome: String,
+    /** #2575: who asked ([GalleryScanAsk.code]), joined by "+". */
+    val asked: String? = null,
+    /** `checkpoint`: only what changed was read in full; `every_photo`. */
+    val from: String? = null,
+    /** Why every photo was read. */
+    val because: String? = null,
+    /** Why the delta before this scan gave up. */
+    val deltaGaveUp: String? = null,
+    /** The scan's own failure. */
+    val failure: String? = null
 )
 
-/** No exception text or Android media identifiers enter the ring. */
+/** The kind of failure; its own words are in [AtlasScanDiagnostic.failure]. */
 internal fun atlasScanFailureOutcome(error: Throwable): String = when (error) {
     is GalleryProviderSnapshotChanged -> "SNAPSHOT_CHANGED"
     is OutOfMemoryError, is GalleryScanOutOfMemory -> "OUT_OF_MEMORY"
@@ -118,6 +128,8 @@ private val PHASES = FaceDiscoveryPhase.entries.mapTo(HashSet()) { it.name }
 private val ACCESS = setOf("NONE", "FULL", "SELECTED", "PARTIAL")
 private val OUTCOMES = setOf("SUCCESS", "FAILED", "SNAPSHOT_CHANGED", "OUT_OF_MEMORY",
     "CANCELLED", "SUPERSEDED", "PROVIDER_ERROR", "PERMISSION_DENIED")
+private val SCAN_ASKS = GalleryScanAsk.entries.mapTo(HashSet()) { it.code }
+private val SCAN_FROM = setOf("checkpoint", "every_photo")
 private val STATES = setOf("ENQUEUED", "RUNNING", "SUCCEEDED", "FAILED", "BLOCKED", "CANCELLED")
 private val CRASH_TIME = Regex("(?m)^Time: (\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z)$")
 private val CRASH_VERSION = Regex("(?m)^Version: ([A-Za-z0-9_.-]{1,64})$")
@@ -142,6 +154,18 @@ internal fun safeLog(raw: String): String? {
     }
     return raw.takeIf { it.length <= 240 }
 }
+
+/**
+ * #2575: the whole record of a look for changes that failed or had to start over: class, message, causes and
+ * where it happened. Atlas' own refusals say everything in their words, so they need no trace.
+ */
+internal fun scanFailure(failure: Throwable): String =
+    if (failure.cause == null && (failure is GalleryDeltaUnavailable || failure is GalleryProviderSnapshotChanged))
+        failure.javaClass.name + failure.message?.let { ": $it" }.orEmpty()
+    else failure.stackTraceToString().trimEnd()
+
+/** [record] line by line; an address, a path or a photo's file name is replaced where it stood, and nothing else. */
+internal fun withoutPrivateLines(record: String): List<String> = record.lines().map(::withoutPrivateText)
 
 private val STEP_FAILURE = Regex("[A-Za-z0-9_.$]{1,120}(?:: [ -~]{0,400})?")
 
@@ -362,7 +386,19 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
             .append(" heap_used=").append(count(scan.heapUsedBytes))
             .append(" heap_limit=").append(count(scan.heapLimitBytes))
             .append(" outcome=").append(code(scan.outcome, OUTCOMES))
-            .append('\n')
+        scan.asked?.let { asked ->
+            append(" asked=").append(asked.split('+').joinToString("+") { code(it, SCAN_ASKS) })
+        }
+        scan.from?.let { append(" from=").append(code(it, SCAN_FROM)) }
+        append('\n')
+        fun record(name: String, text: String?) {
+            val lines = withoutPrivateLines(text ?: return)
+            line("  $name", lines.first())
+            lines.drop(1).forEach { append("    ").append(it.trim()).append('\n') }
+        }
+        record("Delta gave up", scan.deltaGaveUp)
+        record("Every photo because", scan.because)
+        record("Failure", scan.failure)
     }
     if (s.logLines.isEmpty()) line("ATLAS log ring", "unavailable")
     s.logLines.takeLast(500).mapNotNull(::safeLog).forEach {
@@ -381,13 +417,18 @@ internal object AtlasDiagnosticsRing {
     private val history = ArrayDeque<AtlasScanDiagnostic>()
     private val lines = ArrayDeque<String>()
 
-    fun scan(durationMs: Long, rows: Int?, outcome: String, reused: Int? = null) {
+    fun scan(
+        durationMs: Long, rows: Int?, outcome: String, reused: Int? = null,
+        asked: String? = null, from: String? = null, because: String? = null,
+        deltaGaveUp: String? = null, failure: String? = null
+    ) {
         val runtime = Runtime.getRuntime()
         val used = (runtime.totalMemory() - runtime.freeMemory()).coerceAtLeast(0)
         val limit = runtime.maxMemory()
         val safeOutcome = code(outcome, OUTCOMES)
         val event = AtlasScanDiagnostic(durationMs.coerceAtLeast(0), rows?.takeIf { it >= 0 },
-            reused?.takeIf { it >= 0 }, used, limit, safeOutcome)
+            reused?.takeIf { it >= 0 }, used, limit, safeOutcome,
+            asked?.takeIf { it.isNotEmpty() }, from, because, deltaGaveUp, failure)
         synchronized(lock) {
             history.addLast(event)
             while (history.size > 20) history.removeFirst()

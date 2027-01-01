@@ -7404,7 +7404,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 when {
                     statusOpen -> {
                         // Advanced > Diagnostics: same read-only library facts.
-                        ActivityScreen(media.size, people.size, busy, error, vm::refresh)
+                        ActivityScreen(media.size, people.size, busy, error, vm::refreshEverything)
                     }
                     insightsOpen -> {
                         val holder = insightsResult
