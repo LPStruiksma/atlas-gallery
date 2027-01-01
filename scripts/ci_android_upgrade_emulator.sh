@@ -297,14 +297,72 @@ if [[ "${ATLAS_PERF_A1_SCALE:-0}" == "1" ]]; then
   # A failure at one size does not cost the numbers of the other. (Not `|| status=1`: that would switch off
   # `set -e` inside the arm.)
   scale_status=0
+  # THROWAWAY (#603): where does the time of a start go? Never for a pull request.
   set +e
-  run_perf_a1_cached_frame 150000
-  (( $? == 0 )) || scale_status=1
-  set -e
-  perf_a1_place_library 150001 250000
-  set +e
-  run_perf_a1_cached_frame 250000
-  (( $? == 0 )) || scale_status=1
+  trace_cold() { # $1 name, $2 perf 0|1, $3 method sampling 0|1
+    local name="$1" remote="/data/misc/perfetto-traces/cold-$1.pftrace" extra="" tracer="" flags=()
+    adb shell am force-stop nl.atlas.gallery; sleep 4
+    adb logcat -c || true
+    if [[ "$2" == 1 ]]; then extra='data_sources { config { name: "linux.perf" perf_event_config {
+      timebase { frequency: 500 counter: SW_CPU_CLOCK timestamp_clock: PERF_CLOCK_MONOTONIC }
+      callstack_sampling { scope { target_cmdline: "nl.atlas.gallery" } } ring_buffer_pages: 1024 } } }'; fi
+    if [[ "$3" == 1 ]]; then flags=(--start-profiler "/data/local/tmp/cold-$name.trace" --sampling 1000); fi
+    cat > "ui-evidence/cold-$name.config" <<CONFIG
+duration_ms: 25000
+write_into_file: true
+file_write_period_ms: 500
+buffers { size_kb: 65536 }
+data_sources { config { name: "linux.process_stats" process_stats_config { scan_all_processes_on_start: true } } }
+data_sources { config { name: "linux.ftrace" ftrace_config {
+  ftrace_events: "sched/sched_switch" ftrace_events: "sched/sched_waking" ftrace_events: "sched/sched_wakeup_new"
+  ftrace_events: "sched/sched_process_exit" ftrace_events: "task/task_newtask" ftrace_events: "task/task_rename"
+  ftrace_events: "ftrace/print"
+  atrace_categories: "am" atrace_categories: "view" atrace_categories: "gfx" atrace_categories: "dalvik"
+  atrace_categories: "binder_driver" atrace_categories: "res" atrace_apps: "nl.atlas.gallery"
+} } }
+$extra
+CONFIG
+    tracer="$(timeout 40 adb shell perfetto --background-wait --txt -c - -o "$remote" < "ui-evidence/cold-$name.config" | tr -d '\r')"
+    echo "TRACE $name tracer=$tracer"
+    adb shell am start -W "${flags[@]}" -n nl.atlas.gallery/.MainActivity
+    sleep 14
+    [[ "$3" == 1 ]] && { adb shell am profile stop nl.atlas.gallery; sleep 3; adb pull "/data/local/tmp/cold-$name.trace" "ui-evidence/cold-$name.trace"; }
+    [[ "$tracer" =~ ^[1-9][0-9]*$ ]] && adb shell "kill -INT $tracer; while [ -e /proc/$tracer ]; do sleep 0.1; done"
+    adb pull "$remote" "ui-evidence/cold-$name.pftrace"; adb shell rm -f "$remote"
+    adb logcat -d -v threadtime -s ATLAS_PICTURES_PLAN:I ATLAS_PERF_A1:I ATLAS_SCAN:I > "ui-evidence/cold-$name.txt" 2>&1
+    grep -hE "cache published|mode=cold|phase=(read|published|pictures|complete|scan)|event=stage" "ui-evidence/cold-$name.txt" | cut -c1-230
+  }
+  for right in READ_MEDIA_IMAGES READ_MEDIA_VIDEO ACCESS_MEDIA_LOCATION POST_NOTIFICATIONS; do
+    adb shell pm grant nl.atlas.gallery "android.permission.$right" || echo "no $right"
+  done
+  perf_a1_compile_ahead nl.atlas.gallery 150000
+  # The first start reads everything and keeps a list with a checkpoint, as on a phone that was used yesterday.
+  adb shell am start -W -n nl.atlas.gallery/.MainActivity
+  kept=""
+  for attempt in $(seq 1 60); do
+    sleep 5
+    kept="$(adb shell "ls -la /data/data/nl.atlas.gallery/no_backup" | tr -d '\r')"
+    [[ "$kept" == *inventory* && "$kept" != *inventory*.tmp* ]] && break
+  done
+  echo "$kept"; echo "kept after $((attempt * 5)) s"; sleep 20
+  adb exec-out screencap -p > ui-evidence/cold-first.png
+  owner="$(adb shell stat -c %U:%G /data/data/nl.atlas.gallery/no_backup | tr -d '\r')"
+  adb shell "touch /data/data/nl.atlas.gallery/no_backup/atlas-perf-a1-enabled; chown $owner /data/data/nl.atlas.gallery/no_backup/atlas-perf-a1-enabled; restorecon -R /data/data/nl.atlas.gallery/no_backup"
+  for sample in $(seq 1 10); do
+    adb shell am force-stop nl.atlas.gallery; sleep 4; adb logcat -c || true
+    adb shell am start -W -n nl.atlas.gallery/.MainActivity | grep TotalTime; sleep 12
+    adb logcat -d -v threadtime -s ATLAS_PICTURES_PLAN:I ATLAS_PERF_A1:I ATLAS_SCAN:I > "ui-evidence/cold-plain$sample.txt" 2>&1
+    grep -hE "cache published|mode=cold|phase=(read|published|pictures|complete|scan)|event=stage" "ui-evidence/cold-plain$sample.txt" | cut -c1-230
+  done
+  adb exec-out screencap -p > ui-evidence/cold-last.png
+  trace_cold sched1 0 0
+  trace_cold perf1 1 0
+  trace_cold sched2 0 0
+  trace_cold perf2 1 0
+  trace_cold sched3 0 0
+  trace_cold perf3 1 0
+  trace_cold method1 0 1
+  ls -la ui-evidence | grep cold-
   exit "$scale_status"
 fi
 
