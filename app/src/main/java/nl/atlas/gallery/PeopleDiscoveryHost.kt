@@ -3110,6 +3110,8 @@ internal class PeopleDiscoveryHost(
             stored.clusters, stored.names, hidden = stored.hidden,
             ignored = stored.ignored, birthDates = stored.birthDates), stored.generation)
             .also { liveReview = it; reviewServedAt = signalled; if (live) servedReview = it }
+            // #1756: a change in People that the labels did not follow before Atlas was closed.
+            .also { if (live) personGroups.settle(it.state.names.keyValues()) }
     }
 
     /** #699: the kept snapshot of [epoch] while a restage replaces it, else null. */
@@ -3205,6 +3207,10 @@ internal class PeopleDiscoveryHost(
             }
             // Planning a large split takes a while; access may be gone by now.
             scopeRefusal(epoch)?.let { return@synchronized it }
+            personGroups.beforeReview(live.state.names.keyValues(), next.names.keyValues(),
+                (command.action as? PeopleReviewAction.MergePeople)?.let {
+                    PersonGroupLifecycle.Merge(it.source.value, it.target.value) }, pending?.id)
+                ?.let { return@synchronized PeopleReviewOutcome.Refused(it.code, it.detail, it.error) }
             val generation = try {
                 store.commitPeopleReview(epoch, live.storeGeneration, next.clusters,
                     next.names, next.hidden, originalTally, pendingUndo = pending, from = live.state.clusters)
@@ -3229,9 +3235,7 @@ internal class PeopleDiscoveryHost(
                     next.copy(sourceGeneration = epoch + "|" + generation), generation)
                     .also { servedReview = it }
                 liveHome = null
-                personGroups.afterReview(live.state.names.keyValues(), next.names.keyValues(),
-                    (command.action as? PeopleReviewAction.MergePeople)?.let {
-                        PersonGroupLifecycle.Merge(it.source.value, it.target.value) }, pending?.id)
+                personGroups.settle(next.names.keyValues())
                 PeopleReviewOutcome.Accepted(generation,
                     pending?.let { PeopleUndoToken(epoch, generation, it.id) })
             }
@@ -3322,6 +3326,8 @@ internal class PeopleDiscoveryHost(
                         "INVERSE_EXCEPTION", error.toString(), error)
                 } ?: return@synchronized PeopleReviewOutcome.Refused(
                     "INVERSE_MISMATCH", "Committed People facts differ from Undo journal")
+            personGroups.beforeReviewUndo(token.id, live.state.names.keyValues(), restored.names.keyValues())
+                ?.let { return@synchronized PeopleReviewOutcome.Refused(it.code, it.detail, it.error) }
             val tally = ReviewTally(ReviewTap.UNDONE, 0, undoes = saved.tally)
             val generation = try {
                 store.commitPeopleReview(token.epoch, live.storeGeneration,
@@ -3342,7 +3348,7 @@ internal class PeopleDiscoveryHost(
                     sourceGeneration = token.epoch + "|" + generation), generation)
                     .also { servedReview = it }
                 liveHome = null
-                personGroups.afterReviewUndo(token.id, live.state.names.keyValues(), restored.names.keyValues())
+                personGroups.settle(restored.names.keyValues())
                 PeopleReviewOutcome.Accepted(generation, undo = null)
             }
         }

@@ -257,6 +257,8 @@ fun AtlasTimelineGallery(
      * tap toggles instead of opening the viewer. The grid stores no selection.
      */
     selectedMediaUris: Set<String>? = null,
+    /** When the order of choosing matters: the number each chosen photo shows in its circle. Null: a tick. */
+    pickNumbers: Map<String, Int>? = null,
     /**
      * Samsung selection (#556): a long press, then a drag without lifting,
      * a date header's check circle all report the whole new URI set here.
@@ -293,7 +295,8 @@ fun AtlasTimelineGallery(
     onExplicitDensityChange: ((GridDensity) -> Unit)? = null,
     /** Only the Pictures host opts in; checked again on publication and jump. */
     picturesAtlasAccess: (() -> Boolean)? = null,
-    /** #1920: what an empty page says when a search emptied it; null says there are no photos yet. */
+    /** #1920: what an empty page says when a search emptied it; null says there are no photos yet,
+     * and blank nothing: the line under the search field has said it. */
     emptyTitle: String? = null
 ) {
     val context = LocalContext.current
@@ -800,9 +803,9 @@ fun AtlasTimelineGallery(
                 Box(Modifier.fillMaxSize()
                     .padding(top = with(localDensity) { shellHeaderPx.toDp() })) {
                     if (items.isEmpty() && !busy) {
-                        if (emptyTitle != null) AtlasEmptyState(title = emptyTitle,
+                        if (emptyTitle == null) AtlasEmptyState(title = "No photos yet",
                             titleTag = "atlas-timeline-empty")
-                        else AtlasEmptyState(title = "No photos yet",
+                        else if (emptyTitle.isNotBlank()) AtlasEmptyState(title = emptyTitle,
                             titleTag = "atlas-timeline-empty")
                     }
                 }
@@ -1389,7 +1392,8 @@ fun AtlasTimelineGallery(
                                         availableWidthDp = with(localDensity) { bounds.cellSidePx(columnsFor(ready.density)).toDp().value.toInt() })
                                     // Samsung: every tile shows its circle while selecting.
                                     if (selecting) SelectionCheckCircle(isSelected,
-                                        Modifier.align(Alignment.TopStart).padding(5.dp))
+                                        Modifier.align(Alignment.TopStart).padding(5.dp),
+                                        order = pickNumbers?.get(mediaUri))
                                 }
                             }
                         }
@@ -1407,7 +1411,8 @@ fun AtlasTimelineGallery(
                     LadderGhostLayer(ghost, items, mediaSort?.dateMillisOf(), candidates, selectedMediaUris,
                         selectedMediaUris != null && onMediaToggle != null, onTop,
                         motion = { crossPosition.floatValue },
-                        headingAlpha = { headingAlpha(crossNow, level, crossPosition.floatValue) }) {
+                        headingAlpha = { headingAlpha(crossNow, level, crossPosition.floatValue) },
+                        pickNumbers = pickNumbers) {
                         PinchCrossTiming.measure("pose") {
                             val v = crossPosition.floatValue
                             placeCrossLayer(poseAt(crossNow, level, v), lookAt(crossNow, level, v))

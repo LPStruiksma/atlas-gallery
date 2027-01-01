@@ -39,7 +39,8 @@ import nl.atlas.gallery.featuresearch.ScopedNamedPeople
 import nl.atlas.gallery.featuresearch.ScopedOwn
 import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featuresearch.SearchAlbumLocation
-import nl.atlas.gallery.featuresearch.SearchPerson
+import nl.atlas.gallery.featuresearch.LocalSearchFacets
+import nl.atlas.gallery.featuresearch.SearchPeople
 import nl.atlas.gallery.featuresearch.atlasBarSaysNoMatch
 import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
 import nl.atlas.gallery.featuresearch.rememberScopedFacetSuggestions
@@ -72,8 +73,7 @@ internal fun rememberOverviewMatches(
     /** The People publication: a new one may have other photos of the same person. */
     roster: Any?,
     /** The chosen people's photos; null while they are being read. */
-    nativeUris: Map<String, Set<String>>? = rememberNamedPersonPhotos(named,
-        if (active) search.facets.nativePersonKeys else emptySet(), roster)
+    nativeUris: Map<String, Set<String>>? = rememberNamedPersonPhotos(named, search.facets.takeIf { active }, roster)
 ): List<MediaRecord>? {
     val query = search.query
     val scope = search.scope
@@ -118,6 +118,8 @@ internal class PageSearch(
     /** What words and chips leave of [base]; null while that is being worked out. */
     private val words: List<MediaRecord>?,
     private val scenes: PageScenes?,
+    /** #2519: a chosen word that means nobody any more: then no photo can be here, and this is why. */
+    private val nobody: String? = null,
     /** PEOPLE-FILTER-2 (#2529): an album's row of faces and photos or videos, which leave [base]; else null. */
     val album: AlbumPageFilter? = null
 ) {
@@ -139,6 +141,7 @@ internal class PageSearch(
     val emptyTitle: String? get() = when {
         pending -> null
         !active -> album?.takeIf { it.active && base.isEmpty() }?.emptyTitle
+        nobody != null -> nobody
         !asked -> "No matching pictures"
         else -> scenes?.nothingFor?.let { "No results for \u201C$it\u201D" }
     }
@@ -180,7 +183,7 @@ internal class PageSearch(
     /** The bar's sentence for words or chips that found nothing. After the Search key the page answers. */
     @Composable
     fun barNoMatchText(): String? = steadyNoMatchText(
-        if (active && !pending && !asked && shown.isEmpty()) "No pictures match ${search.described}" else null,
+        if (active && !pending && !asked && shown.isEmpty()) nobody ?: "No pictures match ${search.described}" else null,
         pending = pending, page = search)
 
     /** The bar says [barNoMatchText]: the page does not repeat it (#2303). */
@@ -227,13 +230,12 @@ internal fun rememberPageSearch(
     LaunchedEffect(search, search.query) { if (active && search.query.isNotEmpty()) AtlasInUse.touched() }
     val album = if (!inAlbum) null else rememberAlbumPageFilter(search, page, host, galleryGrant, roster, toTop)
     val base = if (album == null) page else album.items.orEmpty()
-    val nativeUris = rememberNamedPersonPhotos(named,
-        if (active) search.facets.nativePersonKeys else emptySet(), roster)
+    val nativeUris = rememberNamedPersonPhotos(named, search.facets.takeIf { active }, roster)
     val words = rememberOverviewMatches(search, active, base, library, people, epoch, galleryGrant,
         named, roster, nativeUris)
     val scenes = if (!active || galleryGrant == null) null else rememberPageScenes(search, base, words, people,
         epoch.toString(), nativeUris, sceneSearch, toTop = toTop)
-    return PageSearch(search, active, base, words, scenes, album)
+    return PageSearch(search, active, base, words, scenes, named.groups.whyNobody(search.facets.groupIds), album)
 }
 
 /**
@@ -243,12 +245,13 @@ internal fun rememberPageSearch(
  */
 @Composable
 private fun rememberNamedPersonPhotos(
-    named: ScopedNamedPeople, keys: Set<String>, roster: Any?
+    named: ScopedNamedPeople, chosen: LocalSearchFacets?, roster: Any?
 ): Map<String, Set<String>>? {
+    val keys = chosen?.let { it.nativePersonKeys + it.groupIds }.orEmpty()
     val read by produceState<Pair<Set<String>, Map<String, Set<String>>>?>(null, named, keys, Same(roster)) {
         if (value?.first != keys) value = null
         // People turned off: nobody is known any more, so this person has no photos here.
-        if (keys.isNotEmpty()) value = keys to keys.associateWith { named.awaitPhotoUris(it).orEmpty() }
+        if (chosen != null && keys.isNotEmpty()) value = keys to named.awaitPhotos(chosen)
     }
     return if (keys.isEmpty()) emptyMap() else read?.takeIf { it.first == keys }?.second
 }
@@ -256,16 +259,17 @@ private fun rememberNamedPersonPhotos(
 /** The people named in Atlas as search candidates, their photos read under [galleryGrant] only when asked. */
 @Composable
 internal fun rememberScopedNamedPeople(
-    host: PeopleDiscoveryHost, galleryGrant: String?, named: List<SearchPerson>, status: PeopleDiscoveryStatus?
+    host: PeopleDiscoveryHost, galleryGrant: String?, groups: SearchPeople, status: PeopleDiscoveryStatus?
 ): ScopedNamedPeople {
     val roster = namedRoster(status)
-    return remember(host, galleryGrant, named, roster) {
+    val named = groups.named
+    return remember(host, galleryGrant, groups, roster) {
         val photos = { key: String -> host.personAlbumUris(galleryGrant, PersonKey(key)) }
         ScopedNamedPeople(named, photos, { key ->
             // Without a readable library there is no answer to wait for: its next publication asks again.
             if (galleryGrant == null) awaitCancellation()
             host.readWhenPeopleFollows(keepWaiting = true) { photos(key) }
-        }, roster)
+        }, roster, groups)
     }
 }
 
@@ -312,7 +316,7 @@ internal fun OverviewFacetPanel(
         onFacetsChange = { search.facets = it },
         onPick = search::pick,
         typed = search.query, onTypedChange = { search.query = it },
-        scopeLabel = scopeLabel, named = search.chipNames(named.named), preview = preview)
+        scopeLabel = scopeLabel, named = search.chipNames(named.named), preview = preview, groups = named.groups)
 }
 
 /**

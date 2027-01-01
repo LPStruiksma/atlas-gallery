@@ -360,7 +360,6 @@ import nl.atlas.gallery.featurepeopleui.NativePeopleCollectionProjection
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.LocalSearchControls
-import nl.atlas.gallery.featuresearch.personSearchLabel
 import nl.atlas.gallery.featuresearch.face.FaceSearchRoute
 import nl.atlas.gallery.featuresearch.face.FaceSearchState
 import nl.atlas.gallery.featuresearch.face.FaceSearchStep
@@ -394,7 +393,6 @@ import nl.atlas.gallery.featuresearch.searchAuthorizedSnapshot
 import nl.atlas.gallery.featuresearch.SearchSuggestionKind
 import nl.atlas.gallery.featuresearch.SearchSuggestionSource
 import nl.atlas.gallery.featuresearch.planLocalSearchSuggestions
-import nl.atlas.gallery.featuresearch.SearchPerson
 import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
 import nl.atlas.gallery.featurepeopleui.PersonPageTarget
 import nl.atlas.gallery.featurepeopleui.rememberPeopleListPlaces
@@ -1642,7 +1640,7 @@ private fun rememberAsyncFacetedSearch(
  * album cannot be read (scope gone) is left out, so the search fails closed.
  */
 @Composable
-private fun rememberNativePersonUris(
+internal fun rememberNativePersonUris(
     host: PeopleDiscoveryHost, galleryGrant: String?, keys: Set<String>,
     people: PeopleHomeSummary?
 ): Map<String, Set<String>>? {
@@ -3642,24 +3640,11 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         searchFacets.albumLocations.isNotEmpty() ||
         searchFacets.onlyTheseIndexedFaces ||
         searchFacets.dateWindow != null ||
-        searchFacets.nativePersonKeys.isNotEmpty() ||
+        searchFacets.nativePersonKeys.isNotEmpty() || searchFacets.groupIds.isNotEmpty() ||
         searchFacets.quickFacet != null || searchFacets.favouritesOnly
     )
     // #554: named native People for Search's name suggestions and chips.
-    val nativeSearchPeople = remember(discoveryPeople, discoveryEpoch) {
-        val summary = discoveryPeople
-        peopleHomeAlbumsForGrant(summary, discoveryEpoch, summary?.sourceGeneration)
-            .map { entry ->
-                val cover = summary?.people?.get(entry.person)?.coverFaceUid
-                    ?.let { uid -> runCatching { NativeFaceObservationId(uid) }.getOrNull() }
-                SearchPerson(entry.person.value, entry.name) to cover
-            }
-    }
-    val namedSearchPeople = remember(nativeSearchPeople) { nativeSearchPeople.map { it.first } }
-    val searchPeopleCounts = remember(discoveryPeople, discoveryEpoch) {
-        discoveryPeople?.people?.mapKeys { it.key.value }
-            ?.mapValues { it.value.photoCount } ?: emptyMap()
-    }
+    val searchPeople = rememberSearchTabPeople(discoveryHost, discoveryPeople, discoveryEpoch)
     // FIND-3a (#182): recent searches on this phone only (app-private file,
     // allowBackup=false). Loaded and written off the main thread; cleared
     // for every scope when photo access is reduced. Query text is never
@@ -3669,7 +3654,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     val searchHistorySnackbar = remember { androidx.compose.material3.SnackbarHostState() }
     val searchHistoryCoroutines = rememberCoroutineScope()
     val latestNamedSearchKeys = rememberUpdatedState(
-        remember(namedSearchPeople) { namedSearchPeople.mapTo(HashSet()) { it.key } })
+        remember(searchPeople.named) { searchPeople.named.mapTo(HashSet()) { it.key } })
     val searchHistory = remember(searchHistoryStore) {
         SearchHistoryController(searchHistoryStore, searchHistoryState,
             searchHistoryCoroutines, searchHistorySnackbar) { latestNamedSearchKeys.value }
@@ -3683,8 +3668,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     LaunchedEffect(grants) {
         searchHistory.onGrant(searchGrantLevel(grants.images, grants.videos, grants.selected))
     }
-    val nativeSearchUris = rememberNativePersonUris(discoveryHost, searchGrant,
-        searchFacets.nativePersonKeys, discoveryPeople)
+    val nativeSearchUris = rememberSearchPeopleUris(discoveryHost, searchGrant,
+        searchFacets, searchPeople.words, discoveryPeople)
     // This cached grant-scoped summary is populated off the Compose path below.
     val searchQuickSummary = rememberLastLoaded(searchTab.access to hiddenKeys, rememberSearchStartSummary(
         media, curationSource, publishedGallery.epoch.toString(), searchGrant != null))
@@ -3747,7 +3732,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     val scopedActive = overviewSearch.active &&
         (tab == 0 || personFilter != null)
-    val scopedPeople = rememberScopedNamedPeople(discoveryHost, searchGrant, namedSearchPeople, discoveryRosterStatus)
+    val scopedPeople = rememberScopedNamedPeople(discoveryHost, searchGrant, searchPeople.words, discoveryRosterStatus)
     // FIND-1 (#180): the page's photos, its words, chips and described scenes in one value.
     val pageSearch = rememberPageSearch(overviewSearch, scopedActive, overviewBase, sorted, people,
         publishedGallery.epoch, searchGrant, scopedPeople, discoveryPeople, discoveryHost,
@@ -6611,7 +6596,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                     discoveryPeople?.sourceGeneration, searchGrant, discoveryHost,
                     albumsOf(collectionsSnapshot, publishedGallery, currentListAlbums)),
                 route = overviewRoute, routePhotos = scopedVisible.takeUnless { browsingPending },
-                people = nativeSearchPeople, faceEpoch = discoveryEpoch,
+                people = searchPeople.faces, faceEpoch = discoveryEpoch,
                 forFace = forFace,
                 results = faceStep == FaceSearchStep.Results || similarStep == FindSimilarStep.Results,
                 onResults = { on ->
@@ -7308,7 +7293,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             onClosed = { overviewSearch.clear() },
                             // #180: the Search key looks for the described scene too, best at the top.
                             onSubmitted = {
-                                overviewSearch.submit()
+                                overviewSearch.submit(scopedPeople.groups)
                                 listOf(timelineGridState, photosGridState, personGridState)
                                     .forEach { it.requestScrollToItem(0) }
                                 ratioListState.requestScrollToItem(0)
@@ -8453,8 +8438,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             },
                             onSearchByFace = { chooseFace(null) },
                             onFindSimilar = { choosePicture(null) },
-                            namedPeople = namedSearchPeople,
-                            personPhotoCounts = searchPeopleCounts,
+                            namedPeople = searchPeople.named,
+                            peopleWords = searchPeople.words,
+                            personPhotoCounts = searchPeople.photoCounts,
                             quickMedia = searchQuickSummary?.available.orEmpty(),
                             onAllPeople = {
                                 vm.jumpNav()
@@ -8462,23 +8448,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 personFilter = null
                                 nativePersonAlbum = null
                             },
-                            personAvatar = { person ->
-                                val face = nativeSearchPeople
-                                    .firstOrNull { it.first.key == person.key }?.second
-                                if (face != null) {
-                                    FaceCropPreview(discoveryHost,
-                                        discoveryEpoch, face.localHex,
-                                        person.name,
-                                        imageModifier = Modifier.fillMaxSize(),
-                                        fallback = {
-                                            Icon(Icons.Filled.Person, null,
-                                                Modifier.fillMaxSize().padding(6.dp))
-                                        })
-                                } else {
-                                    Icon(Icons.Filled.Person, null,
-                                        Modifier.fillMaxSize().padding(6.dp))
-                                }
-                            }
+                            personAvatar = { person -> searchPeople.Face(discoveryHost, discoveryEpoch, person) }
                                 )
                             }
                         )
@@ -8549,8 +8519,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             // Pinch-only, as on Samsung's grids: no View as row.
                             showViewAs = false,
                             // #134: name what found nothing, plus one neutral line.
-                            emptyText = personSearchLabel(namedSearchPeople, searchFacets)
-                                .let { if (it.isEmpty()) "No results" else "No results for \u201C$it\u201D" },
+                            emptyText = searchPeople.nothingFor(searchFacets),
                             emptyDetail = "Try another word or name.",
                             cover = vm.rotation.searchFold
                         )
