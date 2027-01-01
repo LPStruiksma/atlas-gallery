@@ -45,7 +45,8 @@ than quietly reduce the required 270k rows.
 ## Interpreting results
 
 `summary.txt` holds the medians per build and the row comparison. Every round logs
-`event=measure` with `full_ms`, `previous_media_ms` and `resume_ms`, and
+`event=measure` with `full_ms`, `previous_media_ms` and `resume_ms` (the check from a
+checkpoint after one write), since #2575 also `same_ms` (nothing written since), and
 `ATLAS_SCAN event=scan_profile` splits a full scan: `query_ms` is the time the scan
 waited for the provider, `provider_ms` the provider's own time (pages are fetched
 while the previous one is processed), `cursor_processing_ms` the time spent turning

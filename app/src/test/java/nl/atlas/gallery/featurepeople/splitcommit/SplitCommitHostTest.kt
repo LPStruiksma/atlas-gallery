@@ -17,6 +17,9 @@ import nl.atlas.gallery.featureface.onnx.SFaceModel
 import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeople.cluster.SFaceMetricData
+import nl.atlas.gallery.featurepeople.groups.PersonGroupFileStore
+import nl.atlas.gallery.featurepeople.groups.PersonGroupHolder
+import nl.atlas.gallery.featurepeople.groups.PersonGroups
 import nl.atlas.gallery.featurepeople.splitinput.SplitSubject
 import nl.atlas.gallery.featurepeople.splitplan.SplitAcceptanceGroup
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
@@ -72,8 +75,10 @@ class SplitCommitHostTest {
     private val ada = PersonKey("synthetic-ada")
     private val photos = (1L..8L).map(::photo)
 
+    private fun groupsFile() = PersonGroupFileStore.inFilesDir(RuntimeEnvironment.getApplication().filesDir)
     private fun newHost() = PeopleDiscoveryHost(
         store = store,
+        personGroups = PersonGroupHolder(groupsFile()),
         photoGrantCurrent = { granted() },
         photoGrantToken = { "synthetic-full-grant" },
         optInMemory = memory,
@@ -466,11 +471,12 @@ class SplitCommitHostTest {
         accepted(send(split(SplitSubject.Named(ada), listOf(kept, left))))
         fun group() = requireNotNull(review().clusters.clusterOf(left[0]))
         /** [action] is stored and survives a restart with its Undo, which brings back every row. */
-        fun thereAndBack(action: PeopleReviewAction, hers: Collection<NativeFaceObservationId>) {
+        fun thereAndBack(action: PeopleReviewAction, hers: Collection<NativeFaceObservationId>, there: () -> Unit = {}) {
             val before = people()
             val tally = store.peopleReviewTally(epoch())
             val token = requireNotNull(accepted(send(action)).undo)
             restart()
+            there()
             assertEquals(hers.toSet(), facesOf(SplitSubject.Named(ada)).toSet())
             assertTrue("no \"not Ada\" fact is left on a face that is hers",
                 review().clusters.reviews.rejectedPeople.none { it.observation in hers })
@@ -489,7 +495,14 @@ class SplitCommitHostTest {
         assertTrue(store.setPersonCoverOverride(epoch(), eva, left[1].localHex))
         accepted(send(PeopleReviewAction.SetPersonHidden(eva, true)))
         assertEquals(1, people().getValue("people_cover_override").size)
-        thereAndBack(PeopleReviewAction.MergePeople(eva, ada), kept + left)
+        // #1756: their labels go along and come back as well, also when Atlas was closed in between.
+        val own = mapOf(eva.value to PersonGroups("Friend", setOf("Rowing")), ada.value to PersonGroups("Sister"))
+        for ((person, labels) in own) host.setPersonGroups(PersonKey(person), PersonGroups(), labels)
+        assertEquals(own, groupsFile().read().members)
+        thereAndBack(PeopleReviewAction.MergePeople(eva, ada), kept + left) {
+            assertEquals(mapOf(ada.value to PersonGroups("Sister", setOf("Rowing", "Friend"))), groupsFile().read().members)
+        }
+        assertEquals(own, groupsFile().read().members)
         // For good this time, and Ada can be split once more.
         accepted(send(PeopleReviewAction.MergePeople(eva, ada)))
         host.onGalleryPublication("gallery-3") { photos + photo(20) }

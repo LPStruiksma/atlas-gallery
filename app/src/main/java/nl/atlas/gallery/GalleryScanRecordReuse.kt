@@ -59,6 +59,20 @@ internal class GalleryScanRecordReuse(previous: List<MediaRecord> = emptyList())
         }
         return null
     }
+
+    /** The previous record of exactly this photo, whatever changed in it. */
+    fun previous(volume: String, video: Boolean, id: Long): MediaRecord? {
+        val ids = ids ?: return null
+        val records = records ?: return null
+        var i = java.util.Arrays.binarySearch(ids, id)
+        if (i < 0) return null
+        while (i > 0 && ids[i - 1] == id) i--
+        while (i < ids.size && ids[i] == id) {
+            if (records[i].isVideo == video && records[i].volumeName == volume) return records[i]
+            i++
+        }
+        return null
+    }
     private val strings = HashMap<String, String>()
 
     /** Rows of this scan answered with the previous inventory's own object. */
