@@ -27,13 +27,19 @@ Goal: [#100](https://github.com/LPStruiksma/atlas-gallery/issues/100). Code: [`f
 | Videos | 5 days with a video in one year, another year each week | Videos from 2024 |
 | Through the years | a named person, see `YearsStoryPlanner` | the name |
 | The same table | a gathering with 3 named people that came back in 3 years, see `TableYearsPlanner`; stands high around its own date | Around 25 December |
+| Two people | on the same photo on 4 days, in 2 years; at most four pairs, and two with the same person | Mila and Daan |
+| Together | four or more named people on one photo, on 4 days | Together |
+| Somebody new | first photo at most 180 days ago, in a library at least a year older; 3 days in the first six weeks, and only the photos of those weeks | Noor’s first photos |
+| Birthday | from 2 days before to 4 days after a birthday the owner filled in; photos within a day of it in 2 earlier years | Mila’s birthdays |
+
+The stories about people use the faces the owner confirmed and those Atlas accepted by itself, as a person's page does; a face that is still a question is in none. They read the 24 people with the most photos, and everybody whose first photo is recent. A story keeps the keys of everybody it is about, and goes the moment one of them is hidden or ignored. When People changes while Stories is open, a photo that somebody was taken off leaves the story first, and then everything is looked for again; when it changes while Stories is closed, Stories does not open with what was found before. Closing Stories stops the reading.
 
 "Home" is the area with the most days that have a position. Without it there is no trip, no place and no time of day. A photo keeps an instant and not the clock of the country, so early and late count only photos taken within 7.5 degrees of longitude from home: noon in Japan is no night.
 
 ## The order ("Suggested")
 
-`arrangeStories` scores each card: half how well it fits today, a third how much it is about people and days that matter, and a small part that turns on Monday. Then it takes the best one again and again, while a kind waits longer for each card it already has and most of all right after itself. A new kind that repeats at least 60% of another story is left out. No two stories show the same cover while one has another photo. The same library on the same day gives the same page.
+`arrangeStories` scores each card: half how well it fits today, a third how much it is about people and days that matter, and a small part that turns on Monday. Then it takes the best one again and again, while a kind waits longer for each card it already has and most of all right after itself. A story from dates or places, or about two people, that repeats at least 60% of another story is left out, except beside one person's years: everything with people is part of somebody's years. No two stories show the same cover while one has another photo. The same library on the same day gives the same page.
 
 ## Adding a source
 
-Write a `StorySource`, or for people and themes a host that reads its store and returns `StoryCard`s with a `StoryRank`, and give the cards to `arrangeStories` with the rest. Nothing else has to know. Waiting for this: two people together and birthdays ([#2532](https://github.com/LPStruiksma/atlas-gallery/issues/2532)), themes from tags ([#2533](https://github.com/LPStruiksma/atlas-gallery/issues/2533)), and later groups and roles ([#1756](https://github.com/LPStruiksma/atlas-gallery/issues/1756)) and events ([#670](https://github.com/LPStruiksma/atlas-gallery/issues/670)).
+Write a `StorySource`, or for people and themes a host that reads its store and returns `StoryCard`s with a `StoryRank`, and give the cards to `arrangeStories` with the rest. Nothing else has to know. Waiting for this: themes from tags ([#2533](https://github.com/LPStruiksma/atlas-gallery/issues/2533)), and later groups and roles ([#1756](https://github.com/LPStruiksma/atlas-gallery/issues/1756)) and events ([#670](https://github.com/LPStruiksma/atlas-gallery/issues/670)).

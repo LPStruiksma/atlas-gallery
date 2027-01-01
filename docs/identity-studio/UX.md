@@ -94,7 +94,7 @@ border and scale 1.08 (150 ms). A new batch from Change face/person starts after
   72 dp past the picture's edge moves to the next or previous version on release, keeping the zoom
   (viewer `VIEW:V21` hand-off). The strip also changes version. Never a jump mid-pan.
 - **Split**: the selected version and the long-pressed tile, stacked in portrait, linked zoom and pan,
-  draggable divider, with a small strip of every ready version under it (the two shown outlined).
+  draggable divider, with a small strip of every ready version under it (the two shown have the held sphere).
   Tap a side to pick it; Back or ✕ exits. A long press (or tap) on a third version in that strip
   replaces the side shown longest.
 - **S8**: pick 3–12 photos. The first picked photo has nothing to match against, so a multi-face photo
@@ -121,18 +121,19 @@ border and scale 1.08 (150 ms). A new batch from Change face/person starts after
 | People loading | Sheet with grey circles | — | `s1-loading` |
 | People | Recents, then named People by photo count; badge for several looks | Tap · long press | `s1-people` |
 | Search with keyboard | Full-height sheet, grid above the keyboard | Type · tap | `s1-search-keyboard` |
+| Nobody found | "No people match “zz”", Clear in the field, Choose photos | Clear · Choose photos | `s1-search-nobody` |
 | No named People | "No named people yet…" and Choose photos | Choose photos | `s1-no-people` |
 | Too few photos | "Add a few more photos of <name>" | Add photos → S7 | `s1-too-few` |
 | Setup needed / running / failed | "Get Swap person ready" sheet | Download · Not now · Try again | `s6-setup-*` |
 | Several faces | Outlined faces, "Tap the face to change" | Tap a face | `s2-target` |
 | No face | "We couldn't find a face in this photo" | Close | `s2-no-face` |
-| Face too small | "This face is small, results may look soft" | Try anyway · Cancel | `s2-face-small` |
-| Making k/4 | Photo visible, shimmer on the face, placeholder tiles, "Making 4 versions…" | Wait · ✕ | `s3-generating-0`, `-2` |
+| Face too small | The face outlined, not to be tapped; "This face is small, results may look soft" at the bottom | Try anyway · Cancel | `s2-face-small` |
+| Making k/4 | Photo visible, dimmed tiles, the loading arc beside "Making 4 versions…" | Wait · ✕ | `s3-generating-0`, `-2` |
 | Studio | Version 1 selected, mixed batch | Swipe · tap · Save | `s4-studio` |
 | Look chips | Row scrolled to "Glasses" | Tap a look chip | `s4-look-chip` |
 | Hold Original | The original while the pill is held | Release | `s4-hold-original` |
 | ⋮ menu | Change face · Change person · Photos used for <name> | Pick | `s4-menu` |
-| More/refine running | Spinner before the chips, pending tiles | Wait | `s4-refine-running` |
+| More/refine running | Loading arc beside the chips, dimmed tiles | Wait | `s4-refine-running` |
 | Compare all | Face-crop grid, Original first, linked zoom | Tap to pick · Back | `s4-compare-all` |
 | Split | Two versions, divider | Tap a side · Back | `s4-split` |
 | ✕ with versions | Discard dialog | Discard · Keep editing | `s4-discard` |
@@ -141,21 +142,22 @@ border and scale 1.08 (150 ms). A new batch from Change face/person starts after
 | Out of memory | "Your phone needed more memory. Close some apps and try again." | Try again | `s4-out-of-memory` |
 | Change person with versions | New batch after a gap | Pick | `s4-appended-batch` |
 | Face-only engine | No hair chip, no hair versions | — | `s4-face-only` |
-| Saving / saved / failed | Spinner in Save · "Saved as a copy" (View) · "Couldn't save this copy." | View · Try again | `s5-*` |
+| Saving / saved / failed | Loading arc in Save · "Saved as a copy" (View) · "Couldn't save this copy." | View · Try again | `s5-*` |
 | Photos used | Faces with remove ✕, + Add photos, Forget photos for <name> | Remove · add · forget | `s7-photos-used` |
 | Forget | "Forget? Your saved photos stay." | Forget · Cancel | `s7-forget` |
-| Choose photos | 3-column grid, check circles, "Choose 3 to 12 photos…" | Next | `s8-choose` |
-| Several faces in a reference | "Which one is this person?" | Tap face · Skip this photo | `s8-which-face` |
+| Choose photos | 3-column grid, numbers in the order of choosing, "Choose 3 to 12 photos…" | Next | `s8-choose`, `s8-choose-twelve` |
+| Photo search that finds nothing | "No photos match “zz”"; what is chosen stays | Clear · Albums | `s8-search-nothing` |
+| Several faces in a reference | "Which one is this person?" | Tap face · Skip this photo · Back to the same search and place | `s8-which-face`, `-from-search` |
 | Name with keyboard | Field above the keyboard, chosen faces above it | Done | `s8-name-keyboard` |
 
 Every render exists in light and dark at 100% and 200% font
-(`scripts/ui-evidence.d/467-swap-person.txt`, 136 images), all synthetic: drawn cartoon faces,
+(`scripts/ui-evidence.d/467-swap-person.txt`, 168 images), all synthetic: drawn cartoon faces,
 invented names and `FakeIdentityEditEngine`.
 
 ## Motion and access
 
-Sheets 300 ms emphasized decelerate, crossfades 200 ms, selection 150 ms; all instant under reduced
-motion (animator scale 0), where the S2 pulse and S3 shimmer also stop. Touch targets ≥ 48 dp,
+Sheets 300 ms emphasized decelerate, crossfades 200 ms, a chosen version lifts in 200 ms; all instant under reduced
+motion (animator scale 0), where the loading arc rests. Nothing else moves by itself. Touch targets ≥ 48 dp,
 including small faces in S2 and S8. TalkBack: "Version 2 of 4, selected", "Original", "Hold to see
 original", "Compare all versions", and "Version 3 ready" announced politely.
 

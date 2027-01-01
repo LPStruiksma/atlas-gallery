@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ci_emulator_carry_forward as carry  # noqa: E402
-from ci_suite_partition import PREFIX, partition  # noqa: E402
+from ci_suite_partition import PREFIX, SHARD_COUNT, partition  # noqa: E402
 
 PKG = "nl.atlas.gallery"
 ISOLATED = "nl.atlas.gallery.featureaiedit.provider.local.LocalEraseInstrumentedTest"
@@ -72,15 +72,15 @@ TESTS = {(f"{PKG}.X{i}Test", "passes") for i in range(8)} | {(ISOLATED, "erases"
 
 
 def prior_artifacts(root, failing=(), missing=()):
-    """Four full-suite shard artifacts as the emulator-ui job downloads them."""
+    """The full-suite shard artifacts as the emulator-ui job downloads them."""
     bins = partition(TESTS)
     raw = discovery(TESTS)
-    for index in range(4):
+    for index in range(SHARD_COUNT):
         shard = root / f"{PREFIX}{index}"
         (shard / "ui-evidence").mkdir(parents=True)
         (shard / "ui-evidence/suite-discovery.txt").write_text(raw)
         (shard / "ui-evidence/suite-selector.txt").write_text(",".join(sorted(bins[index])) + "\n")
-        classes = set(bins[index]) | ({ISOLATED} if index == 3 else set())
+        classes = set(bins[index]) | ({ISOLATED} if index == SHARD_COUNT - 1 else set())
         items = {i for i in TESTS if i[0] in classes and i not in missing}
         junit(shard / carry.RESULTS / "connected/TEST-shard.xml", items, failing)
     return root

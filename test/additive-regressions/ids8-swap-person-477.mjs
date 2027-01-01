@@ -41,7 +41,7 @@ test('brief rev 2 copy is present', () => {
     'Your photos never leave this phone.', 'Hold to see original', 'Compare all versions', 'Original',
     'More natural', 'Stronger likeness', 'Keep expression', 'With their hair', 'Keep original hair',
     'Discard these versions?', 'Keep editing', 'Saved as a copy', 'Change face', 'Change person',
-    'Forget photos for', 'Forget? Your saved photos stay.', 'Skip this photo', 'Name this person',
+    'Forget photos for', 'Your saved photos stay.', 'Skip this photo', 'Name this person',
     "Couldn't make versions of this photo", 'Your phone needed more memory. Close some apps and try again.',
     'This face is small, results may look soft', 'Add a few more photos of']) {
     assert.ok(all.includes(copy), `missing copy: ${copy}`);

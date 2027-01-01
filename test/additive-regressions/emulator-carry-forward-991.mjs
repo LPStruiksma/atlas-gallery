@@ -21,8 +21,8 @@ test('U6 #991 / U6b #2166: every emulator run plans a carry itself, one-shard ma
   assert.match(wf, /emulator-carry:\n(?:.*\n)*?\s+run: bash scripts\/ci_emulator_carry_plan\.sh\n/);
   assert.match(wf, /PRIOR_RUN: \$\{\{ needs\.emulator-carry\.outputs\.prior_run \}\}/);
   assert.match(wf, /FULL_SUITE: \$\{\{ contains\(github\.event\.pull_request\.labels\.\*\.name, 'emulator:full-suite'\) \}\}/);
-  assert.match(wf, /shards: \$\{\{ steps\.plan\.outputs\.carry == 'true' && '\[0\]' \|\| '\[0,1,2,3\]' \}\}/);
-  assert.match(wf, /shard: \$\{\{ fromJSON\(needs\.emulator-carry\.outputs\.shards \|\| '\[0,1,2,3\]'\) \}\}/);
+  assert.match(wf, /shards: \$\{\{ steps\.plan\.outputs\.carry == 'true' && '\[0\]' \|\| '\[0,1,2,3,4\]' \}\}/);
+  assert.match(wf, /shard: \$\{\{ fromJSON\(needs\.emulator-carry\.outputs\.shards \|\| '\[0,1,2,3,4\]'\) \}\}/);
   assert.match(wf, /ci_emulator_carry_forward\.py verify prior shards\/ATLAS-android-UI-evidence-shard-0 carry-plan/);
   assert.match(wf, /ci_ui_evidence\.sh merge --declared-only prior\/\*\/ui-evidence\n\s+bash scripts\/ci_ui_evidence\.sh merge shards\/\*\/ui-evidence/);
   assert.match(wf, /CARRIED from run \$PRIOR_RUN head \$PRIOR_HEAD/);
