@@ -17,7 +17,20 @@ import kotlin.math.abs
 class StoryPerson(val key: String, val name: String, val born: LocalDate?, val items: List<StoryMedia>)
 
 /** A card and everybody it is about, so that it goes at once when one of them is hidden or ignored, or no longer in [group]. */
-class PeopleStory(val card: StoryCard, val people: Set<String>, val group: String? = null)
+class PeopleStory(
+    val card: StoryCard,
+    val people: Set<String>,
+    /** Who the story has each photo for. */
+    private val on: Map<String, Set<String>> = card.items.associate { it.uri to people },
+    val group: String? = null
+) {
+    /** The story with the photos that are still theirs in [photos], by person; null when none is left. */
+    fun with(photos: Map<String, Set<String>>): PeopleStory? {
+        val items = card.items.filter { item -> on.getValue(item.uri).all { item.uri in photos[it].orEmpty() } }
+        return if (items.size == card.items.size) this
+        else if (items.isEmpty()) null else PeopleStory(card.copy(items = items), people, on, group)
+    }
+}
 
 /** Every key of a story of this file starts with this: it can only come back once People has answered. */
 internal const val PEOPLE_STORY_KEY = "people:"
@@ -30,6 +43,7 @@ internal object PeopleStories {
     private const val TOGETHER = 4
     private const val NEW_DAYS = 180L
     private const val NEW_MIN_DAYS = 3
+    private const val FIRST_WEEKS = 6L
     private const val KNOWN_DAYS = 365L
     private const val BEFORE_BIRTHDAY = 2L
     private const val AFTER_BIRTHDAY = 4L
@@ -100,12 +114,14 @@ internal object PeopleStories {
         val years = days.groupBy { it.date.year }
         val picked = pickAcross(years.values.toList(), MAX_ITEMS)
         return PeopleStory(StoryCard("${PEOPLE_STORY_KEY}together", "Together", "Four or more people, ${yearsLine(years.keys)}",
-            StoryKind.TOGETHER, picked, rank = StoryRank(0.3f, 0.9f)), picked.flatMapTo(HashSet()) { on.getValue(it.uri) })
+            StoryKind.TOGETHER, picked, rank = StoryRank(0.3f, 0.9f)), picked.flatMapTo(HashSet()) { on.getValue(it.uri) },
+            picked.associate { it.uri to on.getValue(it.uri) })
     }
 
-    /** Somebody whose photos all began in the last half year, in a library that is older than that. */
-    private fun somebodyNew(person: StoryPerson, days: List<StoryDay>, today: LocalDate, libraryStart: LocalDate?): PeopleStory? {
-        val first = days.firstOrNull()?.date ?: return null
+    /** The first weeks of somebody whose photos all began in the last half year, in a library that is older than that. */
+    private fun somebodyNew(person: StoryPerson, all: List<StoryDay>, today: LocalDate, libraryStart: LocalDate?): PeopleStory? {
+        val first = all.firstOrNull()?.date ?: return null
+        val days = all.filter { it.date < first.plusWeeks(FIRST_WEEKS) }
         if (days.size < NEW_MIN_DAYS || first < today.minusDays(NEW_DAYS) || libraryStart == null ||
             libraryStart > first.minusDays(KNOWN_DAYS)) return null
         val months = listOf(first, days.last().date).map { englishMonth(it.month) }.distinct()
