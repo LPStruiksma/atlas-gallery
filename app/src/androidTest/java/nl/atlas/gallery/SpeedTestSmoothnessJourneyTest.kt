@@ -27,6 +27,7 @@ import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 import nl.atlas.gallery.testkit.withAnimatorScale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -134,6 +135,11 @@ class SpeedTestSmoothnessJourneyTest {
                 measured(r) || Regex("skipped \\(no named people on the People page; People shown after \\d+ ms\\)")
                     .containsMatchIn(r))
         }
+        // #2580: the run's last look is at its own memory, and the dump it takes for that is gone.
+        val memory = report.substringAfter("What fills the Java heap after the run: ", "")
+        assertTrue("the heap was not read:\n$report",
+            Regex("^\\d+\\.\\d MB in \\d+ objects, the largest first\n").containsMatchIn(memory) && "a dump of " in memory)
+        assertFalse(heapDumpFile(InstrumentationRegistry.getInstrumentation().targetContext).exists())
         assertTrue("first video frame not measured:\n$report", row(SpeedTestSteps.VIDEO_FIRST_FRAME).contains("median "))
         for (id in listOf(SpeedTestSteps.LIBRARY_REFRESH, SpeedTestSteps.FIND_SIMILAR)) {
             val r = row(id)

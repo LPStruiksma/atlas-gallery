@@ -66,7 +66,8 @@ internal const val PEOPLE_SCAN_WAITING_FOR_CHARGER = "Paused until charging"
 /** Faces are being grouped or wait for their turn: the switch is on and can be turned off. */
 internal val FaceDiscoveryPhase.groupingIsOn: Boolean
     get() = this != FaceDiscoveryPhase.UNAVAILABLE && this != FaceDiscoveryPhase.READY &&
-        this != FaceDiscoveryPhase.PAUSED && this != FaceDiscoveryPhase.PERMISSION_REQUIRED
+        this != FaceDiscoveryPhase.PAUSED && this != FaceDiscoveryPhase.PERMISSION_REQUIRED &&
+        this != FaceDiscoveryPhase.FAILED
 
 /**
  * ONE-4 (#1213): the line under "Group faces into people", in the words of the People page
@@ -83,6 +84,9 @@ internal fun faceScanSettingsValue(
         FaceDiscoveryPhase.READY -> "Runs on this phone while charging."
         // A queue without counts of its own yet is not a scan (#46).
         FaceDiscoveryPhase.QUEUED -> if (scan.eligible > 0) peopleScanLine(scan, locale)!! else STARTING
+        // A failure turned the grouping off: what went wrong, and the switch tries again.
+        FaceDiscoveryPhase.FAILED -> scan.errorMessage?.let { "$it Turn it on to try again." }
+            ?: peopleScanLine(scan, locale)!!
         else -> peopleScanLine(scan, locale)!!
     }
 }

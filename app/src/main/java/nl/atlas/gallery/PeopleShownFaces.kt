@@ -61,10 +61,13 @@ internal class PeopleShownFaces(
         return chosen
     }
 
-    /** All of [faces], the clearest of each moment first; what the index leaves out comes last. Blocking; IO only. */
+    /** All of [faces], the clearest of each moment first; hidden photos and what the index leaves out come last. Blocking; IO only. */
     fun all(epoch: String, faces: List<NativeFaceObservationId>): List<NativeFaceObservationId> {
-        val order = read { RepresentativeFaces.clearestOfEachMoment(store.faceShots(epoch, faces)).map { it.face } }
-            ?: return faces
+        val without = hidden().orEmpty()
+        val order = read {
+            val (last, first) = store.faceShots(epoch, faces).partition { it.mediaKey in without }
+            (RepresentativeFaces.clearestOfEachMoment(first) + RepresentativeFaces.clearestOfEachMoment(last)).map { it.face }
+        } ?: return faces
         return (order + faces).distinct()
     }
 
