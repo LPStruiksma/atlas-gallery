@@ -1,7 +1,10 @@
 package nl.atlas.gallery
 
+import nl.atlas.gallery.featuregrid.GridDensity
 import nl.atlas.gallery.featuregrid.GridTimelineIndex
+import nl.atlas.gallery.featuregrid.TimelineDisplayedSlots
 import nl.atlas.gallery.featuregrid.TimelineSlot
+import nl.atlas.gallery.featuregrid.TimelineSort
 
 /**
  * G's timeline LazyGrid counts full-span date headers as slots. Returning to
@@ -32,3 +35,12 @@ internal fun admittedTimelineReturnSlotOrNull(
     if (mountedItemCount != timeline.slots.size) return null
     return slotIndex
 }
+
+/** Whether the grid on screen stands on [source] in the library of [epoch]. */
+internal fun TimelineDisplayedSlots?.standsOn(source: List<MediaRecord>, epoch: Long): Boolean =
+    this != null && this.source === source && catalogueEpoch == epoch
+
+/** The slots the grid on screen has for [source]; null while it still stands on another list, size or sort. */
+internal fun TimelineDisplayedSlots?.slotsOf(
+    source: List<MediaRecord>, epoch: Long, density: GridDensity, sort: TimelineSort
+): GridTimelineIndex? = this?.takeIf { standsOn(source, epoch) && it.density == density && it.sort == sort }?.timeline
