@@ -85,7 +85,8 @@ fun hasMediaLocationAccess(context: Context): Boolean =
 class PhotoLocationIndex(private val file: File?) {
     private class Entry(val revision: Long, val latitude: Double, val longitude: Double)
     private val entries = HashMap<Long, Entry>()
-    private var dirty = false
+    /** How many positions were stored since the file was written. */
+    private var unsaved = 0
     private var loaded = false
 
     @Synchronized fun load() {
@@ -106,12 +107,25 @@ class PhotoLocationIndex(private val file: File?) {
         }
     }
 
+    /** Whether this exact file revision was read before: [lookup] without an answer, so without an object. */
+    @Synchronized fun knows(record: MediaRecord): Boolean = entries[record.id]?.revision == revisionOf(record)
+
     /** Known answer for this exact file revision: a position, NoLocation, or null when not read yet. */
     @Synchronized fun lookup(record: MediaRecord): PhotoLocationRead? {
         val entry = entries[record.id] ?: return null
         if (entry.revision != revisionOf(record)) return null
         return SameSpotCoordinate.of(entry.latitude.takeIf { it.isFinite() }, entry.longitude.takeIf { it.isFinite() })
             ?.let { PhotoLocationRead.Located(it) } ?: PhotoLocationRead.NoLocation
+    }
+
+    /** The ids, in order, of the photos that were at [here] when they were last read, whatever became of them. */
+    @Synchronized fun near(here: SameSpotCoordinate): LongArray {
+        val ids = ArrayList<Long>()
+        for ((id, entry) in entries)
+            // A place without a position is NaN and near nothing.
+            if (SameSpotFinder.sameLatitude(here.latitude, entry.latitude) &&
+                SameSpotCoordinate.of(entry.latitude, entry.longitude)?.let { SameSpotFinder.near(here, it) } == true) ids += id
+        return ids.toLongArray().apply { sort() }
     }
 
     @Synchronized fun store(record: MediaRecord, read: PhotoLocationRead) {
@@ -121,19 +135,27 @@ class PhotoLocationIndex(private val file: File?) {
             is PhotoLocationRead.Unavailable -> return
         }
         entries[record.id] = entry
-        dirty = true
+        unsaved++
     }
 
     @Synchronized fun clear() {
         if (entries.isEmpty() && file?.exists() != true) return
         entries.clear()
-        dirty = false
+        unsaved = 0
         file?.delete()
+    }
+
+    /**
+     * [save] once the file is a sixteenth behind. Every save writes the whole file: saved for every 400 photos read,
+     * a first fill of 270,000 photos wrote 2.5 GB to the phone for a file of 8 MB.
+     */
+    @Synchronized fun saveWhenBehind() {
+        if (unsaved > entries.size / 16) save()
     }
 
     @Synchronized fun save() {
         val target = file ?: return
-        if (!dirty) return
+        if (unsaved == 0) return
         try {
             target.parentFile?.mkdirs()
             val temp = File(target.parentFile, target.name + ".tmp")
@@ -146,7 +168,7 @@ class PhotoLocationIndex(private val file: File?) {
                 }
             }
             if (!temp.renameTo(target)) throw IOException("rename ${temp.name} -> ${target.name} failed")
-            dirty = false
+            unsaved = 0
         } catch (failure: IOException) {
             Log.w(TAG, "Same-spot location cache not saved", failure)
         }
@@ -202,7 +224,7 @@ class SameSpotService(
             var sinceBump = 0
             for (record in library) {
                 coroutineContext.ensureActive()
-                if (record.isVideo || index.lookup(record) != null) continue
+                if (record.isVideo || index.knows(record)) continue
                 if (!hasAccess()) { forget(); return@launch }
                 val read = reader.read(record)
                 if (read is PhotoLocationRead.Unavailable) {
@@ -213,7 +235,7 @@ class SameSpotService(
                 index.store(record, read)
                 if (++sinceBump >= FILL_BATCH) {
                     sinceBump = 0
-                    index.save()
+                    index.saveWhenBehind()
                     _revision.value = _revision.value + 1
                 }
             }
@@ -265,11 +287,14 @@ class SameSpotService(
                 }
                 PhotoLocationRead.NoLocation -> return@withContext null
             }
-            val byId = HashMap<Long, MediaRecord>(library.size)
+            // #2592: asked after every swipe, so the photos taken elsewhere are left out first, without an object
+            // for each of them: in a library of 270,000 photos that was 50 MB a time.
+            val near = index.near(here)
+            val byId = HashMap<Long, MediaRecord>()
             val candidates = ArrayList<SameSpotCandidate>()
-            for (record in library) {
+            if (near.isNotEmpty()) for (record in library) {
                 coroutineContext.ensureActive()
-                if (record.isVideo) continue
+                if (record.isVideo || near.binarySearch(record.id) < 0) continue
                 val read = index.lookup(record) as? PhotoLocationRead.Located ?: continue
                 byId[record.id] = record
                 candidates += SameSpotCandidate(record.id, record.takenAtMillis, read.coordinate,
