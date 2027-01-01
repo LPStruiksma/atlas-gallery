@@ -973,7 +973,9 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                             .use { it.readOrNull() }
                     } catch (_: Exception) { null }
                     val readContext = currentCoroutineContext()
-                    inventoryCache.read { readContext.ensureActive() }.also {
+                    startupStage("decode", { it?.items?.size ?: -1 }) {
+                        inventoryCache.read { readContext.ensureActive() }
+                    }.also {
                         startupTrace?.mark(StartupPhase.READ)
                     }
                 }

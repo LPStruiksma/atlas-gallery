@@ -237,7 +237,9 @@ class SamePersonUndoAnswerTest : SamePersonUndoAnswerJourney(fontScale = 1f) {
         asks(5, 4, "2 open questions")
         assertSamePeople(before, live())
         compose.awaitThat("one step only", WAIT_MS) { !compose.exists(hasTestTag(UNDO)) }
-        look("same-1199-after-undo-light", 8)
+        // The group of 5 shows 3 faces and "+2", which opens it (#170); the group of 4 shows all of them.
+        look("same-1199-after-undo-light", 7)
+        assertTrue(compose.exists(hasTestTag("atlas-same-queue-subject-more")))
 
         answer(NO)
         asks(3, 2, "1 open question")
