@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -15,7 +14,6 @@ import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.MediaRecord
@@ -40,10 +38,7 @@ internal fun LazyListScope.typeRows(
 ) {
     if (band == null || band.rows.isEmpty() && band.failed.isEmpty() && !band.allFailed && !band.reading) return
     item(key = "collections-types") {
-        Text("By type", style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = AtlasSpace.Section, bottom = 4.dp)
-                .semantics { heading() }.testTag("atlas-collections-types"))
+        CollectionGroupTitle("By type", "atlas-collections-types")
     }
     if (band.allFailed) item(key = "collections-source-types") {
         CollectionsSourceFailed("types", "Photos by type", onRetry)

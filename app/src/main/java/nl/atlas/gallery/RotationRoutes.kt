@@ -156,6 +156,9 @@ internal class RotationRoutes {
         }
     }
 
+    /** ONE-14A (#1898): the open round of Same person? questions: its place, Undo and a name being typed. */
+    var samePerson = SamePersonQueueSession()
+
     /** The Search tab's own state (text, facets, recents), scoped to a grant and a People generation. */
     var searchSession: GrantScopedSearchSession? = null
 

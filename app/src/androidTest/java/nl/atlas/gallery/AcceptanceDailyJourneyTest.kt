@@ -31,6 +31,7 @@ import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
+import nl.atlas.gallery.testkit.tapFavouriteOfSelection
 import nl.atlas.gallery.testkit.typeText
 import org.junit.Rule
 import org.junit.Test
@@ -137,11 +138,7 @@ class AcceptanceDailyJourneyTest : AcceptanceJourney() {
             compose.tap(hasTestTag("atlas-nav-albums")) {
                 compose.exists(hasTestTag("atlas-collections-landing"))
             }
-            compose.tap(hasTestTag("atlas-header-more"))
-            compose.awaitThat("the Stories menu entry") {
-                compose.exists(hasTestTag("atlas-albums-menu-stories"))
-            }
-            compose.tap(hasTestTag("atlas-albums-menu-stories"))
+            compose.openStories()
             compose.awaitThat("the story grid", 60_000L) { compose.exists(hasTestTag("atlas-stories-grid")) }
             compose.tap(hasTestTag("atlas-story-on_this_day"))
             compose.awaitThat("the story player", 30_000L) { compose.exists(hasTestTag("atlas-story-player")) }
@@ -318,8 +315,7 @@ class AcceptanceDailyJourneyTest : AcceptanceJourney() {
                 val id = tiles().first { it in personIds }
                 compose.onNode(tileMatcher(id)).performTouchInput { longClick() }
                 compose.waitForNode(hasText("1 selected"))
-                compose.tap(hasTestTag("atlas-selection-more"))
-                compose.tap(hasTestTag("atlas-selection-more-favourite"), useUnmergedTree = true)
+                compose.tapFavouriteOfSelection()
                 fun favourite() = library().any { it.id == id && it.isFavorite }
                 allowConsent("favourite") { favourite() }
                 compose.awaitThat("photo $id favourited and selection closed") {

@@ -1,0 +1,7 @@
+# STORY-3 (#2533): theme stories on 31 December, also at 200% text, and in May. Invented photos, stock pictures.
+theme-stories-2533-winter-light
+theme-stories-2533-winter-200-light
+theme-stories-2533-may-light
+theme-stories-2533-winter-dark
+theme-stories-2533-winter-200-dark
+theme-stories-2533-may-dark

@@ -1,10 +1,8 @@
 package nl.atlas.gallery
 
-import nl.atlas.gallery.featureorganization.FolderRenameAvailability
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import java.text.NumberFormat
-import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
 import nl.atlas.gallery.featuredesign.AtlasOrderDirection
 import nl.atlas.gallery.featuredesign.AtlasOrderKey
 import nl.atlas.gallery.featuredesign.AtlasOrderLine
@@ -23,42 +21,6 @@ internal fun photosHeaderStatus(isSorting: Boolean, isFiltering: Boolean, count:
         isFiltering -> "Loading…"
         else -> "${NumberFormat.getIntegerInstance().format(count)} photos & videos"
     }
-
-/**
- * Overflow entries: actions only (One Atlas). ONE-2 (#1210) moved the former
- * "Timeline & dates" entry into Pictures' View sheet ([PicturesViewSheet]),
- * where its switch keeps the `atlas-timeline-toggle` tag.
- */
-internal fun photosHeaderMenu(
-    canDeclutter: Boolean,
-    onDeclutter: () -> Unit,
-    folderRename: FolderRenameAvailability = FolderRenameAvailability.Absent,
-    onRenameFolder: () -> Unit = {},
-    /** #1855: an empty folder made in Atlas; Rename and Delete change only Atlas's own list. */
-    emptyFolder: Boolean = false,
-    onRenameEmptyFolder: () -> Unit = {},
-    onDeleteEmptyFolder: () -> Unit = {},
-    /** #1854: a physical folder whose every item may go to Android's Trash. */
-    canDeleteFolder: Boolean = false,
-    onDeleteFolder: () -> Unit = {}
-): List<AtlasHeaderMenuItem> = buildList {
-    if (canDeclutter) add(AtlasHeaderMenuItem("Declutter", "atlas-open-declutter",
-        onClick = onDeclutter))
-    // #1853: folder page only. Dimmed with one line why when the folder can't be renamed now.
-    when (folderRename) {
-        FolderRenameAvailability.Offer -> add(AtlasHeaderMenuItem("Rename folder",
-            "atlas-folder-rename", onClick = onRenameFolder))
-        is FolderRenameAvailability.Unavailable -> add(AtlasHeaderMenuItem("Rename folder",
-            "atlas-folder-rename", enabled = false, subtitle = folderRename.reason, onClick = {}))
-        FolderRenameAvailability.Absent -> Unit
-    }
-    if (canDeleteFolder) add(AtlasHeaderMenuItem("Delete folder", "atlas-folder-delete",
-        subtitle = "Items go to Trash", onClick = onDeleteFolder))
-    if (emptyFolder) {
-        add(AtlasHeaderMenuItem("Rename folder", "atlas-folder-rename", onClick = onRenameEmptyFolder))
-        add(AtlasHeaderMenuItem("Delete folder", "atlas-empty-folder-delete", onClick = onDeleteEmptyFolder))
-    }
-}
 
 /** A screen may provide its own selectable key without changing the shared enum. */
 internal data class MediaSortOption(

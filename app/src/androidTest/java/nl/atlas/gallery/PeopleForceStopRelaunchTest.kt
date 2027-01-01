@@ -284,9 +284,7 @@ class PeopleForceStopRelaunchTest {
         assertTrue("People showed a not-started state after relaunch: $seen", seen.isEmpty())
         // Settings straight after: the restored scan state, never "Restoring…".
         val settingsStarted = SystemClock.elapsedRealtime()
-        compose.onNodeWithTag("atlas-header-more").performClick()
-        waitFor("Settings action") { has("atlas-library-status") }
-        compose.onNodeWithTag("atlas-library-status").performClick()
+        compose.openSettingsFromCollections()
         waitFor("real Settings") { has("atlas-settings-screen") }
         assertTrue("Settings still restoring once People showed",
             compose.onAllNodesWithText("Restoring…").fetchSemanticsNodes().isEmpty())
@@ -367,9 +365,7 @@ class PeopleForceStopRelaunchTest {
     private fun capturePeopleAndSettings(phase: String) {
         compose.waitForIdle()
         saveUiEvidence("relaunch31-$phase-people.png")
-        compose.onNodeWithTag("atlas-header-more").performClick()
-        waitFor("Settings action") { has("atlas-library-status") }
-        compose.onNodeWithTag("atlas-library-status").performClick()
+        compose.openSettingsFromCollections()
         waitFor("real Settings") { has("atlas-settings-screen") }
         assertTrue("restored status cannot say Unavailable",
             compose.onAllNodesWithText("Unavailable").fetchSemanticsNodes().isEmpty())

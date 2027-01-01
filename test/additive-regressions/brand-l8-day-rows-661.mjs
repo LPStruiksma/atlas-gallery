@@ -42,7 +42,10 @@ test('day rows keep selection, fast scroll with the held sphere, and TalkBack st
   assert.match(gallery, /LARGER_TILES_ACTION/);
   assert.match(gallery, /SMALLER_TILES_ACTION/);
   assert.match(gallery, /dayMediaRange\(rowIndex\)/, 'a day heading selects its day');
-  assert.match(gallery, /heading\(\)/);
+  // EDITORIAL-1 (#2028): the shared lede draws the heading and reads it as one item.
+  assert.match(gallery, /DayLede\(lede, /);
+  assert.match(read('app/src/main/java/nl/atlas/gallery/featuredesign/AtlasGalleryDesign.kt'),
+    /contentDescription = spoken; heading\(\)/);
 });
 
 test('day boundaries are independent of visible headings and fast-scroll month caching uses the active timestamp and zone', () => {

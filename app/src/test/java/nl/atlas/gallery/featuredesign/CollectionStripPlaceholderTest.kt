@@ -22,8 +22,8 @@ class CollectionStripPlaceholderTest {
     @Test fun emptyStripShowsPlaceholderTiles() {
         compose.setContent {
             androidx.compose.material3.MaterialTheme {
-                CollectionMemberRow(name = "Synthetic member", countLabel = "2 photos",
-                    latestDateLabel = null, photos = emptyList(), onOpen = {},
+                CollectionPageRow(name = "Synthetic member", countLabel = "2 photos",
+                    photos = emptyList(), onOpen = {}, placeholders = COLLECTION_ROW_PHOTOS,
                     modifier = Modifier.testTag("member")
                 ) { record, modifier -> Box(modifier.testTag("fixture-${record.id}")) }
             }

@@ -30,7 +30,16 @@ internal class GridSurface(
     val dayStop: MutableState<GalleryZoomStop>,
     val rows: LazyListState,
     val plainGrid: LazyGridState
-)
+) {
+    /** "Show dates": days and their headings, in whichever layout. Changing it gives Small squares, as the View sheet does. */
+    var dates: Boolean
+        get() = if (original.value) returnToTimeline.value else timeline.value
+        set(on) {
+            entryDensity.value = GridDensity.SMALL
+            timeline.value = on
+            original.value = false
+        }
+}
 
 /** Opens on [first] when that is a day stop, else on squares; a rotation finds it as it was. */
 @Composable

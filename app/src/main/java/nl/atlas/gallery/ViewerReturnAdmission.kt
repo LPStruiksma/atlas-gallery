@@ -66,7 +66,7 @@ internal suspend fun LazyListState.showsMediaOnceLaidOut(
 ): Boolean =
     withTimeoutOrNull(5_000L) {
         val ready = snapshotFlow {
-            rows()?.takeIf { mediaIndex < it.mediaCount && it.rows.size == layoutInfo.totalItemsCount }
+            rows()?.takeIf { it.holds(mediaIndex) && it.rows.size == layoutInfo.totalItemsCount }
         }.filterNotNull().first()
         // The position restored together with new rows is measured in the next frame.
         withFrameNanos { }

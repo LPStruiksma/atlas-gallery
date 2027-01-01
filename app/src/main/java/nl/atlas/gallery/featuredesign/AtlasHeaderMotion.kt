@@ -33,11 +33,16 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
@@ -84,6 +89,9 @@ class AtlasHeaderMotion internal constructor(private val photos: HeaderScroll, p
     /** How far the part under the bar has moved up by now. */
     internal fun shiftPx(): Float = photos.scrolledPx().coerceIn(0f, leavingPx.toFloat())
 
+    /** The lower edge of what the header still covers, counted from the top of the grid. */
+    internal fun coveredPx(): Float = open.px - shiftPx()
+
     /** The upper edge of [part], counted from the lower edge of the bar at the top of the page. */
     internal fun underBarPx(part: LayoutCoordinates): Float =
         (body?.takeIf { it.isAttached }?.localPositionOf(part, Offset.Zero)?.y ?: 0f) - open.barPx
@@ -94,7 +102,7 @@ class AtlasHeaderMotion internal constructor(private val photos: HeaderScroll, p
         if (top >= 0f) open.barPx = (top + bar.size.height).toInt()
     }
 
-    internal fun sizeChanged(size: IntSize, pinned: Boolean) = Snapshot.withoutReadObservation {
+    internal fun sizeChanged(size: IntSize, keepsRoom: Boolean) = Snapshot.withoutReadObservation {
         open.shownPx = size.height
         // #1797, #2241: the photos keep the room they had. A header that gets lower while they are
         // scrolled, or while a selection bar stands in its place, may not pull them up.
@@ -102,7 +110,7 @@ class AtlasHeaderMotion internal constructor(private val photos: HeaderScroll, p
         // photos are whole at the top, and the page is scrolled as much further. Before the header
         // was ever measured a saved place counts from the room it had then: that grows nothing.
         if (photos.scrolledFromTop() && open.px in 1 until size.height) grownPx += size.height - open.px
-        if (!photos.scrolledFromTop() && !pinned || size.height > open.px) open.px = size.height
+        if (!photos.scrolledFromTop() && !keepsRoom || size.height > open.px) open.px = size.height
     }
 
     /** How much [open] has grown over scrolled photos since they were last [kept][keepPhotosInPlace]. */
@@ -167,17 +175,58 @@ internal fun rememberAtlasHeaderMotion(rows: LazyListState, open: OpenHeaderHeig
     remember(rows, open) { AtlasHeaderMotion(RowsScroll(rows), open) }
 
 /**
+ * Touches on the open header reach the photos' layout too, so a drag or a pinch that begins on a
+ * large picture in it moves the page. What the header itself uses (a tap, a sideways scroll) it
+ * has consumed by then. Only while no photo lies under the header: a press on a button of the bar
+ * never selects what is behind it.
+ */
+private object TouchesReachPhotos : ModifierNodeElement<TouchesReachPhotos.Node>() {
+    class Node : Modifier.Node(), PointerInputModifierNode {
+        override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) = Unit
+        override fun onCancelPointerInput() = Unit
+        override fun sharePointerInputWithSiblings() = true
+    }
+    override fun create() = Node()
+    override fun update(node: Node) = Unit
+    override fun InspectorInfo.inspectableProperties() { name = "touchesReachPhotos" }
+    override fun hashCode() = 1
+    override fun equals(other: Any?) = other === this
+}
+
+/**
+ * The bar takes a touch on it before what lies behind it in the same header: a small button there
+ * also answers a tap just beside it. The header shares the touch, so a drag still moves the page.
+ */
+private object BarTakesTouches : ModifierNodeElement<BarTakesTouches.Node>() {
+    class Node : Modifier.Node(), PointerInputModifierNode {
+        override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) = Unit
+        override fun onCancelPointerInput() = Unit
+    }
+    override fun create() = Node()
+    override fun update(node: Node) = Unit
+    override fun InspectorInfo.inspectableProperties() { name = "barTakesTouches" }
+    override fun hashCode() = 2
+    override fun equals(other: Any?) = other === this
+}
+
+/**
  * Draws [header] over the top of a grid whose content starts [OpenHeaderHeight.px] lower. [pinned]:
- * a selection bar stands in the header's place and nothing moves.
+ * the photos are on their way and nothing moves. [keepsRoom]: a selection bar stands in the header's
+ * place (ONE-9 #1226). It is lower, and the photos stay where they were; its count leaves with them.
+ * Put it right beside the grid, in the same parent.
  */
 @Composable
-internal fun AtlasHeaderOverGrid(motion: AtlasHeaderMotion, pinned: Boolean, header: @Composable () -> Unit) {
+internal fun AtlasHeaderOverGrid(
+    motion: AtlasHeaderMotion, pinned: Boolean, modifier: Modifier = Modifier, keepsRoom: Boolean = false,
+    header: @Composable () -> Unit
+) {
     val passed by remember(motion) { derivedStateOf { motion.passed } }
     // Composed again with the photos when their room grows, and so in time for their layout.
     val roomPx = motion.roomPx
     SideEffect { if (roomPx > 0) motion.keepPhotosInPlace() }
-    Box(Modifier.fillMaxWidth()
-        .onSizeChanged { motion.sizeChanged(it, pinned) }
+    Box(modifier.fillMaxWidth()
+        .then(if (passed || pinned || keepsRoom) Modifier else TouchesReachPhotos)
+        .onSizeChanged { motion.sizeChanged(it, pinned || keepsRoom) }
         .testTag("atlas-scrolling-header")) {
         CompositionLocalProvider(
             LocalAtlasHeaderCollapsed provides (passed && !pinned),
@@ -203,6 +252,8 @@ fun Modifier.atlasHeaderBar(overBar: Boolean = false): Modifier {
     return this.zIndex(1f)
         .then(if (overBar) Modifier else Modifier.onPlaced(motion::barPlaced))
         .graphicsLayer { translationY = motion.shiftPx() }
+        // Once the rest has passed nothing of the header lies behind it, and the photos get the drag.
+        .then(if (LocalAtlasHeaderCollapsed.current) Modifier else BarTakesTouches)
         .drawBehind {
             // Up to the top of the page: the status bar may lie over the header.
             val above = (motion.barBottomPx - size.height).coerceAtLeast(0f)

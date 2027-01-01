@@ -98,6 +98,8 @@ class PeopleNavJvmTest {
         assertPlace("a rotation", scrolled, HOME)
         search("Synthetic 01")
         waitFor("only the matches") { onlyMatches(HOME, FOUND) }
+        // Off the end: the scan line comes a moment after a rotation and takes its height from the list.
+        scroll(HOME, -400f)
         val found = place(HOME)
         compose.activityRule.scenario.recreate()
         assertPlace("a rotation of the results", found, HOME)
@@ -107,8 +109,6 @@ class PeopleNavJvmTest {
 
     @Test fun theHiddenListKeepsItsPlaceAndItsSearch() {
         openPeople()
-        scroll(HOME, 3_000f)
-        val home = place(HOME)
         openHidden()
         scroll(HIDDEN, 900f)
         val before = place(HIDDEN)
@@ -125,8 +125,40 @@ class PeopleNavJvmTest {
         systemBack()
         waitFor("the search is closed") { !exists(hasTestTag(FIELD)) }
         systemBack()
-        assertPlace("Back from Hidden", home, HOME)
+        waitFor("the page Hidden") { exists(hasTestTag("atlas-hidden-people-open")) }
         assertFalse("the words of Hidden stay in Hidden", exists(hasTestTag(FIELD)))
+    }
+
+    /** ONE-14A (#1898): Same person? is a page over People, kept when the phone turns. */
+    @Test fun samePersonIsAPageThatARotationKeepsAndBackGivesThePlaceBack() {
+        openPeople()
+        // #1221: with the number its own page gives.
+        waitFor("the number of questions") {
+            runCatching { compose.onNodeWithTag(HOME).performScrollToNode(hasTestTag(SAME)) }.isSuccess &&
+                compose.onAllNodes(hasTestTag("$SAME-count") and hasText("1"), useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+        }
+        settle()
+        val before = place(HOME)
+        fun open() {
+            val row = compose.onNodeWithTag(SAME, useUnmergedTree = true).fetchSemanticsNode()
+            val click = checkNotNull(row.config[SemanticsActions.OnClick].action)
+            compose.runOnUiThread { click() }
+            waitFor("the page") { exists(hasTestTag("atlas-same-queue")) && exists(hasText("1 open question")) }
+            settle()
+        }
+        open()
+        assertFalse("the page has the screen to itself", exists(hasTestTag("atlas-nav-albums")))
+        compose.activityRule.scenario.recreate()
+        waitFor("the page after a rotation") {
+            exists(hasTestTag("atlas-same-queue")) && exists(hasText("1 open question"))
+        }
+        assertFalse(exists(hasTestTag(HOME)))
+        systemBack()
+        assertPlace("Back from Same person?", before, HOME)
+        open()
+        compose.onNodeWithTag("atlas-same-queue-close").performClick()
+        assertPlace("the header's Back", before, HOME)
     }
 
     @Test fun anAddNameCircleOpensThatGroupAndBackKeepsThePlace() {
@@ -204,9 +236,15 @@ class PeopleNavJvmTest {
     }
 
     private fun openHidden() {
-        compose.onNodeWithTag("atlas-header-more").performClick()
-        waitFor("the menu") { exists(hasTestTag("atlas-people-hidden-open")) }
-        compose.onNodeWithTag("atlas-people-hidden-open").performClick()
+        // #1221: from Collections, Hidden.
+        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        waitFor("Collections") { exists(hasTestTag("atlas-collections-landing")) }
+        val hidden = hasTestTag("atlas-albums-hidden-row")
+        settle()
+        compose.onNodeWithTag("atlas-collections-list").performScrollToNode(hidden)
+        compose.onNode(hidden).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("the row of hidden people") { exists(hasTestTag("atlas-hidden-people-open")) }
+        compose.onNodeWithTag("atlas-hidden-people-open").performClick()
         waitFor("the hidden people") { exists(hasTestTag(HIDDEN)) && rows(HIDDEN).isNotEmpty() }
         settle()
     }
@@ -311,6 +349,7 @@ class PeopleNavJvmTest {
         const val HIDDEN = "atlas-people-hidden-list"
         const val PERSON = "atlas-native-person-album"
         const val HIDDEN_PERSON = "atlas-people-hidden-person"
+        const val SAME = "atlas-people-same-open"
         const val UNNAMED = "atlas-people-unnamed"
         const val FIELD = "atlas-scoped-search-field"
         /** Every word of the search is somewhere in the name: "01" also finds 001. */
@@ -330,7 +369,10 @@ private class NavPeople(private val people: FakePeople) {
     fun unnamedSizes(): List<Int> = people.home().unnamed.map { it.faceCount }
 
     fun seed() {
-        people.scan { n -> if (n < NAMED + HIDDEN) n else NAMED + HIDDEN + (n - NAMED - HIDDEN) / GROUP }
+        // The last two groups look alike: the one question of Same person?.
+        people.scan(alike = mapOf(NAMED + HIDDEN + GROUPS - 1 to NAMED + HIDDEN + GROUPS - 2)) { n ->
+            if (n < NAMED + HIDDEN) n else NAMED + HIDDEN + (n - NAMED - HIDDEN) / GROUP
+        }
         val singles = people.unknown().filter { it.members.size == 1 }
         check(singles.size == NAMED + HIDDEN) { "${singles.size} single faces" }
         singles.forEachIndexed { n, group ->

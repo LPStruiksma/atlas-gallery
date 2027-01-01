@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import nl.atlas.gallery.featurecuration.PhotoDnaPart
 import nl.atlas.gallery.featuredesign.GalleryNavigationCodec
 import nl.atlas.gallery.featuredesign.GalleryPage
 import nl.atlas.gallery.featuredesign.GalleryTab
@@ -93,7 +94,17 @@ class NavPageStateTest {
         val failure = restoredNavigation(listOf("garbage")).exceptionOrNull()
         assertEquals(true, failure?.message?.isNotBlank())
         val tooShort = runCatching { NavPageState.decode(listOf("0")) }.exceptionOrNull()
-        assertEquals("saved page state has 1 fields, this version writes 21", tooShort?.message)
+        assertEquals("saved page state has 1 fields, this version writes 24", tooShort?.message)
+    }
+
+    /** ONE-14A (#1898): a page of its own, so Back gives People back and a new process still has it. */
+    @Test fun samePersonIsAPageOverPeople() {
+        val home = NavPageState(tab = 2)
+        val nav = navRootOf(home).commit(home.copy(samePersonOpen = true))
+        assertEquals(GalleryPage.SamePerson, nav.current.page)
+        assertEquals(home, nav.popped()?.state)
+        val restored = restoredNavigation(GalleryNavigationCodec.encode(nav)).getOrThrow()
+        assertEquals(nav.pages.map { it.pageState }, restored.pages.map { it.pageState })
     }
 
     @Test fun rosterChangeClearsPersonFiltersAndCollapsesEqualEntries() {
@@ -109,18 +120,37 @@ class NavPageStateTest {
     }
 
     @Test fun anInsightsRowOpensOnTopOfInsights() {
-        val insights = pictures.copy(settingsOpen = true, insightsOpen = true)
-        val nav = navRootOf(pictures).commit(pictures.copy(settingsOpen = true)).commit(insights)
+        val cleanUp = collections.copy(cleanUpOpen = true)
+        val insights = cleanUp.copy(insightsOpen = true)
+        val nav = navRootOf(collections).commit(cleanUp).commit(insights)
         val row = nav.commit(pictures.copy(album = "DCIM/Synthetic", albumVolume = "external_primary",
             insightsReturn = true), NavCommit.JUMP)
         assertEquals(3, row.depth)
         assertEquals(insights, row.popped()!!.state)
         // The row leaves insightsOpen set (as openInsightsRow did before the
         // fix): the effect clearing it later must read as a close of the row.
-        val leftOpen = nav.commit(insights.copy(settingsOpen = false, album = "DCIM/Synthetic",
+        val leftOpen = nav.commit(insights.copy(tab = 0, cleanUpOpen = false, album = "DCIM/Synthetic",
             albumVolume = "external_primary", insightsReturn = true), NavCommit.JUMP)
         val effect = leftOpen.commit(leftOpen.state.copy(insightsOpen = false))
         assertEquals(insights, effect.state)
+        assertEquals("a list from Storage lights Collections", 1, row.state.slabTab)
+    }
+
+    /** ONE-7 (#1222). */
+    @Test fun everyPageOfCleanUpIsOneStepAndSurvivesProcessDeath() {
+        val cleanUp = collections.copy(cleanUpOpen = true)
+        val exact = cleanUp.copy(photoDnaOpen = true, photoDnaPart = PhotoDnaPart.EXACT)
+        val nav = navRootOf(collections).commit(cleanUp).commit(exact)
+        assertEquals(listOf(GalleryPage.Root(GalleryTab.ALBUMS), GalleryPage.CleanUp, GalleryPage.PhotoDna),
+            nav.pages.map { it.page })
+        assertEquals(cleanUp, nav.commit(cleanUp).state)
+        assertEquals(collections, nav.commit(cleanUp).commit(collections).state)
+        val restored = restoredNavigation(GalleryNavigationCodec.encode(nav)).getOrThrow()
+        assertEquals(nav.pages.map { it.pageState }, restored.pages.map { it.pageState })
+        // The app may have saved its place just before the update that brought Clean up and "Same person?".
+        val before = album.encode().dropLast(3)
+        assertEquals(21, before.size)
+        assertEquals(album, NavPageState.decode(before).first)
     }
 
     @Test fun peopleFromTheCollectionsLandingReturnsToTheLanding() {

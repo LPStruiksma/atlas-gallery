@@ -201,14 +201,14 @@ class PeopleReviewJvmScreenshotTest {
                            skipped: Boolean = false, first: Boolean = false, second: Boolean = false,
                            undo: Boolean = false, error: String? = null, busy: Boolean = false,
                            onMark: () -> Unit = {}, onAnswer: (Boolean) -> Unit = {},
-                           opening: SamePersonOpening? = null,
+                           opening: SamePersonOpening? = null, notice: SamePersonNotice? = null,
                            face: @Composable (NativeFaceObservationId) -> Unit = { Portrait(it) }
     ) = SamePersonQueueScreen(
         item = item, open = open, loaded = loaded, skippedSome = skipped, onShowSkipped = {},
         markSubject = first, markOther = second, actionBusy = busy, canUndoMixed = undo,
         onToggleSubject = {}, onToggleOther = {}, onMarkMixed = onMark, onUndoMixed = {},
         face = face, onAnswer = onAnswer, onSkip = {}, onClose = {},
-        onNameSubject = {}, onNameOther = {}, nameError = error, opening = opening)
+        onNameSubject = {}, onNameOther = {}, nameError = error, opening = opening, notice = notice)
 
     /** #170: the question with every face of a side to look at, [chosen] of them to be taken out. */
     @Composable
@@ -255,6 +255,8 @@ class PeopleReviewJvmScreenshotTest {
         shoot("v05-same-empty", 1f, 2f) { SamePerson(null, open = 0) }
         shoot("v05-same-skipped", 1f, 2f) { SamePerson(null, open = 0, skipped = true) }
         shoot("v05-same-loading", 1f) { SamePerson(null, open = 0, loaded = false) }
+        shoot("1898-same-changed", 1f, 2f) { SamePerson(named, notice = SamePersonNotice.Changed {}) }
+        shoot("1898-same-saving", 1f) { SamePerson(named, notice = SamePersonNotice.Saving, busy = true) }
         recorded()
     }
 
@@ -1019,6 +1021,7 @@ class PeopleReviewJvmScreenshotTest {
     @Config(qualifiers = LANDSCAPE)
     @Test fun recordsLandscape() {
         shoot("v05-land-same-question", 1f, 2f) { SamePerson(named) }
+        shoot("1898-land-same-changed") { SamePerson(named, notice = SamePersonNotice.Changed {}) }
         shoot("v05-land-same-marked") { SamePerson(named, first = true, second = true) }
         shoot("v05-land-new-suggestion", 1f, 2f) { NewFaces(suggested) }
         shoot("v05-land-split-ready") { Split(twoGroups) }

@@ -19,39 +19,39 @@ Verdicts use **keep** for an overlay whose modality matches the job, **fold** fo
 | Source | Screen and trigger | Purpose | Verdict and rationale |
 |---|---|---|---|
 | `MainActivity.kt:361` | People CSV import; choosing link/replace | Warn that saved assignments will be replaced | **Keep**, destructive and not Android-covered; **merge** into `AtlasConfirm` in ONE-2. |
-| `MainActivity.kt:2296` | Settings → People names → Export | Explain export/privacy before file picker | **Fold** into the export page/row supporting copy; the system picker remains the action. |
+| `MainActivity.kt:2296` | Settings → People names → Export | Explain export/privacy before file picker | **Fold** into the export page/row supporting copy; the system picker remains the action. **ONE-4:** both rows are on the page "Back up names". |
 | `MainActivity.kt:2312` | Settings → People names; after choosing import file | Show counts/checksum and confirm replacement | **Keep/merge** into shared confirm; irreversible local replacement needs consent. |
-| `PeopleNumbersDialog.kt:53` | Settings → People numbers | Display diagnostic counters | **Fold** into Help and diagnostics (ONE-4), as a page section rather than an alert. |
-| `PhotoDetailsDialog.kt:22` | Settings visual-index diagnostics → photo detail | Display URI/index metadata | **Fold** into the Help and diagnostics detail page (ONE-4). |
+| `PeopleNumbersDialog.kt:53` | Settings → People numbers | Display diagnostic counters | **Fold** into Help and diagnostics (ONE-4), as a page section rather than an alert. **Done in ONE-4:** `PeopleNumbersPage.kt`, all counters and Copy. |
+| `PhotoDetailsDialog.kt:22` | Settings visual-index diagnostics → photo detail | Display URI/index metadata | **Fold** into the Help and diagnostics detail page (ONE-4). **Done in ONE-4:** `PhotoDetailsPage.kt`, "Missing photo details". |
 | `PersonPageScreen.kt:420` | Person More → Remove person | Confirm removal while photos stay | **Keep/merge** into shared confirm; irreversible identity metadata change. |
-| `PersonPageScreen.kt:518` | Person More → Change name, after entering a conflicting name | Choose merge versus rename | **Keep** as an explicit conflict decision; restyle through ONE-2 without losing either result. |
+| `PersonPageScreen.kt:518` | Person More → Change name, after entering a conflicting name | Choose merge versus rename | **Keep** as an explicit conflict decision; restyle through ONE-2 without losing either result. Done by ONE-14A #1898: a page over the person page with both people side by side, and Merge, Rename and keep both, and Cancel. Same person? keeps its dialog for this question. |
 | `PhotoPeopleRow.kt:239` | Viewer details → person chip → remove | Confirm removing this face assignment | **Keep/merge** into shared confirm because the local identity edit is not system-covered. |
 | `DeclutterScreen.kt:211` | Keep/delete review → Start again | Confirm clearing kept decisions | **Keep/merge** into shared confirm; it discards review state. **Done ONE-14C #1900:** `DeclutterResetDialog` now renders `AtlasConfirm`. |
 | `DeclutterScreen.kt:371` | Leave review/search while choices are pending | Confirm discarding pending choices | **Keep/merge** into shared confirm; it prevents accidental state loss. **Done ONE-14C #1900:** the leave/search question now renders `AtlasConfirm`, still only with pending choices. |
 | `featurealbums/AlbumPickerScreen.kt:145` | Add-to-album picker; tap existing membership conflict | Explain/confirm replacement outcome | **Keep** until ORG-2; integrate the conflict inline in the picker if both choices stay visible. The name of a new folder moved to the shared name sheet with #793. |
-| `featureaiedit/ui/AiEditScreen.kt:268` | AI Edit back/close with changes | Confirm discarding edit | **Keep/merge** into shared confirm; canonical irreversible-edit exception. |
+| `featureaiedit/ui/AiEditScreen.kt:268` | AI Edit back/close with changes | Confirm discarding edit | **Keep/merge** into shared confirm; canonical irreversible-edit exception. Done by #795 (`AtlasConfirm`). |
 | `featureaiedit/ui/AiEditScreen.kt:569` | AI Edit → History | Show prompt history | **Fold** into an AI Edit secondary page; history is browseable content, not a question. Done by #1910. |
 | `featureaiedit/ui/AiEditScreen.kt:593` | AI Edit → Suggestions | Show prompt suggestions | **Fold** into the editing page as a suggestion rail/sheet. Done by #1910. |
 | `featureaiedit/ui/AiEditScreen.kt:612` | AI Edit → Recent | Show recent prompts | **Fold** with History into the same secondary page. Done by #1910. |
 | `featureaiedit/ui/AiEditScreen.kt:638` | History → Clear | Confirm clearing prompt history | **Keep/merge** into shared confirm because clearing is irreversible. Done by #1910. |
-| `featureaiedit/ui/AiEditScreen.kt:877` | AI Edit result/error notice | Explain provider/result state | **Fold** into the result canvas or shared message host, preserving retry/close. |
-| `featureaiedit/settings/AiEditSettingsPanel.kt:300` | AI Edit settings → explanation/info row | Explain a setting | **Fold** into the setting page supporting text or Help and diagnostics. |
-| `featureaiedit/settings/AiEditSettingsPanel.kt:928` | AI Edit service row → delete/reset | Confirm service-data removal | **Keep/merge** into shared confirm; destructive configuration change. |
+| `featureaiedit/ui/AiEditScreen.kt:877` | AI Edit result/error notice | Explain provider/result state | **Fold** into the result canvas or shared message host, preserving retry/close. Done by #795: words on the canvas, the actions in the bar. |
+| `featureaiedit/settings/AiEditSettingsPanel.kt:300` | AI Edit settings → explanation/info row | Explain a setting | **Fold** into the setting page supporting text or Help and diagnostics. Done by #795: the page "What is sent". |
+| `featureaiedit/settings/AiEditSettingsPanel.kt:928` | AI Edit service row → delete/reset | Confirm service-data removal | **Keep/merge** into shared confirm; destructive configuration change. Done by #795 (`AtlasConfirm`). |
 | `featureidentity/ui/ReferencePhotosSheet.kt:135` | Swap person → photos used → Forget | Confirm forgetting references | **Keep/merge** into shared confirm; saved photos remain but learned references change. Done by #796. |
 | `featureidentity/ui/SwapPersonFlow.kt:330` | Close swap flow with generated versions | Confirm discarding versions | **Keep/merge** into shared confirm. Done by #796. |
 | `featureidentity/ui/TargetPickerScreen.kt:142` | Pick a face that is too small | Warn that output may be soft; Try anyway | **Keep** as a risk choice, but use the shared decision shape. Done by #796: a message on the photo, as the other messages of the flow. |
-| `featurepeopleui/UnknownFacesReviewScreen.kt:384` | Unknown group → See all faces | Browse all members | **Fold** into an expanded group/page; this is content, not confirmation. Done by #2009. |
+| `featurepeopleui/UnknownFacesReviewScreen.kt:384` | Unknown group → See all faces | Browse all members | **Fold** into an expanded group/page; this is content, not confirmation. Done by #1960. |
 | `featurepeopleui/UnknownFacesReviewScreen.kt:651` | Unknown group → named destination | Confirm adding group to person | **Keep/merge** until identity assignment has undo; preserve preview comparison. |
 
 ## Primitive occurrences: full-screen/custom dialogs and sheets
 
 | Source | Screen and trigger | Purpose | Verdict and rationale |
 |---|---|---|---|
-| `AtlasSettingsScreen.kt:413` | Settings → What's new | Full-screen release notes | **Fold** into an ordinary Settings sub-page (ONE-4); it already behaves like one. |
-| `MainActivity.kt:4990` | Settings → Visual search index | Card dialog with the index switch, progress, counts and Delete visual index (`VisualSearchIndexPanel`, `PeopleDiscoveryHost.kt:3096`); the first inventory pass called it full-screen, corrected in the ONE-14 takeover | **Fold** into Help and diagnostics (ONE-4), retaining every control. |
+| `AtlasSettingsScreen.kt:413` | Settings → What's new | Full-screen release notes | **Fold** into an ordinary Settings sub-page (ONE-4); it already behaves like one. **Done in ONE-4:** an ordinary page; the installed version is marked in words. |
+| `MainActivity.kt:4990` | Settings → Visual search index | Card dialog with the index switch, progress, counts and Delete visual index (`VisualSearchIndexPanel`, `PeopleDiscoveryHost.kt:3096`); the first inventory pass called it full-screen, corrected in the ONE-14 takeover | **Fold** into Help and diagnostics (ONE-4), retaining every control. **Done in ONE-4:** the switch, its counts and Delete are rows of "People and search" (the amended #1213 puts them there, not under Help); the panel is gone. |
 | `PersonFaceCoverChooser.kt:56` | Person → change cover photo | Full-screen chooser task | **Keep** as a task surface; migrate to page navigation in ONE-10 so Back works normally. The Cover photo page is done by #2009; it is still a window of its own. |
-| `PersonPageScreen.kt:472` | Person → edit name | Focused rename surface | **Fold** into an anchored/inline edit on the person headline, preserving conflict handling. |
-| `SamePersonQueueScreen.kt:203` | People → Same person? → pair | Full-screen comparison | **Keep** as a focused task; present as a navigated page in ONE-6. |
+| `PersonPageScreen.kt:472` | Person → edit name | Focused rename surface | **Fold** into an anchored/inline edit on the person headline, preserving conflict handling. Done by ONE-14A #1898: the headline itself is the name field, with the face and the same suggestions; what is typed stays when the phone turns. Same person? keeps its naming dialog. |
+| `SamePersonQueueScreen.kt:203` | People → Same person? → pair | Full-screen comparison | **Keep** as a focused task; present as a navigated page in ONE-6. Done by ONE-14A #1898: a page on the back stack with a back arrow, kept when the phone turns; "Group changed" and "Saving name…" are page content. |
 | `featureaiedit/settings/AiEditSettingsPanel.kt:148` | AI Edit → Settings | Full-screen settings | **Fold** into an ordinary Settings page, preserving nested service controls. Done by #1910. |
 | `featuredesign/AtlasConfirm.kt:23` | Reusable definition | Shared irreversible-action confirmation | **Keep**; this is the ONE-2 destination for eligible confirmations. |
 | `DeclutterScreen.kt:121` | Re-enter Keep/delete review | Resume, start again, or leave | **Fold** choices into the review landing state; preserve all three routes. **Done ONE-14C #1900:** the `ModalBottomSheet` is replaced by the `atlas-declutter-resume-landing` page (Resume, Start again, Not now). |
@@ -73,10 +73,10 @@ Verdicts use **keep** for an overlay whose modality matches the job, **fold** fo
 | `featuredesign/AtlasGalleryDesign.kt:772` | Reusable gallery header More | Render caller-provided actions | **Keep**, but ONE-3 audits callers so it contains actions, never places/Settings. |
 | `featureidentity/ui/CandidateStudioScreen.kt:214` | Swap studio → More | Change face/person; open photos used | **Keep**: actions on the current edit, consolidated with QUICK-1 conventions. A sheet with rows since #796. |
 | `featureidentity/ui/ReferencePhotosSheet.kt:253` | Choose reference photos → order | Sort candidate photos | **Fold** into #1797 anchored order line inside the chooser. Done by #796. |
-| `featureorganization/SamsungSelectionChrome.kt:227` | Selection bar → More | Favourite and transfer overflow actions | **Keep/merge** into QUICK-1's single context-aware action set. |
+| `featureorganization/SamsungSelectionChrome.kt:227` | Selection bar → More | Favourite and transfer overflow actions | **Done by ONE-9 #1226**: a sheet with icon and name, in the order of QUICK-1's single action set. |
 | `featuresearch/AtlasSearch.kt:429` | Search icon/field scope affordance | Anchored search-scope/results controls | **Keep**: this is an anchored control, not a destination menu; preserve query on dismiss. |
 | `featuresearch/LocalSearchControls.kt:178` | Search → More | Filters and Settings | **Fold** Filters visibly into Search (ONE-11); move Settings only after Collections gear exists (ONE-5). |
-| `featureaiedit/ui/AiEditScreen.kt:343` | AI Edit service selector | Choose editing service | **Keep** as an anchored bounded choice; use the common choice styling. |
+| `featureaiedit/ui/AiEditScreen.kt:343` | AI Edit service selector | Choose editing service | **Keep** as an anchored bounded choice; use the common choice styling. #795: the common sheet with one line per service and model. |
 
 ## Primitive occurrences: transient messages
 
@@ -126,13 +126,13 @@ These do not add primitive counts. They ensure reusable components were not mist
 |---|---|
 | `MediaSortSheet` (`PhotosHeader.kt`) | Legacy adapter at `:244` and active invocation at `:257`; both go to #1797 without deleting compatibility early. |
 | `AtlasHeaderOverflow` | Called by `AtlasGalleryHeader` at `featuredesign/AtlasGalleryDesign.kt:747`; ONE-3 must inspect each supplied `overflow` list. |
-| `AtlasWhatsNewDialog` | Called at `AtlasSettingsScreen.kt:400`; ONE-4 replaces it with page navigation. |
+| `AtlasWhatsNewDialog` | Called at `AtlasSettingsScreen.kt:400`; ONE-4 replaces it with page navigation. **ONE-4:** a page (`AtlasWhatsNewScreen`). |
 | `PersonFaceCoverChooser` | Called at `PersonPageRoute.kt:511`; ONE-10 keeps the entry and chooser outcome. |
 | `SelectionResultSnackbarHost` | Installed at `MainActivity.kt:4463`; ONE-2 merges its queued selection results into the global host. |
 | `CreateSheet` | Called at `MainActivity.kt:4498`; QUICK-1 preserves Create and eligibility rules. |
-| `PhotoDetailsDialog` | Called at `MainActivity.kt:4999`; ONE-4 preserves the diagnostic route. |
+| `PhotoDetailsDialog` | Called at `MainActivity.kt:4999`; ONE-4 preserves the diagnostic route. **Done.** |
 | `SearchHistorySnackbarHost` | Installed at `MainActivity.kt:5944`; ONE-2 preserves keyboard/navigation-bar clearance. |
-| `PeopleNumbersDialog` | Routed by its overload at `PeopleNumbersDialog.kt:47`; ONE-4 preserves all counters. |
+| `PeopleNumbersDialog` | Routed by its overload at `PeopleNumbersDialog.kt:47`; ONE-4 preserves all counters. **Done.** |
 | `PeopleSortSheet` | Called at `PeopleHomeScreen.kt:246`; #1797 preserves all order choices. |
 
 ## Cohesive fold proposals and ready-to-file briefs
@@ -175,7 +175,7 @@ The reproduction command run on `main` at `e99609703a1a` (2026-12-11) matches 99
 | `ViewerMoreMenu.kt:362` | `AlertDialog` for a viewer image-action error (OK only, scrolling text) | **Merge** into the shared message host (ONE-2) |
 | `featureorganization/MediaLocationDialogs.kt:13, :35, :55` | Three `AlertDialog`s: "Keep photo locations?" (two variants) and "Photo location access" | **Keep/merge** into shared confirm where the question is irreversible; location access is a consent explanation, check against ORG units |
 | `featureorganization/HiddenUndoSnackbar.kt` + `MainActivity.kt` | `HiddenUndoSnackbarHost`, a fourth local snackbar host with Undo | **Merge** into the one global host (ONE-2) |
-| `MainActivity.kt:1663, 3098, 4876, 6457` | Four more `Toast.makeText` (retry notice, album no longer available, a result message, home-screen shortcut unavailable) | **Merge** into shared snackbar |
+| `MainActivity.kt:1663, 3098, 4876, 6457` | Four more `Toast.makeText` (retry notice, album no longer available, a result message, home-screen shortcut unavailable) | **Merge** into shared snackbar; the last one is gone with #1227: Add to Home screen is only offered where the phone can do it |
 
 Counts for the changed primitives on `main`: 28 `AlertDialog` lines, 10 `DropdownMenu`, 34 `Toast.makeText`, 10 `SnackbarHost` (including wrapper definitions and callers). A rerun of the census on the commit that lands the first fold unit should refresh the tables; none of these additions changes a fold proposal A–G.
 

@@ -16,6 +16,8 @@ import nl.atlas.gallery.featurepeople.groups.PersonGroupState
 import nl.atlas.gallery.featurepeople.groups.PersonGroups
 import nl.atlas.gallery.featurepeopleui.PersonGroupsDraft
 import nl.atlas.gallery.featurepeopleui.PersonGroupsSheetContent
+import nl.atlas.gallery.featurepeopleui.SuggestedAssociation
+import nl.atlas.gallery.featurepeopleui.suggestionReason
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -60,6 +62,17 @@ class PersonGroupsJvmScreenshotTest {
     @Test fun aMother() = sheet("person-groups-mother", "Nora", PersonGroups()) { tapRole("Mother") }
     @Test fun ownWords() = sheet("person-groups-own-word", "Anne Marie van den Berg-Jansen",
         PersonGroups("Best man", setOf("Rowing"))) { typeAssociation("Chess club") }
+    @Test fun offered() = sheet("person-groups-offered", "Cas", PersonGroups("Friend")) { suggested = OFFERS }
+    @Test fun offeredInLargeText() = sheet("person-groups-offered-200", "Cas", PersonGroups(), font = 2f) { suggested = OFFERS.take(1) }
+    @Test fun offeredUnderTheName() {
+        val pair = jvmScreenshot("person-page-groups-hint") {
+            PersonPageScreen(ui = PersonPageUi("Cas", emptyList(), hidden = false, mayHide = true, groupsHint = "Perhaps Rowing?"),
+                gridState = rememberLazyGridState(), catalogueEpoch = 1L, portrait = {}, onBack = {}, onOpen = {},
+                onDialog = {}, nameDialog = {}, mergePicker = {}, onHide = {}, selectedUris = null, onSelectionChange = {},
+                onRemoveSelected = null, confirmMerge = {}, onChangePortrait = {}, onGroups = {})
+        }
+        assertTrue(pair.light.length() > 0 && pair.dark.length() > 0)
+    }
     @Test fun refused() = sheet("person-groups-refused", "Mila", PersonGroups("Friend")) {
         problem = "Your roles and associations could not be read. Nothing was changed." }
     @Test fun largeText() = sheet("person-groups-200", "Mila", PersonGroups("Friend", setOf("University of Amsterdam")), font = 2f)
@@ -67,4 +80,9 @@ class PersonGroupsJvmScreenshotTest {
     @Test fun aLongLine() = page("person-page-groups-long", "Anne Marie van den Berg-Jansen",
         "Best man, University of Amsterdam, Rowing, Chess club, Book club, Work")
     @Test fun aLongLineInLargeText() = page("person-page-groups-200", "Mila", "Friend, University of Amsterdam, Rowing, Chess club", 2f)
+
+    private companion object {
+        val OFFERS = listOf(SuggestedAssociation("Rowing", suggestionReason(listOf("Ann", "Bo", "Dee", "Eve"), 14, 17)),
+            SuggestedAssociation("University of Amsterdam", suggestionReason(listOf("Lotte de Vries", "Bo"), 6, 6)))
+    }
 }

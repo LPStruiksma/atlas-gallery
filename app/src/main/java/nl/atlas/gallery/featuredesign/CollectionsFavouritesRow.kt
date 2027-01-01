@@ -48,10 +48,9 @@ internal fun LazyListScope.favouritesRow(
 @Composable
 internal fun CollectionMixedRow(
     member: CollectionLandingMember, modifier: Modifier, preview: @Composable (MediaRecord, Modifier) -> Unit
-) = CollectionMemberRow(
+) = CollectionPageRow(
     name = member.name,
     countLabel = member.countLabel,
-    latestDateLabel = member.latestDateLabel,
     photos = member.photos,
     onOpen = member.onOpen,
     modifier = modifier

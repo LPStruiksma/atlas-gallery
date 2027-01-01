@@ -2,6 +2,7 @@ package nl.atlas.gallery.featurecollections
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,6 +62,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featurealbums.ALBUM_ACTIONS
 import nl.atlas.gallery.featuredesign.AtlasSpace
 import nl.atlas.gallery.featuredesign.TileDensitySkip
 import nl.atlas.gallery.featuredesign.rememberNameFieldText
@@ -78,6 +80,8 @@ fun LazyGridScope.albumsHomeLeadingItems(
     albums: List<AlbumEntry>,
     onOpen: (AlbumEntry) -> Unit,
     onNewAlbum: () -> Unit,
+    /** #1227: holding a card opens what can be done to that album. */
+    onHold: ((AlbumEntry) -> Unit)? = null,
     coverRenderer: (@Composable (MediaRecord, Modifier) -> Unit)?
 ): Int {
     var emitted = 0
@@ -90,7 +94,7 @@ fun LazyGridScope.albumsHomeLeadingItems(
         emitted++
     }
     albums.forEach { entry ->
-        item(key = "org2-album-" + entry.uid) { ListAlbumCard(entry, onOpen, coverRenderer) }
+        item(key = "org2-album-" + entry.uid) { ListAlbumCard(entry, onOpen, coverRenderer, onHold) }
         emitted++
     }
     item(key = TileDensitySkip("org2-folders-heading"), span = { GridItemSpan(maxLineSpan) }) {
@@ -140,7 +144,8 @@ private fun NewAlbumCard(onNewAlbum: () -> Unit) {
 private fun ListAlbumCard(
     entry: AlbumEntry,
     onOpen: (AlbumEntry) -> Unit,
-    coverRenderer: (@Composable (MediaRecord, Modifier) -> Unit)?
+    coverRenderer: (@Composable (MediaRecord, Modifier) -> Unit)?,
+    onHold: ((AlbumEntry) -> Unit)?
 ) {
     val corner = RoundedCornerShape(AtlasSpace.CoverCorner)
     val count = remember(entry.photoCount, entry.videoCount) { albumCountWords(entry.photoCount, entry.videoCount) }
@@ -148,7 +153,9 @@ private fun ListAlbumCard(
     Column(
         Modifier.fillMaxWidth().clip(corner)
             .semantics { contentDescription = entry.title + ", " + count + (entry.living?.let { ", " + livingCardWords(it) } ?: "") }
-            .clickable(role = Role.Button, onClickLabel = "Open album") { onOpen(entry) }
+            .combinedClickable(role = Role.Button, onClickLabel = "Open album",
+                onLongClickLabel = if (onHold == null) null else ALBUM_ACTIONS,
+                onLongClick = if (onHold == null) null else ({ onHold(entry) })) { onOpen(entry) }
             .testTag("atlas-list-album-card")
             .padding(bottom = 8.dp)
     ) {

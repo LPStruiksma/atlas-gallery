@@ -83,25 +83,28 @@ class PeopleStatusCopyTest {
         assertEquals("Restoring…",
             faceScanSettingsValue(null, loading = false, savedOptIn = true))
         assertEquals("Restoring…",
-            faceScanSettingsValue(FaceDiscoveryPhase.UNAVAILABLE,
+            faceScanSettingsValue(FaceDiscoveryUiState(FaceDiscoveryPhase.UNAVAILABLE),
                 loading = true, savedOptIn = true))
-        assertEquals("Permission required",
+        assertEquals("Needs photo access",
             faceScanSettingsValue(null, loading = false, savedOptIn = true,
                 photoAccess = false))
         assertEquals("Unavailable",
             faceScanSettingsValue(null, loading = false, savedOptIn = false))
-        assertEquals("Waiting for charger",
-            faceScanSettingsValue(FaceDiscoveryPhase.WAITING_FOR_CHARGER, false, true))
-        assertEquals("Grouping people",
-            faceScanSettingsValue(FaceDiscoveryPhase.GROUPING, false, true))
+        assertEquals("Paused until charging",
+            faceScanSettingsValue(FaceDiscoveryUiState(FaceDiscoveryPhase.WAITING_FOR_CHARGER), false, true))
+        assertEquals("Grouping faces",
+            faceScanSettingsValue(FaceDiscoveryUiState(FaceDiscoveryPhase.GROUPING), false, true))
         assertEquals("Starting",
-            faceScanSettingsValue(FaceDiscoveryPhase.QUEUED, false, true))
-        assertEquals("Finding people · Pause",
-            faceScanSettingsValue(FaceDiscoveryPhase.SCANNING, false, true))
-        assertEquals("Paused · Resume",
-            faceScanSettingsValue(FaceDiscoveryPhase.PAUSED, false, true))
-        assertEquals("Finished",
-            faceScanSettingsValue(FaceDiscoveryPhase.FINISHED, false, true))
+            faceScanSettingsValue(FaceDiscoveryUiState(FaceDiscoveryPhase.QUEUED), false, true))
+        assertEquals("Finding faces",
+            faceScanSettingsValue(FaceDiscoveryUiState(FaceDiscoveryPhase.SCANNING), false, true))
+        assertEquals("Paused",
+            faceScanSettingsValue(FaceDiscoveryUiState(FaceDiscoveryPhase.PAUSED), false, true))
+        assertEquals("Up to date",
+            faceScanSettingsValue(FaceDiscoveryUiState(FaceDiscoveryPhase.FINISHED), false, true))
+        assertEquals("The on-device face model could not be loaded. No photo was changed. Turn it on to try again.",
+            faceScanSettingsValue(FaceDiscoveryUiState(FaceDiscoveryPhase.FAILED,
+                errorMessage = "The on-device face model could not be loaded. No photo was changed."), false, true))
     }
 
     @Test fun visualProgressRequiresItsOwnProgressAndRespectsHolds() {
@@ -111,22 +114,26 @@ class PeopleStatusCopyTest {
             visualIndexStatusText(true, start, FaceDiscoveryPhase.QUEUED, false))
         assertEquals("Starting",
             visualIndexStatusText(true, start, FaceDiscoveryPhase.SCANNING, false))
-        assertEquals("Indexing photos",
+        assertEquals("Building, 4 of 10",
             visualIndexStatusText(true, partial, FaceDiscoveryPhase.FINISHED, false))
-        assertEquals("Finished",
+        assertEquals("Up to date",
             visualIndexStatusText(true, start.copy(done = 10),
                 FaceDiscoveryPhase.FINISHED, false))
-        assertEquals("Waiting for scan",
+        assertEquals("Waits until faces are grouped",
             visualIndexStatusText(true, partial, FaceDiscoveryPhase.GROUPING, false))
-        assertEquals("Waiting for charger",
+        assertEquals("Paused until charging",
             visualIndexStatusText(true, partial, FaceDiscoveryPhase.WAITING_FOR_CHARGER, false))
-        assertEquals("Paused",
+        assertEquals("Paused, 4 of 10",
             visualIndexStatusText(true, partial, FaceDiscoveryPhase.PAUSED, false))
-        assertEquals("Permission required",
+        assertEquals("Needs photo access",
             visualIndexStatusText(true, partial, null, false, photoAccess = false))
         assertEquals("Restoring…", visualIndexStatusText(true, null, null, true))
-        assertEquals("Off", visualIndexStatusText(false, start, FaceDiscoveryPhase.SCANNING, false))
-        assertEquals("Needs attention",
+        assertEquals("Runs on this phone while charging. Uses about 100 MB.",
+            visualIndexStatusText(false, start, FaceDiscoveryPhase.SCANNING, false))
+        assertEquals("Turn on Group faces into people first.", visualIndexStatusText(false,
+            start.copy(enabled = false, mayEnable = false), FaceDiscoveryPhase.READY, false))
+        // The reason itself, never a general word.
+        assertEquals("test",
             visualIndexStatusText(true, start.copy(failure = "test"),
                 FaceDiscoveryPhase.SCANNING, false))
     }

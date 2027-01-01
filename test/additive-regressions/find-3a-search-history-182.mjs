@@ -40,9 +40,9 @@ test('50 kept and 10 shown per scope; reduced access clears; off clears', () => 
 });
 
 test('owner copy in Settings and Undo snackbars', () => {
-  assert.match(settings, /"Save search history"/);
+  assert.match(settings, /"Save recent searches"/);
   assert.match(settings, /"Recent searches stay on this phone\."/);
-  assert.match(settings, /"Clear search history"/);
+  assert.match(settings, /"Clear recent searches"/);
   for (const text of ['"Removed"', '"Recent searches cleared"', '"Search history cleared"',
     '"Search history off"']) assert.ok(ui.includes(text), text);
   assert.match(ui, /actionLabel = "Undo"/);

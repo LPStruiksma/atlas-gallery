@@ -22,8 +22,9 @@ internal fun defaultAlbumCoverPermissionScopeOrNull(accessEpoch: Long): AlbumCov
     if (accessEpoch >= 0L) AlbumCoverPermissionScope(accessEpoch) else null
 
 /**
- * Nonpersistent album-cover choices for one authorized inventory publication.
- * No filesystem/MediaStore operation; no raw URI is ever an access grant.
+ * Album-cover choices for one authorized inventory publication; [AlbumCovers] keeps them between publications.
+ * No filesystem/MediaStore operation; no raw URI is ever an access grant: a cover shows only while its
+ * photo is in the list that is published now.
  *
  * The caller must obtain the CURRENT source/epoch on every event. A stale
  * Compose callback cannot publish a preference from an older grant.
@@ -42,11 +43,12 @@ class AlbumCoverPreferences private constructor(
             source: List<MediaRecord>,
             accessEpoch: Long,
             permissionScope: AlbumCoverPermissionScope =
-                AlbumCoverPermissionScope(accessEpoch)
+                AlbumCoverPermissionScope(accessEpoch),
+            covers: Map<AlbumBucketKey, String> = emptyMap()
         ): AlbumCoverPreferences {
             require(accessEpoch >= 0L) { "An authorized nonnegative epoch is required" }
             return AlbumCoverPreferences(
-                source, accessEpoch, permissionScope, 0L, emptyMap()
+                source, accessEpoch, permissionScope, 0L, covers
             )
         }
     }

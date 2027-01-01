@@ -27,7 +27,21 @@ data class RatioLayoutOptions(
     val contentWidthPx: Int get() = viewportWidthPx - 2 * horizontalInsetPx
 }
 
-/** One immutable visible row; indexes refer to source catalogue, never photo numeric IDs. */
+/** EDITORIAL-1 (#2028): what the lede over a day's rows says, counted once while planning. */
+data class DayGroup(
+    val photos: Int,
+    val videos: Int,
+    /** The headed day above this one is in another month. */
+    val newMonth: Boolean = false
+)
+
+/**
+ * One immutable visible row; indexes refer to source catalogue, never photo numeric IDs.
+ *
+ * [firstMediaIndex] is the row's first place in reading order. That is the photo's catalogue index
+ * too, except on a day with a hero ([heroIndex]): the hero is read first and the photos it stood
+ * behind move one place on. Ask [mediaIndexAt] for the photo in a cell.
+ */
 data class RatioRow(
     val firstMediaIndex: Int,
     val mediaCount: Int,
@@ -40,7 +54,11 @@ data class RatioRow(
     /** BRAND-L8: blank space before the first cell (a tall ORIGINAL photo is centred). */
     val leadingPx: Int = 0,
     /** A day group boundary, even when its heading is absent (unknown date or no band). */
-    val startsDayGroup: Boolean = false
+    val startsDayGroup: Boolean = false,
+    /** Counts for the day lede; only on a row with a heading. */
+    val day: DayGroup? = null,
+    /** Catalogue index of this day's hero, the only photo of the day's first row; -1 without one. */
+    val heroIndex: Int = -1
 ) {
     init {
         require(mediaCount > 0 && heightPx > 0 && cellWidthsPx.size == mediaCount)
@@ -50,6 +68,19 @@ data class RatioRow(
 
     /** Top of the photos, below any day heading. */
     val cellsTopPx: Long get() = topPx + headerPx
+
+    val isHero: Boolean get() = heroIndex >= 0 && startsDayGroup
+
+    /** Catalogue index of the photo in cell [inRow]. */
+    fun mediaIndexAt(inRow: Int): Int {
+        val place = firstMediaIndex + inRow
+        return when {
+            heroIndex < 0 -> place
+            startsDayGroup -> heroIndex
+            place <= heroIndex -> place - 1
+            else -> place
+        }
+    }
 }
 
 class RatioLayout(
@@ -58,17 +89,58 @@ class RatioLayout(
     val mediaCount: Int,
     val contentHeightPx: Long
 ) {
+    /** Rows that hold a hero, top to bottom: their days follow each other, so both lookups below can halve. */
+    private val heroRows: IntArray = rows.indices.filter { rows[it].isHero }.toIntArray()
+
+    val hasHeroes: Boolean get() = heroRows.isNotEmpty()
+
+    /** The last hero row whose day starts at or before [index], a place or a catalogue index: a day holds the same of both. */
+    private fun heroRowFor(index: Int): RatioRow? {
+        var low = 0
+        var high = heroRows.size - 1
+        var found = -1
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            if (rows[heroRows[mid]].firstMediaIndex <= index) { found = mid; low = mid + 1 } else high = mid - 1
+        }
+        return if (found < 0) null else rows[heroRows[found]]
+    }
+
+    /** Place of photo [mediaIndex] in reading order. */
+    fun placeOf(mediaIndex: Int): Int {
+        val hero = heroRowFor(mediaIndex) ?: return mediaIndex
+        return when {
+            mediaIndex == hero.heroIndex -> hero.firstMediaIndex
+            mediaIndex < hero.heroIndex -> mediaIndex + 1
+            else -> mediaIndex
+        }
+    }
+
+    /** Catalogue index of the photo at [place] in reading order; the inverse of [placeOf]. */
+    fun mediaAtPlace(place: Int): Int {
+        val hero = heroRowFor(place) ?: return place
+        return when {
+            place == hero.firstMediaIndex -> hero.heroIndex
+            place <= hero.heroIndex -> place - 1
+            else -> place
+        }
+    }
+
+    /** Whether photo [mediaIndex] is in these rows; the first screens' rows hold not all of the library. */
+    fun holds(mediaIndex: Int): Boolean = mediaIndex >= 0 && placeOf(mediaIndex) < mediaCount
+
     /** Exact position mapping without a 150k-entry reverse index. O(log number of rows). */
     fun rowIndexOf(mediaIndex: Int): Int {
-        require(mediaIndex in 0 until mediaCount)
+        require(holds(mediaIndex))
+        val place = placeOf(mediaIndex)
         var low = 0
         var high = rows.lastIndex
         while (low <= high) {
             val mid = (low + high) ushr 1
             val row = rows[mid]
             when {
-                mediaIndex < row.firstMediaIndex -> high = mid - 1
-                mediaIndex >= row.firstMediaIndex + row.mediaCount -> low = mid + 1
+                place < row.firstMediaIndex -> high = mid - 1
+                place >= row.firstMediaIndex + row.mediaCount -> low = mid + 1
                 else -> return mid
             }
         }

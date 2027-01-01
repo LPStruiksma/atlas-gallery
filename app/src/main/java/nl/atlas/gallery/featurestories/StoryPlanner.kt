@@ -52,7 +52,7 @@ data class ManualStory(
 enum class StoryKind {
     ON_THIS_DAY, LAST_MONTH, FAVORITES, MANUAL, TRIP, PERSON_YEARS, TABLE_YEARS,
     THIS_WEEK, SEASON, YEAR, BIG_DAY, PLACE, TIME_OF_DAY, VIDEOS,
-    PAIR, TOGETHER, SOMEBODY_NEW, BIRTHDAY
+    PAIR, TOGETHER, SOMEBODY_NEW, BIRTHDAY, THEME, GROUP
 }
 
 data class StoryCard(
@@ -89,7 +89,9 @@ data class StoryDeck(
     val catalogRevision: String,
     val cards: List<StoryCard>,
     /** TABLE-1 (#2413): the open gathering as it may be seen now, also when it is no longer among [cards]. */
-    val table: StoryCard? = null
+    val table: StoryCard? = null,
+    /** STORY-4 (#2555): what can be left out, and what is; null where a story is not part of the page. */
+    val choices: StoryChoicesOnPage? = null
 )
 
 /** A UI holding a stale projection must render nothing, never stale thumbnails. */

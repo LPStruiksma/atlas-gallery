@@ -4,6 +4,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -115,7 +116,9 @@ internal class DragSelectGrid(
     val onStart: () -> Unit,
     val onSelectionChange: (Set<String>) -> Unit,
     val onRangeEnd: ((Set<String>) -> Unit)? = null,
-    val cover: GridCover? = null
+    val cover: GridCover? = null,
+    /** The library's list behind [items], when the grid shows it in an order of its own. */
+    val source: List<MediaRecord> = items
 ) {
     fun mediaUnder(x: Float, y: Float): Int? = hitSlot(x, y)?.let(mediaAt)?.takeIf { it in items.indices }
 }
@@ -170,7 +173,7 @@ internal class DragSelectHold {
     /** Where the pressed photo is in [grid] now, or null when it left the library. */
     fun pressedMedia(grid: DragSelectGrid, press: DragSelectPress): Int? {
         val photo = press.photo ?: return null
-        if (grid.items !== items && items.none { it.uri == photo }) return null
+        if (grid.source !== items && items.none { it.uri == photo }) return null
         val under = grid.mediaUnder(press.at.x, press.at.y)
         if (under != null && grid.items[under].uri == photo) return under
         return grid.items.indexOfFirst { it.uri == photo }.takeIf { it >= 0 }
@@ -223,6 +226,35 @@ internal fun Modifier.gridSelection(
         items = items,
         gridState = gridState,
         mediaAt = { slot -> places.getOrNull(slot)?.takeIf { it >= 0 } },
+        selected = { selected.orEmpty() },
+        onStart = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+        onSelectionChange = onSelectionChange
+    ))
+    return dragSelectHold(hold, frameScope).dragSelectPress(hold)
+}
+
+/** The same on columns of photos in their own shape (Hidden). [before] slots come first and hold no photo. */
+@Composable
+internal fun Modifier.gridSelection(
+    gridState: LazyStaggeredGridState,
+    selected: Set<String>?,
+    onSelectionChange: ((Set<String>) -> Unit)?,
+    items: List<MediaRecord>,
+    before: Int = 0
+): Modifier {
+    val haptics = LocalHapticFeedback.current
+    val frameScope = rememberCoroutineScope()
+    val hold = rememberDragSelectHold(items, enabled = onSelectionChange != null)
+    hold.Bind(if (onSelectionChange == null) null else DragSelectGrid(
+        items = items,
+        hitSlot = { x, y ->
+            val info = gridState.layoutInfo
+            dragHitVisibleItems(info.visibleItemsInfo, info.viewportStartOffset, x, y,
+                index = { it.index }, offset = { it.offset }, size = { it.size })
+        },
+        mediaAt = { it - before },
+        visibleTop = { gridState.layoutInfo.beforeContentPadding.toFloat() },
+        scrollBy = { gridState.scrollBy(it) },
         selected = { selected.orEmpty() },
         onStart = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
         onSelectionChange = onSelectionChange

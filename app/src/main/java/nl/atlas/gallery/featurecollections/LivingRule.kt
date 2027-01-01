@@ -333,7 +333,7 @@ object LivingRuleCodec {
  * ORG-LIVE slice 3: the living rule that means exactly what the search with
  * [facets] shows, or null when the search holds something a rule cannot say
  * (typed words, people from the older reviewed catalogue, a face count,
- * reserved group or category ids). Then "Save as living album" is not
+ * reserved group or category ids, a place). Then "Save as living album" is not
  * offered, rather than saving a rule that would show other photos.
  *
  * [scope] is the person a scoped search runs inside (a person page): the page
@@ -346,7 +346,8 @@ fun livingRuleFromSearch(
 ): LivingRule? {
     if (facets.text.isNotBlank() || facets.confirmedPersonIds.isNotEmpty() ||
         facets.anyConfirmedPersonIds.isNotEmpty() || facets.anyNativePersonKeys.isNotEmpty() ||
-        facets.onlyTheseIndexedFaces || facets.groupIds.isNotEmpty() || facets.categoryIds.isNotEmpty()) return null
+        facets.onlyTheseIndexedFaces || facets.groupIds.isNotEmpty() ||
+        facets.placeIds.isNotEmpty() || facets.categoryIds.isNotEmpty()) return null
     // FAV-1 (#1189): a rule holds one category, so Favourites plus Screenshots can't be one.
     if (facets.favouritesOnly && facets.quickFacet != null &&
         facets.quickFacet != SearchQuickFacet.FAVOURITES) return null

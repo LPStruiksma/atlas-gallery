@@ -188,7 +188,7 @@ class SortScreensRenderTest {
 
     @Composable private fun Hidden() {
         val items = (1..24).map { photo(it) }
-        HiddenMediaScreen(items, onOpen = {}, onUnhide = { _, _ -> }, onClose = {}, onOpenIn = { _, _ -> },
+        HiddenMediaScreen(items, onOpen = {}, onClose = {}, onOpenIn = { _, _ -> },
             tileRenderer = { record, modifier -> MediaPreview(record, modifier, ContentScale.Crop, 256) })
     }
 }
