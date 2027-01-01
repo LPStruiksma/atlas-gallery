@@ -31,6 +31,7 @@ import androidx.lifecycle.ViewModelProvider
 import java.io.File
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import org.junit.rules.ExternalResource
@@ -155,6 +156,10 @@ class FakeMediaLibrary(
         androidAllowsChanges(on == true)
     }
 
+    /** Android takes its time: every question about photos waits from now on, until [answer]. */
+    fun holdAnswers() { library.held = CountDownLatch(1) }
+    fun answer() { library.held?.countDown(); library.held = null }
+
     /** What Android lets the app read from now on, as after a visit to Settings; Android tells nobody. */
     fun access(images: Boolean, videos: Boolean, selected: Boolean) {
         val app = shadowOf(RuntimeEnvironment.getApplication())
@@ -187,6 +192,7 @@ class FakeMediaLibrary(
         /** Another library is another MediaStore: the app may not know its rows from the last test. */
         val version = "atlas-test:${libraries.incrementAndGet()}"
         val questions = CopyOnWriteArrayList<String>()
+        @Volatile var held: CountDownLatch? = null
         @Volatile var generation = 1L
             private set
         @Volatile var rows: List<Row> = pictures.mapIndexed { index, picture -> Row(index + 1L, picture, 1L) }
@@ -256,6 +262,7 @@ class FakeMediaLibrary(
     }
 
     override fun after() {
+        answer()
         clock?.interrupt()
         clock?.join()
         clock = null
@@ -328,6 +335,7 @@ class FakeMediaLibrary(
         private fun rows(uri: Uri, projection: Array<String>?, selection: String?,
             selectionArgs: Array<String>?, trash: Int): Cursor {
             selection?.let { library.questions += it }
+            library.held?.await()
             val columns = projection ?: arrayOf(MediaStore.MediaColumns._ID)
             val cursor = MatrixCursor(columns)
             // Changes since a generation: only what was added or changed after it. Or the files of one folder.
