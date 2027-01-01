@@ -20,6 +20,8 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import nl.atlas.gallery.featuredesign.darkGalleryColors
 import nl.atlas.gallery.featuredesign.lightGalleryColors
@@ -105,12 +107,32 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
 
         compose.onNodeWithTag("atlas-nav-albums").performClick()
         waitFor(hasTestTag("atlas-nav-albums"))
-        compose.openPhotoDna()
+        openPhotoDnaInEitherApp()
         waitFor(hasTestTag("photo-dna-exact-group"))
         compose.onAllNodes(hasTestTag("atlas-photo-dna-thumb")).onFirst().performClick()
         waitFor(hasTestTag("atlas-photo-counter"))
         settle()
         saveUiEvidence("brand-l2-$revision-viewer-$mode-$scale.png")
+    }
+
+    /**
+     * The "before" pictures come from the app as it was, where Photo DNA may still be in the menu
+     * of Collections (until #1219) and not among its rows.
+     */
+    private fun openPhotoDnaInEitherApp() {
+        waitFor(hasTestTag("atlas-collections-list"))
+        val isRow = try {
+            compose.onNodeWithTag("atlas-collections-list").performScrollToNode(hasTestTag("atlas-collections-copies"))
+            true
+        } catch (notThere: AssertionError) {
+            android.util.Log.i("BRAND-L2", "no row for copies in this app", notThere)
+            false
+        }
+        if (isRow) compose.openPhotoDna()
+        else {
+            compose.onNodeWithTag("atlas-collections-list").performScrollToIndex(0)
+            openMenuItem("atlas-header-more", "atlas-albums-menu-photo-dna")
+        }
     }
 
     /**
