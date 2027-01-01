@@ -6,8 +6,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Synthetic reviewed-V4 path consistency across both ATLAS People routes. */
-class ReviewedV4CrossSurfaceParityTest {
+/** Synthetic reviewed path consistency across both ATLAS People routes. */
+class ReviewedCrossSurfaceParityTest {
     private fun record(id: Long, volume: String = "external_primary",
         name: String = "photo.jpg", video: Boolean = false,
         uri: String = "content://media/$volume/images/media/$id") =

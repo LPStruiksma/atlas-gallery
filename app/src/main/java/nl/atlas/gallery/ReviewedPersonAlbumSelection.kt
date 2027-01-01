@@ -1,14 +1,14 @@
 package nl.atlas.gallery
 
-import nl.atlas.gallery.featuresearch.mayAttributeReviewedV4Person
+import nl.atlas.gallery.featuresearch.mayAttributeReviewedPerson
 
 /**
- * V4 reviewed CSV paths originate from primary emulated storage only.
+ * Reviewed paths of the kept People list originate from primary emulated storage only.
  * A removable volume with a similar display path, or a non-MediaStore URI,
  * must not inherit someone else's confirmed People identity.
  */
 internal fun isAuthorizedReviewedPrimaryImage(record: MediaRecord): Boolean =
-    mayAttributeReviewedV4Person(
+    mayAttributeReviewedPerson(
         mediaUri = record.uri,
         isVideo = record.isVideo,
         actualProviderVolume = record.volumeName,
@@ -25,7 +25,6 @@ internal fun isAuthorizedReviewedPrimaryImage(record: MediaRecord): Boolean =
 internal fun selectAuthorizedReviewedPersonAlbum(
     sorted: List<MediaRecord>,
     confirmedPaths: Set<String>,
-    blackAndWhiteFolderOnly: Boolean = false,
     cancellationCheckpoint: () -> Unit = {}
 ): List<MediaRecord> {
     if (confirmedPaths.isEmpty()) return emptyList()
@@ -46,8 +45,6 @@ internal fun selectAuthorizedReviewedPersonAlbum(
     return sorted.filterIndexed { index, record ->
         if ((index and 511) == 0) cancellationCheckpoint()
         isAuthorizedReviewedPrimaryImage(record) &&
-            uniqueByPath[record.absolutePath] == record.uri &&
-            (!blackAndWhiteFolderOnly ||
-                isInBlackAndWhiteFolder(record.relativePath))
+            uniqueByPath[record.absolutePath] == record.uri
     }.also { cancellationCheckpoint() }
 }

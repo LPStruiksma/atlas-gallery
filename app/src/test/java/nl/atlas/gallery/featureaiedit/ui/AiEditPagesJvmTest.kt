@@ -201,8 +201,8 @@ class AiEditPagesJvmTest {
                 Box(Modifier.fillMaxSize().padding(bars)) {
                     AtlasSettingsScreen(scanPhase = null, onPauseScan = null, onResumeScan = null,
                         visualIndexOn = null, showPhotoDetails = false, versionName = "0.0.0-jvm",
-                        onVisualIndex = {}, onPeopleNumbers = {}, onPhotoDetails = {}, onImportV4 = {},
-                        onLinkV4 = {}, onDiagnostics = {}, changelog = null, aiEditOpen = open, hostPadding = bars)
+                        onVisualIndex = {}, onPeopleNumbers = {}, onPhotoDetails = {},
+                        onDiagnostics = {}, changelog = null, aiEditOpen = open, hostPadding = bars)
                 }
             }
         }
