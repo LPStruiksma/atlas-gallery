@@ -105,13 +105,16 @@ class PeopleHomeCountedTest {
             else -> stored.hidden + hide
         }
         return store.commitPeopleReview(epoch, stored.generation, next.clusters, next.names,
-            hidden.intersect(next.names.keys)) != null
+            hidden.intersect(next.names.keys), from = if (++reviews % 3 == 0) null else stored.clusters) != null
     }
+    /** Most answers are compared with the review they were given on, as in the app, and some with every row. */
+    private var reviews = 0
 
     @Test fun countedAndLiveAreTheSamePageWhateverHappens() {
         var compared = 0
         var people = 0
         var afterRemoval = 0
+        val kept = intArrayOf(0, 0)
         // The store gives every face a new random id, so the same seed meets other people each time (900 to 1,829 in 25 runs
         // of ten seeds). A walk that met too few goes on with the next seeds.
         for (seed in 1L..40L) {
@@ -206,6 +209,7 @@ class PeopleHomeCountedTest {
                             older = false
                             assertRowsAreExact("seed $seed step $step", store)
                         }
+                        assertCountsAreExact("seed $seed step $step", store, kept)
                         assertTrue("seed $seed step $step was not counted", older || store.counted())
                         compared++
                         people += page.people.size
@@ -218,6 +222,7 @@ class PeopleHomeCountedTest {
         }
         assertTrue("compared=$compared people=$people afterRemoval=$afterRemoval",
             compared > 600 && people > 1_000 && afterRemoval > 60)
+        assertTrue("${kept[0]} people counted before, ${kept[1]} with a cover", kept[0] > 1_000 && kept[1] > 1_000)
     }
 
     /** Every face of a person: from the source tables, and as counted. */
@@ -233,6 +238,32 @@ class PeopleHomeCountedTest {
             ORDER BY p.face_uid"""),
         store.faceRows("""SELECT person_key,media_key,face_uid,taken_ms,is_video,confirmed
             FROM people_face ORDER BY face_uid"""))
+
+    /** #2392: whoever has a row is counted in it as from `people_face`, and its cover is what all their faces give. */
+    private fun assertCountsAreExact(moment: String, store: FaceIndexStore, kept: IntArray) {
+        val rows = store.faceRows("""SELECT person_key,faces,confirmed_uid,media,first_ms,last_ms,photos,videos
+            FROM people_count""")
+        val counted = store.faceRows("""SELECT person_key,COUNT(*),MIN(CASE WHEN confirmed=1 THEN face_uid END),
+                COUNT(DISTINCT media_key),MIN(NULLIF(taken_ms,0)),MAX(NULLIF(taken_ms,0)),
+                COUNT(DISTINCT CASE WHEN is_video=0 THEN media_key END),
+                COUNT(DISTINCT CASE WHEN is_video=1 THEN media_key END)
+            FROM people_face GROUP BY person_key""").associateBy { it[0] }
+        for (row in rows) assertEquals(moment, counted[row[0]], row)
+        val chosen = store.faceRows("""SELECT k.person_key,k.cover_uid,a.face_uid FROM people_count k
+            LEFT JOIN people_auto_cover a ON a.person_key=k.person_key WHERE k.cover_uid IS NOT NULL""")
+        for ((person, cover, stored) in chosen) {
+            assertEquals(moment, cover, stored)
+            val theirs = store.faceRows("""SELECT f.face_uid,f.quality_score,f.quality_version,
+                    f.quality_below_size_floor,f.frame_ms FROM people_face p JOIN faces f ON f.face_uid=p.face_uid
+                WHERE p.person_key='$person' AND NOT EXISTS(SELECT 1 FROM face_reviews r WHERE r.media_key=f.media_key
+                    AND r.ordinal=f.ordinal AND r.decision='NOT_A_FACE')""")
+                .map { (uid, score, version, small, frame) -> BestShotCandidate(checkNotNull(uid), score?.toFloat(),
+                    version?.toInt(), small?.let { it == "1" }, frame?.toLong()) }
+            assertEquals(moment, cover, BestShotSelector.choose(theirs, cover)?.faceUid)
+        }
+        kept[0] += rows.size
+        kept[1] += chosen.size
+    }
 
     /** As a version from before the rows leaves the file: other times, another answer, the rows not touched. */
     private fun olderApp(store: FaceIndexStore, random: Random) = store.writableDatabase.run {
@@ -403,6 +434,53 @@ class PeopleHomeCountedTest {
             })
             assertTrue(store.counted())
             assertEquals(1L, store.long("SELECT COUNT(*) FROM touched"))
+        }
+    }
+
+    /** #2392: after an answer the page and the cover are not worked out from every face of everybody again. */
+    @Test fun thePageAfterAnAnswerReadsARowPerPerson() {
+        FaceIndexStore(context).use { store ->
+            named(store, "a", 90)
+            fun answer(action: (PeopleClusterReviewState) -> PeopleReviewAction): Long {
+                reviews = 0
+                assertTrue(review(store, "a", action = action))
+                val answered = store.lastReviewWork!!.rowsRead
+                val page = requireNotNull(store.peopleHome("a"))
+                assertEquals(live(store, "a", emptySet()), page)
+                return answered
+            }
+            val ada = PersonKey("ada")
+            // Without the face on her cover all others are looked at for another one.
+            val cover = requireNotNull(store.peopleHome("a")).people.getValue(ada).coverFaceUid
+            val first = answer { state ->
+                PeopleReviewAction.UnassignFace(state.clusters.reviews.confirmed.keys.first { it.localHex != cover })
+            }
+            val again = answer { state ->
+                PeopleReviewAction.AssignCluster(state.clusters.unknownClusters.first().id, ada)
+            }
+            val renamed = answer { PeopleReviewAction.RenamePerson(ada, "Ada again") }
+            assertTrue("$first, $again and $renamed rows", maxOf(first, again, renamed) < 40)
+            // Whatever is in the other faces' rows, it is not looked at for the page.
+            val page = requireNotNull(store.peopleHome("a"))
+            store.writableDatabase.execSQL("UPDATE people_home_generation SET revision=NULL")
+            store.writableDatabase.execSQL("DROP TRIGGER people_count_left")
+            store.writableDatabase.execSQL("DELETE FROM people_face WHERE face_uid<>'" +
+                page.people.getValue(ada).coverFaceUid + "'")
+            assertEquals(page, store.peopleHome("a"))
+        }
+    }
+
+    @Test fun peopleAnOlderVersionLeftUncountedAreCountedOnceWithTheFaces() {
+        FaceIndexStore(context).use { store ->
+            named(store, "a", 5)
+            val page = requireNotNull(store.peopleHome("a"))
+            store.writableDatabase.execSQL("DELETE FROM people_count")
+            assertEquals(page, store.peopleHome("a"))
+            assertTrue(store.peopleFacesPending("a"))
+            assertFalse("the faces themselves are there", store.fillPeopleFaces("a"))
+            assertFalse(store.peopleFacesPending("a"))
+            assertEquals(1L, store.long("SELECT COUNT(*) FROM people_count"))
+            assertEquals(page, store.peopleHome("a"))
         }
     }
 
