@@ -62,7 +62,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -1238,15 +1237,16 @@ fun AtlasTimelineGallery(
                                 lookAt(crossNow, crossNow.baseLevel, v))
                         } })
                 ) {
-                    itemsIndexed(ready.geometry.timeline.slots,
-                        key = { index, _ -> gridLazySaveablePositionKey(index) },
-                        span = { _, slot -> if (slot is TimelineSlot.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
-                        contentType = { _, slot ->
-                            if (slot is TimelineSlot.Header) TIMELINE_HEADER_CONTENT_TYPE
+                    val timeline = ready.geometry.timeline
+                    items(timeline.slotCount,
+                        key = { gridLazySaveablePositionKey(it) },
+                        span = { if (timeline.isHeader(it)) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
+                        contentType = {
+                            if (timeline.isHeader(it)) TIMELINE_HEADER_CONTENT_TYPE
                             else TIMELINE_MEDIA_CONTENT_TYPE
                         }
-                    ) { _, slot ->
-                        when (slot) {
+                    ) { index ->
+                        when (val slot = timeline.slots[index]) {
                             // PERF-FLING-2 (#2158): a named, timed frame-path part while a grid scrolls.
                             is TimelineSlot.Header -> nl.atlas.gallery.featureperf.GridFramePath.measureComposition(
                                 nl.atlas.gallery.featureperf.GridFramePath.HEADER) {

@@ -88,6 +88,7 @@ import nl.atlas.gallery.featureperf.LocalPerfA1DebugWitness
 import nl.atlas.gallery.featureperf.LocalPerfA1PhotoDraw
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.MediaSort
+import nl.atlas.gallery.startupStage
 import nl.atlas.gallery.timelineSort
 import nl.atlas.gallery.featuremedia.AnimatedImageBadge
 import nl.atlas.gallery.featuremedia.isAnimatedMedia
@@ -458,8 +459,9 @@ fun AtlasRatioGallery(
                                 capturedDate?.let { epochDayOrNull(it(media), planZone) }, media.isVideo)
                         }
                     }
-                    planDayRowsFirstViewport(projection, dayOptions) { parentContext.ensureActive() }
-                        .also { work?.mark(PathStage.FINISHED) }
+                    startupStage("first_rows", { items.size }) {
+                        planDayRowsFirstViewport(projection, dayOptions) { parentContext.ensureActive() }
+                    }.also { work?.mark(PathStage.FINISHED) }
                 }
                 val returned = work?.mark(PathStage.RETURNED)
                 plan = prefix
@@ -474,8 +476,9 @@ fun AtlasRatioGallery(
                     { items[it].uriHashCodeWithoutAllocation() }, { items[it].uri }) {
                     parentContext.ensureActive()
                 }
-                planRows(items, dayOptions, options, capturedAspect, learnedNow, capturedDate, planZone)
-                    .also { work?.mark(PathStage.FINISHED) }
+                startupStage("all_rows", { items.size }) {
+                    planRows(items, dayOptions, options, capturedAspect, learnedNow, capturedDate, planZone)
+                }.also { work?.mark(PathStage.FINISHED) }
             }
             val returned = work?.mark(PathStage.RETURNED)
             if (plan?.beginsLike(computed) == true) {

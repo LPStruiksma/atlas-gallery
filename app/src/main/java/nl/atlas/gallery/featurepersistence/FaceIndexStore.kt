@@ -212,7 +212,9 @@ class FaceIndexStore(
     /** Pending faces placed per publication transaction (#508). */
     private val publicationFaceLimit: Int = MAX_PUBLICATION_FACES,
     /** Faces grouping takes; a library above it keeps its groups (#2360). Injected low in tests only. */
-    private val faceLimit: Int = FaceClusterState.MAX_FACES
+    private val faceLimit: Int = FaceClusterState.MAX_FACES,
+    /** Rows in a part of [ReviewCopy], when not as many as it says itself. Injected low in tests only. */
+    copyPartRows: Int? = null
 ) : SQLiteOpenHelper(context, "atlas_face_discovery.db", null, SCHEMA_VERSION) {
     companion object {
         /**
@@ -434,6 +436,7 @@ class FaceIndexStore(
         createPeopleUndoTable(db)
         createPeopleMatchedTable(db)
         faceSums.create(db)
+        reviewCopy.create(db)
         createPersonMediaIndexes(db)
         createModelCarryTable(db)
         ensureDormantEpochColumn(db)
@@ -2505,7 +2508,26 @@ class FaceIndexStore(
     private val placements = PlacementLog()
     private var pendingPlacement: PlacementLog.Step? = null
 
-    private val libraryRead = LibraryRead({ meteredStatements++ }, { meteredRowsRead++ })
+    private val reviewCopy = ReviewCopy({ meteredStatements++ }, copyPartRows)
+    private val libraryRead = LibraryRead({ meteredStatements++ }, { meteredRowsRead++ }, copy = reviewCopy)
+
+    /** #2389: whether the last whole read of the library had its faces from [fillReviewCopy]. For diagnostics. */
+    val libraryReadCopied: Boolean get() = libraryRead.copied
+
+    /**
+     * #2389: makes a few of the parts that the packed copy for the next whole read lacks, the first ones from
+     * [from] on. Where to go on, or null when it is complete or [epoch] is not the one that is served. The copy
+     * is of use from the first part on, so nothing has to wait for it, and an answer waits for one call at most.
+     * Call from IO.
+     */
+    internal fun fillReviewCopy(epoch: String, from: ReviewCopy.Place = ReviewCopy.Place()): ReviewCopy.Place? {
+        validEpoch(epoch)
+        return write { db ->
+            val version = storedEmbedderVersion(db)
+            if (version == null || currentEpoch(db) != epoch || !servable(db)) null
+            else reviewCopy.fill(db, version, from)
+        }
+    }
 
     private val sharedFaces = SharedClusterFaces()
     private val faceSums = PeopleFaceSums({ meteredStatements++ }, { meteredRowsRead++ })

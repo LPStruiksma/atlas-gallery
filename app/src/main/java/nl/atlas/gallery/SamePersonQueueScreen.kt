@@ -2,6 +2,7 @@ package nl.atlas.gallery
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -35,6 +37,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -98,11 +101,15 @@ import nl.atlas.gallery.featurepeopleui.matchesNamingPair
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepeopleui.samePersonQueueMixedSides
+import nl.atlas.gallery.featurepeopleui.samePersonRemove
+import nl.atlas.gallery.featurepeopleui.samePersonSideFaces
+import nl.atlas.gallery.featurepeopleui.reviewRefusedLine
 import nl.atlas.gallery.featurepeopleui.SamePersonSkipTokens
 import nl.atlas.gallery.featurepeopleui.samePersonSkipFingerprint
 import nl.atlas.gallery.featurepeopleui.SamePersonSkipPreferences
 import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
 import nl.atlas.gallery.featurepeopleui.PersonPageTarget
+import nl.atlas.gallery.featurepeopleui.REVIEW_LOG_TAG
 import nl.atlas.gallery.featurepeopleui.ReviewReferenceKey
 import nl.atlas.gallery.featurepeopleui.SamePersonQueueCursor
 import nl.atlas.gallery.featurepeopleui.SamePersonQueueItem
@@ -266,6 +273,24 @@ internal fun SamePersonQueueRoute(
         }
     }
     val drawn = item?.let { clear[it] }
+    // #170: all faces of the side the owner opened, in the order of the clear ones.
+    val sides = rememberSaveable(saver = SamePersonSides.Saver) { SamePersonSides() }
+    val opened = item?.let(sides::opened)
+    var sideFaces by remember {
+        mutableStateOf<Triple<SamePersonQueueItem, Boolean, List<NativeFaceObservationId>>?>(null)
+    }
+    LaunchedEffect(item, opened) {
+        val asked = item ?: return@LaunchedEffect
+        val subject = opened ?: return@LaunchedEffect
+        val from = cursor?.state ?: return@LaunchedEffect
+        if (sideFaces?.let { it.first == asked && it.second == subject } == true) return@LaunchedEffect
+        val faces = withContext(Dispatchers.IO) {
+            samePersonSideFaces(from, asked)?.let { (first, second) ->
+                host.shownFaces.all(from.permissionEpoch, if (subject) first else second)
+            }
+        }
+        if (faces != null) sideFaces = Triple(asked, subject, faces)
+    }
     // The last finished count, less the answers since: shown while a new list is read.
     var counted by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     LaunchedEffect(listDone, cursor, refreshFrom) {
@@ -356,7 +381,33 @@ internal fun SamePersonQueueRoute(
             }
         }
     }
-    Dialog(onDismissRequest = { if (nameRequest == null && !nameBusy) onClose() },
+    fun removeFaces(subject: Boolean, faces: Set<NativeFaceObservationId>) {
+        val asked = item ?: return
+        val scope = skipScope ?: return
+        val fingerprint = skipTokenFor(asked) ?: return
+        val from = cursor?.state ?: return
+        if (mixedBusy || undoBusy || nameBusy || nameRequest != null ||
+            resolved != answers.size || from !== state) return
+        queueNameError = null
+        mixedBusy = true
+        SamePersonQueueCommits.remove(host, from.permissionEpoch, asked, subject, faces, scope, fingerprint) { removed ->
+            mixedBusy = false
+            if (removed == null) queueNameError = "Couldn’t remove these faces. Try again."
+            else {
+                // The same two groups are asked about again, without these faces.
+                val other = if (subject) PersonPageTarget.Unnamed(asked.other) else asked.subject
+                undoAnswer = null
+                lastMixedQuestion = null
+                lastMixedGeneration = removed.generation
+                undoNamePair = setOf(asked.subject, PersonPageTarget.Unnamed(asked.other))
+                preferredPair = setOf(removed.side, other)
+                sides.moved(removed.side, other)
+                counted = null
+                refreshFrom = from.sourceGeneration
+            }
+        }
+    }
+    Dialog(onDismissRequest = { if (nameRequest == null && !nameBusy && !sides.back(item)) onClose() },
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
         SamePersonQueueScreen(
             item = drawn ?: item,
@@ -425,6 +476,7 @@ internal fun SamePersonQueueRoute(
                             counted = null
                             refreshFrom = generation
                             preferredPair = undoNamePair
+                            sides.movedBack()
                         }
                         if (!success && undoNamePair != null)
                             queueNameError = "Couldn’t undo. Refresh and try again."
@@ -464,7 +516,9 @@ internal fun SamePersonQueueRoute(
                     skipped = skipPreferences.add(skipScope, token)
                 }
             },
-            onClose = onClose
+            onClose = onClose,
+            opening = SamePersonOpening(sides,
+                sideFaces?.takeIf { it.first == item && it.second == opened }?.third, ::removeFaces)
         )
     }
     nameRequest?.let { request ->
@@ -631,6 +685,9 @@ internal sealed interface QueueNameResult {
     data object Stale : QueueNameResult
 }
 
+/** Faces taken out of one side: what Undo needs (null after somebody else's write) and what is left of that side. */
+internal class SamePersonRemoval(val generation: String?, val side: PersonPageTarget)
+
 internal object SamePersonQueueCommits {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { task ->
@@ -693,6 +750,50 @@ internal object SamePersonQueueCommits {
                 } else null
             } catch (_: RuntimeException) { null }
             main.post { done(generation) }
+        }
+    }
+
+    /** #170: takes [faces] out of one side, only while the question is still the one on screen. */
+    fun remove(
+        host: PeopleDiscoveryHost, epoch: String, item: SamePersonQueueItem, subject: Boolean,
+        faces: Set<NativeFaceObservationId>, expectedScope: String, expectedFingerprint: String,
+        done: (SamePersonRemoval?) -> Unit
+    ) {
+        worker.execute {
+            fun refused(why: String): SamePersonRemoval? {
+                android.util.Log.w(REVIEW_LOG_TAG, reviewRefusedLine("split", why, "same_person_queue"))
+                return null
+            }
+            val removal = try {
+                val live = host.liveReview(epoch)
+                val action = live?.let { samePersonRemove(it, item, subject, faces) }
+                when {
+                    live == null -> refused("no_live_review")
+                    action == null -> refused("question_changed")
+                    host.stableSamePersonSkipScope(epoch) != expectedScope -> refused("scope_changed")
+                    samePersonSkipFingerprint(live, item, expectedScope) != expectedFingerprint ->
+                        refused("members_changed")
+                    !host.review(PeopleClusterReviewCommand(live, action)) -> refused("review_not_saved")
+                    else -> {
+                        val after = host.liveReview(epoch)
+                        SamePersonRemoval(ownGeneration(live, after), when (action) {
+                            is PeopleReviewAction.SplitUnknownCluster -> {
+                                // The group is named by its smallest face, which may be one of those taken out.
+                                val left = checkNotNull(live.clusters.unknownClusters
+                                    .firstOrNull { it.id == action.cluster }).members.filter { it !in faces }
+                                PersonPageTarget.Unnamed(after?.clusters?.unknownClusters
+                                    ?.firstOrNull { left.first() in it.members }?.id
+                                    ?: FaceClusterId(left.minBy { it.localHex }))
+                            }
+                            else -> item.subject
+                        })
+                    }
+                }
+            } catch (e: RuntimeException) {
+                android.util.Log.e("ATLAS_PEOPLE", "event=same_person_queue_remove_failed", e)
+                null
+            }
+            main.post { done(removal) }
         }
     }
 
@@ -796,7 +897,8 @@ internal fun SamePersonQueueScreen(
     nameEnabled: Boolean = true,
     onNameSubject: (() -> Unit)? = null,
     onNameOther: (() -> Unit)? = null,
-    nameError: String? = null
+    nameError: String? = null,
+    opening: SamePersonOpening? = null
 ) {
     // A slow double tap on one question must not also answer the next: Undo then
     // only takes back that second answer. The buttons stay enabled, so TalkBack notices nothing.
@@ -812,6 +914,7 @@ internal fun SamePersonQueueScreen(
         1 -> "1 open question"
         else -> "%,d open questions".format(Locale.US, open)
     }
+    val opened = if (item == null) null else opening?.sides?.opened(item)
     Surface(color = MaterialTheme.colorScheme.background,
         modifier = Modifier.fillMaxSize().testTag("atlas-same-queue")) {
         BoxWithConstraints(Modifier.fillMaxSize().reviewSideBarPadding().statusBarsPadding()) {
@@ -820,9 +923,11 @@ internal fun SamePersonQueueScreen(
                 AtlasGalleryHeader(
                     title = "Same person?",
                     subtitle = count,
-                    // A review you can leave at any question: a cross (ONE_ATLAS).
-                    onBack = onClose, backEnabled = !actionBusy,
-                    backDescription = "Close", backIcon = Icons.Filled.Close,
+                    // A review you can leave at any question: a cross (ONE_ATLAS). From all
+                    // faces of a side an arrow leads back to the question.
+                    onBack = { if (opening?.sides?.back(item) != true) onClose() }, backEnabled = !actionBusy,
+                    backDescription = if (opened == null) "Close" else "Back to the question",
+                    backIcon = if (opened == null) Icons.Filled.Close else Icons.AutoMirrored.Filled.ArrowBack,
                     backTag = "atlas-same-queue-close", headline = AtlasHeadline.Sub
                 ) {
                     if (canUndoMixed) TextButton(onClick = onUndoMixed,
@@ -838,8 +943,10 @@ internal fun SamePersonQueueScreen(
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     when {
                         // Keyed, so the next question starts at its top with empty ticks.
+                        item != null && opened != null -> SamePersonOpenedQuestion(
+                            item, opened, opening!!, wide, !actionBusy, face)
                         item != null -> key(item.key) {
-                            SamePersonQuestion(item, reviewFoldedLine(count), wide, face,
+                            SamePersonQuestion(item, opening?.sides, reviewFoldedLine(count), wide, face,
                                 markSubject, markOther, onToggleSubject, onToggleOther, actionBusy,
                                 nameEnabled, onNameSubject, onNameOther)
                         }
@@ -854,7 +961,17 @@ internal fun SamePersonQueueScreen(
                         }
                     }
                 }
-                if (item != null) {
+                val chosen = if (opened == null) null else opening?.sides?.chosen
+                if (item != null && opened != null && chosen != null) {
+                    val faces = if (opened) item.subjectFaces else item.otherFaces
+                    ReviewRail(listOf(
+                        ReviewAction("Cancel", "atlas-same-queue-faces-cancel",
+                            enabled = !actionBusy) { opening?.sides?.choose(null) },
+                        ReviewAction("Not this person", "atlas-same-queue-faces-remove", ReviewButtonKind.Filled,
+                            !actionBusy && nameEnabled && chosen.isNotEmpty() && chosen.size < faces) {
+                            opening?.onRemove?.invoke(opened, chosen)
+                        }), wide = wide)
+                } else if (item != null) {
                     // Marking a group is the choice in hand, so it takes the lapis from Yes.
                     val marking = markSubject || markOther
                     ReviewRail(
@@ -884,6 +1001,8 @@ internal fun SamePersonQueueScreen(
 @Composable
 private fun SamePersonQuestion(
     item: SamePersonQueueItem,
+    /** Null where the sides cannot be opened. */
+    sides: SamePersonSides?,
     /** The open count, in a window too short to have it in the header. */
     count: String?,
     wide: Boolean,
@@ -918,7 +1037,10 @@ private fun SamePersonQuestion(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gutter)) {
             SamePersonSide(
                 title = item.subjectName ?: "Unnamed person", count = reviewFaceCount(item.subjectFaces),
-                samples = item.subjectSamples, hero = hero, strip = strip, wide = wide, face = face,
+                samples = sides?.samples(item, true) ?: item.subjectSamples,
+                faces = item.subjectFaces, openDescription = "all ${reviewFaceCount(item.subjectFaces)}, first group",
+                onOpen = sides?.let { { face -> if (!actionBusy) it.open(item, true, face) } },
+                hero = hero, strip = strip, wide = wide, face = face,
                 tag = "atlas-same-queue-subject", nameTag = "atlas-same-queue-subject-name",
                 markTag = "atlas-same-queue-subject-mixed",
                 nameLabel = if (item.subjectName == null) "Name first group" else "Edit name",
@@ -929,7 +1051,10 @@ private fun SamePersonQuestion(
                 markEnabled = !actionBusy, onToggle = onToggleSubject, modifier = Modifier.weight(1f))
             SamePersonSide(
                 title = "Unnamed group", count = reviewFaceCount(item.otherFaces),
-                samples = item.otherSamples, hero = hero, strip = strip, wide = wide, face = face,
+                samples = sides?.samples(item, false) ?: item.otherSamples,
+                faces = item.otherFaces, openDescription = "all ${reviewFaceCount(item.otherFaces)}, second group",
+                onOpen = sides?.let { { face -> if (!actionBusy) it.open(item, false, face) } },
+                hero = hero, strip = strip, wide = wide, face = face,
                 tag = "atlas-same-queue-other", nameTag = "atlas-same-queue-other-name",
                 markTag = "atlas-same-queue-other-mixed",
                 nameLabel = "Name second group", nameDescription = "Name second group",
@@ -953,6 +1078,9 @@ private fun SamePersonSide(
     title: String,
     count: String,
     samples: List<NativeFaceObservationId>,
+    faces: Int,
+    openDescription: String,
+    onOpen: ((NativeFaceObservationId?) -> Unit)?,
     hero: DpSize,
     strip: Boolean,
     wide: Boolean,
@@ -1001,18 +1129,22 @@ private fun SamePersonSide(
     // Its own TalkBack group: all of one side is read before the other.
     val group = modifier.testTag(tag).semantics { isTraversalGroup = true }
     if (wide) Row(group, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        SamePersonFaces(samples, hero, strip, wide, face)
+        SamePersonFaces(samples, faces, openDescription, onOpen, "$tag-more", hero, strip, wide, face)
         words()
     } else Column(group, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SamePersonFaces(samples, hero, strip, wide, face)
+        SamePersonFaces(samples, faces, openDescription, onOpen, "$tag-more", hero, strip, wide, face)
         words()
     }
 }
 
-/** One large face, the group's other samples in a strip along it. */
+/** One large face, the group's other samples in a strip along it. #170: a tap on any opens all of them. */
 @Composable
 private fun SamePersonFaces(
     samples: List<NativeFaceObservationId>,
+    faces: Int,
+    openDescription: String,
+    onOpen: ((NativeFaceObservationId?) -> Unit)?,
+    moreTag: String,
     hero: DpSize,
     strip: Boolean,
     wide: Boolean,
@@ -1020,20 +1152,26 @@ private fun SamePersonFaces(
 ) {
     val gap = 4.dp
     val slot = ((if (wide) hero.height else hero.width) - gap * 2) / 3
-    val rest = samples.drop(1)
+    // The last place in the strip says how many more there are.
+    val more = if (onOpen != null && faces > samples.size && samples.size > 2) faces - samples.size + 1 else 0
+    val rest = samples.drop(1).dropLast(if (more > 0) 1 else 0)
+    fun open(face: NativeFaceObservationId) = if (onOpen == null) Modifier
+        else Modifier.clickable(onClickLabel = "Show $openDescription") { onOpen(face) }
     // Keyed by face, so a slot never shows the previous question's crop.
     val large: @Composable () -> Unit = {
         samples.firstOrNull()?.let { first ->
             // A lone face beside a group with a strip takes that room too, so both sides end level.
             val spare = if (strip && rest.isEmpty()) gap + slot else 0.dp
             key(first) {
-                ReviewFaceTile(if (wide) Modifier.size(hero.width + spare, hero.height)
-                    else Modifier.size(hero.width, hero.height + spare)) { face(first) }
+                ReviewFaceTile((if (wide) Modifier.size(hero.width + spare, hero.height)
+                    else Modifier.size(hero.width, hero.height + spare)).then(open(first))) { face(first) }
             }
         }
     }
     val small: @Composable () -> Unit = {
-        for (sample in rest) key(sample) { ReviewFaceTile(Modifier.size(slot)) { face(sample) } }
+        for (sample in rest) key(sample) { ReviewFaceTile(Modifier.size(slot).then(open(sample))) { face(sample) } }
+        if (more > 0) SamePersonMoreTile(more, "Show $openDescription", { onOpen?.invoke(null) },
+            Modifier.size(slot).testTag(moreTag))
     }
     if (wide) Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
         large()
