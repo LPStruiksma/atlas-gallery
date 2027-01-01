@@ -3,6 +3,7 @@ package nl.atlas.gallery.featurestories
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -62,12 +63,28 @@ class PeopleStoriesTest {
         assertTrue(find(*people.take(3).toTypedArray()).of(StoryKind.TOGETHER).isEmpty())
     }
 
+    /** Somebody was taken off a photo, and People has not been read again yet. */
+    @Test fun aPhotoSomebodyWasTakenOffLeavesEveryStoryAboutThem() {
+        val all = (2019..2025).flatMap { f.day(LocalDate.of(it, 5, 1)) }
+        fun uris(items: List<StoryMedia>) = items.mapTo(HashSet()) { it.uri }
+        val pair = find(person("A", all), person("B", all)).single()
+        val photos = mapOf("a" to uris(all), "b" to uris(all))
+        assertSame("nothing changed", pair, pair.with(photos))
+        assertEquals(all.drop(1), pair.with(photos + ("b" to uris(all.drop(1))))!!.card.items)
+        assertNull("nothing is left", pair.with(photos + ("a" to emptySet())))
+        // Of a photo of five, only who was on it counts.
+        val four = find(*("ABCD".map { person("$it", all) } + person("E", all.take(2))).toTypedArray()).of(StoryKind.TOGETHER).single()
+        val five = ("abcd".associate { "$it" to uris(all) }) + ("e" to uris(all.take(1)))
+        assertEquals(all - all[1], four.with(five)!!.card.items)
+    }
+
     @Test fun somebodyNewIsNewToTheLibraryAndNotTheLibraryItself() {
         val recent = (0..5).flatMap { f.day(LocalDate.of(2026, 2, 20).plusDays(it * 12L), 2) }
         val story = find(person("Noor", recent)).single()
         assertEquals("Noor’s first photos", story.card.title)
-        assertEquals("February to April 2026", story.card.caption)
-        assertEquals(recent.first(), story.card.items.first())
+        assertEquals("February to March 2026", story.card.caption)
+        assertEquals("only the first weeks, whatever came later", recent.take(8), story.card.items)
+        assertTrue("twice in the first weeks is too little", find(person("Noor", recent.take(4) + recent.takeLast(4))).isEmpty())
         assertTrue("the photos began then too", find(person("Noor", recent), start = LocalDate.of(2025, 12, 1)).isEmpty())
         assertTrue(find(person("Noor", recent), start = null).isEmpty())
         assertTrue("already there last year", find(person("Noor", f.day(LocalDate.of(2025, 3, 1)), recent)).isEmpty())
