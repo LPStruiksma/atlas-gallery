@@ -31,6 +31,7 @@ import nl.atlas.gallery.featuredesign.AtlasViewSection
 import nl.atlas.gallery.featuredesign.AtlasViewSheet
 import nl.atlas.gallery.featurepeopleui.FaceDiscoveryPhase
 import nl.atlas.gallery.featurepeopleui.FaceDiscoveryUiState
+import nl.atlas.gallery.featureplaces.PlaceAtlas
 
 /**
  * ONE-4 (#1213, ONE_ATLAS §6): Settings and its pages. Six groups in the order a person thinks of
@@ -164,6 +165,8 @@ internal fun AtlasSettingsScreen(
                         { state.open(SettingsPlace.WHATS_NEW) }, whatsNewRowValue(changelog, versionName))
                     SettingsPageRow("Help and diagnostics", "atlas-settings-help",
                         { state.open(SettingsPlace.HELP) })
+                    // PLACE-SEARCH (#2553): the licence of the place names asks for this line.
+                    SettingsNote(PlaceAtlas.CREDIT, "atlas-settings-place-credit")
                 }
             }
             SettingsPlace.BACK_UP_NAMES -> SettingsPage("Back up names", state::back,

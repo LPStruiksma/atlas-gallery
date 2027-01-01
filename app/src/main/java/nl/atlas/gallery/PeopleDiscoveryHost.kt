@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import java.io.IOException
 import java.lang.ref.WeakReference
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicLong
@@ -145,12 +146,17 @@ import nl.atlas.gallery.featurepeopleui.KeptNewFaces
 import nl.atlas.gallery.featurepeopleui.PeopleActionAvailability
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepeople.groups.DeclinedAssociations
 import nl.atlas.gallery.featurepeople.groups.PersonGroupChange
 import nl.atlas.gallery.featurepeople.groups.PersonGroupFileStore
 import nl.atlas.gallery.featurepeople.groups.PersonGroupHolder
 import nl.atlas.gallery.featurepeople.groups.PersonGroupLifecycle
 import nl.atlas.gallery.featurepeople.groups.PersonGroups
 import nl.atlas.gallery.featurepeople.groups.PersonGroupsEdit
+import nl.atlas.gallery.featurepeople.groups.PersonGroupsRead
+import nl.atlas.gallery.featurepeople.groups.groupLabelKey
+import nl.atlas.gallery.featurepeople.social.AssociationSuggestion
+import nl.atlas.gallery.featurepeople.social.AssociationSuggestions
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState
 import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
@@ -190,6 +196,7 @@ import nl.atlas.gallery.featurepeople.social.CoOccurrenceGraph
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceResult
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceStoreAdapter
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceToken
+import nl.atlas.gallery.featurepeople.social.CompanyDays
 import nl.atlas.gallery.featurepersistence.CoOccurrenceStoreProjection
 import nl.atlas.gallery.featurestories.StoryChoicesFile
 import nl.atlas.gallery.featurestories.StoryChoicesHolder
@@ -778,6 +785,8 @@ internal class PeopleDiscoveryHost(
     private val onRevoked: () -> Unit = {},
     /** #1756: the role and associations of each named person. In memory only unless the app supplies its file. */
     val personGroups: PersonGroupHolder = PersonGroupHolder(null),
+    /** PEOPLE-GROUPS-2 (#2548): the suggested associations the owner said no to. */
+    private val declinedAssociations: DeclinedAssociations = DeclinedAssociations(null),
     /** STORY-4 (#2555): who, among other things, is left out of Stories; it follows a merge as the roles do. */
     val storyChoices: StoryChoicesHolder = StoryChoicesHolder(null)
 ) {
@@ -806,6 +815,7 @@ internal class PeopleDiscoveryHost(
          * the 10-minute WorkManager window) for a whole 263k-face regroup.
          */
         const val REGROUP_BUDGET_MS = 45_000L
+        private const val COMPANY_GOOD_MS = 10 * 60_000L
         /** #703: scope moves one read may follow (each is a committed successor). */
         const val VISUAL_READ_ATTEMPTS = 4
 
@@ -830,6 +840,8 @@ internal class PeopleDiscoveryHost(
             photoGrantToken = { galleryPhotoGrantToken(context) },
             personGroups = PersonGroupHolder(PersonGroupFileStore.inFilesDir(context.filesDir)) { what, error ->
                 Log.e("PeopleDiscoveryHost", what, error) },
+            declinedAssociations = DeclinedAssociations.inFilesDir(context.filesDir) { what, error ->
+                Log.w("PeopleDiscoveryHost", what, error) },
             storyChoices = StoryChoicesHolder(StoryChoicesFile.inFilesDir(context.filesDir)) { what, error ->
                 Log.e("PeopleDiscoveryHost", what, error) },
             store = FaceIndexStore(context),
@@ -3230,6 +3242,12 @@ internal class PeopleDiscoveryHost(
                     .also { servedReview = it }
                 liveHome = null
                 personGroups.settle(next.names.keyValues())
+                val was = live.state.names.keyValues()
+                val now = next.names.keyValues()
+                declinedAssociations.follow(was - now, now - was,
+                    (command.action as? PeopleReviewAction.MergePeople)?.let {
+                        PersonGroupLifecycle.Merge(it.source.value, it.target.value) }, pending?.id)
+                peopleEdits.incrementAndGet()
                 storyChoices.settle(next.names.keyValues())
                 PeopleReviewOutcome.Accepted(generation,
                     pending?.let { PeopleUndoToken(epoch, generation, it.id) })
@@ -3345,6 +3363,8 @@ internal class PeopleDiscoveryHost(
                     .also { servedReview = it }
                 liveHome = null
                 personGroups.settle(restored.names.keyValues())
+                declinedAssociations.undo(token.id, restored.names.keyValues())
+                peopleEdits.incrementAndGet()
                 storyChoices.settle(restored.names.keyValues())
                 PeopleReviewOutcome.Accepted(generation, undo = null)
             }
@@ -3410,10 +3430,57 @@ internal class PeopleDiscoveryHost(
      * not depend on the photo list, so a library that is being read again does not stop it. IO only.
      */
     fun setPersonGroups(person: PersonKey, opened: PersonGroups, chosen: PersonGroups): PersonGroupsEdit =
-        editGroups { personGroups.edit(person.value, opened, chosen, it) }
+        editGroups { personGroups.edit(person.value, opened, chosen, it) }.also { outcome ->
+            // Taken away by hand: that is a no to offering it again.
+            if (outcome is PersonGroupsEdit.Saved) declinedAssociations.add(person.value,
+                opened.groups.filter { own -> chosen.groups.none { groupLabelKey(it) == groupLabelKey(own) } })
+        }
 
     /** Undo of one accepted [setPersonGroups]. IO only. */
     fun undoPersonGroups(change: PersonGroupChange): PersonGroupsEdit = editGroups { personGroups.undo(change, it) }
+
+    /** PEOPLE-GROUPS-2 (#2548): [label] is not what [person] belongs to. IO only. */
+    fun declineAssociation(person: PersonKey, label: String) = declinedAssociations.add(person.value, listOf(label))
+
+    /** Moves with everything the owner changes in People (who is hidden, ignored, merged, on a photo), not with a scan. */
+    private val peopleEdits = AtomicLong()
+
+    /** Who was with whom, and what that was read from. */
+    private class Company(val token: CoOccurrenceToken, val edits: Long, val hidden: HiddenInput,
+                          val days: CompanyDays, val readAtMs: Long)
+    private var company: Company? = null
+    private val companyLock = Any()
+
+    /**
+     * PEOPLE-GROUPS-2 (#2548): the associations [person] may have, going by whom they are photographed with;
+     * none while People cannot say. Blocking, IO only: it reads who is on every photo. A scan changes
+     * People every few seconds and hardly ever this, so what was read stays good for a while. It is
+     * read again after every change the owner makes: somebody hidden or ignored, or a hidden photo, says nothing.
+     */
+    fun associationSuggestions(galleryGrant: String?, person: PersonKey): List<AssociationSuggestion> {
+        val known = (personGroups.state.value as? PersonGroupsRead.Ready)?.groups ?: return emptyList()
+        if (!AssociationSuggestions.possible(known)) return emptyList()
+        val days = synchronized(companyLock) {
+            // Both before the read: a change during it makes what was read old at once.
+            val edits = peopleEdits.get()
+            val hidden = hiddenInput
+            val token = coOccurrenceToken(galleryGrant).orLog()
+            if (token == null || hidden.keys == null) { company = null; return emptyList() }
+            company?.takeIf { it.edits == edits && it.hidden === hidden && (it.token == token ||
+                it.token.authorizationEpoch == token.authorizationEpoch && it.token.modelVersion == token.modelVersion &&
+                clockElapsedMs() - it.readAtMs < COMPANY_GOOD_MS) }?.days
+                ?: coOccurrenceGraph(galleryGrant).orLog()?.company(token, ZoneId.systemDefault(), hidden.keys)?.orLog()
+                    ?.also { company = Company(token, edits, hidden, it, clockElapsedMs()) } ?: return emptyList()
+        }
+        return AssociationSuggestions.of(person.value, known, days, declinedAssociations.of(person.value))
+    }
+
+    private fun <T> CoOccurrenceResult<T>.orLog(): T? = when (this) {
+        is CoOccurrenceResult.Available -> value
+        is CoOccurrenceResult.Unavailable -> null.also {
+            Log.i("PeopleDiscoveryHost", "No suggested associations now: ${failure.code} at ${failure.stage}: ${failure.detail}")
+        }
+    }
 
     private fun editGroups(edit: (named: Set<String>) -> PersonGroupsEdit): PersonGroupsEdit {
         val outcome = synchronized(reviewLock) {
@@ -3462,7 +3529,7 @@ internal class PeopleDiscoveryHost(
                 PeopleReviewOutcome.Refused("COMMIT_EXCEPTION", error.toString(), error)
             }
         }
-        if (refused == null) changed()
+        if (refused == null) { peopleEdits.incrementAndGet(); changed() }
         else Log.w("PeopleDiscoveryHost", "$what refused ${refused.code}: ${refused.detail}", refused.error)
         return refused
     }
@@ -3588,6 +3655,7 @@ internal class PeopleDiscoveryHost(
             merged
         } } finally {
             // #447: also when the regrouping fails: the names are in and the live review is gone.
+            peopleEdits.incrementAndGet()
             changed()
         }
         return result
@@ -4117,7 +4185,7 @@ internal class PeopleDiscoveryHost(
                 "Store has no such processed face in the active epoch, or no decision to undo")
             else -> null
         }
-        if (refused == null) changed()
+        if (refused == null) { peopleEdits.incrementAndGet(); changed() }
         else logReviewRefused(command.decision.name, hostRefusalReason(null, null, refused.code), refused)
         return refused
     }

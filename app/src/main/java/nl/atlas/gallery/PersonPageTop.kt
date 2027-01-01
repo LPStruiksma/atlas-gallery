@@ -136,13 +136,15 @@ internal fun PersonHeader(
     val short = atlasShortWindow(LocalConfiguration.current.screenHeightDp)
     Column(Modifier.fillMaxWidth()) {
         PersonHeadline(title, unnamed = ui.name == null, count, small = short, onName)
-        if (ui.groups.isNotEmpty()) Text(ui.groups,
-            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        val groups = ui.groups.ifEmpty { if (onGroups != null) ui.groupsHint else "" }
+        if (groups.isNotEmpty()) Text(groups,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (ui.groups.isEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = AtlasSpace.Gutter, end = AtlasSpace.Gutter, bottom = 8.dp)
                 .then(if (onGroups != null) Modifier.clickable(onClickLabel = "Role and association", onClick = onGroups)
                     else Modifier)
-                .testTag("atlas-person-groups"))
+                .testTag(if (ui.groups.isEmpty()) "atlas-person-groups-hint" else "atlas-person-groups"))
         AtlasHeadlineRule()
         // A phone on its side has room for the name or for a picture, and the photos are right there.
         if (!short) when (picture) {

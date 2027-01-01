@@ -1,0 +1,7 @@
+# GROUPS-1C (#2519): People narrowed to one association: the choice in the View sheet, the list with its chip, and everybody again; light and dark, invented people.
+2519-people-by-association-view-sheet-light
+2519-people-by-association-view-sheet-dark
+2519-people-by-association-family-light
+2519-people-by-association-family-dark
+2519-people-by-association-everybody-light
+2519-people-by-association-everybody-dark

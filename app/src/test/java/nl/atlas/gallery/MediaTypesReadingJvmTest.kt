@@ -237,10 +237,8 @@ internal class MediaTypesReadingJvmTest : ReadingDriver() {
         .firstNotNullOfOrNull { node -> node.config[SemanticsProperties.Text].joinToString { it.text }
             .filter(Char::isDigit).toIntOrNull() } ?: -1
 
-    private fun chosen() = ids().filter { id ->
-        compose.onNode(tile(id), useUnmergedTree = true).fetchSemanticsNode()
-            .config.getOrNull(SemanticsProperties.Selected) == true
-    }
+    /** In one look: photos that come in meanwhile can move one off the screen between two (#2669). */
+    private fun chosen() = ids { it.config.getOrNull(SemanticsProperties.Selected) == true }
 
     /** Android can end Atlas at any moment it is not in front. */
     @Test fun whatWasReadIsKeptAsSoonAsItWaits() {

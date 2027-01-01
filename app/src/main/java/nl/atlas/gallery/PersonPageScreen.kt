@@ -139,7 +139,9 @@ internal data class PersonPageUi(
     /** PEOPLE-FILTER-1 (#2528): what [items] were narrowed to; an empty page then says what it has none of. */
     val kind: SearchMediaKind = SearchMediaKind.ALL,
     /** #1756: the role and associations under the name, or why they are not there; empty without any. */
-    val groups: String = ""
+    val groups: String = "",
+    /** PEOPLE-GROUPS-2 (#2548): "Perhaps Rowing?", while nothing is chosen yet. */
+    val groupsHint: String = ""
 )
 
 /** PEOPLE-FILTER-1 (#2528): photos, videos or both in the page's View sheet. */
