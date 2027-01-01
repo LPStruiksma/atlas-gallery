@@ -535,9 +535,9 @@ class MediaThumbnailBenchmarkTest {
             log.forget()
             charge("before")
             for ((count, fixture) in kinds) {
-                try {
+                val inserted = try {
                     val bytes = fixture.bytes()
-                    List(count) { insert(fixture, bytes).also(disposable::add) }.forEach(::record)
+                    List(count) { insert(fixture, bytes).also(disposable::add) }.onEach(::record)
                 } catch (t: Throwable) {
                     Log.w(TAG, "charge: ${fixture.kind} not measured", t)
                     unmeasured.put(fixture.kind, diagnostic(t))
@@ -547,6 +547,19 @@ class MediaThumbnailBenchmarkTest {
                 val fill = charge(fixture.kind)
                 assertEquals(fixture.kind, SharpFillLog.End.ALL, fill.end)
                 assertTrue("${fixture.kind}: ${fill.words()}", fill.made >= count)
+                // Their tiles the first time each is seen, which without the charge open the original.
+                val photos = inserted.map(::record)
+                val served = SharpThumbnails.stats.read.get()
+                val times = (0..WARM).map { look ->
+                    val started = System.nanoTime()
+                    tile(photos[look % count])
+                    System.nanoTime() - started
+                }
+                assertEquals("${fixture.kind}: tiles served by the copies of the charge",
+                    times.size.toLong(), SharpThumbnails.stats.read.get() - served)
+                val shown = summarizeThumbnailBenchmark(times)
+                logRow(JSONObject().put("type", fixture.kind).put("arm", "after_charge").put("first_ms", nsMs(shown.firstNs))
+                    .put("warm_count", shown.warmCount).put("p50_ms", nsMs(shown.warmP50Ns)).put("p95_ms", nsMs(shown.warmP95Ns)))
                 measured++
             }
             log.forget()
@@ -581,7 +594,6 @@ class MediaThumbnailBenchmarkTest {
     private fun productionArms(
         fixture: Fixture, bytes: ByteArray, media: MediaRecord, copies: SharpThumbnailStore, turned: Boolean
     ): JSONObject {
-        val loader = SingletonImageLoader.get(context)
         val key = checkNotNull(sharpThumbnailDiskKey(media)) { "the provider does not vouch for the fixture" }
         val exact = if (fixture.video) averaged(firstFrame(media)) else exactlyAveraged(bytes)
 
@@ -596,29 +608,20 @@ class MediaThumbnailBenchmarkTest {
             .put("stored_bytes", copy.size).put("quality", SHARP_COPY_QUALITY)
             .put("first_ms", nsMs(creation.first().first)).put("p50_ms", nsMs(creation.map { it.first }.sorted()[2])))
 
-        fun tile(): Bitmap {
-            loader.memoryCache?.clear()
-            val request = mediaPreviewRequest(context, media, SharpThumbnails.PIXELS, publicationEpoch = 1L)
-                .newBuilder().scale(Scale.FILL).build()
-            val result = runBlocking { loader.execute(request) }
-            if (result !is SuccessResult) throw IllegalStateException("not decoded", (result as? ErrorResult)?.throwable)
-            check(result.dataSource != DataSource.MEMORY_CACHE && result.dataSource != DataSource.MEMORY) { "came from memory" }
-            return (result.image as BitmapImage).bitmap
-        }
         val stats = SharpThumbnails.stats
         val arms = linkedMapOf<String, () -> Bitmap>(
-            "micro_only" to { SharpThumbnails.enabled = false; tile() },
+            "micro_only" to { SharpThumbnails.enabled = false; tile(media) },
             "sharp_cold" to {
                 SharpThumbnails.enabled = true
                 copies.remove(media)
                 val before = stats.originals.get()
-                tile().also { check(stats.originals.get() == before + 1) { "not from the original" } }
+                tile(media).also { check(stats.originals.get() == before + 1) { "not from the original" } }
             },
             "sharp_warm" to {
                 SharpThumbnails.enabled = true
                 if (!copies.files.contains(key)) check(copies.write(key, copy, copies.files.epoch)) { "copy not stored" }
                 val before = stats.read.get()
-                tile().also { check(stats.read.get() == before + 1) { "not from the copy" } }
+                tile(media).also { check(stats.read.get() == before + 1) { "not from the copy" } }
             },
             "provider" to { resolver.loadThumbnail(Uri.parse(media.uri), Size(SharpThumbnails.PIXELS, SharpThumbnails.PIXELS), null) }
         )
@@ -660,6 +663,18 @@ class MediaThumbnailBenchmarkTest {
         val warm = checkNotNull(stored["sharp_warm"]) { "the copy was not measured" }
         return JSONObject().put("original_over_copy_p50", round2(original.warmP50Ns.toDouble() / warm.warmP50Ns))
             .put("original_over_copy_p95", round2(original.warmP95Ns.toDouble() / warm.warmP95Ns))
+    }
+
+    /** What the tile of [media] shows at three columns, with nothing of it in memory. */
+    private fun tile(media: MediaRecord): Bitmap {
+        val loader = SingletonImageLoader.get(context)
+        loader.memoryCache?.clear()
+        val request = mediaPreviewRequest(context, media, SharpThumbnails.PIXELS, publicationEpoch = 1L)
+            .newBuilder().scale(Scale.FILL).build()
+        val result = runBlocking { loader.execute(request) }
+        if (result !is SuccessResult) throw IllegalStateException("not decoded", (result as? ErrorResult)?.throwable)
+        check(result.dataSource != DataSource.MEMORY_CACHE && result.dataSource != DataSource.MEMORY) { "came from memory" }
+        return (result.image as BitmapImage).bitmap
     }
 
     private fun record(uri: Uri): MediaRecord = runBlocking {
