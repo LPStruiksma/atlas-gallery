@@ -724,6 +724,7 @@ fun AtlasTimelineGallery(
                     // work) before planning; a running pinch needs its pair now.
                     if (pair == null) kotlinx.coroutines.delay(CROSS_IDLE_PREFETCH_DELAY_MS)
                     if (isDayLevel(ordinal)) {
+                        kotlinx.coroutines.delay(600_000L) // PROBE ONLY: the next size is never planned in time
                         val stop = stopAtLevel(ordinal)
                         dayPlans[stop] = buildDayPlan(stop)
                         plansVersion++
