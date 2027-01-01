@@ -8,6 +8,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
@@ -289,6 +290,8 @@ internal fun PersonPageScreen(
     var returnDensity by remember(opening) { mutableStateOf<GridDensity?>(null) }
     val menuOpen = remember(opening) { mutableStateOf(false) }
     val ratioRows = originalProportions && (hostedSelection || !selecting)
+    // #1018: these rows have their own scroll state, not the square grid's.
+    val rows = key(items?.let(::CatalogSourceKey)) { rememberLazyListState() }
     val marked = scene?.marked?.takeIf { !selecting }
     val filtered = ui.kind != SearchMediaKind.ALL || people != null
     var viewOpen by rememberSaveable(opening) { mutableStateOf(false) }
@@ -304,7 +307,7 @@ internal fun PersonPageScreen(
                 // A scene card can make the header taller than a small window or
                 // 200 % font leaves room for; its buttons must stay reachable.
                 .then(if (scene == null) Modifier else Modifier.scrollingHeader(
-                    gridState.takeIf { !ratioRows && !items.isNullOrEmpty() }))
+                    if (items.isNullOrEmpty()) null else if (ratioRows) rows else gridState))
                 .statusBarsPadding()) {
                 if (selecting && hostedSelection) {
                     val chosen = selectedUris.orEmpty()
@@ -391,39 +394,35 @@ internal fun PersonPageScreen(
             }
         } else if (ratioRows) {
             // #527 on the person page: pinching out past the largest square stop
-            // enters the same bar-free real-ratio rows as Photos and albums; the
-            // person header stays above them and pinching in returns to the grid.
-            Column(Modifier.fillMaxSize()) {
-                header()
-                key(CatalogSourceKey(items)) {
-                    AtlasRatioGallery(
-                        items = items,
-                        aspectRatioOf = { it.displayAspectRatioOrNull() },
-                        onOpen = onOpen,
-                        // #1018: these rows have their own scroll state, not the square grid's.
-                        state = rememberLazyListState().also { ObserveGridScrollFrames(it, UsageAction.A10) },
-                        catalogueEpoch = catalogueEpoch,
-                        // SELECT-P1 (#1747): real-ratio rows select like Photos' rows.
-                        selectedMediaUris = marked ?: if (hostedSelection) selectedUris else null,
-                        onSelectionChange = if (hostedSelection && marked == null)
-                            ({ next -> onSelectionChange(next) }) else null,
-                        onMediaToggle = if (marked != null) scene.onMark
-                            else if (hostedSelection) ({ media ->
-                            val current = selectedUris.orEmpty()
-                            onSelectionChange(if (media.uri in current) current - media.uri
-                                else current + media.uri)
-                        }) else null,
-                        onCompactGridRequested = { request ->
-                            if (request.catalogueEpoch == catalogueEpoch) {
-                                returnDensity = request.destination?.squareDensityOrNull()
-                                    ?: GridDensity.LARGE
-                                originalProportions = false
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
+            // enters the same bar-free real-ratio rows as Photos and albums, and
+            // pinching in returns to the grid. The header leaves with the rows as it
+            // does with the squares: with a large photo in it, it would hold most of the screen.
+            ObserveGridScrollFrames(rows, UsageAction.A10)
+            AtlasRatioGallery(
+                items = items,
+                aspectRatioOf = { it.displayAspectRatioOrNull() },
+                onOpen = onOpen,
+                state = rows,
+                catalogueEpoch = catalogueEpoch,
+                // SELECT-P1 (#1747): real-ratio rows select like Photos' rows.
+                selectedMediaUris = marked ?: if (hostedSelection) selectedUris else null,
+                onSelectionChange = if (hostedSelection && marked == null)
+                    ({ next -> onSelectionChange(next) }) else null,
+                onMediaToggle = if (marked != null) scene.onMark
+                    else if (hostedSelection) ({ media ->
+                    val current = selectedUris.orEmpty()
+                    onSelectionChange(if (media.uri in current) current - media.uri
+                        else current + media.uri)
+                }) else null,
+                onCompactGridRequested = { request ->
+                    if (request.catalogueEpoch == catalogueEpoch) {
+                        returnDensity = request.destination?.squareDensityOrNull()
+                            ?: GridDensity.LARGE
+                        originalProportions = false
+                    }
+                },
+                header = header
+            )
         } else {
             var displayed by remember { mutableStateOf<TimelineDisplayedSlots?>(null) }
             val target = returnTarget
@@ -519,7 +518,7 @@ internal fun PersonPageScreen(
  * the floating bar gets room after its end, so its last button scrolls clear of it.
  */
 @Composable
-internal fun Modifier.scrollingHeader(grid: LazyGridState?): Modifier {
+internal fun Modifier.scrollingHeader(grid: ScrollableState?): Modifier {
     val fling = ScrollableDefaults.flingBehavior()
     val toGrid = remember(grid, fling) {
         object : NestedScrollConnection {

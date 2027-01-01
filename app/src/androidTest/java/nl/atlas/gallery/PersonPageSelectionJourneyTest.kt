@@ -141,6 +141,8 @@ abstract class PersonPageSelectionJourney(
         }
 
         // 1. Long-press starts the Photos selection: its top bar and its pill.
+        // Under a large name and photo her first row may begin below the screen.
+        compose.onNodeWithTag("atlas-timeline-grid").performScrollToNode(hasTestTag("atlas-timeline-media-$first"))
         compose.onNodeWithTag("atlas-timeline-media-$first").performTouchInput { longClick() }
         compose.waitForNode(hasTestTag("atlas-selection-count") and hasText("1 selected"), WAIT_MS)
         compose.waitForNode(hasTestTag("atlas-selection-bottom-bar"), WAIT_MS)
