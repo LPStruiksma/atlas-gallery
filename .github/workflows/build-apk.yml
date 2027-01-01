@@ -285,7 +285,7 @@ jobs:
       actions: read
     outputs:
       carry: ${{ steps.plan.outputs.carry }}
-      shards: ${{ steps.plan.outputs.carry == 'true' && '[0]' || '[0,1,2,3,4]' }}
+      shards: ${{ steps.plan.outputs.carry == 'true' && '[0]' || '[0]' }}
       prior_run: ${{ steps.plan.outputs.prior_run }}
       prior_head: ${{ steps.plan.outputs.prior_head }}
     steps:
@@ -510,7 +510,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.emulator-carry.outputs.shards || '[0,1,2,3,4]') }}
+        shard: ${{ fromJSON(needs.emulator-carry.outputs.shards || '[0]') }}
     steps:
       - uses: actions/checkout@v4
         id: checkout
