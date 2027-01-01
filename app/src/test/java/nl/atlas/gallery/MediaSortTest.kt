@@ -84,7 +84,8 @@ class MediaSortTest {
     }
 
     @Test fun optionsAndExtrasDoNotLoseStandardKeys() {
-        assertEquals(5, MediaSortKey.entries.size)
+        assertEquals("Album is a person's page's own (#2530)",
+            MediaSortKey.entries - MediaSortKey.ALBUM, MediaSort.standardOptions)
         assertEquals(5, MediaSort.standardOptions.size)
         assertEquals(MediaSortKey.DATE_CREATED, MediaSort.default.key)
     }

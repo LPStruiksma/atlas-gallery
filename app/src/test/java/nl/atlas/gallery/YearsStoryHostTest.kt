@@ -68,6 +68,14 @@ class YearsStoryHostTest {
         assertTrue("the newest year is on the card", "/10" in card.cover!!.uri)
     }
 
+    /** STORY-1 (#2531): a screenshot with somebody's face on it is no photo of them. */
+    @Test fun aScreenshotIsNoYearOfThem() {
+        val photos = years(2018, 2026)
+        val screenshots = (1..4).map { photo(300L + it, 2022, it, path = "Pictures/Screenshots/") }
+        assertNull(card(years(2018) + screenshots))
+        assertTrue(checkNotNull(card(photos + screenshots)).items.none { item -> screenshots.any { it.uri == item.uri } })
+    }
+
     /** What is hidden, in a hidden album or in the trash is not among the photos on screen. */
     @Test fun onlyPhotosOnScreenCount() {
         val photos = years(2018, 2026)

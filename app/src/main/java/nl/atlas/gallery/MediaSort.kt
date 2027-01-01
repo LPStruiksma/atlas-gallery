@@ -4,13 +4,17 @@ import java.text.Collator
 import java.util.Locale
 
 /** One sort contract shared by every media overview. */
-enum class MediaSortKey { DATE_CREATED, DATE_MODIFIED, FILE_NAME, SIZE, RANDOM }
+enum class MediaSortKey {
+    DATE_CREATED, DATE_MODIFIED, FILE_NAME, SIZE, RANDOM,
+    /** #2530: album by album. Only for a page with photos of several albums, a person's; not in [MediaSort.standardOptions]. */
+    ALBUM
+}
 enum class SortDirection { ASCENDING, DESCENDING }
 
 data class MediaSort(val key: MediaSortKey, val direction: SortDirection) {
     companion object {
         val default = MediaSort(MediaSortKey.DATE_CREATED, SortDirection.DESCENDING)
-        val standardOptions: List<MediaSortKey> = MediaSortKey.entries
+        val standardOptions: List<MediaSortKey> = MediaSortKey.entries - MediaSortKey.ALBUM
     }
 
     val usesDateHeaders: Boolean
@@ -18,7 +22,7 @@ data class MediaSort(val key: MediaSortKey, val direction: SortDirection) {
 }
 
 /** Natural numeric-aware locale collation. Per-sort collator is not shared across threads. */
-private fun naturalNameCompare(a: String, b: String, collator: Collator): Int {
+internal fun naturalNameCompare(a: String, b: String, collator: Collator): Int {
     var i = 0
     var j = 0
     while (i < a.length && j < b.length) {
@@ -76,6 +80,7 @@ fun mediaComparator(sort: MediaSort, seed: Long, locale: Locale = Locale.getDefa
         MediaSortKey.RANDOM -> by(direction) { a, b ->
             shuffleSortKey(a.randomShuffleDiscriminator(), seed)
                 .compareTo(shuffleSortKey(b.randomShuffleDiscriminator(), seed))
+            MediaSortKey.ALBUM -> error("sortMedia puts albums in order as a whole")
         }
         MediaSortKey.FILE_NAME -> {
             val collators = ThreadLocal.withInitial {
@@ -108,6 +113,7 @@ fun sortMedia(
     cancellationCheckpoint: (() -> Unit)? = null
 ): List<MediaRecord> {
     cancellationCheckpoint?.invoke()
+    if (sort.key == MediaSortKey.ALBUM) return sortByAlbum(items, sort.direction, locale, cancellationCheckpoint)
     val comparator = mediaComparator(sort, seed, locale)
     var comparisons = 0
     val guarded = if (cancellationCheckpoint == null) comparator

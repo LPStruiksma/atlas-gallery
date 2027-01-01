@@ -115,7 +115,7 @@ class GridSortTest {
 
     @Test fun everyMediaKeyUsesTheSharedComparator() {
         val records = (1..40).map { SortScreensRule.photo(it, video = it % 9 == 0) }
-        for (key in MediaSortKey.entries) for (direction in SortDirection.entries) for (seed in 1L..3L) {
+        for (key in MediaSort.standardOptions) for (direction in SortDirection.entries) for (seed in 1L..3L) {
             val sort = MediaSort(key, direction)
             assertEquals("$sort seed $seed", records.sortedWith(mediaComparator(sort, seed)),
                 sortedByMedia(records, sort, seed) { it })

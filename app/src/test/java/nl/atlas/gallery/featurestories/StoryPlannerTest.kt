@@ -109,10 +109,24 @@ class StoryPlannerTest {
         val separateDays = (101..107).map { media(it, LocalDate.of(2026,10,it-99)) }
         val items = burst + separateDays + media(1000, LocalDate.of(2026,10,1), true)
         val month = plan(items).cards.single { it.kind == StoryKind.LAST_MONTH }
-        assertEquals(10, month.items.size) // 3 from first day + 7 distinct days
+        assertEquals(8, month.items.size) // one from the burst + 7 distinct days
         assertTrue(month.items.any { it.uri.endsWith("/1000") })
         assertEquals(8, month.items.map { instantDay(it) }.distinct().size)
     }
+    @Test fun aBurstIsOneMomentOfOnThisDayTheRecapAndFavorites() {
+        fun burst(day: LocalDate, from: Int, favorite: Boolean = false) = List(5) {
+            media(from + it, day, favorite).run { copy(takenAtMillis = takenAtMillis + it * 60_000L) } }
+        assertTrue(plan(burst(today.minusYears(1), 1)).cards.isEmpty())
+        assertTrue(plan(burst(today.minusMonths(1), 1)).cards.isEmpty())
+        assertTrue(plan(burst(today.minusDays(1), 1, favorite = true)).cards.isEmpty())
+        val years = (1..3).flatMap { burst(today.minusYears(it.toLong()), it * 10) } + media(99, today.minusYears(1), true)
+            .run { copy(takenAtMillis = takenAtMillis + 5 * 60_000L) }
+        val items = plan(years).cards.single().items
+        assertEquals(3, items.size)
+        assertEquals("its favourite stands for a moment", "content://atlas/images/99", items.last().uri)
+        assertEquals("else the photo in the middle", "content://atlas/images/22", items[1].uri)
+    }
+
     private fun instantDay(m: StoryMedia) = java.time.Instant.ofEpochMilli(m.takenAtMillis)
         .atZone(zone).toLocalDate()
 

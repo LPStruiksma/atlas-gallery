@@ -1,0 +1,38 @@
+# Stories: which ones there are and how Atlas chooses
+
+Goal: [#100](https://github.com/LPStruiksma/atlas-gallery/issues/100). Code: [`featurestories/`](../../app/src/main/java/nl/atlas/gallery/featurestories). Stories lives in Collections; it has no tab, no notification and nothing to set up first.
+
+## Rules for every story
+
+1. **Only what Atlas knows.** Title and caption say dates, counts and names the owner typed. No guessed occasion, relationship, place name or feeling.
+2. **Only photos that say when they were taken.** A file that knows no more than its file date is left out of the kinds of STORY-1 and later, or a copied folder would look like one very big day. Screenshots are in no suggested story.
+3. **One photo per moment.** What was taken within ten minutes is one moment. A favourite stands for its moment, then the photo in the middle. When there are more moments than places, those you took most of go first, spread over the days, months or years of the story.
+4. **Nothing about absence.** No "not seen for a while", nobody named as missing.
+5. **On this phone.** Worked out while Collections is open, off the main thread, and never stored.
+
+## Kinds
+
+| Kind | When there is one | Title |
+|---|---|---|
+| On this day | 3 items on this date in earlier years | On this day |
+| Years ago this week | 4 items within 3 days of today in earlier years, and no On this day | Years ago this week; Five years ago this week |
+| Season | this season with 3 days of photos in 3 earlier years | Earlier winters |
+| Year | photos in 6 months. This year in December, last year in January, and one earlier year each week | 2026 |
+| Last month | 4 items | November recap |
+| Favourites | 4 favourites in 120 days | Favorite moments |
+| Big day | 20 items in 8 moments over 3 hours, three times that year's usual day, outside a trip | Saturday 14 June |
+| Trip | 2 days more than 50 km from home | 7 – 12 March |
+| Same place | 3 visits, 3 weeks apart, in 2 years, more than 2 km from home; not a place with more than 12 days a year | The same place again |
+| Time of day | 8 days with photos from 4 to 7, or from 0 to 4 | Early mornings; Late nights |
+| Videos | 5 days with a video in one year, another year each week | Videos from 2024 |
+| Through the years | a named person, see `YearsStoryPlanner` | the name |
+
+"Home" is the area with the most days that have a position. Without it there is no trip, no place and no time of day. A photo keeps an instant and not the clock of the country, so early and late count only photos taken within 7.5 degrees of longitude from home: noon in Japan is no night.
+
+## The order ("Suggested")
+
+`arrangeStories` scores each card: half how well it fits today, a third how much it is about people and days that matter, and a small part that turns on Monday. Then it takes the best one again and again, while a kind waits longer for each card it already has and most of all right after itself. A new kind that repeats at least 60% of another story is left out. No two stories show the same cover while one has another photo. The same library on the same day gives the same page.
+
+## Adding a source
+
+Write a `StorySource`, or for people and themes a host that reads its store and returns `StoryCard`s with a `StoryRank`, and give the cards to `arrangeStories` with the rest. Nothing else has to know. Waiting for this: two people together and birthdays ([#2532](https://github.com/LPStruiksma/atlas-gallery/issues/2532)), themes from tags ([#2533](https://github.com/LPStruiksma/atlas-gallery/issues/2533)), and later groups and roles ([#1756](https://github.com/LPStruiksma/atlas-gallery/issues/1756)) and events ([#670](https://github.com/LPStruiksma/atlas-gallery/issues/670)).
