@@ -29,10 +29,10 @@ Goal: [#100](https://github.com/LPStruiksma/atlas-gallery/issues/100). Code: [`f
 | The same table | a gathering with 3 named people that came back in 3 years, see `TableYearsPlanner`; stands high around its own date | Around 25 December |
 | Two people | on the same photo on 4 days, in 2 years; at most four pairs, and two with the same person | Mila and Daan |
 | Together | four or more named people on one photo, on 4 days | Together |
-| Somebody new | first photo at most 180 days ago, 3 days, in a library at least a year older | Noor’s first photos |
+| Somebody new | first photo at most 180 days ago, in a library at least a year older; 3 days in the first six weeks, and only the photos of those weeks | Noor’s first photos |
 | Birthday | from 2 days before to 4 days after a birthday the owner filled in; photos within a day of it in 2 earlier years | Mila’s birthdays |
 
-The stories about people use the faces the owner confirmed and those Atlas accepted by itself, as a person's page does; a face that is still a question is in none. They read the 24 people with the most photos, and everybody whose first photo is recent. A story keeps the keys of everybody it is about, and goes the moment one of them is hidden or ignored.
+The stories about people use the faces the owner confirmed and those Atlas accepted by itself, as a person's page does; a face that is still a question is in none. They read the 24 people with the most photos, and everybody whose first photo is recent. A story keeps the keys of everybody it is about, and goes the moment one of them is hidden or ignored. When People changes while Stories is open, a photo that somebody was taken off leaves the story first, and then everything is looked for again; when it changes while Stories is closed, Stories does not open with what was found before. Closing Stories stops the reading.
 
 "Home" is the area with the most days that have a position. Without it there is no trip, no place and no time of day. A photo keeps an instant and not the clock of the country, so early and late count only photos taken within 7.5 degrees of longitude from home: noon in Japan is no night.
 

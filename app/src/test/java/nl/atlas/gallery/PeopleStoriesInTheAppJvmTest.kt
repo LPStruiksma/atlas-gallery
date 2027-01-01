@@ -15,6 +15,7 @@ import nl.atlas.gallery.testkit.ChangingPicture
 import nl.atlas.gallery.testkit.FakePeople.FakeFace
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -57,6 +58,25 @@ internal class PeopleStoriesInTheAppJvmTest : PersonYearsDriver(pictures(), { id
         people.ignore(people.review().names.entries.single { it.value == "Daan" }.key)
         waitFor("the overview without it") { !playing("Mila and Daan") && !exists(titled("Mila and Daan")) }
         assertEquals("the people are still there", 5, people.review().names.size)
+    }
+
+    /** A face that was taken off somebody is in no story about them, also before everything was read again. */
+    @Test fun aRejectedFaceIsGoneWhenStoriesOpensAgain() {
+        openPeople(NAMES)
+        openStories()
+        waitFor("somebody new") { found("Noor’s first photos") }
+        systemBack()
+        waitFor("Collections") { exists("atlas-collections-landing") }
+        val before = people.home().generation
+        people.takeOut(0)
+        assertTrue("People moved on", people.home().generation != before)
+        settle()
+        people.hold()
+        compose.runOnUiThread { vm.editNav { it.copy(tab = 1, storiesOpen = true, collectionsLandingOpen = false) } }
+        waitFor("Stories asks People") { people.reached }
+        assertFalse("nothing of before", found("Noor’s first photos") || found("Mila and Daan"))
+        people.follow()
+        waitFor("the new one") { found("Noor’s first photos") }
     }
 
     private fun openStories() {
