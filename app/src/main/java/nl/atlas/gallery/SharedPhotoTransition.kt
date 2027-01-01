@@ -138,10 +138,17 @@ internal val LocalViewerReturnTiles = staticCompositionLocalOf<ViewerReturnTiles
 
 /** The grids in [content] measure the tile of [target], and no other. */
 @Composable
-internal fun MeasuresViewerReturn(target: MeasuredViewerReturn?, content: @Composable () -> Unit) {
+internal fun MeasuresViewerReturn(target: () -> MeasuredViewerReturn?, content: @Composable () -> Unit) {
     val tiles = remember { ViewerReturnTiles() }
-    SideEffect { tiles.target = target }
+    FollowsViewerReturn(tiles, target)
     CompositionLocalProvider(LocalViewerReturnTiles provides tiles, content = content)
+}
+
+/** Reads [target] by itself: what stands around it does not run for the next photo. */
+@Composable
+private fun FollowsViewerReturn(tiles: ViewerReturnTiles, target: () -> MeasuredViewerReturn?) {
+    val now = target()
+    SideEffect { tiles.target = now }
 }
 
 internal val LocalSharedPhotoViewerAlpha = compositionLocalOf { 1f }
@@ -313,7 +320,7 @@ internal fun SharedPhotoMotionLayer(
     onExitFinished: () -> Unit,
     modifier: Modifier = Modifier,
     returnOrigin: SharedPhotoOrigin? = origin,
-    allowUnderlay: Boolean = false,
+    allowUnderlay: () -> Boolean = { false },
     exitWithoutUnderlay: Boolean = false,
     gestureFrame: Rect? = null,
     content: @Composable () -> Unit
@@ -355,8 +362,8 @@ internal fun SharedPhotoMotionLayer(
     } else null
     Box(modifier.fillMaxSize().clipToBounds().drawBehind {
         if (exiting && exitWithoutUnderlay) drawRect(Color.Black)
-        else if (exiting && !allowUnderlay) drawRect(Color.Black.copy(alpha = progress.value))
-        else if (!exiting && (!allowUnderlay || progress.value < 1f)) drawRect(Color.Black)
+        else if (exiting && !allowUnderlay()) drawRect(Color.Black.copy(alpha = progress.value))
+        else if (!exiting && (!allowUnderlay() || progress.value < 1f)) drawRect(Color.Black)
     }
         .onGloballyPositioned { coords ->
             val now = coords.boundsInWindow()

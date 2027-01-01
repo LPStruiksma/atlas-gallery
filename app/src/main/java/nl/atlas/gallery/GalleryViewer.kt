@@ -225,7 +225,7 @@ internal fun GalleryViewer(
     hiddenMode: Boolean = false,
     motionProbe: ViewerFilmstripMotionProbe? = null,
     onPrepareSettledUri: ((String) -> Unit)? = null,
-    returnRevealUri: String? = null,
+    returnRevealUri: () -> String? = { null },
     onCommitGestureFrame: ((String, Rect?) -> Unit)? = null,
     /** VIEW-R4 (#2310): true while the photo is dragged or pinched toward the grid, or springs back. */
     onExitDrag: ((Boolean) -> Unit)? = null,
@@ -318,7 +318,7 @@ private fun GalleryViewerSnapshot(
     hiddenMode: Boolean,
     motionProbe: ViewerFilmstripMotionProbe?,
     onPrepareSettledUri: ((String) -> Unit)?,
-    returnRevealUri: String?,
+    returnRevealUri: () -> String?,
     onCommitGestureFrame: ((String, Rect?) -> Unit)?,
     onExitDrag: ((Boolean) -> Unit)?,
     onViewerTimingUpdated: (() -> Unit)?,
@@ -1109,9 +1109,8 @@ private fun GalleryViewerSnapshot(
     val sharedPhotoViewerAlpha = LocalSharedPhotoViewerAlpha.current
     fun exitBackdropAlpha(): Float {
         val eligible = access == ViewerAccess.LIBRARY &&
-            returnRevealUri != null &&
             pagerState.currentPage == pagerState.settledPage &&
-            returnRevealUri == items[pagerState.settledPage.coerceIn(items.indices)].uri &&
+            returnRevealUri() == items[pagerState.settledPage.coerceIn(items.indices)].uri &&
             !pagerState.isScrollInProgress && !stripState.isScrollInProgress &&
             scrubOverlayState.value == null &&
             detailsProgress.floatValue == (if (detailsOpen) 1f else 0f)
@@ -1126,8 +1125,8 @@ private fun GalleryViewerSnapshot(
             viewerWidthPx.intValue = it.width
         }
         .semantics {
-            this[ViewerReturnRevealReadyKey] = returnRevealUri != null &&
-                returnRevealUri == items.getOrNull(pagerState.settledPage)?.uri
+            this[ViewerReturnRevealReadyKey] =
+                returnRevealUri()?.let { it == items.getOrNull(pagerState.settledPage)?.uri } == true
         }
         .testTag("atlas-viewer")) {
         // The photo follows a down-drag and shrinks against a dimming black
