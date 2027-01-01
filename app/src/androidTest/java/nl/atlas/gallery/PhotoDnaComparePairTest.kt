@@ -66,7 +66,7 @@ class PhotoDnaComparePairTest {
         compose.onNodeWithTag("atlas-thumbnail-1").assertIsSelected()
 
         compose.tap(hasTestTag("atlas-back"))
-        compose.waitForNode(hasTestTag("atlas-photo-dna-title"))
+        compose.waitForNode(hasTestTag("atlas-header-title"))
         compose.waitForNode(pair)
         compose.onNode(pair).assertIsDisplayed()
         compose.onNode(compare).assertIsDisplayed()

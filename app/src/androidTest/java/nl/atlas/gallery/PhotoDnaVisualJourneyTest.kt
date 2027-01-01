@@ -45,7 +45,7 @@ class PhotoDnaVisualJourneyTest {
     @Test fun nearIdenticalImagesShowAsOneVisualPair() {
         waitFor("gallery shown", hasTestTag("atlas-nav-albums"))
         compose.openPhotoDna(similar = true)
-        waitFor("byte plan shown", hasTestTag("atlas-photo-dna-title") and
+        waitFor("byte plan shown", hasTestTag("atlas-header-title") and
             hasText("Similar photos"))
 
         val ourPair = hasTestTag("photo-dna-visual-pair") and

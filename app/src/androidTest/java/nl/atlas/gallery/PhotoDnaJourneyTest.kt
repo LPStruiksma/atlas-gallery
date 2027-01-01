@@ -49,7 +49,7 @@ class PhotoDnaJourneyTest {
         compose.openPhotoDna()
 
         waitFor(hasTestTag("photo-dna-exact-group"))
-        waitFor(hasTestTag("atlas-photo-dna-title") and hasText("Exact copies"))
+        waitFor(hasTestTag("atlas-header-title") and hasText("Exact copies"))
         waitFor(hasText(SyntheticDuplicateFixtures.COPY_A))
         waitFor(hasText(SyntheticDuplicateFixtures.COPY_B))
         // #657 audit: Photo DNA had no render in the parity audit.
@@ -64,7 +64,7 @@ class PhotoDnaJourneyTest {
         waitFor(hasTestTag("photo-dna-exact-group"))
         compose.onNodeWithTag("atlas-photo-counter").assertDoesNotExist()
         // #663: plain copy, rendered after the round trip through the viewer.
-        waitFor(hasText(" group", substring = true))
+        waitFor(hasText("2 copies, up to ", substring = true))
         check(compose.onAllNodes(hasText("None selected")).fetchSemanticsNodes().isEmpty())
         compose.waitForIdle()
         saveUiEvidence("photo-dna-663.png")

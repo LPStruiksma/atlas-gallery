@@ -49,13 +49,13 @@ object PhotoDnaCopy {
 
     const val NO_ACCESS_STATUS = "No access to your photos"
     const val NO_ACCESS_BODY =
-        "Photo DNA needs access to your photos to find duplicates. Nothing was changed."
+        "Atlas needs access to your photos to find duplicates. Nothing was changed."
     const val SEARCHING = "Looking for duplicates…"
     const val RECHECKING = "Checking the selected files again…"
     /** #42: planning stopped on an error; nothing was changed. */
     const val FAILED_STATUS = "Couldn't finish checking duplicates"
     const val FAILED_BODY =
-        "Couldn't finish checking duplicates. Nothing was changed. Try again, or close Photo DNA."
+        "Couldn't finish checking duplicates. Nothing was changed. Try again."
     const val RETRY = "Retry"
 
     /** "Checked 2 files", plus "· 3 more next time" when a pass was cut short. */
@@ -67,11 +67,12 @@ object PhotoDnaCopy {
     fun duplicatesHeader(groups: Int): String =
         "Duplicates · " + countOf(groups, "group", "groups")
 
-    /** Group card header: "2 copies · up to 1 KB to free". */
+    /** The line above a group: "2 copies, up to 1 KB to free". */
     fun groupHeader(copies: Int, freeableBytes: Long, locale: Locale = Locale.getDefault()): String =
-        countOf(copies, "copy", "copies") + " · up to " + cleanupSize(freeableBytes, locale) + " to free"
+        countOf(copies, "copy", "copies") + ", up to " + cleanupSize(freeableBytes, locale) + " to free"
 
     const val KEEP = "Keep"
+    const val SELECTED = "Selected"
     const val PROTECTED = "Protected"
 
     /** Why this copy is kept ([CurationExactGroup.keeperReason]). */
@@ -85,8 +86,12 @@ object PhotoDnaCopy {
 
     /** Section header for look-alikes: "Similar photos · 1 pair". */
     fun similarHeader(pairs: Int): String = "Similar photos · " + countOf(pairs, "pair", "pairs")
-    const val PAIR_RELATED = "Looks related"
-    const val PAIR_REVIEW = "Worth a closer look"
-    const val PAIR_UNKNOWN = "Might be related"
+    /** The line above a pair: "Pair 1 of 36". */
+    fun pairHeader(number: Int, pairs: Int): String = "Pair $number of $pairs"
     const val COMPARE = "Compare photos"
+    const val PAIRS_RUNNING = "Checking pairs…"
+    const val PAIRS_FAILED = "Atlas couldn't check for pairs."
+
+    /** Opens the deck with just this group or pair; the same words as the row of Clean up. */
+    const val ONE_BY_ONE = "Keep or delete, one by one"
 }
