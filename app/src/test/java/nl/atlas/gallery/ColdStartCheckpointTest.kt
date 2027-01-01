@@ -116,9 +116,15 @@ class ColdStartCheckpointTest {
         assertNotNull(COLD_DELTA_MAX_CHANGES)
     }
 
-    private fun presence(rows: List<MediaRecord>, changedAbove: Long) = rows.map {
-        GalleryColdPresence(GalleryMediaDeltaKey.of(it), it.generationModified > changedAbove)
-    }
+    /** [rows] as the presence pass reads them; all added in the same second, so in this order. */
+    private fun presence(rows: List<MediaRecord>, changedAbove: Long, video: Boolean = false) =
+        GalleryPresence(video, listOf("external_primary", "1234-abcd")).apply {
+            rows.forEach { add(it.id, it.volumeName, it.generationModified > changedAbove, addedSeconds = 0L) }
+        }
+
+    private fun assemble(cached: List<MediaRecord>, collections: List<GalleryPresence>,
+        changed: Map<GalleryMediaDeltaKey, MediaRecord> = emptyMap()) =
+        assembleColdDelta(cached, GalleryScanRecordReuse(cached), collections, changed)
 
     /**
      * Review of #977: the cold delta lists exactly what the full scan lists,
@@ -138,8 +144,8 @@ class ColdStartCheckpointTest {
         val fullScan = providerImages + providerVideos
         val changed = (providerImages + providerVideos).filter { it.generationModified > 500 }
             .associateBy(GalleryMediaDeltaKey::of)
-        val assembled = assembleColdDelta(cached,
-            presence(providerImages, 500), presence(providerVideos, 500), changed)!!
+        val assembled = assemble(cached,
+            listOf(presence(providerImages, 500), presence(providerVideos, 500, video = true)), changed)!!
         assertEquals(fullScan.map(GalleryMediaDeltaKey::of), assembled.map(GalleryMediaDeltaKey::of))
         assertEquals(fullScan, assembled)
         // Unchanged rows keep their objects (no second copy of the library).
@@ -149,25 +155,22 @@ class ColdStartCheckpointTest {
 
     @Test fun anUnchangedLibraryAssemblesToTheCachedListItself() {
         val cached = (1000L downTo 1L).map { record(it) }
-        val assembled = assembleColdDelta(cached, presence(cached, 5000), emptyList(), emptyMap())
+        val assembled = assemble(cached, listOf(presence(cached, 5000)))
         assertTrue(assembled === cached)
     }
 
     @Test fun aChangedRowThatWasNotReReadFallsBackToTheFullScan() {
         val cached = listOf(record(2), record(1))
-        val rows = listOf(GalleryColdPresence(GalleryMediaDeltaKey.of(record(2)), changed = true),
-            GalleryColdPresence(GalleryMediaDeltaKey.of(record(1)), changed = false))
-        assertNull(assembleColdDelta(cached, rows, emptyList(), emptyMap()))
+        assertNull(assemble(cached, listOf(presence(listOf(record(2, generation = 600), record(1)), 500))))
         // A present row nobody has a record for: also the full scan.
-        val unknown = listOf(GalleryColdPresence(GalleryMediaDeltaKey.of(record(9)), false))
-        assertNull(assembleColdDelta(cached, unknown, emptyList(), emptyMap()))
+        assertNull(assemble(cached, listOf(presence(listOf(record(9)), 500))))
     }
 
     @Test fun aRowAddedDuringTheReadGoesFirstInItsCollection() {
         val cached = listOf(record(1), record(3, video = true))
         val late = record(8, generation = 700)
-        val assembled = assembleColdDelta(cached, presence(listOf(record(1)), 500),
-            presence(listOf(record(3, video = true)), 500),
+        val assembled = assemble(cached, listOf(presence(listOf(record(1)), 500),
+            presence(listOf(record(3, video = true)), 500, video = true)),
             mapOf(GalleryMediaDeltaKey.of(late) to late))!!
         assertEquals(listOf(8L, 1L, 3L), assembled.map { it.id })
     }

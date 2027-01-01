@@ -14,6 +14,7 @@ import nl.atlas.gallery.featurecreate.GifPage
 import nl.atlas.gallery.featurepersistence.PeopleSafBackupIO
 import nl.atlas.gallery.featurepersistence.HiddenMedia
 import nl.atlas.gallery.featurepersistence.HiddenMediaStore
+import nl.atlas.gallery.featurepersistence.HiddenLiveSet
 import nl.atlas.gallery.featurepersistence.NativePeopleNamesPreview
 
 import android.Manifest
@@ -101,6 +102,7 @@ import coil3.compose.AsyncImagePainter
 import coil3.memory.MemoryCache
 import nl.atlas.gallery.featuremedia.FileMarkStore
 import nl.atlas.gallery.featuremedia.MicroThumbnails
+import nl.atlas.gallery.featuremedia.SharpThumbnails
 import nl.atlas.gallery.featuremedia.microThumbnailsAllowed
 import nl.atlas.gallery.featuremedia.MicroThumbnailWarmer
 import nl.atlas.gallery.featuremedia.MicroThumbnailWarmScheduler
@@ -1191,9 +1193,10 @@ internal fun rememberAsyncSortedCatalog(
 /** The common sort pipeline is keyed by source identity, sort and shuffle seed. */
 @Composable
 internal fun rememberAsyncSortedCatalog(
-    media: List<MediaRecord>, sort: MediaSort, seed: Long
+    media: List<MediaRecord>, sort: MediaSort, seed: Long,
+    opens: ((OpeningLists) -> ListsAhead.Outcome)? = null
 ): MediaSortSnapshot? {
-    val ahead = rememberListAhead()
+    val ahead = rememberListAhead(opens)
     val ready = (ahead.ready() as? MediaSortSnapshot)
         ?.takeIf { currentSortedCatalogOrNull(it, media, sort, seed) != null }
     val result by produceState<MediaSortSnapshot?>(
@@ -2224,6 +2227,30 @@ private fun rememberMemberships(library: List<MediaRecord>, selection: List<Medi
     return indexes
 }
 
+/** HIDE-1 (#585): brings the Hidden set to [keys], from the early read or from disk, until it is known. */
+@Composable
+private fun ReadHiddenKeys(
+    keys: MutableState<Set<String>?>, prefetched: Set<String>?, store: HiddenMediaStore, live: HiddenLiveSet
+) {
+    val context = LocalContext.current
+    LaunchedEffect(prefetched) {
+        if (keys.value == null && prefetched != null) keys.value = prefetched
+    }
+    LaunchedEffect(store) {
+        var attempt = 0
+        while (keys.value == null) {
+            val read = withContext(Dispatchers.IO) { store.readOrNull() }
+            live.seedFromDisk(read)
+            if (keys.value == null) keys.value = live.keys.value
+            if (keys.value == null) {
+                if (attempt++ == 0) Toast.makeText(context,
+                    "Couldn't load hidden items. Try again.", Toast.LENGTH_SHORT).show()
+                delay(2_000L)
+            }
+        }
+    }
+}
+
 @Composable
 private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     SideEffect { AtlasRecompositionProbe.onAppBody?.invoke() }
@@ -2275,32 +2302,17 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     val hiddenStore = remember { HiddenMediaStore(context.applicationContext) }
     // Starts from the ViewModel's live set, so recreation (rotation, theme) keeps
     // every committed hide/unhide instead of re-reading a stale snapshot.
-    var hiddenKeys by remember { mutableStateOf<Set<String>?>(vm.hiddenLive.keys.value) }
+    val hiddenHeld = remember { mutableStateOf(vm.hiddenLive.keys.value) }
+    var hiddenKeys by hiddenHeld
     // Read alongside the cached catalogue (GalleryViewModel), so a cold start's
     // cached first frame is not held back by a separate Hidden read.
     val prefetchedHidden by vm.hiddenPrefetch.collectAsState()
-    LaunchedEffect(prefetchedHidden) {
-        val prefetched = prefetchedHidden
-        if (hiddenKeys == null && prefetched != null) hiddenKeys = prefetched
-    }
-    LaunchedEffect(hiddenStore) {
-        var attempt = 0
-        while (hiddenKeys == null) {
-            val read = withContext(Dispatchers.IO) { hiddenStore.readOrNull() }
-            vm.hiddenLive.seedFromDisk(read)
-            if (hiddenKeys == null) hiddenKeys = vm.hiddenLive.keys.value
-            if (hiddenKeys == null) {
-                if (attempt++ == 0) Toast.makeText(context,
-                    "Couldn't load hidden items. Try again.", Toast.LENGTH_SHORT).show()
-                delay(2_000L)
-            }
-        }
-    }
+    ReadHiddenKeys(hiddenHeld, prefetchedHidden, hiddenStore, vm.hiddenLive)
     // This is the ONLY catalogue every ordinary surface derives from (timeline,
     // albums, all search, People covers, Stories, Photo DNA, Declutter), so the
     // one shared filter is applied exactly here. Identity is preserved when
     // nothing is hidden (callers compare catalogue references).
-    val ahead = rememberListAhead()
+    val ahead = rememberListAhead { it.visible }
     val library = CatalogSourceKey(allMedia)
     val media = remember(library, hiddenKeys, prefetchedHidden) {
         val hidden = hiddenKeys ?: prefetchedHidden
@@ -2660,7 +2672,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         publishedGallery.showable(grants) &&
         publishedGallery.epoch >= 0L
     ) publishedGallery.epoch.toString() else null
-    val catalogSort = rememberAsyncSortedCatalog(media, pageSorts.pictures, pageSorts.seed)
+    val catalogSort = rememberAsyncSortedCatalog(media, pageSorts.pictures, pageSorts.seed) { it.pictures }
     val matchingSort = currentSortedCatalogOrNull(catalogSort, media, pageSorts.pictures, pageSorts.seed)
     val sortPending = media.isNotEmpty() && matchingSort == null
     val sorted = matchingSort.orEmpty()
@@ -3141,7 +3153,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     var viewerGrantAtOpen by remember { mutableStateOf(restoredViewer?.grants) }
     val viewerReturn = remember { ViewerReturnMemory() }
     // ROT-1: keep the open viewer route in the Activity-retained ViewModel.
-    SideEffect {
+    fun keepViewerOverRotation() {
         val items = viewerItems
         val focused = viewerFocusedUri ?: viewerUri
         val kept = vm.rotation.viewer
@@ -3166,6 +3178,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             vm.rotation.captureDetailsLayers(parent, detailsLayers, viewerDetailsOpen, nestedDetailsOpen)
         }
     }
+    SideEffect { keepViewerOverRotation() }
     // #23 ephemeral, grant-scoped visual handoff only. No thumbnail bitmap or URI
     // survives a route close, permission transition or Activity recreation.
     var returnPreparation by remember(viewerUri) { mutableStateOf<MeasuredViewerReturn?>(null) }
@@ -3951,6 +3964,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         Triple(searchTab.access to searchChoicesEnabled, CatalogSourceKey(people), searchFacets.text),
         rememberAsyncSearchChoices(searchableAlbums, people, searchFacets.text,
             publishedGallery.epoch, active = searchChoicesEnabled && searchableAlbumCards != null))
+    // #2592: where the viewer goes back to is read in here. Every photo it comes to rest on has its own way
+    // back, and read in AtlasApp() itself each of them ran the whole app again.
+    RunsAlone {
     // For original proportions, the URI lookup is also off-main; the
     // GalleryViewer callback must never linearly scan 150k photos on touch.
     LaunchedEffect(pendingRatioReturn, viewerUri, returnPreparation, CatalogSourceKey(visible),
@@ -4160,6 +4176,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             } else if (ready) outcome = "not_admitted"
         }
         end(outcome)
+    }
     }
 
     // Reset only when the CONTENT of a context intentionally changes, not on Back/tab switches.
@@ -5539,16 +5556,19 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     val contextItems = viewerSnapshot?.first
     val currentUri = viewerSnapshot?.second?.takeIf { viewerAllowed }
-    val preparation = returnPreparation
     val returnRoute = when {
         personFilter != null -> 2
         tab == 3 -> 1
         else -> 0
     }
-    val returnAuthorized = preparation != null && viewerAllowed && !preparation.lacksTile && tab != 1 &&
-        faceStep == null && similarStep == null &&
-        viewerReturnMatchesSamePublication(preparation.request, visible, returnRoute, grants,
-            grants.hasAny && publishedGallery.showable(grants), viewerReturnScope, publishedGallery.epoch)
+    // #2592: every photo the viewer comes to rest on has its own preparation, and under it this stays true.
+    val returnAuthorized by rememberAnswer {
+        val preparation = returnPreparation
+        preparation != null && viewerAllowed && !preparation.lacksTile && tab != 1 &&
+            faceStep == null && similarStep == null &&
+            viewerReturnMatchesSamePublication(preparation.request, visible, returnRoute, grants,
+                grants.hasAny && publishedGallery.showable(grants), viewerReturnScope, publishedGallery.epoch)
+    }
     // VIEW-R4 (#2310): the grid of the library as it is now can stand under the open photo.
     val returnGridReady = tab == 0 && viewerReturnGrantLive(grants) &&
         !(busy || sortPending || scopedPending || albumSelectionPending)
@@ -5650,6 +5670,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     // Await both the existing URI seek and the actual requested tile layout.
     // One overall deadline bounds missing tiles and slow projection/measurement.
+    RunsAlone {
+    val preparation = returnPreparation
     LaunchedEffect(preparation, returnAuthorized, returnCommitted, viewerExitShared) {
         // #2301: Back may have replaced the preparation since this was composed; its return stands.
         if (preparation == null || returnPreparation !== preparation) return@LaunchedEffect
@@ -5687,9 +5709,10 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
         }
     }
+    }
     // Do not expose a speculative grid until its seek and actual tile
     // measurement are complete. The viewer also checks its current settled URI.
-    val revealTargetUri = preparation?.measured?.media?.uri?.takeIf {
+    fun revealTargetUri(): String? = returnPreparation?.measured?.media?.uri?.takeIf {
         returnAuthorized && pendingViewerReturn == null && pendingRatioReturn == null &&
             pendingRatioAnchor == null
     }
@@ -6060,10 +6083,10 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                     it.media.uri == currentUri
             },
             exiting = viewerExitShared,
-            allowUnderlay = revealTargetUri != null,
-            exitWithoutUnderlay = returnCommitted && preparation == null,
+            allowUnderlay = { revealTargetUri() != null },
+            exitWithoutUnderlay = returnCommitted && returnPreparation == null,
             returnOrigin = measuredReturnOrigin?.takeIf {
-                returnAuthorized && preparation?.measured?.bounds == it.bounds &&
+                returnAuthorized && returnPreparation?.measured?.bounds == it.bounds &&
                     (committedGestureFrame == null ||
                         (committedGestureFrame?.first == it.media.uri && committedGestureFrame?.second != null))
             },
@@ -6126,7 +6149,11 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 }
             },
             onFocusedUriChanged = { uri ->
-                if (viewerRoute === renderedRoute && viewerUri != null) viewerFocusedUri = uri
+                // #2592: a swipe does not run the app, so the SideEffect above would not see it.
+                if (viewerRoute === renderedRoute && viewerUri != null) {
+                    viewerFocusedUri = uri
+                    keepViewerOverRotation()
+                }
             },
             hiddenMode = renderedHiddenMode,
             onPrint = { photo ->
@@ -6164,7 +6191,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 launchResult != PhotoEditorHandoff.Result.UNAVAILABLE
             },
             onPrepareSettledUri = { uri -> prepareViewerReturn(uri) },
-            returnRevealUri = revealTargetUri,
+            returnRevealUri = { revealTargetUri() },
             onCommitGestureFrame = { uri, frame ->
                 if (!returnCommitted && !viewerExitShared) committedGestureFrame = uri to frame
             },
@@ -6810,7 +6837,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     Box(Modifier.fillMaxSize()) {
     if (currentUri == null || returnAuthorized) {
-    CompositionLocalProvider(LocalMeasuredViewerReturn provides preparation) {
+    MeasuresViewerReturn({ returnPreparation }) {
     Box(Modifier.fillMaxSize().then(if (currentUri != null)
         Modifier.clearAndSetSemantics {} else Modifier)) {
     CompositionLocalProvider(LocalSearchHistory provides searchHistory,
@@ -7378,7 +7405,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 when {
                     statusOpen -> {
                         // Advanced > Diagnostics: same read-only library facts.
-                        ActivityScreen(media.size, people.size, busy, error, vm::refresh)
+                        ActivityScreen(media.size, people.size, busy, error, vm::refreshEverything)
                     }
                     insightsOpen -> {
                         val holder = insightsResult
@@ -8987,6 +9014,8 @@ fun MediaPreview(
      */
     gridTile: Boolean = false,
     sharp: Boolean = true,
+    /** The cell is so small that the micro thumbnail is all it can show; the photo is decoded only without one. */
+    copyOnly: Boolean = false,
     /**
      * #1216: pre-read URI from the enclosing tile so a single tile composition
      * does not reconstruct [MediaRecord.uri] multiple times.
@@ -9012,7 +9041,7 @@ fun MediaPreview(
     if (gridTile && !observeLoaded && !forceFresh) {
         GridTilePreview(
             media, resolvedUri, cacheKeyPrefix, request, modifier, scale, pixels,
-            publicationEpoch, onImageSize, sharp, entry
+            publicationEpoch, onImageSize, sharp, copyOnly, entry
         )
     } else if (onImageSize != null && !observeLoaded) {
         val currentOnImageSize by rememberUpdatedState(onImageSize)
@@ -9090,7 +9119,7 @@ internal fun gridTileMicroMemoryKey(cacheKeyPrefix: String?): String? =
 private fun GridTilePreview(
     media: MediaRecord, mediaUri: String, cacheKeyPrefix: String?, request: ImageRequest, modifier: Modifier, scale: ContentScale,
     pixels: Int, publicationEpoch: Long,
-    onImageSize: ((width: Int, height: Int) -> Unit)?, sharp: Boolean, entry: StartupPath?
+    onImageSize: ((width: Int, height: Int) -> Unit)?, sharp: Boolean, copyOnly: Boolean, entry: StartupPath?
 ) {
     val recomposeProbe = LocalGridTileRecompositionProbe.current
     recomposeProbe?.onGridTilePreviewComposed?.invoke(media.id)
@@ -9119,7 +9148,8 @@ private fun GridTilePreview(
     // other pinch level already decoded, so a level change never blinks grey.
     val fallbackPixels = nl.atlas.gallery.featuregrid.LocalGridTileFallbackPixels.current
     val fallback = remember(cacheKeyPrefix, pixels, sharpCached, fallbackPixels) {
-        if (sharpCached || fallbackPixels == null) null
+        if (sharpCached || fallbackPixels == null ||
+            (copyOnly && gridTileMicroMemoryKey(cacheKeyPrefix)?.let(MicroThumbnails::cached) != null)) null
         else nl.atlas.gallery.featuregrid.cachedSharpTileBitmap(context, cacheKeyPrefix,
             fallbackPixels.filter { it != pixels }.toIntArray())
     }
@@ -9148,29 +9178,35 @@ private fun GridTilePreview(
     // sharp tiles from recomposing when a fling starts or ends (#1216).
     var sharpUnlocked by remember(request) { mutableStateOf(false) }
     val sharpRequested = remember(request) { BooleanArray(1) }
-    if (!sharpRequested[0] && (sharpCached || microKey == null ||
-            (sharp && (sharpUnlocked || !androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
-                ThumbnailPipeline.fastScroll.value
-            })))) {
+    val calm = sharp && (sharpUnlocked || !androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+        ThumbnailPipeline.fastScroll.value
+    })
+    // With [copyOnly] the photo itself is only decoded when there is no copy to show.
+    var noCopy by remember(microKey) { mutableStateOf(false) }
+    val pictured = fallback != null || micro != null
+    val copyWillDo = copyOnly && (pictured || (microKey != null && !noCopy))
+    if (!sharpRequested[0] && (sharpCached || (!copyWillDo && (microKey == null || calm)))) {
         sharpRequested[0] = true
     }
     val showSharp = sharpRequested[0]
     if (tile != null) {
         tile.composed(fallback != null, sharpCached, showSharp)
     }
-    if (!showSharp && sharp) {
+    if (!showSharp && sharp && !calm && !(copyOnly && pictured)) {
         FastScrollSharpWaiter {
             sharpUnlocked = true
         }
     }
-    if (microKey != null && !MicroThumbnails.fits(micro, pixels)) {
+    if (microKey != null && !noCopy && !MicroThumbnails.fits(micro, pixels)) {
         // A stored micro copy is a cheap first frame. Making a new one is only
         // worth it while the sharp tile waits (fast fling, scrub); otherwise
         // it would decode the photo twice and take CPU from layout work.
-        LaunchedEffect(microKey, showSharp) {
+        val make = !showSharp && !calm
+        LaunchedEffect(microKey, make) {
             val generation = tile?.loading(StartupTile.MICRO)
-            val loaded = runCatching { MicroThumbnails.loadFor(media, publicationEpoch, pixels, generate = !showSharp) }
+            val loaded = runCatching { MicroThumbnails.loadFor(media, publicationEpoch, pixels, generate = make) }
                 .getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it else null }
+            if (loaded == null && copyOnly) noCopy = true
             if (loaded != null && generation != null && tile != null && microSource != null) {
                 microSource.tileId = tile.id
                 microSource.generation = generation
@@ -9193,7 +9229,7 @@ private fun GridTilePreview(
             // Once per tile instance when its picture first exists (not per recomposition).
             LaunchedEffect(shown) { drawSignal?.drawn() }
             val image = remember(shown) { shown.asImageBitmap() }
-            Image(image, contentDescription = null, contentScale = scale,
+            Image(image, contentDescription = if (copyOnly && !showSharp) media.name else null, contentScale = scale,
                 modifier = Modifier.matchParentSize().photoDrawModifier(photoDraw, publicationEpoch, tile,
                     if (fallback != null) StartupTile.FALLBACK else StartupTile.MICRO,
                     if (fallback != null || microSource == null) 0
@@ -9255,6 +9291,9 @@ internal fun mediaPreviewRequest(
             // The external editor can update content before MediaStore's
             // generation catches up. Bypass disk on its first return.
             if (forceFresh) diskCachePolicy(coil3.request.CachePolicy.DISABLED)
+            // #1229: Atlas's own sharp copy may serve the photo as the library knows it, nothing else.
+            else if (cacheKey != null && imageRevision == 0L && mediaUri == media.uri)
+                SharpThumbnails.copyFor(media, pixels)?.let { extras[SharpThumbnails.extra] = it }
         }
         .crossfade(false).build()
 }
