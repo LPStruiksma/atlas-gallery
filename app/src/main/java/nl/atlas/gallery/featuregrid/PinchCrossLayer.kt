@@ -72,6 +72,8 @@ internal fun PinchCrossLayer(
     selectedMediaUris: Set<String>?,
     selecting: Boolean,
     modifier: Modifier = Modifier,
+    /** The numbers of an ordered choice; null shows a tick. */
+    pickNumbers: Map<String, Int>? = null,
     /** The pinch/settle position; read only while a photo cell still lacks its bitmap (#1442). */
     motion: () -> Float = { 0f },
     /** URI of catalogue item i, for a header's "whole group selected" circle. */
@@ -162,7 +164,7 @@ internal fun PinchCrossLayer(
                     }
                 }
             } }
-            if (selecting) PhotoCheckCircles(cells, mediaAt, selectedMediaUris.orEmpty())
+            if (selecting) PhotoCheckCircles(cells, mediaAt, selectedMediaUris.orEmpty(), pickNumbers)
         }
         val headings = remember(cells) { cells.filter { it.header } }
         if (headings.isNotEmpty()) Box(Modifier.fillMaxSize().then(headingLayer)) {
@@ -212,12 +214,25 @@ internal fun PinchCrossLayer(
 /**
  * The grid's own check circle on every photo of a layer. The year shows about 1,700 photos, and a
  * circle composed for each made the pinch's first frame wait: one empty and one checked circle are
- * composed, and their picture is drawn at every photo.
+ * composed, and their picture is drawn at every photo. An ordered choice has one more per number.
  */
 @Composable
-private fun PhotoCheckCircles(cells: List<CrossCell>, mediaAt: (slotIndex: Int) -> MediaRecord?, selected: Set<String>) {
+private fun PhotoCheckCircles(cells: List<CrossCell>, mediaAt: (slotIndex: Int) -> MediaRecord?, selected: Set<String>,
+                              numbers: Map<String, Int>?) {
     val checked = remember(cells, mediaAt, selected) {
         cells.map { cell -> if (cell.header) null else mediaAt(cell.slotIndex)?.let { it.uri in selected } }
+    }
+    val numberAt = remember(cells, mediaAt, selected, numbers) {
+        if (numbers.isNullOrEmpty()) emptyMap() else buildMap {
+            cells.forEachIndexed { i, _ -> if (checked[i] == true)
+                mediaAt(cells[i].slotIndex)?.let { numbers[it.uri] }?.let { put(i, it) } }
+        }
+    }
+    val numbered = HashMap<Int, GraphicsLayer>()
+    for (number in numberAt.values.toSortedSet()) key(number) {
+        val layer = rememberGraphicsLayer()
+        SelectionCheckCircle(true, Modifier.drawnInto(layer), order = number)
+        numbered[number] = layer
     }
     val empty = rememberGraphicsLayer()
     val full = rememberGraphicsLayer()
@@ -226,7 +241,7 @@ private fun PhotoCheckCircles(cells: List<CrossCell>, mediaAt: (slotIndex: Int) 
     Canvas(Modifier.fillMaxSize()) { PinchCrossTiming.measure("draw") {
         val inset = 5.dp.toPx()
         cells.forEachIndexed { i, cell ->
-            val circle = when (checked[i]) { null -> return@forEachIndexed; true -> full; false -> empty }
+            val circle = when (checked[i]) { null -> return@forEachIndexed; true -> numbered[numberAt[i]] ?: full; false -> empty }
             translate(cell.left + inset, cell.top + inset) { drawLayer(circle) }
         }
     } }

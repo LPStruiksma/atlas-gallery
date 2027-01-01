@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline, made-up identities only. No native/V4 data, models or network."""
+"""Offline, made-up identities only. No native data, models or network."""
 import math
 from pathlib import Path
 import sqlite3

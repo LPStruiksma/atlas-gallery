@@ -1,6 +1,5 @@
 package nl.atlas.gallery
 
-import android.graphics.BitmapFactory
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -12,22 +11,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
-import coil3.ImageLoader
-import coil3.SingletonImageLoader
-import coil3.annotation.DelicateCoilApi
-import coil3.asImage
-import coil3.decode.DataSource
-import coil3.intercept.Interceptor
-import coil3.request.SuccessResult
 import java.time.LocalDate
 import java.time.ZoneId
 import nl.atlas.gallery.featurestories.AtlasStoriesScreen
 import nl.atlas.gallery.featurestories.StoryDeck
+import nl.atlas.gallery.testkit.StockPhotosRule
 import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
-import org.junit.After
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -37,29 +27,12 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class StoryKindsEvidenceTest {
     private val compose = createComposeRule()
-    @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(compose)
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(StockPhotosRule()).around(compose)
 
     private val zone = ZoneId.of("Europe/Amsterdam")
     private val today = LocalDate.of(2026, 12, 31)
     private var fontScale by mutableStateOf(1f)
     private var deck by mutableStateOf<StoryDeck?>(null)
-
-    @OptIn(DelicateCoilApi::class)
-    @Before fun stockPhotos() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val assets = instrumentation.context.assets
-        val names = requireNotNull(assets.list("trip-route")).filter { it.endsWith(".jpg") }.sorted()
-        SingletonImageLoader.setUnsafe(ImageLoader.Builder(instrumentation.targetContext).components {
-            add(Interceptor { chain ->
-                val id = chain.request.data.toString().substringAfterLast('/').toInt()
-                val photo = assets.open("trip-route/" + names[id % names.size]).use(BitmapFactory::decodeStream)
-                SuccessResult(photo.asImage(), chain.request, DataSource.MEMORY)
-            })
-        }.build())
-    }
-
-    @OptIn(DelicateCoilApi::class)
-    @After fun ownPhotos() = SingletonImageLoader.reset()
 
     @Test fun light() = page("light", dark = false)
     @Test fun dark() = page("dark", dark = true)
