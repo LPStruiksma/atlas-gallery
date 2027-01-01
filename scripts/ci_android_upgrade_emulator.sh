@@ -299,6 +299,9 @@ if [[ "${ATLAS_PERF_A1_SCALE:-0}" == "1" ]]; then
   scale_status=0
   # THROWAWAY (#603): where does the time of a start go? Never for a pull request.
   set +e
+  run_perf_a1_cached_frame 150000
+  (( $? == 0 )) || scale_status=1
+  set +e
   trace_cold() { # $1 name, $2 perf 0|1, $3 method sampling 0|1
     local name="$1" remote="/data/misc/perfetto-traces/cold-$1.pftrace" extra="" tracer="" flags=()
     adb shell am force-stop nl.atlas.gallery; sleep 4
