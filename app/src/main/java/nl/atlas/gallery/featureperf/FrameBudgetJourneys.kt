@@ -846,7 +846,7 @@ internal class FrameBudgetJourneys(
     // ---- Frames --------------------------------------------------------------------------------
 
     /** Per-recorder trace state shared by successive journeys on the same activity. */
-    internal class JourneyRecording {
+    internal class JourneyRecording(private val watch: MainThreadWatch? = MainThreadWatch.ofMainThread()) {
         private var measuring = false
         /** The grid's named parts report their wall time here while a journey records; put back at [end]. */
         private var previousGridSink: ((String, Long) -> Unit)? = null
@@ -865,8 +865,14 @@ internal class FrameBudgetJourneys(
             Outcome(failed = e.stackTraceToString())
         }
 
+        /** What held the main thread in the journey that ended last (#2606). */
+        var holds: List<MainThreadWatch.Hold> = emptyList()
+            private set
+
         fun begin() {
             AppTraceSpans.start()
+            holds = emptyList()
+            watch?.start()
             val previous = GridFramePath.sink
             previousGridSink = previous
             measuring = true
@@ -884,6 +890,7 @@ internal class FrameBudgetJourneys(
             measuring = false
             GridFramePath.sink = previousGridSink
             previousGridSink = null
+            holds = watch?.stop().orEmpty()
             return AppTraceSpans.stop()
         }
 
@@ -907,6 +914,7 @@ internal class FrameBudgetJourneys(
         @Volatile private var beginNs = Long.MAX_VALUE
         val recording = JourneyRecording()
         private lateinit var workAtBegin: WorkOverlap.Snapshot
+        private var gcAtBegin: BlockingGc? = null
         var overlap = ""
             private set
         var workDuringCapture = false
@@ -985,6 +993,7 @@ internal class FrameBudgetJourneys(
             hzAtBegin = reportedHz()
             modeAtBegin = displayMode()
             onMetricsThread { samples.clear(); beginNs = at }
+            gcAtBegin = BlockingGc.read()
             recording.begin()
             lastFrameAt = SystemClock.uptimeMillis()
         }
@@ -1007,9 +1016,13 @@ internal class FrameBudgetJourneys(
                 inside
             }
             val (spans, dropped) = recording.end()
+            val collections = BlockingGc.read()?.since(gcAtBegin)
             lastDetail = runCatching {
                 listOfNotNull(FrameAttribution.describe(picked, hzAtBegin, modeAtBegin),
-                    AppTraceSpans.describe(spans, dropped, picked)).joinToString(" · ").ifEmpty { null }
+                    AppTraceSpans.describe(spans, dropped, picked),
+                    FrameAttribution.slowest(picked, workAtBegin.atNs),
+                    MainThreadWatch.describe(recording.holds),
+                    collections?.describe()).joinToString(" · ").ifEmpty { null }
             }.getOrNull()
             return picked.map { it.totalMs }.toDoubleArray() to picked.map { it.deadlineMs }.toDoubleArray()
         }
