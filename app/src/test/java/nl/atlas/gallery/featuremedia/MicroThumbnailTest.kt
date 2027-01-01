@@ -415,7 +415,9 @@ class MicroThumbnailTest {
         val mb = 1024L * 1024L
         assertEquals(64 * mb, microThumbnailDiskBudgetBytes(0L))
         assertEquals(64 * mb, microThumbnailDiskBudgetBytes(1024L * mb))
-        assertEquals(768 * mb, microThumbnailDiskBudgetBytes(256L * 1024 * mb))
+        assertEquals("1 TB", 3_072 * mb, microThumbnailDiskBudgetBytes(1024L * 1024 * mb))
+        // #2649: every photo of a library of 500,000, at 5.4 KB each, on a phone of 256 GB.
+        assertTrue(microThumbnailDiskBudgetBytes(256L * 1024 * mb) > 500_000L * 5_400L)
         assertEquals(16L * 1024 * mb / 33, microThumbnailDiskBudgetBytes(16L * 1024 * mb))
     }
 
