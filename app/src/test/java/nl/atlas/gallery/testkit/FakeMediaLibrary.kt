@@ -51,7 +51,9 @@ data class FakePicture(val name: String, val folder: String, val takenAtMillis: 
     /** What MediaStore says the file takes; by default another size for each picture. */
     val sizeBytes: Long? = null,
     /** The file itself ([CameraFile]), asked for each time the app opens it; by default a PNG in [color]. */
-    val file: (() -> ByteArray)? = null)
+    val file: (() -> ByteArray)? = null,
+    /** What MediaStore says of its shape. */
+    val width: Int = 120, val height: Int = 90)
 
 /** What the app asked Android to do in Android's own dialog: MediaStore's method and exactly which photos. */
 data class FakeChangeRequest(val method: String, val ids: List<Long>)
@@ -368,8 +370,8 @@ class FakeMediaLibrary(
             MediaStore.MediaColumns.DATE_MODIFIED -> row.picture.takenAtMillis / 1000L + row.edits
             "datetaken" -> row.picture.takenAtMillis
             MediaStore.MediaColumns.VOLUME_NAME -> MediaStore.VOLUME_EXTERNAL_PRIMARY
-            MediaStore.MediaColumns.WIDTH -> WIDTH
-            MediaStore.MediaColumns.HEIGHT -> HEIGHT
+            MediaStore.MediaColumns.WIDTH -> row.picture.width
+            MediaStore.MediaColumns.HEIGHT -> row.picture.height
             MediaStore.MediaColumns.ORIENTATION -> 0
             MediaStore.MediaColumns.GENERATION_ADDED -> row.added
             MediaStore.MediaColumns.GENERATION_MODIFIED -> row.modified
@@ -391,7 +393,7 @@ class FakeMediaLibrary(
          */
         private fun file(row: Row): File = synchronized(this) {
             File(app.cacheDir, "fake-media-${row.id}.png").also { file ->
-                if (!file.exists() && !row.pending) Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888).run {
+                if (!file.exists() && !row.pending) Bitmap.createBitmap(row.picture.width, row.picture.height, Bitmap.Config.ARGB_8888).run {
                     eraseColor(row.picture.color)
                     val png = java.io.ByteArrayOutputStream().also { compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
                     file.writeBytes(png.copyOf(maxOf(png.size, 1_000 + row.id.toInt())))
@@ -442,8 +444,6 @@ class FakeMediaLibrary(
         private const val WRITE = "create_write_request"
         private const val DELETE = "create_delete_request"
         private val libraries = AtomicInteger()
-        private const val WIDTH = 120
-        private const val HEIGHT = 90
         private const val Intent_EXTRA_TEXT = "android.intent.extra.TEXT"
         private const val Intent_EXTRA_INDEX = "android.intent.extra.INDEX"
 

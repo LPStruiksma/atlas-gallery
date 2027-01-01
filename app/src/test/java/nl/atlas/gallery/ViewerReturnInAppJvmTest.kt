@@ -483,7 +483,7 @@ class ViewerReturnInAppJvmTest {
         const val FAR = 90
         const val HALFWAY = 70
         /** The day rows hold several photos each: this one has photo [HALFWAY] on its screen. */
-        const val DAY_ROW = 16
+        const val DAY_ROW = 18
         const val FOLDER = "Pictures/ATLAS-Return-2301/"
         const val NEWEST = 1_790_000_000_000L
         const val FRAME_MS = 16L

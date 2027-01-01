@@ -297,7 +297,9 @@ fun AtlasTimelineGallery(
     picturesAtlasAccess: (() -> Boolean)? = null,
     /** #1920: what an empty page says when a search emptied it; null says there are no photos yet,
      * and blank nothing: the line under the search field has said it. */
-    emptyTitle: String? = null
+    emptyTitle: String? = null,
+    /** #2028: the day rows a pinch passes stand under a headline that names their month, as on their own screen. */
+    monthInHeadline: Boolean = false
 ) {
     val context = LocalContext.current
     // #435: application context reuses the file StartupPreferenceWarmup loaded off Main.
@@ -704,7 +706,7 @@ fun AtlasTimelineGallery(
                 val options = dayLayoutOptions(stop, widthPx, heightPx, localDensity.density, dayHeadingPx)
                 return withContext(Dispatchers.Default) {
                     planDayRows(dayProjection(items, { it.displayAspectRatioOrNull() }, emptyMap(),
-                        mediaSort?.dateMillisOf(), zone) { parent.ensureActive() }, options) { parent.ensureActive() }
+                        mediaSort?.dateMillisOf(), zone, DayHeroes.forApp(context)) { parent.ensureActive() }, options) { parent.ensureActive() }
                 }
             }
             fun plannedLevel(level: Int): Boolean =
@@ -1412,7 +1414,7 @@ fun AtlasTimelineGallery(
                         selectedMediaUris != null && onMediaToggle != null, onTop,
                         motion = { crossPosition.floatValue },
                         headingAlpha = { headingAlpha(crossNow, level, crossPosition.floatValue) },
-                        pickNumbers = pickNumbers) {
+                        monthInHeadline = monthInHeadline, pickNumbers = pickNumbers) {
                         PinchCrossTiming.measure("pose") {
                             val v = crossPosition.floatValue
                             placeCrossLayer(poseAt(crossNow, level, v), lookAt(crossNow, level, v))

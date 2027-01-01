@@ -26,7 +26,7 @@ This map gives each component its owning unit for each part. A component without
 
 | Component | Structure (One Atlas) | Look (Editorial) |
 |---|---|---|
-| Pictures, day zoom | BRAND-L8 #661, done | EDITORIAL-1 [#2028](https://github.com/LPStruiksma/atlas-gallery/issues/2028), next:dev |
+| Pictures, day zoom | BRAND-L8 #661, done | EDITORIAL-1 [#2028](https://github.com/LPStruiksma/atlas-gallery/issues/2028): month headline, day ledes, one large photo on days of 20 or more. The large photo is the best one of the day. Done; place names follow in [#2569](https://github.com/LPStruiksma/atlas-gallery/issues/2569) |
 | Pictures, month and year zoom | BRAND-L8 #661, done | EDITORIAL-0 #2027 |
 | Atlas overlay (pull down) | BRAND-L6 [#659](https://github.com/LPStruiksma/atlas-gallery/issues/659), next:dev | BRAND-L6 #659 (amended) |
 | Collections home, Trash, Hidden, Favourites, Settings gear | ONE-5 [#1219](https://github.com/LPStruiksma/atlas-gallery/issues/1219): gear in the header, no ⋮, every place a row, bands "By type" and "Look after your library"; the chip row and Settings are off People with ONE-6 #1221 and off Albums with ONE-10 #1227, and hidden or ignored people and hidden folders are rows of Hidden | ONE-5 #1219: one large photo of the person or album pictured last, rows with name, count and three photos (page grammar 6) |

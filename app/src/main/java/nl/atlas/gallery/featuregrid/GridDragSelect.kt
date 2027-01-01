@@ -116,7 +116,9 @@ internal class DragSelectGrid(
     val onStart: () -> Unit,
     val onSelectionChange: (Set<String>) -> Unit,
     val onRangeEnd: ((Set<String>) -> Unit)? = null,
-    val cover: GridCover? = null
+    val cover: GridCover? = null,
+    /** The library's list behind [items], when the grid shows it in an order of its own. */
+    val source: List<MediaRecord> = items
 ) {
     fun mediaUnder(x: Float, y: Float): Int? = hitSlot(x, y)?.let(mediaAt)?.takeIf { it in items.indices }
 }
@@ -171,7 +173,7 @@ internal class DragSelectHold {
     /** Where the pressed photo is in [grid] now, or null when it left the library. */
     fun pressedMedia(grid: DragSelectGrid, press: DragSelectPress): Int? {
         val photo = press.photo ?: return null
-        if (grid.items !== items && items.none { it.uri == photo }) return null
+        if (grid.source !== items && items.none { it.uri == photo }) return null
         val under = grid.mediaUnder(press.at.x, press.at.y)
         if (under != null && grid.items[under].uri == photo) return under
         return grid.items.indexOfFirst { it.uri == photo }.takeIf { it >= 0 }

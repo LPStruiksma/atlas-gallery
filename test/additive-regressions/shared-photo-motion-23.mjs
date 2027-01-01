@@ -27,7 +27,9 @@ test("viewer motion is bounded to matching URI and access epoch", () => {
 
 test("return still uses the settled Viewer URI, and never shrinks to a different photo", () => {
   assert.match(main, /onExitSettledUri\s*=\s*\{ lastViewedUri ->/);
-  assert.match(main, /val request = PendingViewerReturn\(contextItems, uri, returnRoute, grantAtOpen, scopeAtOpen,\s*publishedGallery\.epoch\)/);
+  // #2028: the viewer may go on in the rows' order; the way back uses the same photos in the library's order.
+  assert.match(main, /val returnItems = contextItems\?\.inLibraryOrder\(\)/);
+  assert.match(main, /val request = PendingViewerReturn\(returnItems, uri, returnRoute, grantAtOpen, scopeAtOpen,\s*publishedGallery\.epoch\)/);
   assert.match(main, /else pendingViewerReturn = request/);
   assert.match(main, /lastSettledViewerUri = lastViewedUri/);
   assert.match(main, /returnPreparation\?\.request\?\.uri == lastSettledViewerUri/);

@@ -274,12 +274,15 @@ class FavouritesInTheAppJvmTest {
         scrollDown()
         val before = tops(tiles)
         val (first, next) = before.keys.toList()
-        val open = before.keys.last { before[it] != before[first] }
+        // In the middle: the last ones lie behind the bar at the bottom.
+        val open = before.keys.filter { before[it] != before[first] }.let { it[it.size / 2] }
         compose.onNode(tile(open, tiles), useUnmergedTree = true).performTouchInput { click() }
         waitFor("the photo") { exists(hasTestTag("atlas-viewer")) }
-        // Three far above, and the first one on the page under the photo.
-        library.setFavourite(setOf(1L, 2L, 5L, first), false)
-        waitFor("the hearts are off") { hearts() == HEARTS - 4 }
+        // The first one on the page under the photo and some far above: one whole row, so that the
+        // photos below keep their neighbours.
+        val gone = listOf(5L, 2L, 1L, first).takeLast(before.values.groupingBy { it }.eachCount().values.max()).toSet()
+        library.setFavourite(gone, false)
+        waitFor("the hearts are off") { hearts() == HEARTS - gone.size }
         frames(60)
         systemBack()
         waitFor("back on the page") { !exists(hasTestTag("atlas-viewer")) && tops(tiles).keys.let { open in it && first !in it } }

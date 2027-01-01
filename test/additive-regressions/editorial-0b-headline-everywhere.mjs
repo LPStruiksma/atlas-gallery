@@ -86,7 +86,8 @@ test('a selection bar in the headline\'s place never shrinks the rows\' top padd
   assert.match(read('featuredesign/AtlasHeaderMotion.kt'),
     /if \(!photos\.scrolledFromTop\(\) && !keepsRoom \|\| size\.height > open\.px\) open\.px = size\.height/);
   assert.match(read('featuregrid/AtlasTimelineGallery.kt'), /AtlasHeaderOverGrid\(rememberAtlasHeaderMotion\(gridState, openHeader\), pinned = false, keepsRoom = pinHeader\)/);
-  assert.match(read('featuregrid/AtlasRatioGallery.kt'), /AtlasHeaderOverGrid\(rememberAtlasHeaderMotion\(state, openHeader\), pinned = false, Modifier\.zIndex\(2f\),\s+keepsRoom = pinHeader, header\)/);
+  assert.match(read('featuregrid/AtlasRatioGallery.kt'),
+    /val motion = rememberAtlasHeaderMotion\(state, openHeader\)[\s\S]*AtlasHeaderOverGrid\(motion, pinned = false, Modifier\.zIndex\(2f\), keepsRoom = pinHeader, header\)/);
   assert.match(read('featuredesign/AtlasGalleryDesign.kt'), /AtlasHeaderOverGrid\(rememberAtlasHeaderMotion\(gridState, openHeader\), pinned, header = header\)/);
   assert.match(read('featuredesign/AtlasHeaderMotion.kt'), /motion\.sizeChanged\(it, pinned \|\| keepsRoom\)/);
 });
