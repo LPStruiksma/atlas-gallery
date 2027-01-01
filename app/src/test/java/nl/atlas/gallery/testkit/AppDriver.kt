@@ -118,6 +118,17 @@ internal class AppDriver(private val compose: AndroidComposeTestRule<ActivitySce
 
     fun chosen(prefix: String): Set<Int> = tiles(prefix).filterValues { it }.keys
 
+    /**
+     * What each of those tiles says, by its number, in one look at the screen: a tile that is looked up
+     * again by its number may have left in the meantime.
+     */
+    fun spoken(prefix: String): Map<Int, String> = compose.onAllNodes(SemanticsMatcher("tiles $prefix") { node ->
+        node.config.getOrNull(SemanticsProperties.TestTag).orEmpty().startsWith(prefix) })
+        .fetchSemanticsNodes().mapNotNull { node ->
+            node.config[SemanticsProperties.TestTag].removePrefix(prefix).toIntOrNull()
+                ?.let { it to node.config[SemanticsProperties.ContentDescription].first() }
+        }.toMap()
+
     private fun isSelected(node: SemanticsNode) = node.config.getOrNull(SemanticsProperties.Selected) == true
 
     fun photo(id: Long): SemanticsNodeInteraction = compose.onNode(SemanticsMatcher("photo $id") { node ->

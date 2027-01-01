@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featuredesign
 
+import nl.atlas.gallery.MediaSort
 import nl.atlas.gallery.MediaSortKey
 import nl.atlas.gallery.mediaOrderKeys
 import nl.atlas.gallery.mediaSortDirection
@@ -30,7 +31,7 @@ class AtlasOrderLineLabelsTest {
         val keys = mediaOrderKeys()
         assertEquals(listOf("Date taken", "Date modified", "File name", "Size", "Random"),
             keys.map { it.label })
-        assertEquals(MediaSortKey.entries.map { "atlas-media-sort-" + it.name.lowercase() },
+        assertEquals(MediaSort.standardOptions.map { "atlas-media-sort-" + it.name.lowercase() },
             keys.map { it.testTag })
         val line = { key: MediaSortKey, descending: Boolean ->
             atlasOrderDescription(keys.single { it.id == key.name.lowercase() }, descending)
@@ -42,7 +43,7 @@ class AtlasOrderLineLabelsTest {
         assertEquals("Sort: Size, largest first", line(MediaSortKey.SIZE, true))
         assertEquals("Sort: Size, smallest first", line(MediaSortKey.SIZE, false))
         assertEquals("Sort: Random, shuffled", line(MediaSortKey.RANDOM, true))
-        for (key in MediaSortKey.entries) assertEquals(mediaSortOptionLabel(key),
+        for (key in MediaSort.standardOptions) assertEquals(mediaSortOptionLabel(key),
             keys.single { it.id == key.name.lowercase() }.label)
         assertEquals(AtlasOrderDirection.SHUFFLE, mediaSortDirection(MediaSortKey.RANDOM))
     }

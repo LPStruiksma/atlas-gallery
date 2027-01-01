@@ -97,12 +97,23 @@ class TileDensityTest {
         val section = tileDensitySection(control, listOf("rows", "side by side")) { picked = it }
         assertEquals("Tile size", section.title)
         val radios = section.choices.map { it as AtlasViewChoice.Radio }
-        assertEquals(listOf("Expanded", "Compact"), radios.map { it.label })
-        assertEquals(listOf("atlas-view-people-0", "atlas-view-people-1"), radios.map { it.id })
-        assertEquals(listOf(false, true), radios.map { it.selected })
-        assertEquals(listOf("rows", "side by side"), radios.map { it.hint })
+        assertEquals(listOf("Expanded", "Large", "Medium", "Small"), radios.map { it.label })
+        assertEquals((0..3).map { "atlas-view-people-$it" }, radios.map { it.id })
+        assertEquals(listOf(false, true, false, false), radios.map { it.selected })
+        assertEquals(listOf("rows", "side by side", null, null), radios.map { it.hint })
         radios[0].onSelect()
         assertEquals(PEOPLE_EXPANDED, picked)
+    }
+
+    /** #2527: rows, then two, three and four people across, on every common phone width. */
+    @Test fun peopleStopsAreRowsThenTwoThreeAndFourAcross() {
+        val density = androidx.compose.ui.unit.Density(3f)
+        for (width in listOf(360, 384, 411)) assertEquals("$width dp", listOf(1, 2, 3, 4),
+            PEOPLE_TILE_LABELS.indices.map { stop ->
+                with(nl.atlas.gallery.featurepeopleui.peopleColumns(stop)) {
+                    density.calculateCrossAxisCellSizes((width - 32) * 3, 12 * 3).size
+                }
+            })
     }
 
     @Test fun albumStopsAreTwoThreeAndFourAcrossOnS24Portrait() {

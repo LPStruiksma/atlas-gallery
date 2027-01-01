@@ -26,8 +26,9 @@ internal fun resolveAtlasTimelineSlot(
     if (displayed == null || displayed.source !== source || displayed.catalogueEpoch != epoch) return null
     val mediaIndex = target.resolve(source, epoch, authorized) ?: return null
     val timeline = displayed.timeline
-    if (timeline.slots.size != measuredSlots || timeline.mediaCount != source.size) return null
-    val slotIndex = timeline.mediaEntryPositions.getOrNull(mediaIndex) ?: return null
+    if (timeline.slotCount != measuredSlots || timeline.mediaCount != source.size) return null
+    if (mediaIndex !in 0 until timeline.mediaCount) return null
+    val slotIndex = timeline.entryForMedia(mediaIndex)
     val slot = timeline.slots.getOrNull(slotIndex) as? TimelineSlot.Media ?: return null
     return slotIndex.takeIf { slot.mediaIndex == mediaIndex }
 }

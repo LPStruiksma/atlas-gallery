@@ -142,7 +142,9 @@ class SpeedTestSessionTest {
             store.write("Earlier completed report", 1790000000000L)
             store.markRunning(1790000100000L) // the previous process died before it could clear this
             SpeedTestSession.restoreFromStore(store)
-            SpeedTestSession.reportInterruptedRun(store)
+            val dump = java.io.File(directory, "left.hprof").apply { writeText("left by the run that ended") }
+            SpeedTestSession.reportInterruptedRun(store, dump)
+            assertFalse("the heap dump of that run", dump.exists())
             val state = SpeedTestSession.state.value
             assertFalse(state.running)
             assertEquals("Earlier completed report", state.report)

@@ -232,13 +232,14 @@ private fun FaceGroupingRow(
 ) {
     val phase = scan?.phase
     val on = when (phase) {
-        FaceDiscoveryPhase.READY, FaceDiscoveryPhase.PAUSED -> false
+        // The scanner drops the opt-in when it fails (PeopleDiscoveryHost.fail).
+        FaceDiscoveryPhase.READY, FaceDiscoveryPhase.PAUSED, FaceDiscoveryPhase.FAILED -> false
         null, FaceDiscoveryPhase.UNAVAILABLE, FaceDiscoveryPhase.PERMISSION_REQUIRED -> savedOptIn
         else -> true
     }
     val change = when {
         loading || !photoAccess -> null
-        phase == FaceDiscoveryPhase.READY -> onStart
+        phase == FaceDiscoveryPhase.READY || phase == FaceDiscoveryPhase.FAILED -> onStart
         phase == FaceDiscoveryPhase.PAUSED -> onResume
         phase?.groupingIsOn == true -> onPause
         else -> null
