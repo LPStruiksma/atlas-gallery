@@ -93,7 +93,7 @@ open class ScopedSearchState(query: String = "", scope: AtlasSearchScope = Atlas
     internal fun submit(people: SearchPeople = SearchPeople.None) {
         // #2519: "my family at the beach" is the family's chip and the beach.
         // A page has no chip for videos alone, so words that ask for them stay as they are.
-        people.read(query)?.takeIf { !it.videos }?.let { read ->
+        people.read(query, facets.nativePersonKeys + facets.groupIds)?.takeIf { !it.videos }?.let { read ->
             read.people.forEach { key -> people.named.firstOrNull { it.key == key }?.let { personNames = personNames + (key to it.name) } }
             facets = facets.withPeople(read).copy(text = "")
             query = read.text
