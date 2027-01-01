@@ -10,6 +10,7 @@ import nl.atlas.gallery.featurevisual.onnx.SiglipModel
 import nl.atlas.gallery.featurevisual.onnx.SiglipModelFile
 import nl.atlas.gallery.featurevisual.onnx.SiglipModelIntegrityFailure
 import org.junit.AfterClass
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -81,6 +82,20 @@ class SiglipImageEmbedderTest {
         catch (_: SiglipModelIntegrityFailure) {}
         assertFalse(File(dir, SiglipModel.FILE_NAME).exists())
         dir.deleteRecursively()
+    }
+
+    /** #2613: the index changes the number of threads on the way, so it may not change the vectors. */
+    @Test
+    fun everyNumberOfThreadsGivesTheSameVector() {
+        val image = synthetic("rings", 256, 256)
+        val expected = embedder.embedArgb(image, 256, 256)
+        for (threads in listOf(3, 4)) {
+            var ranNs = 0L
+            SiglipImageEmbedder.fromModelFile(modelFile, threads) { ranNs = it }.use {
+                assertArrayEquals("$threads threads", expected, it.embedArgb(image, 256, 256), 1e-6f)
+            }
+            assertTrue("the model says how long it took", ranNs > 0)
+        }
     }
 
     @Test(expected = IllegalStateException::class)
