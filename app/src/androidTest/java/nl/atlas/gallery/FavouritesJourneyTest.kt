@@ -91,13 +91,18 @@ abstract class FavouritesJourney(dark: Boolean, private val fontScale: Float) {
             !compose.exists(hasTestTag("atlas-search-favourites") and isSelected())
         }
 
-        // Collections: the first row counts both and opens the page.
+        // Collections: the Favourites row counts both and opens the page.
         compose.tap(hasTestTag("atlas-nav-albums")) { compose.exists(hasTestTag("atlas-collections-landing")) }
         compose.waitForNode(row and hasText("2 photos", substring = true), WAIT_MS)
         compose.waitForNode(hasText(FOLDER), WAIT_MS)
-        assertTrue("Favourites is above the albums",
-            compose.onNode(row).fetchSemanticsNode().positionInRoot.y <
-                compose.onNode(hasText(FOLDER)).fetchSemanticsNode().positionInRoot.y)
+        // ONE-5 (#1219): under the large photo of the newest album, and before the four collections.
+        fun top(matcher: SemanticsMatcher) = compose.onAllNodes(matcher)
+            .fetchSemanticsNodes().firstOrNull()?.positionInRoot?.y
+        val favourites = requireNotNull(top(row))
+        assertTrue("Favourites is under the large photo", requireNotNull(top(hasText(FOLDER))) < favourites)
+        top(hasTestTag("atlas-collections-category-albums"))?.let {
+            assertTrue("Favourites is above Albums", favourites < it)
+        }
         evidence("row")
         compose.tap(row, timeoutMs = WAIT_MS) { compose.exists(title) }
         compose.awaitThat("the page shows both", WAIT_MS) { shownTiles() == setOf(viewerHeart, outsideHeart) }
