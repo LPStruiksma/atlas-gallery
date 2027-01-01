@@ -123,6 +123,51 @@ class SceneCodeShortlistTest {
         }
     }
 
+    /** Five different pictures over and over, so the cut falls between equal scores; also copies shorter than one core's share. */
+    @Test fun equalScoresAndShortCopiesComeOutAsTheRowsOneByOneGive() {
+        val random = Random(23)
+        val size = 16
+        val five = List(5) { VisualVectorCodec.encode(FloatArray(size) { random.nextFloat() - .5f }) }
+        for (count in listOf(1, 3, 700, 2_500, 40_000)) {
+            val rows = List(count) { i ->
+                val key = "k%06d".format(i)
+                VisualVectorCode(VisualMedia(key, "r1", null), "m", five[i % 5].bytes, five[i % 5].scale,
+                    VisualVectorCursor("e", "m", key, null))
+            }
+            val resident = ResidentCodes(copyOf(rows, size),
+                VisualRowDelta(emptySet(), emptyList(), VisualRowStamp(1L, 0L)), "e")
+            for (limit in listOf(1, 7, 40)) {
+                val query = normalized(FloatArray(size) { random.nextFloat() - .5f })
+                val whole = SceneCodeShortlist.select(query, rows.iterator(), limit, emptySet())
+                val fast = SceneCodeShortlist.selectResident(query, resident, limit, emptySet(), null)
+                assertEquals("$count rows, best $limit", whole.codes.map { it.media }, fast.codes.map { it.media })
+                assertEquals(count, fast.scanned)
+            }
+        }
+    }
+
+    /** A search nobody waits for any more keeps what the rows before that moment gave, as the scan one by one does. */
+    @Test fun aSearchStoppedInsideAStretchGivesWhatTheRowsBeforeItGive() {
+        val random = Random(29)
+        val size = 16
+        val rows = List(40_000) { i ->
+            val key = "k%06d".format(i)
+            val q = VisualVectorCodec.encode(FloatArray(size) { random.nextFloat() - .5f })
+            VisualVectorCode(VisualMedia(key, "r1", null), "m", q.bytes, q.scale, VisualVectorCursor("e", "m", key, null))
+        }
+        val resident = ResidentCodes(copyOf(rows, size),
+            VisualRowDelta(emptySet(), emptyList(), VisualRowStamp(1L, 0L)), "e")
+        val query = normalized(FloatArray(size) { random.nextFloat() - .5f })
+        for (until in listOf(0, 1, 5_000, 32_768, 33_000)) {
+            fun after(rowsSeen: Int): () -> Boolean { var asked = 0; return { asked++ >= rowsSeen } }
+            val whole = SceneCodeShortlist.select(query, rows.iterator(), 10, emptySet(), after(until))
+            val fast = SceneCodeShortlist.selectResident(query, resident, 10, emptySet(), null, after(until))
+            assertEquals(until, fast.scanned)
+            assertEquals(whole.scanned, fast.scanned)
+            assertEquals("stopped after $until", whole.codes.map { it.media }, fast.codes.map { it.media })
+        }
+    }
+
     @Test fun anAllZeroStoredRowFailsAsDecodeDoes() {
         val zero = VisualVectorCode(VisualMedia("z", "r1"), "m", ByteArray(d), 0.01f, VisualVectorCursor("e", "m", "z", null))
         assertThrows(IllegalArgumentException::class.java) {
