@@ -14,13 +14,47 @@ class AlbumSamsungSortTest {
         val paths = listOf("Pictures/IMG 10/", "DCIM/Camera/", "Pictures/IMG 9/",
             "Pictures/Screenshots/", "Pictures/Black and White/", "Pictures/Zebra/")
         val media = paths.mapIndexed { index, path -> record(index, path) }
-        listOf(AlbumSort.NAME, AlbumSort.COUNT, AlbumSort.RECENT, AlbumSort.CUSTOM).forEach { sort ->
+        AlbumSort.entries.forEach { sort ->
             val albums = buildAlbumSummaries(media, sort)
             assertEquals(listOf("Camera", "Screenshots", "Black and White"),
                 albums.take(3).map { it.title })
         }
         assertEquals(listOf("IMG 9", "IMG 10", "Zebra"),
             buildAlbumSummaries(media, AlbumSort.NAME).drop(3).map { it.title })
+    }
+
+    /** #2527: like a photo grid, every order runs both ways; equal albums stay A to Z. */
+    @Test fun everyOrderTurnsAround() {
+        fun photo(index: Int, album: String, bytes: Long) = MediaRecord(index.toLong(),
+            "content://atlas.synthetic/$index", "fictional-$index.png", "Pictures/$album/", bytes, index.toLong(), false)
+        val media = listOf(photo(1, "Harbour", 10), photo(2, "Garden", 500), photo(3, "Garden", 1),
+            photo(4, "Attic", 40), photo(5, "Garden", 1), photo(6, "Harbour", 10), photo(7, "Snow", 40))
+        fun order(sort: AlbumSort) = buildAlbumSummaries(media, sort).map { it.title }
+        assertEquals(listOf("Snow", "Harbour", "Garden", "Attic"), order(AlbumSort.RECENT))
+        assertEquals(listOf("Attic", "Garden", "Harbour", "Snow"), order(AlbumSort.OLDEST))
+        assertEquals(listOf("Attic", "Garden", "Harbour", "Snow"), order(AlbumSort.NAME))
+        assertEquals(listOf("Snow", "Harbour", "Garden", "Attic"), order(AlbumSort.NAME_REVERSED))
+        assertEquals(listOf("Garden", "Harbour", "Attic", "Snow"), order(AlbumSort.COUNT))
+        assertEquals(listOf("Attic", "Snow", "Harbour", "Garden"), order(AlbumSort.FEWEST))
+        assertEquals(listOf("Garden", "Attic", "Snow", "Harbour"), order(AlbumSort.LARGEST))
+        assertEquals(listOf("Harbour", "Attic", "Snow", "Garden"), order(AlbumSort.SMALLEST))
+        assertEquals("a shuffle stays the same", order(AlbumSort.SHUFFLED),
+            buildAlbumSummaries(media.reversed(), AlbumSort.SHUFFLED).map { it.title })
+        assertEquals(order(AlbumSort.SHUFFLED).reversed(), order(AlbumSort.RESHUFFLED))
+        assertEquals(502L, buildAlbumSummaries(media, AlbumSort.LARGEST).first().sizeBytes)
+    }
+
+    @Test fun aKeyStartsInItsUsualDirectionAndOnlyCustomDoesNotTurn() {
+        AlbumSortKey.entries.forEach { key ->
+            val start = AlbumSort.startingWith(key)
+            assertEquals(key, start.turned().key)
+            assertEquals(key == AlbumSortKey.CUSTOM, start.turned() == start)
+            assertEquals(start, start.turned().turned())
+        }
+        // What phones already keep by name reads as the same order.
+        assertEquals(listOf("RECENT", "NAME", "COUNT", "CUSTOM"),
+            listOf(AlbumSortKey.RECENT, AlbumSortKey.NAME, AlbumSortKey.COUNT, AlbumSortKey.CUSTOM)
+                .map { AlbumSort.startingWith(it).name })
     }
 
     @Test fun customOrderUsesExactFolderVolumeAndKeepsPinnedAlbums() {

@@ -358,10 +358,9 @@ fun AtlasAlbumCard(
 }
 
 /**
- * SORT-UI #1797: Albums sorts on the shared order line. Each album sort has
- * one fixed order, so the line shows the key only. This only chooses an
- * AlbumSort; the caller keeps the catalog projection, user Custom order and
- * persistence contract.
+ * SORT-UI #1797: Albums sorts on the shared order line, each key both ways as on
+ * the photo grids (#2527). This only chooses an AlbumSort; the caller keeps the
+ * catalog projection, user Custom order and persistence contract.
  */
 @Composable
 internal fun AtlasAlbumOrderLine(
@@ -370,25 +369,38 @@ internal fun AtlasAlbumOrderLine(
     /** False where the user's own order means nothing: the picker another app opens (#800). */
     offersCustom: Boolean = true
 ) = AtlasOrderLine(
-    keys = AlbumSort.entries.map {
-        AtlasOrderKey(it.name, albumSortLabel(it), AtlasOrderDirection.FIXED,
+    keys = AlbumSortKey.entries.map {
+        AtlasOrderKey(it.name, albumSortLabel(it), albumSortDirection(it),
             "atlas-album-sort-" + it.name.lowercase(),
             labelTag = "atlas-album-sort-label-" + it.name.lowercase())
-    }.filter { offersCustom || it.id != AlbumSort.CUSTOM.name },
-    selectedId = sort.name,
-    descending = false,
-    onSelectKey = { id -> AlbumSort.entries.firstOrNull { it.name == id }?.let(onSort) },
-    onDirection = {},
+    }.filter { offersCustom || it.id != AlbumSortKey.CUSTOM.name },
+    selectedId = sort.key.name,
+    descending = sort.descending,
+    // The key already chosen keeps its direction.
+    onSelectKey = { id -> AlbumSortKey.entries.firstOrNull { it.name == id }
+        ?.let { if (it == sort.key) sort else AlbumSort.startingWith(it) }?.let(onSort) },
+    onDirection = { onSort(sort.turned()) },
     keyTag = "atlas-album-sort",
     directionTag = "atlas-album-sort-direction",
     menuTag = "atlas-album-sort-menu"
 )
 
-private fun albumSortLabel(sort: AlbumSort): String = when (sort) {
-    AlbumSort.RECENT -> "Recent"
-    AlbumSort.NAME -> "Name"
-    AlbumSort.COUNT -> "Number of items"
-    AlbumSort.CUSTOM -> "Custom"
+private fun albumSortLabel(key: AlbumSortKey): String = when (key) {
+    AlbumSortKey.RECENT -> "Recent"
+    AlbumSortKey.NAME -> "Name"
+    AlbumSortKey.COUNT -> "Number of items"
+    AlbumSortKey.SIZE -> "Size"
+    AlbumSortKey.RANDOM -> "Random"
+    AlbumSortKey.CUSTOM -> "Custom"
+}
+
+private fun albumSortDirection(key: AlbumSortKey): AtlasOrderDirection = when (key) {
+    AlbumSortKey.RECENT -> AtlasOrderDirection.TIME
+    AlbumSortKey.NAME -> AtlasOrderDirection.NAME
+    AlbumSortKey.COUNT -> AtlasOrderDirection.COUNT
+    AlbumSortKey.SIZE -> AtlasOrderDirection.SIZE
+    AlbumSortKey.RANDOM -> AtlasOrderDirection.SHUFFLE
+    AlbumSortKey.CUSTOM -> AtlasOrderDirection.FIXED
 }
 
 /**
