@@ -177,6 +177,7 @@ class SiglipImageEmbedder private constructor(
     private val env: OrtEnvironment,
     private val session: OrtSession,
     private val options: OrtSession.SessionOptions,
+    private val ran: (ns: Long) -> Unit,
 ) : Closeable, ImageEmbedder {
     private val lock = Any()
     private var closed = false
@@ -215,7 +216,9 @@ class SiglipImageEmbedder private constructor(
     private fun run(pixels: FloatArray): FloatArray {
         val size = SiglipPreprocess.INPUT_SIZE.toLong()
         OnnxTensor.createTensor(env, FloatBuffer.wrap(pixels), longArrayOf(1, 3, size, size)).use { tensor ->
+            val from = System.nanoTime()
             session.run(mapOf(SiglipModel.INPUT_NAME to tensor)).use { result ->
+                ran(System.nanoTime() - from)
                 val value = result.get(SiglipModel.OUTPUT_NAME)
                     .orElseThrow { IllegalStateException("Embedder output ${SiglipModel.OUTPUT_NAME} missing") }
                 val buffer = (value as OnnxTensor).floatBuffer
@@ -249,16 +252,17 @@ class SiglipImageEmbedder private constructor(
          * no-backup storage; every later open re-hashes it), then opens an ORT session.
          * Throws [SiglipModelIntegrityFailure] when the bundled bytes do not match the pin.
          */
-        fun open(context: Context, threads: Int = 2): SiglipImageEmbedder {
-            val file = materializeFromAssets(context.assets, File(context.noBackupFilesDir, MODEL_DIR))
-            return fromModelFile(file, threads)
-        }
+        fun open(context: Context, threads: Int = 2): SiglipImageEmbedder = fromModelFile(modelFile(context), threads)
+
+        /** The joined and verified model file, for [fromModelFile]. */
+        fun modelFile(context: Context): File =
+            materializeFromAssets(context.assets, File(context.noBackupFilesDir, MODEL_DIR))
 
         fun materializeFromAssets(assets: AssetManager, dir: File): File =
             SiglipModelFile.materialize(dir, SiglipModel.PART_ASSETS.map { path -> { assets.open(path) } })
 
-        /** Opens a session on an already verified model file. */
-        fun fromModelFile(file: File, threads: Int = 2): SiglipImageEmbedder {
+        /** Opens a session on an already verified model file. [ran] hears how long the model took for each image. */
+        fun fromModelFile(file: File, threads: Int = 2, ran: (ns: Long) -> Unit = {}): SiglipImageEmbedder {
             val env = OrtEnvironment.getEnvironment()
             val options = OrtSession.SessionOptions().apply {
                 setIntraOpNumThreads(threads)
@@ -273,7 +277,7 @@ class SiglipImageEmbedder private constructor(
                 try { session.close() } finally { options.close() }
                 throw error
             }
-            return SiglipImageEmbedder(env, session, options)
+            return SiglipImageEmbedder(env, session, options, ran)
         }
 
         /**
