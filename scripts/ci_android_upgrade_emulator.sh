@@ -526,31 +526,37 @@ fi
 # before review so the final head runs the full suite below. The
 # signer-mismatch job keeps its own full suite.
 if [[ -f scripts/ci-opt-in/thumbnail-fling && "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" ]]; then
+  # Throwaway (#2630): one emulator makes the copies as a charge does, the others end at once.
+  if [[ "$SHARD_INDEX" != "0" ]]; then
+    echo "NOTICE: throwaway measurement head; this emulator is not needed"; exit 0
+  fi
   if [[ "$run_upgrade" != "1" ]]; then
     gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
   fi
   adb install -r "$NEW"
   adb install -r "$TEST"
-  fling_capture=/tmp/atlas-thumbnail-fling.txt
   adb logcat -G 16M || true
-  adb logcat -c || true
-  adb shell am instrument -w -r -e atlas_thumbnail_fling_opt_in true \
-    -e class nl.atlas.gallery.featuregrid.GridThumbnailFlingBenchmarkTest "$RUNNER" \
-    > "$fling_capture" 2>&1 || true
-  cat "$fling_capture"
-  echo "::group::ATLAS_SCALE thumbnail fling benchmark (#555)"
-  timeout 30 adb logcat -d -s ATLAS_SCALE:V || true
-  echo "::endgroup::"
-  echo "::group::ATLAS_SHOT mid-fling screenshots, synthetic fixtures (#555)"
-  timeout 60 adb logcat -d -s ATLAS_SHOT:V || true
-  echo "::endgroup::"
-  if ! grep -Fq 'OK (1 test)' "$fling_capture"; then
-    echo "::error::#555 thumbnail fling benchmark did not pass"
-    timeout 30 adb logcat -d -b crash -t 300 || true
-    exit 1
-  fi
-  echo "NOTICE: opt-in benchmark head; full emulator suite skipped on purpose"
-  exit 0
+  adb shell df -h /data
+  proof_status=0
+  measure() {
+    local name="$1" out="/tmp/atlas-2630-$1.txt"; shift
+    adb logcat -c || true
+    adb shell am instrument -w -r "$@" "$RUNNER" > "$out" 2>&1 < /dev/null || true
+    grep -E 'INSTRUMENTATION_STATUS: (test|stack)=|^OK|^Error in |^Tests run|^FAILURES|AssertionError|Exception' "$out" | cut -c1-1500 | head -80 || true
+    echo "::group::2630 $name"
+    timeout 60 adb logcat -d -v time -s ATLAS_M_BENCH:V ATLAS_SCALE:V ATLAS_THUMBS:V || true
+    echo "::endgroup::"
+    grep -Eq '^OK \([0-9]+ tests?\)' "$out" || { echo "::error::$name did not pass"; proof_status=1; }
+  }
+  for round in 1 2 3; do
+    measure "charge-$round" -e atlas_media_benchmark_opt_in true \
+      -e class nl.atlas.gallery.MediaThumbnailBenchmarkTest#aChargeMakesTheSharpCopiesAhead
+  done
+  measure decode -e atlas_media_benchmark_opt_in true \
+    -e class nl.atlas.gallery.MediaThumbnailBenchmarkTest#compareTheProductionPathWithAndWithoutSharpCopies
+  measure access -e class nl.atlas.gallery.SharpThumbnailGrantTest
+  adb shell df -h /data
+  exit "$proof_status"
 fi
 
 # The suite's own listener: it guards every test the script runs, also in a second try and a stress run.
