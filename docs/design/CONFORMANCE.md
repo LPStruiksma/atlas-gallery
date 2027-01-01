@@ -47,7 +47,7 @@ This map gives each component its owning unit for each part. A component without
 | Editor and AI Edit (history, suggestions, settings) | ONE-14B [#1899](https://github.com/LPStruiksma/atlas-gallery/issues/1899), next:dev | BRAND-V11 [#795](https://github.com/LPStruiksma/atlas-gallery/issues/795), hold |
 | Swap person studio | ONE-14 FOLD inventory rows | BRAND-V12 [#796](https://github.com/LPStruiksma/atlas-gallery/issues/796), hold |
 | Settings, Help and diagnostics, What's new | ONE-4 [#1213](https://github.com/LPStruiksma/atlas-gallery/issues/1213), hold | ONE-4 #1213 (amended); BRAND-V07 #791, Lapis done |
-| External picker, share and edit handoffs | n/a | BRAND-V14 [#800](https://github.com/LPStruiksma/atlas-gallery/issues/800) |
+| External picker, share and edit handoffs | n/a | done on C with BRAND-V14 [#800](https://github.com/LPStruiksma/atlas-gallery/issues/800): one headline, which is the album or person while one is open; Pictures, Albums, People and Done on one line under the thumb. The share and edit windows are Android's own |
 | Notifications (swap model download) | n/a | BRAND-V17 [#803](https://github.com/LPStruiksma/atlas-gallery/issues/803) |
 
 ## Choke points (2026-12-13)
