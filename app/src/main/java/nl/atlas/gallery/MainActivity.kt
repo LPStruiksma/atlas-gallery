@@ -107,7 +107,6 @@ import nl.atlas.gallery.featuremedia.microThumbnailsAllowed
 import nl.atlas.gallery.featuremedia.MicroThumbnailWarmer
 import nl.atlas.gallery.featuremedia.MicroThumbnailWarmScheduler
 import nl.atlas.gallery.featuremedia.microWarmForCatalog
-import nl.atlas.gallery.featuremedia.microWarmCharging
 import nl.atlas.gallery.featuremedia.ThumbnailPipeline
 import nl.atlas.gallery.featuremedia.gridReadProbe
 import kotlinx.coroutines.delay
@@ -2372,7 +2371,6 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
             microWarmForCatalog(
                 items = media,
-                charging = microWarmCharging(context),
                 prepare = { store.prepareCatalog(media.size) { authorized() } },
                 isMissing = { store.verifiedSize(it) == 0L },
                 authorized = authorized,

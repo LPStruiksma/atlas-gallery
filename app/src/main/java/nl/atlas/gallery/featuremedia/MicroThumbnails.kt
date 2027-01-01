@@ -90,7 +90,8 @@ internal object MicroThumbnails {
         // provisional fallback to admit writes or evict entries before refinement.
         val microStore = MicroThumbnailStore(
             File(context.noBackupFilesDir, "atlas-micro-v1"),
-            microThumbnailDiskBudgetBytes(0L), budgetPending = true
+            microThumbnailDiskBudgetBytes(0L), budgetPending = true,
+            freeBytes = context.noBackupFilesDir.let { folder -> { freeBytesAt(folder) } }
         )
         store = microStore
         val sharp = SharpThumbnails.install(context)
