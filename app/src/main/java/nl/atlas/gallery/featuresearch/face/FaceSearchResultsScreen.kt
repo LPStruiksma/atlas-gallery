@@ -256,11 +256,14 @@ fun FaceReferenceChooser(
     onChoose: (MediaRecord) -> Unit,
     onBack: () -> Unit,
     title: String = "Search by face",
-    description: String = "Choose a photo of the person you're looking for"
+    description: String = "Choose a photo of the person you're looking for",
+    videosToo: Boolean = false,
+    /** What a tap on a photo does, for a screen reader. */
+    choice: (MediaRecord) -> String = { "Use ${it.name} as reference" }
 ) {
     // 150k rows are filtered off main, keyed by list identity, not equals().
-    val images by produceState<List<MediaRecord>?>(null, CatalogSourceKey(photos)) {
-        value = withContext(Dispatchers.Default) { photos.filter { !it.isVideo } }
+    val images by produceState<List<MediaRecord>?>(null, CatalogSourceKey(photos), videosToo) {
+        value = if (videosToo) photos else withContext(Dispatchers.Default) { photos.filter { !it.isVideo } }
     }
     val list = images
     val grid = rememberLazyGridState()
@@ -280,7 +283,7 @@ fun FaceReferenceChooser(
             ) {
                 // Positional keys: never a private content URI as a saveable key.
                 itemsIndexed(list, key = { index, _ -> index }) { index, photo ->
-                    ResultTile(null, photo, "Use ${photo.name} as reference",
+                    ResultTile(null, photo, choice(photo),
                         Modifier.aspectRatio(1f).testTag("atlas-face-reference-$index"), { onChoose(photo) }) {
                         MediaPreview(photo, it, ContentScale.Crop, 256)
                     }

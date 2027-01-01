@@ -761,7 +761,7 @@ internal fun NativePersonAlbumRoute(
     val samePersonCard: (@Composable () -> Unit)? =
         if (asked == null) null
         else ({
-            SamePersonCard(asked.otherFaces, { PersonFaceImage(host, epoch, asked.otherCover) }) { same ->
+            SamePersonCard(asked.otherFaces, { GroupFaceImage(host, epoch, asked.otherCover) }) { same ->
                 commit({ samePersonAnswer(request.target, asked, same) }) { done ->
                     // A yes can rename the group (its smallest face): follow it.
                     val next = targetAfter(request.target, done)
@@ -776,10 +776,7 @@ internal fun NativePersonAlbumRoute(
     }
     // Reuse the canonical person cover on rename/merge choice cards too.
     // An unnamed group without a canonical summary keeps its stable fallback.
-    fun albumPortrait(album: NativePersonAlbum): NativeFaceObservationId? =
-        people?.people?.get(album.person)?.coverFaceUid
-            ?.let { uid -> album.observations.firstOrNull { it.localHex == uid } }
-            ?: album.observations.firstOrNull()
+    fun albumPortrait(album: NativePersonAlbum) = people.coverOf(album)
     Box(Modifier.fillMaxSize()) {
     PersonPageScreen(
         ui = PersonPageUi(
@@ -822,8 +819,11 @@ internal fun NativePersonAlbumRoute(
             noResultsFor = onScreen?.noResultsFor
         ),
         opening = request.opening,
-        portrait = { portrait(
-            personPagePortraitFace(faces, chosenCover, displayCover, summaryCover)) },
+        portrait = {
+            val group = (request.target as? PersonPageTarget.Unnamed)?.cluster?.anchor
+            if (group != null) GroupFaceImage(host, cropEpoch, group)
+            else portrait(personPagePortraitFace(faces, chosenCover, displayCover, summaryCover))
+        },
         onBack = onBack,
         onOpen = { record ->
             // The viewer pages through the photos in the order shown.
@@ -1138,6 +1138,12 @@ internal fun PersonFaceImage(host: PeopleDiscoveryHost, epoch: String?, face: Na
             contentScale = ContentScale.Crop)
     } else PersonPortraitFallback()
 }
+
+/** The face that stands for [album]'s person everywhere, or any of theirs when People home has none. */
+internal fun PeopleHomeSummary?.coverOf(album: NativePersonAlbum): NativeFaceObservationId? =
+    this?.people?.get(album.person)?.coverFaceUid
+        ?.let { uid -> album.observations.firstOrNull { it.localHex == uid } }
+        ?: album.observations.firstOrNull()
 
 /** Use a current authorized winner only while it is in this person's live face list. */
 internal fun hiddenPortraitFace(
