@@ -125,6 +125,22 @@ class SearchTabRowsJvmTest {
         awaitRows()
     }
 
+    /** #2553: what an earlier search was narrowed to can be a place too. */
+    @Test fun anEarlierSearchComesBackWithItsPlace() {
+        val paris = "place:2988507:Paris"
+        recents = listOf(SearchHistoryEntry("beach", placeIds = listOf(paris)), SearchHistoryEntry("parrot"))
+        show()
+        type("par")
+        awaitRows(recent("Paris beach"), recent("parrot"))
+        tap(recent("Paris beach"))
+        compose.waitForIdle()
+        assertEquals("beach", filters.text)
+        assertEquals(setOf(paris), filters.placeIds)
+        // With a place picked an earlier search would take it away.
+        type("par")
+        awaitRows()
+    }
+
     @Test fun anEarlierSearchComesBackWithItsPeople() {
         show()
         type("bea")

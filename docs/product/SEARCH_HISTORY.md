@@ -19,8 +19,8 @@ ATLAS remembers recent searches on the phone, because the owner asked for it ("a
 
 ## While you type in the Search tab (#182)
 
-- The rows, in this order: at most two earlier searches of the Search tab, the people and albums, at most two months or years with their number of photos, and at most one beginning of a file name.
-- An earlier search is also found by the names of the people in it. A tap does what its pill does, people included. None are offered beside a person or group you picked, because an earlier search brings its own.
+- The rows, in this order: at most two earlier searches of the Search tab, the people, places and albums, at most two months or years with their number of photos, and at most one beginning of a file name.
+- An earlier search is also found by the names of the people and places in it. A tap does what its pill does, people and places included. None are offered beside a person, group or place you picked, because an earlier search brings its own.
 - Months and file names come from the photos the Search tab may show. They are read once per library change, after the first letter, off the main thread; they are kept in memory only.
 - A month or year becomes the date filter, and its photos come into view: the earlier searches do not stand between, as long as a date is chosen. A file name goes into the field. No month shows beside a chosen date, or when the Date suggestion says the same. The number of photos is that of the whole library, so it does not show beside another filter.
 

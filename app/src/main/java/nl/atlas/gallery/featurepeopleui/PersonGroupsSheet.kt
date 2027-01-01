@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -63,6 +64,16 @@ import nl.atlas.gallery.featurepeople.groups.groupLabelKey
 import nl.atlas.gallery.featurepeople.groups.rolesOffered
 import nl.atlas.gallery.featurepeople.groups.unionLabels
 
+/** PEOPLE-GROUPS-2 (#2548): an association that may fit, and what makes Atlas think so. */
+internal data class SuggestedAssociation(val label: String, val why: String)
+
+/** "With Ann, Bo and 2 others on 14 of 17 days"; [names] are those who have it, the most seen first. */
+internal fun suggestionReason(names: List<String>, days: Int, ofDays: Int): String {
+    val who = if (names.size <= 3) names.dropLast(1).joinToString() + " and " + names.last()
+        else names.take(2).joinToString() + " and ${names.size - 2} others"
+    return "With $who on " + if (days == ofDays) "all $days days" else "$days of $ofDays days"
+}
+
 /**
  * What is chosen and typed in an open [PersonGroupsSheet]: one role and any number of associations.
  * The person's page holds it, so it stays when the phone turns; it never enters saved state.
@@ -83,6 +94,9 @@ internal class PersonGroupsDraft(val opened: PersonGroups, known: PersonGroupSta
         private set
     var ownAssociation by mutableStateOf<String?>(null)
         private set
+    /** What Atlas offers, which may arrive after the sheet opened. A chosen one is a choice like the others. */
+    var suggested by mutableStateOf<List<SuggestedAssociation>>(emptyList())
+    val offered: List<SuggestedAssociation> get() = suggested.filter { !isChosen(it.label) }
     /** Why it could not be saved; the sheet covers the app's own message line. */
     var problem by mutableStateOf<String?>(null)
     /** "Family" was filled in because of the role, not by a tap. */
@@ -160,13 +174,14 @@ internal fun personGroupsLine(groups: PersonGroups): String =
 /** PEOPLE-GROUPS (#1756): who somebody is to the owner. Atlas only offers words; the owner chooses. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PersonGroupsSheet(name: String, draft: PersonGroupsDraft, onDismiss: () -> Unit, onSave: (PersonGroups) -> Unit) {
+internal fun PersonGroupsSheet(name: String, draft: PersonGroupsDraft, onDismiss: () -> Unit, onSave: (PersonGroups) -> Unit,
+                               onDecline: (String) -> Unit = {}) {
     val density = LocalDensity.current
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         sheetMaxWidth = 600.dp, shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
         containerColor = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onSurface) {
         CompositionLocalProvider(LocalDensity provides density) {
-            PersonGroupsSheetContent(name, draft, onDismiss, onSave, Modifier.imePadding())
+            PersonGroupsSheetContent(name, draft, onDismiss, onSave, Modifier.imePadding(), onDecline)
         }
     }
 }
@@ -174,7 +189,8 @@ internal fun PersonGroupsSheet(name: String, draft: PersonGroupsDraft, onDismiss
 /** The sheet's body without its window. Save stays in view; the choices above it scroll. */
 @Composable
 internal fun PersonGroupsSheetContent(name: String, draft: PersonGroupsDraft, onDismiss: () -> Unit,
-                                      onSave: (PersonGroups) -> Unit, modifier: Modifier = Modifier) {
+                                      onSave: (PersonGroups) -> Unit, modifier: Modifier = Modifier,
+                                      onDecline: (String) -> Unit = {}) {
     Column(modifier.fillMaxWidth().padding(horizontal = AtlasSpace.Gutter).padding(bottom = 16.dp).testTag("atlas-person-groups-sheet")) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(name, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.headlineLarge,
@@ -186,7 +202,12 @@ internal fun PersonGroupsSheetContent(name: String, draft: PersonGroupsDraft, on
             Choices("Role", "Your own word", "role", draft.roles, draft::isRole, draft::tapRole,
                 draft.ownRole, draft::typeRole, { draft.finishTyping() })
             Choices("Association", "New association", "association", draft.associations, draft::isChosen, draft::tapAssociation,
-                draft.ownAssociation, draft::typeAssociation, { draft.finishTyping() })
+                draft.ownAssociation, draft::typeAssociation, { draft.finishTyping() }) {
+                for (offer in draft.offered) Suggestion(offer, { draft.tapAssociation(offer.label) }) {
+                    draft.suggested -= offer
+                    onDecline(offer.label)
+                }
+            }
         }
         draft.problem?.let {
             Text(it, Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }
@@ -201,12 +222,30 @@ internal fun PersonGroupsSheetContent(name: String, draft: PersonGroupsDraft, on
     }
 }
 
+/** An offer with its reason: a tap on the word takes it, the cross says no for good. */
+@Composable
+private fun Suggestion(offer: SuggestedAssociation, onAdd: () -> Unit, onDecline: () -> Unit) {
+    Row(Modifier.fillMaxWidth().testTag("atlas-person-suggestion"), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+            Text("Perhaps ${offer.label}?", style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(offer.why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        TextButton(onClick = onAdd, modifier = Modifier.semantics { contentDescription = "Add ${offer.label}" }
+            .testTag("atlas-person-suggestion-add")) { Text("Add") }
+        IconButton(onClick = onDecline, modifier = Modifier.size(AtlasSpace.MinimumTarget).testTag("atlas-person-suggestion-no")) {
+            Icon(Icons.Filled.Close, "Not ${offer.label}", Modifier.size(18.dp))
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Choices(title: String, ownWord: String, tag: String, labels: List<String>, selected: (String) -> Boolean,
-                    onTap: (String) -> Unit, typed: String?, onTyped: (String?) -> Unit, onDone: () -> Unit) {
+                    onTap: (String) -> Unit, typed: String?, onTyped: (String?) -> Unit, onDone: () -> Unit,
+                    offers: @Composable () -> Unit = {}) {
     Text(title, Modifier.padding(top = 14.dp, bottom = 2.dp).semantics { heading() },
         style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    offers()
     // What is chosen has to stand out among twenty words: ink on paper, as in the Editorial frame of groups.
     val colours = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.onBackground,
         selectedLabelColor = MaterialTheme.colorScheme.background)

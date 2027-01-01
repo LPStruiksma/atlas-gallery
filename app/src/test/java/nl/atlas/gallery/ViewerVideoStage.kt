@@ -36,7 +36,6 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import coil3.ImageLoader
-import coil3.SingletonImageLoader
 import coil3.asImage
 import coil3.decode.DataSource
 import coil3.request.SuccessResult
@@ -109,7 +108,7 @@ internal abstract class ViewerVideoStage {
 
     @Before fun pictures() {
         Locale.setDefault(Locale.UK)
-        SingletonImageLoader.setUnsafe(ImageLoader.Builder(app).components {
+        TestPictures.use(ImageLoader.Builder(app).components {
             add(coil3.intercept.Interceptor { chain ->
                 val id = Uri.parse(chain.request.data.toString()).lastPathSegment!!.toInt()
                 SuccessResult(pictures[id % pictures.size].asImage(), chain.request, DataSource.MEMORY)
@@ -119,7 +118,7 @@ internal abstract class ViewerVideoStage {
 
     @After fun restore() {
         Locale.setDefault(oldLocale)
-        SingletonImageLoader.reset()
+        TestPictures.restore()
         ShadowMediaMetadataRetriever.reset()
     }
 

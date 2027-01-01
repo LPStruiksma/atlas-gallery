@@ -19,6 +19,9 @@ internal fun stopReadingPlaces() {
     }
     places.forget()
     runBlocking { reading?.join() }
+    // The next test is another app: neither its places nor who may read them are those of this one.
+    for (kept in listOf(SameSpotService::class.java, Class.forName("nl.atlas.gallery.LibraryPlaces")))
+        kept.getDeclaredField("shared").apply { isAccessible = true }.set(null, null)
 }
 
 /**

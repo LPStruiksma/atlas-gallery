@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.featurepeopleui.FaceDiscoveryPhase
 import nl.atlas.gallery.featureaiedit.settings.AiEditSettingsPage
 import nl.atlas.gallery.featureaiedit.settings.ProviderSettingsStore
+import nl.atlas.gallery.featureplaces.PlaceAtlas
 
 /**
  * #664: one Samsung-style Settings destination for the gallery's existing
@@ -452,6 +453,10 @@ internal fun AtlasSettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp))
             }
+            // PLACE-SEARCH (#2553): the licence of the place names asks for this line.
+            Text(PlaceAtlas.CREDIT, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 12.dp).testTag("atlas-settings-place-credit"))
         }
     }
     androidx.compose.material3.SnackbarHost(usageSnackbar,

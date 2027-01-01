@@ -1,0 +1,5 @@
+# STORY-5 (#2556): the stories of a family and of two groups of friends, one with a long word; at 200% text. Invented people, stock photos.
+group-stories-2556-page-light
+group-stories-2556-page-200-light
+group-stories-2556-page-dark
+group-stories-2556-page-200-dark

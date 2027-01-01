@@ -45,6 +45,7 @@ import nl.atlas.gallery.featuresearch.atlasBarSaysNoMatch
 import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
 import nl.atlas.gallery.featuresearch.rememberScopedFacetSuggestions
 import nl.atlas.gallery.featuresearch.scopedMediaMatches
+import nl.atlas.gallery.featuresearch.whyNothing
 import nl.atlas.gallery.featuresearch.scene.SceneSearchHost
 
 /** A suggestion's or the scope chip's picture: at most 44 dp, so one small cached thumbnail serves both. */
@@ -230,12 +231,13 @@ internal fun rememberPageSearch(
     LaunchedEffect(search, search.query) { if (active && search.query.isNotEmpty()) AtlasInUse.touched() }
     val album = if (!inAlbum) null else rememberAlbumPageFilter(search, page, host, galleryGrant, roster, toTop)
     val base = if (album == null) page else album.items.orEmpty()
+    WantSearchPlaces(active)
     val nativeUris = rememberNamedPersonPhotos(named, search.facets.takeIf { active }, roster)
     val words = rememberOverviewMatches(search, active, base, library, people, epoch, galleryGrant,
         named, roster, nativeUris)
     val scenes = if (!active || galleryGrant == null) null else rememberPageScenes(search, base, words, people,
         epoch.toString(), nativeUris, sceneSearch, toTop = toTop)
-    return PageSearch(search, active, base, words, scenes, named.groups.whyNobody(search.facets.groupIds), album)
+    return PageSearch(search, active, base, words, scenes, named.groups.whyNothing(search.facets), album)
 }
 
 /**
@@ -247,7 +249,7 @@ internal fun rememberPageSearch(
 private fun rememberNamedPersonPhotos(
     named: ScopedNamedPeople, chosen: LocalSearchFacets?, roster: Any?
 ): Map<String, Set<String>>? {
-    val keys = chosen?.let { it.nativePersonKeys + it.groupIds }.orEmpty()
+    val keys = chosen?.let { it.nativePersonKeys + it.groupIds + it.placeIds }.orEmpty()
     val read by produceState<Pair<Set<String>, Map<String, Set<String>>>?>(null, named, keys, Same(roster)) {
         if (value?.first != keys) value = null
         // People turned off: nobody is known any more, so this person has no photos here.
@@ -263,13 +265,14 @@ internal fun rememberScopedNamedPeople(
 ): ScopedNamedPeople {
     val roster = namedRoster(status)
     val named = groups.named
-    return remember(host, galleryGrant, groups, roster) {
+    val who = remember(host, galleryGrant, groups.who, roster) { Any() }
+    return remember(who, groups) {
         val photos = { key: String -> host.personAlbumUris(galleryGrant, PersonKey(key)) }
         ScopedNamedPeople(named, photos, { key ->
             // Without a readable library there is no answer to wait for: its next publication asks again.
             if (galleryGrant == null) awaitCancellation()
             host.readWhenPeopleFollows(keepWaiting = true) { photos(key) }
-        }, roster, groups)
+        }, roster, groups, who)
     }
 }
 

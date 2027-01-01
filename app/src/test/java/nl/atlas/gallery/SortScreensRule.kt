@@ -26,8 +26,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
-import coil3.SingletonImageLoader
-import coil3.annotation.DelicateCoilApi
 import coil3.asImage
 import coil3.decode.DataSource
 import coil3.intercept.Interceptor
@@ -58,11 +56,10 @@ internal class SortScreensRule(private val compose: ComposeContentTestRule) : Ex
         .getSharedPreferences(MEDIA_SORT_PREFS, Context.MODE_PRIVATE)
     var dark by mutableStateOf(false)
 
-    @OptIn(DelicateCoilApi::class)
     override fun before() {
         // Pictures' own choice must neither leak into these screens nor change with them.
         prefs.edit().clear().putString("pictures.key", "SIZE").commit()
-        SingletonImageLoader.setUnsafe(ImageLoader.Builder(RuntimeEnvironment.getApplication())
+        TestPictures.use(ImageLoader.Builder(RuntimeEnvironment.getApplication())
             .components {
                 add(Interceptor { chain ->
                     val id = chain.request.data.toString().substringAfterLast('/').toLong()
@@ -71,8 +68,7 @@ internal class SortScreensRule(private val compose: ComposeContentTestRule) : Ex
             }.build())
     }
 
-    @OptIn(DelicateCoilApi::class)
-    override fun after() = SingletonImageLoader.reset()
+    override fun after() = TestPictures.restore()
 
     private val restoration = StateRestorationTester(compose)
 

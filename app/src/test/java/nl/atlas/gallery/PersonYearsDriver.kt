@@ -18,6 +18,7 @@ import java.time.ZoneId
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featuresearch.SearchHistoryState
 import nl.atlas.gallery.featuresearch.searchHistoryStoreFor
+import nl.atlas.gallery.featurevisual.tags.store.VisualTagHook
 import nl.atlas.gallery.testkit.ChangingMediaLibrary
 import nl.atlas.gallery.testkit.ChangingPicture
 import nl.atlas.gallery.testkit.FakePeople
@@ -38,10 +39,11 @@ import org.robolectric.Shadows.shadowOf
  */
 internal abstract class PersonYearsDriver(
     pictures: List<ChangingPicture> = milaAndDaan(),
-    private val facesOf: (Long) -> List<FakeFace> = { listOf(FakeFace(if (it <= MILAS) 0 else 1)) }
+    private val facesOf: (Long) -> List<FakeFace> = { listOf(FakeFace(if (it <= MILAS) 0 else 1)) },
+    tags: VisualTagHook? = null
 ) {
     protected val library = ChangingMediaLibrary(pictures)
-    protected val people = FakePeople()
+    protected val people = FakePeople(tags)
     protected val compose = createAndroidComposeRule<MainActivity>()
 
     /** The app keeps one search history per process: what the test before searched would stand under the field. */
