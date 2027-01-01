@@ -344,8 +344,6 @@ import nl.atlas.gallery.featureorganization.resolveBatchSelection
 import nl.atlas.gallery.featuregrid.RatioLayout
 import nl.atlas.gallery.featurepeopleui.FaceDiscoveryUiState
 import nl.atlas.gallery.featurepeopleui.PeopleActionAvailability
-import nl.atlas.gallery.featurepeopleui.LocalReviewDisplay
-import nl.atlas.gallery.featurepeopleui.ReviewDisplay
 import nl.atlas.gallery.featurepeopleui.PeopleHomeScreen
 import nl.atlas.gallery.featurepeopleui.PeopleHelpQueues
 import nl.atlas.gallery.featurepeopleui.PeopleSortChoice
@@ -2893,9 +2891,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
     }
     val peopleDisplay: PeopleDisplayModel = viewModel()
-    val reviewDisplay = remember(discoveryHost, collectionsGrant, grants, hiddenKeys, hiddenAlbums) {
-        ReviewDisplay(discoveryHost::scopeCurrent)
-    }
+    val reviewDisplay = remember(discoveryHost, grants, hiddenKeys, hiddenAlbums) { ReviewDisplay() }
     val previousFrame = peopleDisplay.held(grants, hiddenKeys, hiddenAlbums,
         discoveryHost::retainsPeopleDisplay)
     // Hidden keys are reapplied asynchronously on every publication. Bridge
