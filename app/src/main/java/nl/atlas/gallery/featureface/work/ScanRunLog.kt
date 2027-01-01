@@ -7,6 +7,7 @@ import android.os.BatteryManager
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import nl.atlas.gallery.featurevisual.SceneModelThreads
 import java.io.File
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -86,7 +87,9 @@ internal data class ScanStretch(
     /** Null while an execution runs, and for ever when its process ended first. */
     val end: ScanEnd? = null,
     /** WorkManager's stop reason with [ScanEnd.STOPPED], the error's class with [ScanEnd.FAILED]. */
-    val why: String? = null
+    val why: String? = null,
+    /** #2613: the cores and threads of the scene model, as SceneModelThreads says it. */
+    val model: String? = null
 ) {
     fun encode(): String = buildList {
         add("v1")
@@ -97,6 +100,7 @@ internal data class ScanStretch(
         for ((why, times) in ends) add("${why.name}=$times")
         end?.let { add("end=${it.name}") }
         why?.let { add("why=" + it.replace(' ', '_')) }
+        model?.let { add("model=" + it.replace(' ', '_')) }
     }.joinToString(" ")
 
     /** Times, counts and fixed words only. */
@@ -108,6 +112,7 @@ internal data class ScanStretch(
             if (ms[at] > 0 || items[at] > 0) add("${work.words} ${items[at]} in ${minutes(ms[at])}")
         }
         add("other ${minutes((workedMs - ms.sum()).coerceAtLeast(0L))}")
+        model?.let { add("scene model on $it") }
         add("battery ${atStart.percent} % to ${atEnd.percent} %")
         val before = ends.toMutableMap()
         end?.let { before.merge(it, -1, Int::plus) }
@@ -125,6 +130,7 @@ internal data class ScanStretch(
 
     companion object {
         private val WHY = Regex("code -?[0-9]{1,6}|code null|[A-Za-z0-9.$]{1,160}")
+        private val MODEL = Regex("cores [A-Za-z0-9 ,:.()-]{1,240}")
 
         fun decode(line: String): ScanStretch? {
             val parts = line.split(' ')
@@ -145,7 +151,8 @@ internal data class ScanStretch(
                 atEnd = at["to"]?.let(ScanPower::decode) ?: return null,
                 ends = ScanEnd.entries.mapNotNull { why -> at[why.name]?.toIntOrNull()?.let { why to it } }.toMap(),
                 end = at["end"]?.let { name -> ScanEnd.entries.find { it.name == name } },
-                why = at["why"]?.replace('_', ' ')?.takeIf(WHY::matches))
+                why = at["why"]?.replace('_', ' ')?.takeIf(WHY::matches),
+                model = at["model"]?.replace('_', ' ')?.takeIf(MODEL::matches))
         }
     }
 }
@@ -163,7 +170,8 @@ internal class ScanRunLog(
     private val file: File,
     private val wallMs: () -> Long = System::currentTimeMillis,
     private val clockMs: () -> Long = SystemClock::elapsedRealtime,
-    private val tally: () -> ScanTally.Reading = ScanTally::read
+    private val tally: () -> ScanTally.Reading = ScanTally::read,
+    private val model: () -> String? = SceneModelThreads.shared::words
 ) {
     private var kept: ArrayList<ScanStretch>? = null
     /** The stretch before this execution added to it, and where the execution began. */
@@ -215,7 +223,8 @@ internal class ScanRunLog(
         val open = all.last().copy(
             lastAt = wallMs(), workedMs = from.workedMs + (clockMs() - beganAt).coerceAtLeast(0L),
             ms = from.ms.indices.map { from.ms[it] + done.ms[it] - baseTally.ms[it] },
-            items = from.items.indices.map { from.items[it] + done.items[it] - baseTally.items[it] })
+            items = from.items.indices.map { from.items[it] + done.items[it] - baseTally.items[it] },
+            model = model() ?: from.model)
         return change(open).also { all[all.lastIndex] = it }
     }
 

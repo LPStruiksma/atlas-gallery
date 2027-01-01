@@ -19,7 +19,9 @@ class ScanRunLogTest {
     private val items = LongArray(ScanWork.entries.size)
     private val charging = ScanPower(61, true, 2, 1)
 
-    private fun log() = ScanRunLog(file, { now }, { now }, { ScanTally.Reading(ms.toList(), items.toList()) })
+    private var model: String? = null
+
+    private fun log() = ScanRunLog(file, { now }, { now }, { ScanTally.Reading(ms.toList(), items.toList()) }, { model })
 
     private fun work(work: ScanWork, tookMs: Long, done: Int) {
         now += tookMs
@@ -69,6 +71,22 @@ class ScanRunLogTest {
         execution(second, ScanEnd.NOTHING_LEFT)
         assertEquals("a new stretch: nobody knows how the first one ended", 2, second.lines().size)
         assertTrue(second.lines().first().second.endsWith("ended: nothing left to do, plugged in, battery status 2, heat 1"))
+    }
+
+    /** #2613: which cores the scene model had, and what it took there. */
+    @Test fun aStretchSaysOnWhichCoresTheSceneModelRan() {
+        val log = log()
+        execution(log, ScanEnd.TIME_USED)
+        assertTrue(log.lines().single().second.contains(" · other 48 s · battery "))
+        model = "cores 0-3: 2 threads 402 ms, 3 threads 290 ms, 4 threads 231 ms, kept 4"
+        execution(log, ScanEnd.TIME_USED)
+        // A later process has not found anything yet: what this stretch knew stays.
+        model = null
+        val next = log()
+        execution(next, ScanEnd.TIME_USED)
+        val line = next.lines().single().second
+        assertTrue(line, line.contains(" · scene model on cores 0-3: 2 threads 402 ms, 3 threads 290 ms, 4 threads 231 ms, kept 4 · battery "))
+        assertEquals(next.lines(), log().lines())
     }
 
     @Test fun theNewestFortyAreKept() {
