@@ -191,6 +191,22 @@ private object TouchesReachPhotos : ModifierNodeElement<TouchesReachPhotos.Node>
 }
 
 /**
+ * The bar takes a touch on it before what lies behind it in the same header: a small button there
+ * also answers a tap just beside it. The header shares the touch, so a drag still moves the page.
+ */
+private object BarTakesTouches : ModifierNodeElement<BarTakesTouches.Node>() {
+    class Node : Modifier.Node(), PointerInputModifierNode {
+        override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) = Unit
+        override fun onCancelPointerInput() = Unit
+    }
+    override fun create() = Node()
+    override fun update(node: Node) = Unit
+    override fun InspectorInfo.inspectableProperties() { name = "barTakesTouches" }
+    override fun hashCode() = 2
+    override fun equals(other: Any?) = other === this
+}
+
+/**
  * Draws [header] over the top of a grid whose content starts [OpenHeaderHeight.px] lower. [pinned]:
  * a selection bar stands in the header's place and nothing moves. Put it right beside the grid, in
  * the same parent.
@@ -231,6 +247,8 @@ fun Modifier.atlasHeaderBar(overBar: Boolean = false): Modifier {
     return this.zIndex(1f)
         .then(if (overBar) Modifier else Modifier.onPlaced(motion::barPlaced))
         .graphicsLayer { translationY = motion.shiftPx() }
+        // Once the rest has passed nothing of the header lies behind it, and the photos get the drag.
+        .then(if (LocalAtlasHeaderCollapsed.current) Modifier else BarTakesTouches)
         .drawBehind {
             // Up to the top of the page: the status bar may lie over the header.
             val above = (motion.barBottomPx - size.height).coerceAtLeast(0f)
