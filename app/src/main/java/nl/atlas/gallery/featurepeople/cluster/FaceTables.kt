@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featurepeople.cluster
 
 import nl.atlas.gallery.featureface.NativeFaceObservationId
+import java.util.stream.IntStream
 
 /**
  * #2349: the open-addressing tables grouping keeps one entry per face in. A java.util.HashMap spends a 32-byte
@@ -120,7 +121,29 @@ internal class FaceTable private constructor(
                 Faces { java.util.AbstractMap.SimpleImmutableEntry(it.observation, it) }
         }
 
+    /** The observations of the faces that [test] says yes to; it is asked from several threads at once (#2392). */
+    fun observations(test: (FaceEmbedding) -> Boolean): List<NativeFaceObservationId> {
+        val parts = (slots.size / PART).coerceAtLeast(1)
+        val size = slots.size / parts // Both are powers of two.
+        val found = arrayOfNulls<List<NativeFaceObservationId>>(parts)
+        IntStream.range(0, parts).parallel().forEach { part ->
+            val some = ArrayList<NativeFaceObservationId>()
+            for (at in part * size until (part + 1) * size) slots[at]?.let { if (test(it)) some += it.observation }
+            found[part] = some
+        }
+        return found.flatMap { it!! }
+    }
+
     companion object {
+        /** Slots one thread goes through before it takes more. */
+        private const val PART = 8_192
+
+        fun observations(
+            faces: Map<NativeFaceObservationId, FaceEmbedding>, test: (FaceEmbedding) -> Boolean
+        ): List<NativeFaceObservationId> =
+            if (faces is FaceTable) faces.observations(test)
+            else faces.values.filter(test).map { it.observation }
+
         /** A table of its own with the faces of [faces] and room for [more]. */
         fun copyOf(faces: Map<NativeFaceObservationId, FaceEmbedding>, more: Int): FaceTable {
             if (faces is FaceTable && slotsFor(faces.count + more) <= faces.slots.size)
