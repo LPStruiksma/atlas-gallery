@@ -846,6 +846,32 @@ class PeopleVisualResumeRetentionTest {
         return Color.red(pixel) - Color.blue(pixel) > 40 && Color.blue(pixel) > 80
     }
 
+    /** What the main thread did in one go for 4 ms or more, from a tap on. */
+    private class MainWork {
+        private val done = java.util.Collections.synchronizedList(ArrayList<String>())
+        private var from = 0L
+        private var since = 0L
+        private var what = ""
+
+        /** On the main thread. */
+        fun begin(start: Long) {
+            from = start
+            since = start
+            what = "the tap"
+            android.os.Looper.getMainLooper().setMessageLogging { line ->
+                val now = SystemClock.elapsedRealtime()
+                if (line.startsWith(">")) { since = now; what = line.substringAfter("Dispatching to ").take(160) }
+                else if (now - since >= 4) done += "${since - from}+${now - since} $what"
+            }
+        }
+
+        fun end() = InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            android.os.Looper.getMainLooper().setMessageLogging(null)
+        }
+
+        fun lines(): List<String> = synchronized(done) { done.take(40) }
+    }
+
     // Saved as declared evidence files, not logcat lines: logd dropped the end
     // of the second capture and the event line after it.
     private fun saveReturn(name: String) {
@@ -879,17 +905,30 @@ class PeopleVisualResumeRetentionTest {
             val budget = if (visit == "first") 1_000L else 100L
             // Time the navigation callback itself, excluding entry lookup and scrolling.
             var start = 0L
+            val looks = ArrayList<String>()
+            val work = MainWork()
             compose.onNode(entry).performSemanticsAction(SemanticsActions.OnClick) { click ->
                 start = SystemClock.elapsedRealtime()
+                work.begin(start)
                 check(click())
             }
             // Wall-clock upper bound including Compose synchronization and
             // pixel readback. A page tag or a loading arc cannot end the wait.
-            compose.awaitThat("$label first drawn portrait", 60_000L) { firstPortrait(unknown) }
+            compose.awaitThat("$label first drawn portrait", 60_000L) {
+                val began = SystemClock.elapsedRealtime()
+                firstPortrait(unknown).also { found ->
+                    looks += "${began - start}+${SystemClock.elapsedRealtime() - began}${if (found) ":found" else ""}"
+                }
+            }
             val elapsed = SystemClock.elapsedRealtime() - start
+            work.end()
             times[label] = elapsed
             Log.i(TAG, "event=first_photo step=$label elapsedMs=$elapsed budgetMs=$budget " +
                 "withinBudget=${elapsed <= budget}")
+            // #2486: where that time went, as "began+took" in ms after the tap: each look at the screen
+            // (waiting for Compose and reading the pixels back), and what kept the main thread busy.
+            Log.i(TAG, "event=looks step=$label count=${looks.size} ${looks.takeLast(12).joinToString(" ")}")
+            work.lines().forEach { Log.i(TAG, "event=main step=$label $it") }
             if (visit == "scanning") {
                 val version = scanner.changes.value
                 val before = batches.get()

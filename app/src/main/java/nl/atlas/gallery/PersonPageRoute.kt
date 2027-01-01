@@ -33,8 +33,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -1094,12 +1092,7 @@ private class PersonPageList(
 /** A face crop filling its round frame; the neutral icon while none is available. */
 @Composable
 internal fun PersonFaceImage(host: PeopleDiscoveryHost, epoch: String?, face: NativeFaceObservationId?) {
-    val version by host.changes.collectAsState()
-    val crop by produceState<ImageBitmap?>(null, epoch, face, version) {
-        value = if (face == null) null
-        else withContext(Dispatchers.IO) { host.faceCrop(epoch, face.localHex) }?.asImageBitmap()
-    }
-    val image = crop
+    val image = rememberFaceCrop(host, epoch, face?.localHex)
     if (image != null) {
         Image(image, "Face", Modifier.fillMaxSize().testTag("atlas-person-face"),
             contentScale = ContentScale.Crop)
