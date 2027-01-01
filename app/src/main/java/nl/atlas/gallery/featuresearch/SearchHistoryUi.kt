@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -50,6 +51,7 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import nl.atlas.gallery.featuredesign.AtlasTokens
 
 private object SearchHistoryStoreHolder {
     @Volatile private var store: SearchHistoryStore? = null
@@ -91,6 +93,14 @@ class SearchHistoryController(
     fun visible(scope: SearchHistoryScope): List<SearchHistoryEntry> {
         val named = namedPersonKeys()
         return state.shown(scope).filter { entry -> entry.personKeys.all { it in named } }
+    }
+
+    /** #2400: the searches of [scope] that [typed] is the beginning of, for the rows under the field. */
+    internal fun matching(scope: SearchHistoryScope, typed: String): List<SearchHistoryEntry> {
+        if (!state.enabled || typed.isBlank()) return emptyList()
+        val named = namedPersonKeys()
+        return matchingRecentSearches(
+            state.entries(scope).filter { entry -> entry.personKeys.all { it in named } }, typed)
     }
 
     fun remember(scope: SearchHistoryScope, entry: SearchHistoryEntry) =
@@ -146,6 +156,79 @@ fun SearchHistorySnackbarHost(
         modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
             .padding(bottom = if (imeOpen) keyboardClearance else bottomClearance)
             .testTag("atlas-search-history-snackbar"))
+}
+
+/** How many earlier searches stand above the other rows while typing (#2400). */
+internal const val RECENT_SEARCH_ROWS = 2
+
+/**
+ * #2400 (FIND-3B3): the newest [RECENT_SEARCH_ROWS] of [entries] (newest first) that hold every
+ * typed word at the start of one of their own, by the words the search itself compares (case and
+ * accents aside). The search that is already in the field is not offered.
+ */
+internal fun matchingRecentSearches(entries: List<SearchHistoryEntry>, typed: String): List<SearchHistoryEntry> {
+    val words = admittedSearchQueryWordsOrNull(typed).orEmpty()
+    if (words.isEmpty()) return emptyList()
+    return entries.asSequence()
+        .map { it to admittedSearchQueryWordsOrNull(it.text).orEmpty() }
+        .filter { (_, own) -> own != words && words.all { word -> own.any { it.hasWordStarting(word) } } }
+        .distinctBy { (_, own) -> own }
+        .map { (entry, _) -> entry }
+        .take(RECENT_SEARCH_ROWS).toList()
+}
+
+/** Also after punctuation, as names of people and albums match: "neil" finds O'Neil. */
+private fun String.hasWordStarting(word: String): Boolean {
+    var at = indexOf(word)
+    while (at > 0 && this[at - 1].isLetterOrDigit()) at = indexOf(word, at + 1)
+    return at >= 0
+}
+
+/**
+ * The rows a field offers for [typed]; none without a history or a [scope] of its own, and none for
+ * words that the Search key took in [kept]: their photos are shown now, and the photos get the room.
+ */
+@Composable
+internal fun recentSearchesFor(
+    history: SearchHistoryController?, scope: SearchHistoryScope?, typed: String, kept: ScopedSearchState?
+): List<SearchHistoryEntry> = if (history == null || scope == null || kept != null && kept.asked > 0) emptyList()
+    else history.matching(scope, typed)
+
+/**
+ * #2400: earlier searches above the other rows while typing, drawn as those rows are ([ScopedFacetPanel]),
+ * with the pills' icon where a person or an album shows its picture. A tap searches again, as on a pill.
+ */
+@Composable
+internal fun RecentSearchRows(
+    entries: List<SearchHistoryEntry>, onPick: (SearchHistoryEntry) -> Unit, modifier: Modifier = Modifier
+) {
+    if (entries.isEmpty()) return
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        entries.forEach { entry ->
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = AtlasTokens.Spacing.MinimumTarget)
+                    .clickable { onPick(entry) }
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "Recent search ${entry.text}, search again"
+                    }
+                    .testTag("atlas-search-recent-row"),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.padding(vertical = 4.dp).size(44.dp), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.History, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(entry.text, style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Recent search", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
 }
 
 /**
