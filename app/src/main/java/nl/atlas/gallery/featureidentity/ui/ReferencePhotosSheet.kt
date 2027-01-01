@@ -1,49 +1,49 @@
 package nl.atlas.gallery.featureidentity.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -59,124 +59,173 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import nl.atlas.gallery.MediaPreview
-import nl.atlas.gallery.featuredesign.rememberNameFieldText
-import nl.atlas.gallery.featureidentity.engine.FaceBox
-import nl.atlas.gallery.featuregrid.AtlasTimelineGallery
-import nl.atlas.gallery.featuregrid.TimelineSort
-import nl.atlas.gallery.featuregrid.rememberAtlasGridState
-import nl.atlas.gallery.MediaSort
-import nl.atlas.gallery.MediaSortKey
-import nl.atlas.gallery.SortDirection
-import nl.atlas.gallery.sortMedia
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.math.max
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import nl.atlas.gallery.MediaPreview
+import nl.atlas.gallery.MediaSort
+import nl.atlas.gallery.MediaSortKey
+import nl.atlas.gallery.PhotosOrderLine
+import nl.atlas.gallery.asSelection
+import nl.atlas.gallery.asStandardSort
+import nl.atlas.gallery.featurealbums.AlbumRoute
+import nl.atlas.gallery.featurealbums.AlbumSort
+import nl.atlas.gallery.featuredesign.AtlasConfirm
+import nl.atlas.gallery.featuredesign.AtlasEmptyState
+import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
+import nl.atlas.gallery.featuredesign.AtlasHeaderPart
+import nl.atlas.gallery.featuredesign.AtlasHeadline
+import nl.atlas.gallery.featuredesign.AtlasScrollAwayHeader
+import nl.atlas.gallery.featuredesign.AtlasSelectionSphere
+import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featuredesign.AtlasTokens
+import nl.atlas.gallery.featuredesign.atlasRuleColor
+import nl.atlas.gallery.featuredesign.rememberNameFieldText
+import nl.atlas.gallery.featuregrid.AtlasTimelineGallery
+import nl.atlas.gallery.featuregrid.rememberAtlasGridState
+import nl.atlas.gallery.featureidentity.engine.FaceBox
+import nl.atlas.gallery.featureintents.PickerAlbums
+import nl.atlas.gallery.featureintents.PickerBar
+import nl.atlas.gallery.featureintents.PickerPlace
+import nl.atlas.gallery.featureintents.PickerSearch
+import nl.atlas.gallery.featuresearch.ScopedSearchState
+import nl.atlas.gallery.sortMedia
+import nl.atlas.gallery.standardMediaSortOptions
+import nl.atlas.gallery.timelineSort
+
+/** "8 photos of Ada": what a page about somebody's reference photos says under its headline. */
+internal fun photosOf(count: Int, name: String) = when (count) {
+    0 -> "No photos of $name"
+    1 -> "1 photo of $name"
+    else -> "$count photos of $name"
+}
 
 /**
- * S7 "Photos used for <name>": the reference faces, each removable; "+ Add photos"; and
- * "Forget photos for <name>" behind "Forget? Your saved photos stay."
+ * S7 "Photos used" (#1898, #796): a page with the reference faces, each removable, "Add photos" as
+ * the one thing to do and "Forget photos for <name>" behind the shared question.
  */
 @Composable
-internal fun PhotosUsedSheet(state: SwapPersonUiState, machine: SwapPersonMachine) {
+internal fun PhotosUsedPage(state: SwapPersonUiState, machine: SwapPersonMachine) {
     val name = state.person?.displayName ?: "this person"
-    SwapBottomSheet(expanded = true, onExpandedChange = {}, onDismiss = machine::closeSheet, tag = "swap-photos-used-sheet") {
-        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Photos used for $name", fontSize = 20.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-            IconButton(machine::closeSheet, Modifier.size(48.dp).testTag("swap-photos-used-close")) {
-                Icon(Icons.Filled.Close, contentDescription = "Close")
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        val photos = state.photosUsed
-        LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxWidth().weight(1f).testTag("swap-photos-used-grid"),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (photos == null) items(6) {
-                Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant))
-            } else items(photos, key = { it.id }) { photo ->
-                Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)).testTag("swap-reference")) {
-                    FaceCropImage(photo.face.image, photo.face.box, Modifier.fillMaxSize())
-                    IconButton({ machine.removeReference(photo.id) }, Modifier.align(Alignment.TopEnd).size(48.dp)
-                        .testTag("swap-reference-remove")) {
-                        Box(Modifier.size(24.dp).clip(CircleShape).background(SwapColors.StrongScrim), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.Close, contentDescription = "Remove this photo", tint = Color.White,
-                                modifier = Modifier.size(16.dp))
+    val photos = state.photosUsed
+    SwapPage("swap-photos-used-sheet") {
+        val grid = rememberLazyGridState()
+        AtlasScrollAwayHeader(grid, Modifier.fillMaxWidth().weight(1f), header = {
+            AtlasGalleryHeader(
+                title = "Photos used",
+                headline = AtlasHeadline.Sub,
+                modifier = Modifier.background(MaterialTheme.colorScheme.background),
+                subtitle = photos?.let { photosOf(it.size, name) },
+                onBack = machine::closeSheet,
+                backTag = "swap-photos-used-close"
+            )
+        }) { top ->
+            LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize().testTag("swap-photos-used-grid"), state = grid,
+                contentPadding = PaddingValues(start = AtlasSpace.Gutter, end = AtlasSpace.Gutter, top = top + 8.dp, bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(AtlasSpace.TileGap),
+                verticalArrangement = Arrangement.spacedBy(AtlasSpace.TileGap)) {
+                if (photos == null) items(6) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(SwapPhotoShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant))
+                } else items(photos, key = { it.id }) { photo ->
+                    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(SwapPhotoShape).testTag("swap-reference")) {
+                        FaceCropImage(photo.face.image, photo.face.box, Modifier.fillMaxSize())
+                        IconButton({ machine.removeReference(photo.id) }, Modifier.align(Alignment.TopEnd)
+                            .size(AtlasSpace.MinimumTarget).testTag("swap-reference-remove")) {
+                            RemoveMark("Remove this photo")
                         }
                     }
                 }
             }
-            item(key = "add") {
-                Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp))
-                    .border(1.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-                    .clickable { machine.choosePhotos(state.person?.profileId) }.testTag("swap-add-photos"),
-                    contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Filled.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text("Add photos", fontSize = 12.sp)
-                    }
-                }
-            }
         }
-        TextButton(machine::askForget, Modifier.padding(horizontal = 12.dp, vertical = 8.dp).heightIn(min = 48.dp)
-            .testTag("swap-forget")) {
-            Text("Forget photos for $name", color = MaterialTheme.colorScheme.error)
+        HorizontalDivider(color = atlasRuleColor())
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = AtlasSpace.Gutter, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            SwapPrimaryButton("Add photos", "swap-add-photos", { machine.choosePhotos(state.person?.profileId) })
+            SwapQuietButton("Forget photos for $name", "swap-forget", machine::askForget)
         }
     }
-    if (state.forgetDialog) AlertDialog(
-        onDismissRequest = machine::cancelForget,
-        text = { Text("Forget? Your saved photos stay.") },
-        confirmButton = { TextButton(machine::forget, Modifier.testTag("swap-forget-confirm")) { Text("Forget") } },
-        dismissButton = { TextButton(machine::cancelForget) { Text("Cancel") } },
-        modifier = Modifier.testTag("swap-forget-dialog")
+    if (state.forgetDialog) AtlasConfirm(
+        question = "Forget photos for $name?",
+        consequence = "Your saved photos stay.",
+        actionLabel = "Forget",
+        onConfirm = machine::forget,
+        onDismiss = machine::cancelForget,
+        modifier = Modifier.testTag("swap-forget-dialog"),
+        confirmTag = "swap-forget-confirm"
     )
 }
 
+@Composable
+private fun RemoveMark(description: String, modifier: Modifier = Modifier) =
+    Box(modifier.size(24.dp).clip(CircleShape).background(SwapColors.StrongScrim), contentAlignment = Alignment.Center) {
+        Icon(Icons.Filled.Close, contentDescription = description, tint = Color.White, modifier = Modifier.size(16.dp))
+    }
+
+private enum class SwapPickerPlace { PICTURES, ALBUMS }
+
+/** How many are chosen, and what that means for going on. */
+internal fun chosenLine(chosen: Int): String = when {
+    chosen >= SwapPickState.MAX_PICK -> "$chosen chosen. Remove one to choose another."
+    chosen >= SwapPickState.MIN_PICK -> "$chosen chosen, up to ${SwapPickState.MAX_PICK}"
+    else -> "$chosen chosen, at least ${SwapPickState.MIN_PICK}"
+}
+
 /**
- * S8 "Choose photos": pick 3–12 photos of one person, then (for a new person) an optional name
- * pinned above the keyboard with the chosen faces visible. A multi-face photo asks
- * "Which one is <name>?" unless the local match is clear.
+ * S8 "Choose photos" (#1898, #796): a page to pick 3 to 12 photos of one person from the whole
+ * library or an album, as the picker another app opens (#800). Then, for somebody new, a page for an
+ * optional name. A photo with several faces asks "Which one is <name>?" unless the local match is
+ * clear; the search, the album and the place in the photos wait underneath.
  */
-private enum class SwapPickerTab { PHOTOS, ALBUMS }
+@Composable
+internal fun ChoosePhotosPage(state: SwapPersonUiState, pick: SwapPickState, machine: SwapPersonMachine) {
+    val who = state.person?.displayName
+    val asking = pick.asking?.takeIf { state.sheet == SwapSheet.WHICH_FACE }
+    val covered = pick.naming || asking != null
+    Box(Modifier.fillMaxSize()) {
+        // What is under another page is not read out.
+        Box(if (covered) Modifier.fillMaxSize().clearAndSetSemantics { } else Modifier.fillMaxSize()) {
+            PhotoChooser(pick, who, machine, active = !covered)
+        }
+        if (pick.naming) NamingPage(pick, machine)
+        if (asking != null) WhichFacePage(asking, state.person?.displayName ?: "this person", machine, pick.message)
+    }
+}
 
 @Composable
-internal fun ChoosePhotosSheet(state: SwapPersonUiState, pick: SwapPickState, machine: SwapPersonMachine) {
-    val who = state.person?.displayName ?: "this person"
-    if (state.sheet == SwapSheet.WHICH_FACE && pick.asking != null)
-        return WhichFaceSheet(pick.asking, who, machine, pick.message)
-    var query by remember(pick.photos) { mutableStateOf("") }
-    var sortKey by remember(pick.photos) { mutableStateOf(MediaSortKey.DATE_CREATED) }
-    var sortDirection by remember(pick.photos) { mutableStateOf(SortDirection.DESCENDING) }
-    var album by remember(pick.photos) { mutableStateOf<Pair<String, String>?>(null) }
-    var tab by remember(pick.photos) { mutableStateOf(SwapPickerTab.PHOTOS) }
-    var sortMenu by remember { mutableStateOf(false) }
-    val albums = remember(pick.photos) {
-        pick.photos.mapNotNull { photo -> photo.media?.let { it.volumeName to it.relativePath } }
-            .distinct().sortedBy { it.second.lowercase() }
-    }
-    val visiblePhotos by produceState(pick.photos, pick.photos, query, sortKey, sortDirection, album,
-        pick.personPhotoUris, who) {
+private fun PhotoChooser(pick: SwapPickState, who: String?, machine: SwapPersonMachine, active: Boolean) {
+    val search = remember(pick.photos) { ScopedSearchState() }
+    val query = search.query
+    var sort by remember(pick.photos) { mutableStateOf(MediaSort.default) }
+    var albumSort by remember(pick.photos) { mutableStateOf(AlbumSort.RECENT) }
+    var album by remember(pick.photos) { mutableStateOf<AlbumRoute?>(null) }
+    var place by remember(pick.photos) { mutableStateOf(SwapPickerPlace.PICTURES) }
+    val route = album.takeIf { place == SwapPickerPlace.ALBUMS }
+    BackHandler(active && route != null) { album = null }
+    val visiblePhotos by produceState(pick.photos, pick.photos, query, sort, route, pick.personPhotoUris, who) {
         value = withContext(Dispatchers.Default) {
             val tokens = query.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
             val peopleUris = pick.personPhotoUris.orEmpty()
             val selected = pick.photos.filter { photo ->
-                val media = photo.media ?: return@filter tokens.isEmpty() && album == null
-                if (album != null && (media.volumeName to media.relativePath) != album) return@filter false
+                val media = photo.media ?: return@filter tokens.isEmpty() && route == null
+                if (route != null && (media.volumeName != route.volumeName || media.relativePath != route.relativePath))
+                    return@filter false
                 val date = Instant.ofEpochMilli(media.takenAtMillis).atZone(ZoneId.systemDefault()).toLocalDate()
-                val personText = if (photo.id in peopleUris) who else ""
+                val personText = if (photo.id in peopleUris) who.orEmpty() else ""
                 val searchable = media.name + " " + media.relativePath + " " + date.toString() + " " +
                     date.month.name + " " + date.year + " " + personText
                 tokens.all { searchable.contains(it, ignoreCase = true) }
@@ -188,8 +237,7 @@ internal fun ChoosePhotosSheet(state: SwapPersonUiState, pick: SwapPickState, ma
             if (records.size == selected.size) selected
             else {
                 val byUri = selected.mapNotNull { photo -> photo.media?.let { it.uri to photo } }.toMap()
-                val sorted = sortMedia(records, MediaSort(sortKey, sortDirection), seed = 0L)
-                    .mapNotNull { byUri[it.uri] }
+                val sorted = sortMedia(records, sort, seed = 0L).mapNotNull { byUri[it.uri] }
                 sorted + selected.filter { it.media == null }
             }
         }
@@ -198,175 +246,145 @@ internal fun ChoosePhotosSheet(state: SwapPersonUiState, pick: SwapPickState, ma
     val photoByUri = remember(visiblePhotos) {
         visiblePhotos.mapNotNull { photo -> photo.media?.let { it.uri to photo } }.toMap()
     }
+    val records = remember(pick.photos) { pick.photos.mapNotNull { it.media } }
     val visibleRecords = remember(visiblePhotos) { visiblePhotos.mapNotNull { it.media } }
     val canUseTimeline = visibleRecords.isNotEmpty() && visibleRecords.size == visiblePhotos.size
     val selectedUris = remember(pick.chosen) { pick.chosen.mapTo(LinkedHashSet()) { it.first.id } }
-    val personPhotos = remember(visiblePhotos, pick.personPhotoUris, sortKey, sortDirection) {
+    val personPhotos = remember(visiblePhotos, pick.personPhotoUris, sort) {
         val peopleUris = pick.personPhotoUris.orEmpty()
         val photos = if (peopleUris.isEmpty()) emptyList() else visiblePhotos.filter { it.id in peopleUris }
         val byUri = photos.mapNotNull { photo -> photo.media?.let { it.uri to photo } }.toMap()
-        sortMedia(photos.mapNotNull { it.media }, MediaSort(sortKey, sortDirection), seed = 0L)
+        sortMedia(photos.mapNotNull { it.media }, sort, seed = 0L)
             .mapNotNull { byUri[it.uri] } + photos.filter { it.media == null }
     }
-    val timelineSort = when (sortKey) {
-        MediaSortKey.DATE_CREATED -> if (sortDirection == SortDirection.DESCENDING) TimelineSort.NEWEST else TimelineSort.OLDEST
-        MediaSortKey.SIZE -> if (sortDirection == SortDirection.DESCENDING) TimelineSort.LARGEST else TimelineSort.SMALLEST
-        else -> TimelineSort.RANDOM
-    }
-    SwapBottomSheet(expanded = true, onExpandedChange = {}, onDismiss = machine::closeSheet, tag = "swap-choose-sheet") {
-        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(machine::closeSheet, Modifier.size(48.dp).testTag("swap-choose-close")) {
-                Icon(Icons.Filled.Close, contentDescription = "Close")
-            }
-            Text(if (pick.naming) "Name this person" else "Choose photos", fontSize = 20.sp,
-                fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-            if (!pick.naming) Button(machine::pickNext, enabled = pick.canContinue,
-                modifier = Modifier.heightIn(min = 48.dp).testTag("swap-choose-next")) { Text("Next") }
-        }
-        if (pick.naming) NamingStep(pick, machine)
-        else {
-            Text("Choose 3 to 12 photos of one person. " + pick.chosen.size + " chosen.", fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp).testTag("swap-choose-count"))
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("swap-choose-search"),
-                singleLine = true,
-                label = { Text("Search photos, people, folders or dates") }
+
+    @Composable fun Header(orderLine: (@Composable () -> Unit)?, find: (@Composable () -> Unit)?) = AtlasGalleryHeader(
+        title = route?.let { it.relativePath.trimEnd('/').substringAfterLast('/').ifBlank { "Root" } } ?: "Choose photos",
+        headline = AtlasHeadline.Sub,
+        modifier = Modifier.background(MaterialTheme.colorScheme.background),
+        subtitle = if (route == null) "3 to 12 photos of " + (who?.takeIf { pick.forProfile != null } ?: "one person") else null,
+        onBack = { if (route != null) album = null else machine.closeSheet() },
+        backDescription = if (route != null) "Back to albums" else "Back",
+        backTag = if (route != null) "swap-choose-album-back" else "swap-choose-close",
+        orderLine = orderLine,
+        actions = { find?.invoke() }
+    )
+    val header = @Composable {
+        Column {
+            Header(
+                orderLine = { PhotosOrderLine(sort.asSelection(), { chosen -> chosen.asStandardSort()?.let { sort = it } },
+                    onShuffle = {}, options = swapPickSorts) },
+                find = { PickerSearch(search, if (visiblePhotos.isEmpty() && query.isNotBlank()) "No photos match “${query.trim()}”" else null) }
             )
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                FilterChip(selected = tab == SwapPickerTab.PHOTOS, onClick = { tab = SwapPickerTab.PHOTOS },
-                    label = { Text("Photos") }, modifier = Modifier.testTag("swap-choose-photos-tab"))
-                FilterChip(selected = tab == SwapPickerTab.ALBUMS, onClick = {
-                    album = null
-                    tab = SwapPickerTab.ALBUMS
-                }, label = { Text("Albums") }, modifier = Modifier.testTag("swap-choose-albums-tab"))
-                Spacer(Modifier.weight(1f))
-                Box {
-                    TextButton(onClick = { sortMenu = true }, modifier = Modifier.heightIn(min = 48.dp)
-                        .testTag("swap-choose-sort")) {
-                        Text("Sort: " + when (sortKey) {
-                            MediaSortKey.DATE_CREATED -> if (sortDirection == SortDirection.DESCENDING) "Newest" else "Oldest"
-                            MediaSortKey.SIZE -> if (sortDirection == SortDirection.DESCENDING) "Largest" else "Smallest"
-                            MediaSortKey.FILE_NAME -> if (sortDirection == SortDirection.ASCENDING) "Name A–Z" else "Name Z–A"
-                            else -> "Date"
-                        })
-                    }
-                    DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                        listOf(
-                            Triple(MediaSortKey.DATE_CREATED, SortDirection.DESCENDING, "Newest first"),
-                            Triple(MediaSortKey.DATE_CREATED, SortDirection.ASCENDING, "Oldest first"),
-                            Triple(MediaSortKey.SIZE, SortDirection.DESCENDING, "Largest first"),
-                            Triple(MediaSortKey.SIZE, SortDirection.ASCENDING, "Smallest first"),
-                            Triple(MediaSortKey.FILE_NAME, SortDirection.ASCENDING, "Name A–Z"),
-                            Triple(MediaSortKey.FILE_NAME, SortDirection.DESCENDING, "Name Z–A")
-                        ).forEach { option ->
-                            DropdownMenuItem(text = { Text(option.third) }, onClick = {
-                                sortKey = option.first
-                                sortDirection = option.second
-                                sortMenu = false
-                            })
-                        }
-                    }
-                }
-            }
-            if (pick.loading) Text("Loading your photos", modifier = Modifier.padding(horizontal = 24.dp))
-            if (!pick.loading && pick.photos.isEmpty()) Text("No photos to choose from.", modifier = Modifier.padding(horizontal = 24.dp))
-            pick.message?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 24.dp).testTag("swap-choose-message")) }
-            if (tab == SwapPickerTab.ALBUMS && album == null) {
-                LazyColumn(Modifier.fillMaxWidth().weight(1f).testTag("swap-choose-albums-list"),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
-                    items(albums.filter { option ->
-                        val title = option.second.trimEnd('/').ifBlank { option.second }
-                        query.isBlank() || title.contains(query.trim(), ignoreCase = true)
-                    }, key = { it.first + "|" + it.second }) { option ->
-                        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable {
-                            album = option
-                            tab = SwapPickerTab.PHOTOS
-                        }.padding(horizontal = 8.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(option.second.trimEnd('/').substringAfterLast('/').ifBlank { "Root" },
-                                    fontWeight = FontWeight.Medium)
-                                Text(option.second.trimEnd('/').ifBlank { "Root folder" },
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                            }
-                            Text(visiblePhotos.count { it.media?.let { media ->
-                                media.volumeName == option.first && media.relativePath == option.second
-                            } == true }.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            } else {
-                if (album != null) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { album = null; tab = SwapPickerTab.ALBUMS },
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("swap-choose-album-back")) {
-                            Text("Albums")
-                        }
-                        Text(album!!.second.trimEnd('/').substringAfterLast('/').ifBlank { "Root" },
-                            fontWeight = FontWeight.Medium)
-                    }
-                } else if (tab == SwapPickerTab.PHOTOS && query.isBlank() && personPhotos.isNotEmpty()) {
-                    Text("Photos of " + who, fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 4.dp)
-                            .testTag("swap-choose-person-heading"))
+            if (route == null && query.isBlank() && personPhotos.isNotEmpty() && who != null) AtlasHeaderPart {
+                Column(Modifier.background(MaterialTheme.colorScheme.background).padding(top = 8.dp, bottom = 4.dp)) {
+                    GroupTitle(photosOf(personPhotos.size, who), "swap-choose-person-heading")
                     LazyRow(Modifier.fillMaxWidth().testTag("swap-choose-person-strip"),
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        contentPadding = PaddingValues(horizontal = AtlasSpace.Gutter),
+                        horizontalArrangement = Arrangement.spacedBy(AtlasSpace.TileGap)) {
                         items(personPhotos, key = { it.id }) { photo ->
                             SwapPickPhotoTile(photo, pick.chosen, machine, Modifier.width(84.dp))
                         }
                     }
+                    GroupTitle("All photos", "swap-choose-all-photos-heading")
                 }
-                if (album == null && tab == SwapPickerTab.PHOTOS) {
-                    Text("All photos", fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp)
-                            .testTag("swap-choose-all-photos-heading"))
+            }
+        }
+    }
+
+    SwapPage("swap-choose-sheet") {
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            when {
+                pick.loading -> Column(Modifier.fillMaxSize()) {
+                    Header(null, null)
+                    AtlasGalleryLoading(bottomInset = 0.dp)
                 }
-                if (canUseTimeline) {
+                pick.photos.isEmpty() -> Column(Modifier.fillMaxSize()) {
+                    Header(null, null)
+                    if (pick.message == null) AtlasEmptyState(title = "No photos to choose from", bottomInset = 0.dp)
+                }
+                place == SwapPickerPlace.ALBUMS && route == null -> PickerAlbums(
+                    items = records,
+                    sort = albumSort,
+                    onSort = { albumSort = it },
+                    search = search,
+                    header = { order, find -> Header(order, find) },
+                    // The words that found the album are not words in its photos.
+                    onOpen = { search.query = ""; album = it }
+                )
+                canUseTimeline -> key(route) {
                     AtlasTimelineGallery(
                         items = visibleRecords,
-                        sort = timelineSort,
-                        gridState = timelineGridState,
+                        sort = sort.timelineSort(),
+                        gridState = if (route == null) timelineGridState else rememberAtlasGridState(),
                         onOpen = { record -> photoByUri[record.uri]?.let(machine::togglePick) },
-                        modifier = Modifier.fillMaxWidth().weight(1f).testTag("swap-choose-grid"),
+                        modifier = Modifier.fillMaxSize().testTag("swap-choose-grid"),
                         viewKey = "swap-choose-photos",
                         selectedMediaUris = selectedUris,
                         onMediaToggle = { record -> photoByUri[record.uri]?.let(machine::togglePick) },
                         fastScrollAlwaysShown = true,
-                        mediaSort = MediaSort(sortKey, sortDirection)
+                        header = header,
+                        mediaSort = sort
                     )
-                } else {
-                    LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxWidth().weight(1f).testTag("swap-choose-grid"),
-                        contentPadding = PaddingValues(2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        items(visiblePhotos, key = { it.id }) { photo ->
-                            SwapPickPhotoTile(photo, pick.chosen, machine, Modifier.fillMaxWidth())
-                        }
-                    }
                 }
-            }
-            if (pick.chosen.isNotEmpty()) {
-                LazyRow(Modifier.fillMaxWidth().height(64.dp).testTag("swap-choose-tray"),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(pick.chosen, key = { it.first.id }) { (photo, _) ->
-                        Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp))
-                            .clickable { machine.togglePick(photo) }.testTag("swap-choose-tray-photo")) {
-                            if (photo.media != null) MediaPreview(photo.media, Modifier.fillMaxSize(), ContentScale.Crop, 128)
-                            else FaceCropImage(photo.image, null, Modifier.fillMaxSize())
-                            Icon(Icons.Filled.Close, contentDescription = "Remove selected photo",
-                                tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(2.dp).size(16.dp))
+                else -> {
+                    val grid = rememberLazyGridState()
+                    AtlasScrollAwayHeader(grid, Modifier.fillMaxSize(), header = header) { top ->
+                        LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize().testTag("swap-choose-grid"), state = grid,
+                            contentPadding = PaddingValues(top = top, bottom = AtlasSpace.Section),
+                            horizontalArrangement = Arrangement.spacedBy(AtlasSpace.TileGap),
+                            verticalArrangement = Arrangement.spacedBy(AtlasSpace.TileGap)) {
+                            items(visiblePhotos, key = { it.id }) { photo ->
+                                SwapPickPhotoTile(photo, pick.chosen, machine, Modifier.fillMaxWidth())
+                            }
                         }
                     }
                 }
             }
         }
+        HorizontalDivider(color = atlasRuleColor())
+        pick.message?.let { SwapMessage(it, "swap-choose-message") }
+        Text(chosenLine(pick.chosen.size), Modifier.fillMaxWidth()
+            .padding(start = AtlasSpace.Gutter, end = AtlasSpace.Gutter, top = 10.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite }.testTag("swap-choose-count"),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (pick.chosen.isNotEmpty()) LazyRow(Modifier.fillMaxWidth().testTag("swap-choose-tray"),
+            contentPadding = PaddingValues(start = AtlasSpace.Gutter, end = AtlasSpace.Gutter, top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            items(pick.chosen, key = { it.first.id }) { (photo, _) ->
+                Box(Modifier.size(AtlasSpace.MinimumTarget).clip(SwapPhotoShape)
+                    .clickable(role = Role.Button) { machine.togglePick(photo) }.testTag("swap-choose-tray-photo")) {
+                    if (photo.media != null) MediaPreview(photo.media, Modifier.fillMaxSize(), ContentScale.Crop, 128)
+                    else FaceCropImage(photo.image, null, Modifier.fillMaxSize())
+                    RemoveMark("Remove selected photo", Modifier.align(Alignment.TopEnd).padding(2.dp))
+                }
+            }
+        }
+        PickerBar(doneLabel = "Next", doneEnabled = pick.canContinue, onDone = machine::pickNext, doneTag = "swap-choose-next") {
+            PickerPlace("Pictures", place == SwapPickerPlace.PICTURES, "swap-choose-photos-tab") { place = SwapPickerPlace.PICTURES }
+            PickerPlace("Albums", place == SwapPickerPlace.ALBUMS, "swap-choose-albums-tab") {
+                album = null
+                place = SwapPickerPlace.ALBUMS
+            }
+        }
     }
+}
+
+/** Random says nothing when you look for somebody's photos; the other orders of Pictures do. */
+private val swapPickSorts = standardMediaSortOptions.filter { it.key != MediaSortKey.RANDOM.name.lowercase() }
+
+@Composable
+private fun GroupTitle(text: String, tag: String) = Text(text, Modifier.fillMaxWidth()
+    .padding(horizontal = AtlasSpace.Gutter, vertical = 8.dp).semantics { heading() }.testTag(tag),
+    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
+
+/** What went wrong, in full: a long record scrolls in its own place and can be copied. */
+@Composable
+private fun SwapMessage(text: String, tag: String) = SelectionContainer {
+    Text(text, Modifier.fillMaxWidth().heightIn(max = 160.dp).verticalScroll(rememberScrollState())
+        .padding(start = AtlasSpace.Gutter, end = AtlasSpace.Gutter, top = 12.dp)
+        .semantics { liveRegion = LiveRegionMode.Polite }.testTag(tag),
+        style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
 }
 
 @Composable
@@ -378,85 +396,92 @@ private fun SwapPickPhotoTile(
 ) {
     val number = selected.indexOfFirst { it.first.id == photo.id } + 1
     val chosen = number > 0
-    Box(modifier.aspectRatio(1f).clickable { machine.togglePick(photo) }
+    Box(modifier.aspectRatio(1f).clip(SwapPhotoShape).clickable { machine.togglePick(photo) }
         .testTag("swap-choose-photo").semantics { this.selected = chosen }) {
         if (photo.media != null) {
             MediaPreview(photo.media, Modifier.fillMaxSize(), ContentScale.Crop, 256)
         } else {
             FaceCropImage(photo.image, null, Modifier.fillMaxSize())
         }
-        Box(Modifier.align(Alignment.TopStart).padding(6.dp).size(24.dp).clip(CircleShape)
-            .background(if (chosen) MaterialTheme.colorScheme.primary else SwapColors.Scrim)
-            .border(1.5.dp, Color.White, CircleShape), contentAlignment = Alignment.Center) {
-            if (chosen) Text(number.toString(), color = MaterialTheme.colorScheme.onPrimary,
-                fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        }
+        if (chosen) AtlasSelectionSphere(Modifier.align(Alignment.TopStart).padding(6.dp), order = number)
     }
 }
 
+/** An optional name for somebody new, with the chosen faces above it; Done stays above the keyboard. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun androidx.compose.foundation.layout.ColumnScope.NamingStep(pick: SwapPickState, machine: SwapPersonMachine) {
-    Spacer(Modifier.weight(1f))
-    LazyRow(Modifier.fillMaxWidth().testTag("swap-name-crops"), contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(pick.chosen, key = { it.first.id }) { (photo, box) ->
-            FaceCropImage(photo.image, box, Modifier.size(56.dp).clip(CircleShape))
+private fun NamingPage(pick: SwapPickState, machine: SwapPersonMachine) = SwapPage("swap-name-page") {
+    AtlasGalleryHeader(
+        title = "Name this person",
+        headline = AtlasHeadline.Sub,
+        onBack = machine::closeSheet,
+        backTag = "swap-name-back"
+    )
+    // #1647: a name typed before going back to the photos is selected when this step returns.
+    val field = rememberNameFieldText(pick.name)
+    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
+        .padding(horizontal = AtlasSpace.Gutter, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        FlowRow(Modifier.fillMaxWidth().testTag("swap-name-crops"),
+            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            pick.chosen.forEach { (photo, box) -> FaceCropImage(photo.image, box, Modifier.size(64.dp).clip(SwapPhotoShape)) }
         }
-    }
-    Spacer(Modifier.height(16.dp))
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        // #1647: a name typed before going back to the photos is selected when this step returns.
-        val field = rememberNameFieldText(pick.name)
         OutlinedTextField(field.value, { field.edit(it, machine::nameChanged) },
-            Modifier.weight(1f).testTag("swap-name-field"),
-            placeholder = { Text("Name this person") }, singleLine = true,
+            Modifier.fillMaxWidth().testTag("swap-name-field"),
+            placeholder = { Text("Name") }, singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { machine.pickDone() }))
-        Spacer(Modifier.width(8.dp))
-        Button(machine::pickDone, Modifier.heightIn(min = 48.dp).testTag("swap-name-done")) { Text("Done") }
+    }
+    pick.message?.let { SwapMessage(it, "swap-name-message") }
+    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = AtlasSpace.Gutter, vertical = 12.dp)) {
+        SwapPrimaryButton("Done", "swap-name-done", machine::pickDone)
     }
 }
 
 /** "Which one is <name>?": the photo with every face outlined (≥ 48 dp targets) and Skip. */
 @Composable
-private fun WhichFaceSheet(photo: SwapPickPhoto, who: String, machine: SwapPersonMachine, message: String?) {
-    SwapBottomSheet(expanded = true, onExpandedChange = {}, onDismiss = { machine.answerWhichFace(null) }, tag = "swap-which-face") {
-        Text("Which one is $who?", fontSize = 20.sp, fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-        message?.let {
-            Text(it, color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp)
-                    .testTag("swap-which-face-message"))
+private fun WhichFacePage(photo: SwapPickPhoto, who: String, machine: SwapPersonMachine, message: String?) = SwapPage("swap-which-face") {
+    AtlasGalleryHeader(
+        title = "Which one is $who?",
+        headline = AtlasHeadline.Sub,
+        wrapTitle = true,
+        onBack = { machine.answerWhichFace(null) },
+        backTag = "swap-which-back"
+    )
+    message?.let { SwapMessage(it, "swap-which-face-message") }
+    BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(horizontal = AtlasSpace.Gutter, vertical = 12.dp)) {
+        val rect = fit(photo.image.width, photo.image.height, constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
+        FittedImage(photo.image, Modifier.fillMaxSize())
+        FaceOutlines(rect, photo.faces, "swap-which-face", onFace = { machine.answerWhichFace(photo.faces[it]) })
+    }
+    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = AtlasSpace.Gutter, vertical = 8.dp)) {
+        SwapQuietButton("Skip this photo", "swap-which-skip") { machine.answerWhichFace(null) }
+    }
+}
+
+/** A white line around every face of a photo, over its place in [rect], with a target of at least 48 dp. */
+@Composable
+private fun FaceOutlines(rect: FitRect, faces: List<FaceBox>, tag: String, onFace: (Int) -> Unit) {
+    val density = LocalDensity.current
+    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+        val out = 4.dp.toPx()
+        faces.forEach { box ->
+            val tl = rect.toView(box.left.toFloat(), box.top.toFloat())
+            val br = rect.toView(box.right.toFloat(), box.bottom.toFloat())
+            drawRoundRect(Color.White, Offset(tl.x - out, tl.y - out), Size(br.x - tl.x + 2 * out, br.y - tl.y + 2 * out),
+                CornerRadius(AtlasTokens.Radii.PhotoTile.toPx()), style = Stroke(2.dp.toPx()))
         }
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).background(Color.Black)) {
-            val w = constraints.maxWidth.toFloat()
-            val h = constraints.maxHeight.toFloat()
-            val rect = fit(photo.image.width, photo.image.height, w, h)
-            val density = LocalDensity.current
-            val minTarget = with(density) { 48.dp.toPx() }
-            val stroke = with(density) { 2.dp.toPx() }
-            FittedImage(photo.image, Modifier.fillMaxSize())
-            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-                photo.faces.forEach { box ->
-                    val tl = rect.toView(box.left.toFloat(), box.top.toFloat())
-                    val br = rect.toView(box.right.toFloat(), box.bottom.toFloat())
-                    drawRoundRect(Color.White, Offset(tl.x - 8f, tl.y - 8f), Size(br.x - tl.x + 16f, br.y - tl.y + 16f),
-                        CornerRadius(12.dp.toPx()), style = Stroke(stroke))
-                }
-            }
-            photo.faces.forEachIndexed { i, box ->
-                val tl = rect.toView(box.left.toFloat(), box.top.toFloat())
-                val br = rect.toView(box.right.toFloat(), box.bottom.toFloat())
-                val side = max(max(br.x - tl.x, br.y - tl.y) + 16f, minTarget)
-                val cx = (tl.x + br.x) / 2; val cy = (tl.y + br.y) / 2
-                with(density) {
-                    Box(Modifier.padding(start = (cx - side / 2).coerceAtLeast(0f).toDp(), top = (cy - side / 2).coerceAtLeast(0f).toDp())
-                        .size(side.toDp()).clickable { machine.answerWhichFace(box) }.testTag("swap-which-face-$i")
-                        .semantics { role = Role.Button; contentDescription = "Face ${i + 1} of ${photo.faces.size}" })
-                }
-            }
+    }
+    val minTarget = with(density) { AtlasSpace.MinimumTarget.toPx() }
+    faces.forEachIndexed { i, box ->
+        val tl = rect.toView(box.left.toFloat(), box.top.toFloat())
+        val br = rect.toView(box.right.toFloat(), box.bottom.toFloat())
+        val side = max(max(br.x - tl.x, br.y - tl.y) + 16f, minTarget)
+        val cx = (tl.x + br.x) / 2; val cy = (tl.y + br.y) / 2
+        with(density) {
+            Box(Modifier.padding(start = (cx - side / 2).coerceAtLeast(0f).toDp(), top = (cy - side / 2).coerceAtLeast(0f).toDp())
+                .size(side.toDp()).clickable { onFace(i) }.testTag("$tag-$i")
+                .semantics { role = Role.Button; contentDescription = "Face ${i + 1} of ${faces.size}" })
         }
-        TextButton({ machine.answerWhichFace(null) }, Modifier.align(Alignment.End).padding(8.dp).heightIn(min = 48.dp)
-            .testTag("swap-which-skip")) { Text("Skip this photo") }
     }
 }

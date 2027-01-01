@@ -72,8 +72,9 @@ fun AtlasSelectionSphere(
     ) {
         if (order != null) {
             Text(order.toString(), color = Color.White, fontWeight = FontWeight.SemiBold,
-                // The number keeps its size inside the fixed sphere at any font scale.
-                fontSize = (size.value * 0.5f / currentFontScale()).sp, maxLines = 1)
+                // The number keeps its size and its line inside the fixed sphere at any font scale.
+                fontSize = (size.value * 0.5f / currentFontScale()).sp,
+                lineHeight = (size.value * 0.6f / currentFontScale()).sp, maxLines = 1)
         } else {
             Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White,
                 modifier = Modifier.size(size * 0.62f))

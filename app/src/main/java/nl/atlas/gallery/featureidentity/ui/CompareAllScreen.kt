@@ -11,11 +11,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,7 +23,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
@@ -50,6 +47,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import nl.atlas.gallery.featureaiedit.provider.EditImage
+import nl.atlas.gallery.featuredesign.AtlasSelectionSphere
+import nl.atlas.gallery.featuredesign.AtlasSpace
 
 /**
  * Compare all: every version cropped to the face, 2 columns, Original first, on black. Pinch zoom
@@ -66,12 +65,10 @@ internal fun CompareAllScreen(state: SwapPersonUiState, source: EditImage, machi
     LaunchedEffect(Unit) { grid.scrollToItem(selectedIndex) }
     Column(Modifier.fillMaxSize().background(SwapColors.Canvas).statusBarsPadding().navigationBarsPadding()
         .testTag("swap-compare-all")) {
-        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(machine::closeOverlay, Modifier.size(48.dp).testTag("swap-compare-close")) {
-                Icon(Icons.Filled.Close, contentDescription = "Close", tint = SwapColors.OnCanvas)
-            }
-            Text("Compare all", color = SwapColors.OnCanvas, fontSize = 18.sp)
+        IconButton(machine::closeOverlay, Modifier.padding(4.dp).size(48.dp).testTag("swap-compare-close")) {
+            Icon(Icons.Filled.Close, contentDescription = "Close", tint = SwapColors.OnCanvas)
         }
+        CanvasHeadline("Compare all")
         LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize().pointerInput(Unit) {
             awaitEachGesture {
                 awaitFirstDown(requireUnconsumed = false)
@@ -83,19 +80,20 @@ internal fun CompareAllScreen(state: SwapPersonUiState, source: EditImage, machi
                     }
                 } while (event.changes.any { it.pressed })
             }
-        }, state = grid, contentPadding = PaddingValues(8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        }, state = grid, contentPadding = PaddingValues(start = AtlasSpace.Gutter, end = AtlasSpace.Gutter, bottom = AtlasSpace.Gutter),
+            horizontalArrangement = Arrangement.spacedBy(AtlasSpace.TileGap), verticalArrangement = Arrangement.spacedBy(AtlasSpace.TileGap)) {
             itemsIndexed(cells, key = { _, k -> k ?: -1 }) { i, key ->
                 val version = state.versions.firstOrNull { it.key == key }
                 val selected = key == state.selected
                 val label = versionLabel(state, key)
-                Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp))
-                    .then(if (selected) Modifier.border(2.dp, SwapColors.Accent, RoundedCornerShape(12.dp)) else Modifier)
+                Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(SwapPhotoShape)
+                    .then(if (selected) Modifier.border(2.dp, SwapColors.Accent, SwapPhotoShape) else Modifier)
                     .clickable { machine.select(key) }
                     .testTag(if (key == null) "swap-compare-original" else "swap-compare-cell-$i")
                     .semantics { contentDescription = label; this.selected = selected }) {
                     FaceCropImage(version?.image ?: source, (version?.request?.target ?: state.target)?.box,
                         Modifier.fillMaxSize(), zoom = zoom)
+                    if (selected) AtlasSelectionSphere(Modifier.align(Alignment.TopEnd).padding(8.dp))
                     if (key == null) Surface(Modifier.align(Alignment.TopStart).padding(8.dp), shape = CircleShape,
                         color = SwapColors.Chrome, contentColor = SwapColors.OnCanvas) {
                         Text("Original", fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))

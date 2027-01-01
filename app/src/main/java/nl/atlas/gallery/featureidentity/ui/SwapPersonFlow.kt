@@ -6,6 +6,7 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,21 +19,25 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -56,25 +61,31 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import nl.atlas.gallery.featureaiedit.provider.EditImage
-import nl.atlas.gallery.featuredesign.AtlasTokens
-import nl.atlas.gallery.featureidentity.engine.FaceBox
 import java.io.File
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import nl.atlas.gallery.featureaiedit.provider.EditImage
+import nl.atlas.gallery.featuredesign.AtlasBarIconsWhile
+import nl.atlas.gallery.featuredesign.AtlasConfirm
 import nl.atlas.gallery.featuredesign.AtlasMotion
+import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featuredesign.AtlasTokens
+import nl.atlas.gallery.featuredesign.LocalAtlasDark
+import nl.atlas.gallery.featuredesign.atlasRuleColor
+import nl.atlas.gallery.featureidentity.engine.FaceBox
 
 /*
  * IDS-8 (#477): the Swap person flow host. It switches between S1 person, S6 setup, S2 target and
@@ -88,7 +99,8 @@ internal object SwapColors {
     val OnCanvas = Color.White
     val OnCanvasMuted = AtlasTokens.Colors.WarmGray
     val Accent = AtlasTokens.Colors.Viewer.SelectionAccent
-    val Chrome = AtlasTokens.Colors.Viewer.ActionPill
+    /** Words and messages on the canvas stand on a quiet dark ground; lapis is for what is active. */
+    val Chrome = AtlasTokens.Colors.Dark.SurfaceHigh
     val Scrim = AtlasTokens.Colors.Viewer.Scrim
     val StrongScrim = AtlasTokens.Colors.Viewer.ChromeScrimBottom
     val Placeholder = AtlasTokens.Colors.Viewer.FilmstripTrack
@@ -206,38 +218,86 @@ internal fun FittedImage(image: EditImage?, modifier: Modifier = Modifier) {
     else Box(modifier)
 }
 
+/** Photos, faces and versions: rounded squares (EDITORIAL.md §6). */
+internal val SwapPhotoShape = RoundedCornerShape(AtlasTokens.Radii.PhotoTile)
+
+/** A page of the flow on the phone's own ground, over the canvas: its header, its list and its one thing to do. */
+@Composable
+internal fun SwapPage(tag: String, content: @Composable ColumnScope.() -> Unit) = Surface(
+    Modifier.fillMaxSize().testTag(tag),
+    color = MaterialTheme.colorScheme.background,
+    contentColor = MaterialTheme.colorScheme.onBackground
+) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().imePadding(), content = content)
+}
+
+/** The one thing to do on a page or sheet of the flow. */
+@Composable
+internal fun SwapPrimaryButton(label: String, tag: String, onClick: () -> Unit) = Button(
+    onClick = onClick,
+    shape = RoundedCornerShape(AtlasTokens.Radii.Slab),
+    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
+    modifier = Modifier.fillMaxWidth().heightIn(min = AtlasSpace.MinimumTarget).testTag(tag)
+) { Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }
+
+/** The quiet way out beside a [SwapPrimaryButton]. */
+@Composable
+internal fun SwapQuietButton(label: String, tag: String, onClick: () -> Unit) = TextButton(
+    onClick = onClick,
+    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onBackground),
+    modifier = Modifier.fillMaxWidth().heightIn(min = AtlasSpace.MinimumTarget).testTag(tag)
+) { Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }
+
+/** A sheet's headline: 32 / 36 sp in ink. */
+@Composable
+internal fun SwapSheetTitle(text: String, modifier: Modifier = Modifier) = Text(text,
+    modifier.padding(horizontal = AtlasSpace.Gutter).padding(bottom = 12.dp).semantics { heading() },
+    style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
+
+/** How high a [SwapBottomSheet] stands. */
+internal enum class SwapSheetHeight { PART, FULL, CONTENT }
+
 /**
- * A modal bottom sheet over the photo: 60% height, drags to full. Built in-tree (not a dialog
- * window) so the canvas stays visible and evidence renders are deterministic.
+ * A modal bottom sheet over the photo: 60% of the height and dragged to full, or as high as what it
+ * says. Built in-tree (not a dialog window) so the canvas stays visible and evidence renders are
+ * deterministic.
  */
 @Composable
 internal fun SwapBottomSheet(
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
+    height: SwapSheetHeight,
     onDismiss: () -> Unit,
     tag: String,
     modifier: Modifier = Modifier,
+    onHeightChange: (SwapSheetHeight) -> Unit = {},
     content: @Composable ColumnScope.() -> Unit
 ) {
     val reduced = rememberReducedMotion()
-    val fraction by animateFloatAsState(if (expanded) 1f else 0.6f,
+    val full = height == SwapSheetHeight.FULL
+    val fraction by animateFloatAsState(if (full) 1f else 0.6f,
         AtlasMotion.orCut(AtlasMotion.rigid(SwapMotion.SHEET_MS, SwapMotion.EmphasizedDecelerate), reduced), label = "sheet")
     Box(modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().background(SwapColors.Scrim)
-            .clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss))
+            .clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close", onClick = onDismiss))
         BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
-            val height = maxHeight * fraction
             Surface(
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(height).testTag(tag),
-                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                color = MaterialTheme.colorScheme.surface,
-                contentColor = MaterialTheme.colorScheme.onSurface
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .then(if (height == SwapSheetHeight.CONTENT) Modifier.heightIn(max = maxHeight * 0.9f)
+                        else Modifier.height(maxHeight * fraction))
+                    .testTag(tag),
+                shape = RoundedCornerShape(topStart = AtlasTokens.Radii.Sheet, topEnd = AtlasTokens.Radii.Sheet),
+                // Paper on the photo. In the dark theme both are black, so the edge has a line.
+                color = MaterialTheme.colorScheme.background,
+                border = if (LocalAtlasDark.current) BorderStroke(1.dp, atlasRuleColor()) else null,
+                contentColor = MaterialTheme.colorScheme.onBackground
             ) {
-                Column(Modifier.fillMaxSize().then(if (expanded) Modifier.statusBarsPadding() else Modifier)
+                Column((if (height == SwapSheetHeight.CONTENT) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
+                    .then(if (full) Modifier.statusBarsPadding() else Modifier)
                     .navigationBarsPadding()) {
                     val drag = rememberDraggableState { delta ->
-                        if (delta < -6f && !expanded) onExpandedChange(true)
-                        if (delta > 6f && expanded) onExpandedChange(false)
+                        if (height == SwapSheetHeight.CONTENT) return@rememberDraggableState
+                        if (delta < -6f && !full) onHeightChange(SwapSheetHeight.FULL)
+                        if (delta > 6f && full) onHeightChange(SwapSheetHeight.PART)
                     }
                     Box(Modifier.fillMaxWidth().height(24.dp).draggable(drag, Orientation.Vertical)
                         .testTag("$tag-handle"), contentAlignment = Alignment.Center) {
@@ -251,7 +311,8 @@ internal fun SwapBottomSheet(
     }
 }
 
-/** A small rounded message over the canvas, with up to two actions. */
+/** A short message over the canvas, with up to two actions; with large text each has a line of its own. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CanvasMessage(
     text: String,
@@ -260,21 +321,21 @@ internal fun CanvasMessage(
     secondary: Pair<String, () -> Unit>? = null,
     tag: String = "swap-message"
 ) {
-    Surface(modifier.padding(horizontal = 24.dp).testTag(tag), shape = RoundedCornerShape(20.dp),
+    Surface(modifier.padding(horizontal = 24.dp).testTag(tag), shape = RoundedCornerShape(22.dp),
         color = SwapColors.Chrome, contentColor = SwapColors.OnCanvas) {
         Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(text, fontSize = 16.sp, textAlign = TextAlign.Center, lineHeight = 22.sp)
+            Text(text, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
             if (primary != null || secondary != null) {
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                     secondary?.let { (label, action) ->
-                        TextButton(onClick = action, modifier = Modifier.testTag("$tag-secondary")) {
-                            Text(label, color = SwapColors.OnCanvas)
+                        TextButton(onClick = action, modifier = Modifier.heightIn(min = 48.dp).testTag("$tag-secondary")) {
+                            Text(label, color = SwapColors.OnCanvas, style = MaterialTheme.typography.labelLarge)
                         }
                     }
                     primary?.let { (label, action) ->
-                        TextButton(onClick = action, modifier = Modifier.testTag("$tag-primary")) {
-                            Text(label, color = SwapColors.Accent, fontWeight = FontWeight.SemiBold)
+                        TextButton(onClick = action, modifier = Modifier.heightIn(min = 48.dp).testTag("$tag-primary")) {
+                            Text(label, color = SwapColors.Accent, style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
@@ -307,32 +368,42 @@ fun SwapPersonFlow(
     LaunchedEffect(state.stage) { if (state.stage == SwapStage.FINISHED) onFinished() }
     if (state.stage == SwapStage.FINISHED) return
     BackHandler { machine.close() }
+    val page = state.sheet != SwapSheet.NONE
+    // The canvas is black in both themes, the pages over it are not.
+    AtlasBarIconsWhile(dark = !page || LocalAtlasDark.current)
     Box(modifier.fillMaxSize().background(SwapColors.Canvas).testTag("swap-person-flow")) {
-        when (state.stage) {
-            SwapStage.TARGET -> TargetPickerScreen(state, source, machine)
-            SwapStage.STUDIO -> CandidateStudioScreen(state, source, machine, onView)
-            SwapStage.PERSON, SwapStage.SETUP -> {
-                // S1 and S6 open over the photo (or over the studio when versions exist).
-                if (state.versions.isNotEmpty()) CandidateStudioScreen(state, source, machine, onView)
-                else Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                    FittedImage(source, Modifier.fillMaxSize())
+        // Under a page the studio and the sheet keep their place and are not read out.
+        Box(if (page) Modifier.fillMaxSize().clearAndSetSemantics { } else Modifier.fillMaxSize()) {
+            when (state.stage) {
+                SwapStage.TARGET -> TargetPickerScreen(state, source, machine)
+                SwapStage.STUDIO -> CandidateStudioScreen(state, source, machine, onView)
+                SwapStage.PERSON, SwapStage.SETUP -> {
+                    // S1 and S6 open over the photo (or over the studio when versions exist).
+                    if (state.versions.isNotEmpty()) CandidateStudioScreen(state, source, machine, onView)
+                    else Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                        FittedImage(source, Modifier.fillMaxSize())
+                    }
                 }
+                SwapStage.FINISHED -> Unit
             }
-            SwapStage.FINISHED -> Unit
+            if (state.stage == SwapStage.PERSON) PersonPickerSheet(state, machine)
+            if (state.stage == SwapStage.SETUP) state.setup?.let { SetupSheet(it, machine) }
         }
-        if (state.stage == SwapStage.PERSON) PersonPickerSheet(state, machine)
-        if (state.stage == SwapStage.SETUP) state.setup?.let { SetupSheet(it, machine) }
         when (state.sheet) {
-            SwapSheet.CHOOSE_PHOTOS, SwapSheet.WHICH_FACE -> state.pick?.let { ChoosePhotosSheet(state, it, machine) }
-            SwapSheet.PHOTOS_USED -> PhotosUsedSheet(state, machine)
+            SwapSheet.CHOOSE_PHOTOS, SwapSheet.WHICH_FACE -> state.pick?.let { ChoosePhotosPage(state, it, machine) }
+            SwapSheet.PHOTOS_USED -> PhotosUsedPage(state, machine)
             SwapSheet.NONE -> Unit
         }
-        if (state.discardDialog) AlertDialog(
-            onDismissRequest = machine::keepEditing,
-            title = { Text("Discard these versions?") },
-            confirmButton = { TextButton(machine::discard, Modifier.testTag("swap-discard")) { Text("Discard") } },
-            dismissButton = { TextButton(machine::keepEditing, Modifier.testTag("swap-keep-editing")) { Text("Keep editing") } },
-            modifier = Modifier.testTag("swap-discard-dialog")
+        if (state.discardDialog) AtlasConfirm(
+            question = "Discard these versions?",
+            consequence = "Versions you did not save are lost. Saved copies stay.",
+            actionLabel = "Discard",
+            onConfirm = machine::discard,
+            onDismiss = machine::keepEditing,
+            modifier = Modifier.testTag("swap-discard-dialog"),
+            confirmTag = "swap-discard",
+            cancelTag = "swap-keep-editing",
+            cancelLabel = "Keep editing"
         )
         PoliteAnnouncement(state.announcement)
     }
@@ -346,36 +417,30 @@ internal fun SetupSheet(setup: SwapSetupUi, machine: SwapPersonMachine) {
         is SwapSetupUi.Running -> setup.megabytes
         is SwapSetupUi.Failed -> setup.megabytes
     }
-    SwapBottomSheet(expanded = false, onExpandedChange = {}, onDismiss = machine::notNow, tag = "swap-setup-sheet") {
-        Column(Modifier.padding(horizontal = 24.dp).fillMaxWidth()) {
-            Text("Get Swap person ready", fontSize = 20.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(12.dp))
-            Text("A one-time download of about $mb MB. Your photos never leave this phone.",
-                fontSize = 16.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(24.dp))
-            when (setup) {
-                is SwapSetupUi.Running -> {
+    SwapBottomSheet(SwapSheetHeight.CONTENT, onDismiss = machine::notNow, tag = "swap-setup-sheet") {
+        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            SwapSheetTitle("Get Swap person ready")
+            Column(Modifier.fillMaxWidth().padding(horizontal = AtlasSpace.Gutter).padding(bottom = 12.dp)) {
+                Text("A one-time download of about $mb MB. Your photos never leave this phone.",
+                    style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(20.dp))
+                if (setup is SwapSetupUi.Running) {
                     LinearProgressIndicator(progress = { setup.progress },
                         modifier = Modifier.fillMaxWidth().testTag("swap-setup-progress"))
                     Spacer(Modifier.height(12.dp))
-                    Text("Downloading…", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(12.dp))
-                    TextButton(machine::notNow, Modifier.align(Alignment.End).height(48.dp)) { Text("Not now") }
-                }
-                else -> {
+                    Text("Downloading…", style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
+                } else {
                     if (setup is SwapSetupUi.Failed) {
-                        Text("The download stopped. It will pick up where it left off.", fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("swap-setup-failed"))
-                        Spacer(Modifier.height(12.dp))
+                        Text("The download stopped. It will pick up where it left off.",
+                            style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("swap-setup-failed"))
+                        Spacer(Modifier.height(16.dp))
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(machine::notNow, Modifier.height(48.dp).testTag("swap-setup-not-now")) { Text("Not now") }
-                        Spacer(Modifier.width(8.dp))
-                        Button(machine::download, Modifier.height(48.dp).testTag("swap-setup-download")) {
-                            Text(if (setup is SwapSetupUi.Failed) "Try again" else "Download")
-                        }
-                    }
+                    SwapPrimaryButton(if (setup is SwapSetupUi.Failed) "Try again" else "Download", "swap-setup-download",
+                        machine::download)
                 }
+                SwapQuietButton("Not now", "swap-setup-not-now", machine::notNow)
             }
         }
     }
