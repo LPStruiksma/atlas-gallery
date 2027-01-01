@@ -26,9 +26,13 @@ data class PersonNameMatch(
     val exact: Boolean
 )
 
-private val nameWordSplit = Regex("[\\s\\-_.,'’]+")
+internal val nameWordSplit = Regex("[\\s\\-_.,'’]+")
+private val nameWord = Regex("[^\\s\\-_.,'’]+")
 
-private fun nameWords(name: String): List<String> =
+/** Where the words of [name] stand in it, as it is written. */
+internal fun nameWordRanges(name: String): List<IntRange> = nameWord.findAll(name).map { it.range }.toList()
+
+internal fun nameWords(name: String): List<String> =
     plainSearchText(name).split(nameWordSplit).filter { it.isNotEmpty() }
 
 /**
@@ -54,7 +58,9 @@ private fun rankPeopleByName(people: List<SearchPerson>, typed: String): List<Pe
     val words = admittedSearchQueryWordsOrNull(typed) ?: return emptyList()
     if (words.isEmpty()) return emptyList()
     val rawWords = typed.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-    val nameable = words.map { searchDateToken(it) == null }
+    // Nor does a small word that others follow: "in" of "in the park" is not the beginning of Ingrid.
+    val nameable = words.mapIndexed { i, word ->
+        searchDateToken(word) == null && (i == words.lastIndex || !isConnector(word)) }
     val query = plainSearchText(typed)
 
     data class Scored(val match: PersonNameMatch, val claimed: Int, val startsWith: Boolean,
@@ -80,7 +86,7 @@ private fun rankPeopleByName(people: List<SearchPerson>, typed: String): List<Pe
         }
         val claimed = claimedWord.count { it }
         if (claimed == 0) continue
-        val remainder = rawWords.filterIndexed { i, _ -> !claimedWord[i] }.joinToString(" ")
+        val remainder = SearchPeople.leftOver(rawWords, claimedWord)
         val normalized = plainSearchText(person.name)
         scored += Scored(
             PersonNameMatch(person, remainder, exact = full == name.size && claimed == name.size),

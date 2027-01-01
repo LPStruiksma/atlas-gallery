@@ -64,7 +64,7 @@ A long press on a story, or the three dots in an open one, offers what fits that
 
 Stories are planned again without those photos, so counts and covers are right too. The owner's own stories stay as they are, and so does the slideshow on a person's own page: there somebody asked for that person. Until it is known what is left out, the page waits and shows nothing. If the file cannot be read it is kept as it is and the error is logged; then Stories shows everything, and leaving out says that it could not be saved.
 
-The choices stand in `stories/left-out-v1.txt` in the app's own files: keys, dates and kinds, no name of a person. They follow a person when two groups of faces are joined. They are not in Atlas's backup file yet.
+The choices stand in `stories/left-out-v1.txt` in the app's own files: keys, dates and kinds, no name of a person. They follow a person when two groups of faces are joined, and its Undo; what such a change does is written down before it is made, so nobody comes back because Atlas was closed in between. They are not in Atlas's backup file yet.
 
 ## Adding a source
 

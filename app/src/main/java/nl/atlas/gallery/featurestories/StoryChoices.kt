@@ -111,21 +111,35 @@ sealed interface StoryChoicesRead {
     data class Unreadable(val error: Exception) : StoryChoicesRead
 }
 
+/**
+ * What one change in People (two groups joined, a name taken away or given) does to who is left out.
+ * [gone] and [new] are whose names go and come: the names say whether the change was made. [out] is
+ * left out no longer, [added] is from now on.
+ */
+internal data class StoryPeopleMove(val undoId: String?, val gone: Set<String>, val new: Set<String>,
+                                    val out: Set<String>, val added: Set<String>) {
+    fun made(names: Set<String>): Boolean = names.containsAll(new) && gone.none { it in names }
+}
+
+/** All of the file. [open] is a change in People that is being made, [done] the last one that was, for its Undo. */
+internal data class StoryChoicesKept(val choices: StoryChoices = StoryChoices(), val done: StoryPeopleMove? = null,
+                                     val open: StoryPeopleMove? = null)
+
 /** App-private, never shared storage. It has keys, dates, kinds and the title of a theme or group; no photo and no name of a person. */
 class StoryChoicesFile(private val file: File) {
     companion object {
         fun inFilesDir(filesDir: File) = StoryChoicesFile(filesDir.resolve("stories/left-out-v1.txt"))
     }
 
-    fun read(): StoryChoices = if (file.exists()) StoryChoicesCodec.decode(file.readText()) else StoryChoices()
+    internal fun read(): StoryChoicesKept = if (file.exists()) StoryChoicesCodec.decode(file.readText()) else StoryChoicesKept()
 
     /** The earlier file stays when this fails. */
-    fun write(choices: StoryChoices) {
+    internal fun write(kept: StoryChoicesKept) {
         val folder = file.absoluteFile.parentFile!!
         if (!folder.isDirectory && !folder.mkdirs()) throw IOException("Cannot create ${folder.path}")
         val next = File.createTempFile(".left-out-", ".tmp", folder)
         try {
-            next.outputStream().use { it.write(StoryChoicesCodec.encode(choices).toByteArray()); it.fd.sync() }
+            next.outputStream().use { it.write(StoryChoicesCodec.encode(kept).toByteArray()); it.fd.sync() }
             try {
                 Files.move(next.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             } catch (_: AtomicMoveNotSupportedException) {
@@ -143,41 +157,52 @@ internal object StoryChoicesCodec {
 
     private fun String.packed() = Base64.getUrlEncoder().withoutPadding().encodeToString(toByteArray())
     private fun String.unpacked() = String(Base64.getUrlDecoder().decode(this))
+    private fun Set<String>.packed() = sorted().joinToString(",") { it.packed() }
+    private fun String.unpackedSet() = if (isEmpty()) emptySet() else split(',').mapTo(LinkedHashSet()) { it.unpacked() }
 
-    fun encode(choices: StoryChoices): String = buildString {
+    fun encode(kept: StoryChoicesKept): String = buildString {
+        fun move(what: String, one: StoryPeopleMove?) = one?.run {
+            append("$what\t${undoId.orEmpty().packed()}\t${gone.packed()}\t${new.packed()}\t${out.packed()}\t${added.packed()}\n")
+        }
         append(HEADER).append('\n')
-        for (one in choices.all) append(when (one) {
+        move("done", kept.done)
+        move("open", kept.open)
+        for (one in kept.choices.all) append(when (one) {
             is StoryChoice.Person -> "person\t${one.key.packed()}"
             is StoryChoice.Day -> "day\t${one.date}"
             is StoryChoice.Kind -> "kind\t${one.kind.name}"
             is StoryChoice.Story -> "story\t${one.key.packed()}\t${one.title.packed()}"
         }).append('\n')
-        append("end\t").append(choices.all.size).append('\n')
+        append("end\t").append(kept.choices.all.size + listOfNotNull(kept.done, kept.open).size).append('\n')
     }
 
-    fun decode(text: String): StoryChoices {
+    fun decode(text: String): StoryChoicesKept {
         val lines = text.removeSuffix("\n").split('\n')
         require(lines.first() == HEADER) { "Unknown header" }
-        val all = lines.subList(1, lines.size - 1).mapIndexed { at, line ->
+        val moves = HashMap<String, StoryPeopleMove>()
+        val all = ArrayList<StoryChoice>()
+        lines.subList(1, lines.size - 1).forEachIndexed { at, line ->
             val fields = line.split('\t')
             fun field(index: Int) = requireNotNull(fields.getOrNull(index)) { "Field $index is missing in line ${at + 2}" }
             when (fields[0]) {
-                "person" -> StoryChoice.Person(field(1).unpacked())
-                "day" -> StoryChoice.Day(LocalDate.parse(field(1)))
-                "kind" -> StoryChoice.Kind(StoryKind.valueOf(field(1)))
-                "story" -> StoryChoice.Story(field(1).unpacked(), field(2).unpacked())
+                "done", "open" -> moves[fields[0]] = StoryPeopleMove(field(1).unpacked().ifEmpty { null },
+                    field(2).unpackedSet(), field(3).unpackedSet(), field(4).unpackedSet(), field(5).unpackedSet())
+                "person" -> all += StoryChoice.Person(field(1).unpacked())
+                "day" -> all += StoryChoice.Day(LocalDate.parse(field(1)))
+                "kind" -> all += StoryChoice.Kind(StoryKind.valueOf(field(1)))
+                "story" -> all += StoryChoice.Story(field(1).unpacked(), field(2).unpacked())
                 else -> throw IllegalArgumentException("Unknown entry in line ${at + 2}")
             }
         }
-        require(lines.last() == "end\t${all.size}") { "The end says something else than ${all.size} entries" }
-        return StoryChoices(all)
+        val entries = all.size + moves.size
+        require(lines.last() == "end\t$entries") { "The end says something else than $entries entries" }
+        return StoryChoicesKept(StoryChoices(all), moves["done"], moves["open"])
     }
 }
 
 /**
- * The one place that holds, reads and writes the choices. [state] is what the file says: it changes only
- * after a write succeeded. Every function that reads or writes blocks: never on the main thread. [file]
- * null keeps everything in memory (tests that are about something else).
+ * The one place that holds, reads and writes the choices. Every function that reads or writes blocks:
+ * never on the main thread. [file] null keeps everything in memory (tests that are about something else).
  */
 class StoryChoicesHolder(private val file: StoryChoicesFile?, private val log: (String, Throwable) -> Unit = { _, _ -> }) {
     private val lock = Any()
@@ -185,18 +210,24 @@ class StoryChoicesHolder(private val file: StoryChoicesFile?, private val log: (
         if (file == null) StoryChoicesRead.Ready(StoryChoices()) else StoryChoicesRead.NotYet)
     val state: StateFlow<StoryChoicesRead> = held.asStateFlow()
 
-    /** The last change in People that touched the choices, for its Undo. */
-    private class Taken(val undoId: String, val before: Set<String>, val after: Set<String>)
-    private var taken: Taken? = null
+    private var kept = StoryChoicesKept()
+    /** The file does not have [kept] yet, because it could not be written. */
+    private var behind = false
 
     fun load() { synchronized(lock) { if (held.value !is StoryChoicesRead.Ready) current() } }
 
     private fun current(): StoryChoices? = (held.value as? StoryChoicesRead.Ready)?.choices ?: try {
-        checkNotNull(file).read().also { held.value = StoryChoicesRead.Ready(it) }
+        checkNotNull(file).read().also { kept = it; held.value = StoryChoicesRead.Ready(it.choices) }.choices
     } catch (error: Exception) {
         log("What is left out of Stories cannot be read; the file is kept", error)
         held.value = StoryChoicesRead.Unreadable(error)
         null
+    }
+
+    private fun write(next: StoryChoicesKept) {
+        file?.write(next)
+        kept = next
+        behind = false
     }
 
     /** False when the file cannot be read or written; then nothing changed. */
@@ -205,7 +236,7 @@ class StoryChoicesHolder(private val file: StoryChoicesFile?, private val log: (
         val next = edit(now)
         if (next == now) return true
         try {
-            file?.write(next)
+            write(kept.copy(choices = next))
             held.value = StoryChoicesRead.Ready(next)
             true
         } catch (error: Exception) {
@@ -215,31 +246,62 @@ class StoryChoicesHolder(private val file: StoryChoicesFile?, private val log: (
     }
 
     /**
-     * A change in People was accepted: [before] and [after] are who had a name. Whoever was joined with
-     * somebody who is left out is left out now too; whoever is gone is forgotten, and a new name starts
-     * fresh, also under a key that was used before. [undoId] is the change's Undo, if it has one.
+     * A change in People is about to be made: [before] and [after] are who has a name. Whoever is joined
+     * with somebody who is left out will be left out too; whoever goes is forgotten, and a new name starts
+     * fresh, also under a key that was used before. [undoId] is the change's Undo, if it has one. This is
+     * written down first and [settle] does it, so that nobody comes back into Stories because Atlas was
+     * closed in between. People does not wait for it: a file that cannot be written stops no change there.
      */
-    fun afterReview(before: Set<String>, after: Set<String>, source: String?, target: String?, undoId: String?): Unit = synchronized(lock) {
-        taken = null
-        val gone = before - after
-        val new = after - before
-        if (gone.isEmpty() && new.isEmpty()) return
-        val had = current()?.people.orEmpty()
-        val has = (had - gone - new).let { if (source != null && source in had && target != null && target in after) it + target else it }
-        if (has == had) return
-        if (undoId != null) taken = Taken(undoId, had, has)
-        change { it.withPeople(has) }
-        Unit
+    fun beforeReview(before: Set<String>, after: Set<String>, source: String?, target: String?, undoId: String?) =
+        prepare(before, after, undoId) { had ->
+            (had - (before - after) - (after - before))
+                .let { if (source != null && source in had && target != null && target in after) it + target else it }
+        }
+
+    /** As [beforeReview], for the Undo [undoId] of such a change. A choice made in between stays as it was made. */
+    fun beforeReviewUndo(undoId: String, before: Set<String>, after: Set<String>) = prepare(before, after, null) { had ->
+        val last = kept.done?.takeIf { it.undoId == undoId }
+        had - last?.added.orEmpty() + last?.out.orEmpty() - (before - after)
     }
 
-    /** The Undo [undoId] of such a change was accepted. A choice made in between stays as it was made. */
-    fun afterReviewUndo(undoId: String): Unit = synchronized(lock) {
-        val last = taken?.takeIf { it.undoId == undoId }
-        taken = null
-        if (last != null) change { now -> now.withPeople(now.people - (last.after - last.before) + (last.before - last.after)) }
-        Unit
+    private inline fun prepare(before: Set<String>, after: Set<String>, undoId: String?, plan: (Set<String>) -> Set<String>) {
+        if (before == after) return
+        synchronized(lock) {
+            settle(before)
+            val had = current()?.people ?: return
+            val has = plan(had)
+            if (has == had) return
+            val next = kept.copy(open = StoryPeopleMove(undoId, before - after, after - before, had - has, has - had))
+            try { write(next) } catch (error: Exception) {
+                log("What a change in People does to Stories cannot be written down yet", error)
+                kept = next
+                behind = true
+            }
+        }
     }
 
-    private fun StoryChoices.withPeople(people: Set<String>) = StoryChoices(
+    /**
+     * [names] is who has a name now. What is left out follows the last change in People, if that was made:
+     * right after it, and the next time People is read when Atlas was closed in between.
+     */
+    fun settle(names: Set<String>) {
+        synchronized(lock) {
+            if (held.value is StoryChoicesRead.NotYet) current()
+            val now = (held.value as? StoryChoicesRead.Ready)?.choices ?: return
+            val open = kept.open
+            if (open == null && !behind) return
+            val next = if (open == null || !open.made(names)) kept.copy(open = null) else StoryChoicesKept(
+                now.withPeople(now.people - open.out + open.added), done = open.takeIf { it.undoId != null })
+            try { write(next) } catch (error: Exception) {
+                log("What is left out of Stories did not follow a change in People on disk yet", error)
+                // In Atlas it did. The file still has the change as open, until a write succeeds.
+                kept = next
+                behind = true
+            }
+            held.value = StoryChoicesRead.Ready(next.choices)
+        }
+    }
+
+    private fun StoryChoices.withPeople(people: Set<String>) = if (people == this.people) this else StoryChoices(
         all.filter { it !is StoryChoice.Person || it.key in people } + (people - this.people).sorted().map(StoryChoice::Person))
 }

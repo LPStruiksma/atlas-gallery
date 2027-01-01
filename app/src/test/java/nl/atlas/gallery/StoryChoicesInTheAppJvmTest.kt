@@ -32,7 +32,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = JVM_SCREENSHOT_QUALIFIERS)
 internal class StoryChoicesInTheAppJvmTest : StoriesDriver(pictures(), { id -> facesOn(id) }) {
-    private val kept get() = people.choicesFile().read().all
+    private val kept get() = people.choicesFile().read().choices.all
     private fun rows(): List<String> = nodes(hasTestTag(ROW)).map { texts(it) }
     private fun texts(node: SemanticsNode): String = node.children.firstNotNullOf { child ->
         child.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text } }

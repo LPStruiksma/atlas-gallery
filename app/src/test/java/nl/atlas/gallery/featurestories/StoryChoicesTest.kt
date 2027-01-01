@@ -22,9 +22,11 @@ class StoryChoicesTest {
 
     @Test fun whatIsKeptIsReadBackAndADamagedFileIsAnError() {
         val file = File(folder.root, "stories/left-out.txt")
-        assertEquals("nothing yet", StoryChoices(), StoryChoicesFile(file).read())
-        StoryChoicesFile(file).write(StoryChoices(all))
-        assertEquals(StoryChoices(all), StoryChoicesFile(file).read())
+        assertEquals("nothing yet", StoryChoicesKept(), StoryChoicesFile(file).read())
+        val kept = StoryChoicesKept(StoryChoices(all), StoryPeopleMove("undo 1", setOf("mila"), emptySet(), setOf("mila"), setOf("milla", "noor")),
+            StoryPeopleMove(null, emptySet(), setOf("daan"), setOf("daan"), emptySet()))
+        StoryChoicesFile(file).write(kept)
+        assertEquals(kept, StoryChoicesFile(file).read())
         assertEquals("no other file is left behind", listOf("left-out.txt"), file.parentFile!!.list()!!.toList())
         val lines = file.readLines()
         for (damaged in listOf(lines.dropLast(1), lines.drop(1), lines - lines[2], lines.map { it.replace("BIRTHDAY", "NONE") }, listOf(""))) {
@@ -71,22 +73,62 @@ class StoryChoicesTest {
         assertEquals("twice is once", all.drop(1) + all[0], (choices + all[0]).all)
     }
 
+    private fun StoryChoicesHolder.people() = (state.value as StoryChoicesRead.Ready).choices.people
+    /** A change in People that is made. */
+    private fun StoryChoicesHolder.review(before: Set<String>, after: Set<String>, source: String? = null, target: String? = null, undo: String? = null) {
+        beforeReview(before, after, source, target, undo)
+        settle(after)
+    }
+
     @Test fun aChoiceFollowsAJoinedPersonAndItsUndo() {
         val holder = StoryChoicesHolder(null)
-        fun people() = (holder.state.value as StoryChoicesRead.Ready).choices.people
         holder.change { it + StoryChoice.Person("mila") }
-        holder.afterReview(setOf("mila", "milla"), setOf("milla"), "mila", "milla", "undo 1")
-        assertEquals(setOf("milla"), people())
+        holder.review(setOf("mila", "milla"), setOf("milla"), "mila", "milla", "undo 1")
+        assertEquals(setOf("milla"), holder.people())
         holder.change { it + StoryChoice.Day(day) + StoryChoice.Person("daan") }
-        holder.afterReviewUndo("undo 1")
-        assertEquals("and what was chosen meanwhile stays", setOf("mila", "daan"), people())
+        holder.beforeReviewUndo("undo 1", setOf("milla"), setOf("mila", "milla"))
+        holder.settle(setOf("mila", "milla"))
+        assertEquals("and what was chosen meanwhile stays", setOf("mila", "daan"), holder.people())
         // Joined the other way round: the one who stays was left out already.
-        holder.afterReview(setOf("mila", "milla"), setOf("mila"), "milla", "mila", null)
-        assertEquals(setOf("mila", "daan"), people())
+        holder.review(setOf("mila", "milla"), setOf("mila"), "milla", "mila")
+        assertEquals(setOf("mila", "daan"), holder.people())
         // Somebody whose name was taken away, and a new name under the same key.
-        holder.afterReview(setOf("mila", "daan"), setOf("mila"), null, null, null)
-        assertEquals(setOf("mila"), people())
-        holder.afterReview(setOf("mila"), setOf("mila", "daan"), null, null, null)
-        assertEquals(setOf("mila"), people())
+        holder.review(setOf("mila", "daan"), setOf("mila"))
+        assertEquals(setOf("mila"), holder.people())
+        holder.review(setOf("mila"), setOf("mila", "daan"))
+        assertEquals(setOf("mila"), holder.people())
+    }
+
+    @Test fun nobodyComesBackBecauseAtlasWasClosed() {
+        val file = StoryChoicesFile(File(folder.root, "left-out.txt"))
+        val both = setOf("mila", "milla")
+        StoryChoicesHolder(file).run {
+            change { it + StoryChoice.Person("mila") }
+            beforeReview(both, setOf("milla"), "mila", "milla", "undo 1")
+        }
+        // The names were joined, and Atlas was closed before this followed.
+        StoryChoicesHolder(file).run { settle(setOf("milla")); assertEquals(setOf("milla"), people()) }
+        // And closed again before the Undo, and right after it.
+        StoryChoicesHolder(file).run { load(); beforeReviewUndo("undo 1", setOf("milla"), both) }
+        StoryChoicesHolder(file).run { settle(both); assertEquals(setOf("mila"), people()) }
+        // A change that was not made after all changes nothing.
+        StoryChoicesHolder(file).beforeReview(both, setOf("milla"), "mila", "milla", "undo 2")
+        StoryChoicesHolder(file).run { settle(both); assertEquals(setOf("mila"), people()) }
+        assertEquals(StoryChoicesKept(StoryChoices(listOf(StoryChoice.Person("mila")))), file.read())
+    }
+
+    @Test fun aFullDiskStopsNoChangeInPeopleAndIsWrittenLater() {
+        val stories = File(folder.root, "stories")
+        val said = ArrayList<Throwable>()
+        val holder = StoryChoicesHolder(StoryChoicesFile(File(stories, "left-out.txt"))) { _, error -> said += error }
+        holder.change { it + StoryChoice.Person("mila") }
+        val away = File(folder.root, "away")
+        assertTrue(stories.renameTo(away) && stories.createNewFile())
+        holder.review(setOf("mila", "milla"), setOf("milla"), "mila", "milla")
+        assertEquals("it follows in Atlas", setOf("milla"), holder.people())
+        assertEquals("and both failures are told", 2, said.size)
+        assertTrue(stories.delete() && away.renameTo(stories))
+        holder.settle(setOf("milla"))
+        assertEquals(setOf("milla"), StoryChoicesFile(File(stories, "left-out.txt")).read().choices.people)
     }
 }
