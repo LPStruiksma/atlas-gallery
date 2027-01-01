@@ -119,9 +119,9 @@ inventory. Reset is session-only and never touches originals.
 
 The chooser highlights the selected thumbnail, marks it as the current
 custom cover for TalkBack, keeps the video glyph unobstructed, and only
-shows the 48dp-minimum **Use automatic cover** action when BOTH the
-selected URI and functioning callback are supplied. The controls stack
-at large font scale. An older page can still offer Reset even when the
+shows the 48dp-minimum **Use automatic cover** row when BOTH the
+selected URI and functioning callback are supplied; the row also says
+how long the choice lasts (#793). An older page can still offer Reset even when the
 currently chosen photo is on another page. The actual Android
 interaction/TalkBack checks remain Lane I acceptance work.
 
