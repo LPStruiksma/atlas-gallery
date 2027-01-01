@@ -27,43 +27,59 @@ import kotlin.math.sqrt
  * the tests included, sees the same decoded values, so clustering stays
  * deterministic.
  */
-class FaceEmbedding(
+class FaceEmbedding internal constructor(
     val observation: NativeFaceObservationId,
     val modelVersion: String,
-    vector: FloatArray,
+    internal val quantized: ByteArray,
+    internal val scale: Float,
     /**
      * #580: how much more crowded this face's neighbourhood is than a typical
      * face's, 0 for a typical one (see FaceMetric). Only [ClusterLinkage.MEAN_PAIR]
      * reads it.
      */
-    val crowd: Float = 0f,
+    val crowd: Float,
     /**
      * #580: opaque key of the photo or video frame the face was found in, 0 if
      * unknown. Two faces with the same non-zero key are two people in one
      * picture; a policy with [ClusterPolicy.sameFrameVeto] never groups them.
      */
-    val frame: Long = 0L
+    val frame: Long
 ) {
-    internal val quantized: ByteArray
-    internal val scale: Float
+    constructor(
+        observation: NativeFaceObservationId, modelVersion: String, vector: FloatArray,
+        crowd: Float = 0f, frame: Long = 0L
+    ) : this(observation, modelVersion, Rounded(vector), crowd, frame)
+
+    private constructor(
+        observation: NativeFaceObservationId, modelVersion: String, vector: Rounded, crowd: Float, frame: Long
+    ) : this(observation, modelVersion, vector.quantized, vector.scale, crowd, frame)
 
     init {
         require(modelVersion.isNotBlank() && modelVersion.length <= 256 &&
             '\u0000' !in modelVersion) { "Invalid embedding model version" }
-        require(vector.size in 1..MAX_DIMENSION) { "Embedding dimension out of range" }
         require(crowd.isFinite() && crowd >= 0f && crowd <= 2f) { "Invalid crowd value" }
-        var sumSquares = 0.0
-        for (v in vector) {
-            require(v.isFinite()) { "Embedding contains a non-finite value" }
-            sumSquares += v.toDouble() * v
+    }
+
+    /** The direction of [vector], as this class keeps it. */
+    private class Rounded(vector: FloatArray) {
+        val quantized: ByteArray
+        val scale: Float
+
+        init {
+            require(vector.size in 1..MAX_DIMENSION) { "Embedding dimension out of range" }
+            var sumSquares = 0.0
+            for (v in vector) {
+                require(v.isFinite()) { "Embedding contains a non-finite value" }
+                sumSquares += v.toDouble() * v
+            }
+            val norm = sqrt(sumSquares)
+            require(norm > MIN_NORM) { "Embedding has no direction (zero vector)" }
+            val unit = FloatArray(vector.size) { (vector[it] / norm).toFloat() }
+            var max = 0f
+            for (u in unit) max = maxOf(max, abs(u))
+            scale = max / 127f
+            quantized = ByteArray(unit.size) { (unit[it] / scale).roundToInt().coerceIn(-127, 127).toByte() }
         }
-        val norm = sqrt(sumSquares)
-        require(norm > MIN_NORM) { "Embedding has no direction (zero vector)" }
-        val unit = FloatArray(vector.size) { (vector[it] / norm).toFloat() }
-        var max = 0f
-        for (u in unit) max = maxOf(max, abs(u))
-        scale = max / 127f
-        quantized = ByteArray(unit.size) { (unit[it] / scale).roundToInt().coerceIn(-127, 127).toByte() }
     }
 
     /** A fresh copy of the (decoded) unit vector. */

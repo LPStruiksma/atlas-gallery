@@ -30,10 +30,13 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.LocalGalleryPublicationEpoch
 import nl.atlas.gallery.MediaRecord
@@ -90,6 +93,7 @@ internal fun PinchCrossLayer(
     val surface = MaterialTheme.colorScheme.surfaceVariant
     val headerStyle = (headerStyleOverride ?: MaterialTheme.typography.titleSmall)
         .merge(color = LocalContentColor.current)
+    val detailStyle = MaterialTheme.typography.bodySmall.merge(color = MaterialTheme.colorScheme.onSurfaceVariant)
     val measurer = rememberTextMeasurer(cacheSize = 32)
     val lookup = remember(mediaAt, epoch, candidatePixels) { { cell: CrossCell ->
         if (cell.header) null
@@ -160,10 +164,17 @@ internal fun PinchCrossLayer(
         if (headings.isNotEmpty()) Box(Modifier.fillMaxSize().then(headingLayer)) {
             Canvas(Modifier.fillMaxSize()) { PinchCrossTiming.measure("draw") {
                 for (cell in headings) {
-                    val label = headerAt(cell.slotIndex)?.label ?: continue
-                    val layout = measurer.measure(label, headerStyle, maxLines = 1)
-                    drawText(layout, topLeft = Offset(cell.left + headerStartPx,
-                        cell.top + (cell.height - layout.size.height) / 2f))
+                    val header = headerAt(cell.slotIndex) ?: continue
+                    val detail = header.detail?.let { measurer.measure(it, detailStyle, maxLines = 1) }
+                    // As the grid has them: a long name ends in dots before the number.
+                    val gaps = if (detail == null) 0f else 24.dp.toPx() + detail.size.width
+                    val layout = if (detail == null) measurer.measure(header.label, headerStyle, maxLines = 1)
+                        else measurer.measure(header.label, headerStyle, TextOverflow.Ellipsis, maxLines = 1, constraints =
+                            Constraints(maxWidth = (cell.width - headerStartPx - gaps).toInt().coerceAtLeast(0)))
+                    fun middle(text: TextLayoutResult) = cell.top + (cell.height - text.size.height) / 2f
+                    drawText(layout, topLeft = Offset(cell.left + headerStartPx, middle(layout)))
+                    if (detail != null) drawText(detail, topLeft =
+                        Offset(cell.left + headerStartPx + layout.size.width + 8.dp.toPx(), middle(detail)))
                 }
             } }
             if (selecting) {
@@ -213,9 +224,10 @@ private fun Modifier.drawnInto(layer: GraphicsLayer) = drawWithContent {
 }
 
 /** #1912: what a pinch layer needs of a date heading, from the square timeline or the day rows. */
-internal data class CrossHeader(val label: String, val firstMediaIndex: Int, val mediaCount: Int)
+internal data class CrossHeader(
+    val label: String, val firstMediaIndex: Int, val mediaCount: Int, val detail: String? = null)
 
-internal fun TimelineSlot.Header.toCrossHeader(): CrossHeader = CrossHeader(label, firstMediaIndex, mediaCount)
+internal fun TimelineSlot.Header.toCrossHeader(): CrossHeader = CrossHeader(label, firstMediaIndex, mediaCount, detail)
 
 /** #1442: indices of [current] that [wanted] says should show a photo and have none yet. */
 internal fun <T : Any> missingTileIndices(current: List<T?>, wanted: (Int) -> Boolean): List<Int> =
