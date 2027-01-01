@@ -304,7 +304,7 @@ internal object PersonMatcher {
         val near = named.toHashSet()
         for (examples in listOf(before, after).mapNotNull { people(faces, it, dim, only = people) }) {
             near += FaceTable.observations(faces) { face -> examples.keys.indices.any { k ->
-                dot(face.quantized, examples.sums, k * dim) * face.scale / examples.counts[k] -
+                face.dot(examples.sums, k * dim) * face.scale / examples.counts[k] -
                     w * (face.crowd + examples.crowd[k]) / 2f >= policy.personMatchFloor - FaceClusterer.FILTER_SLACK
             } }
         }
