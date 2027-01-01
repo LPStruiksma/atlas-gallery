@@ -14,7 +14,9 @@ import java.time.temporal.ChronoUnit
 
 /** The stages of the shared background batch, as [ScanRunLog] names them. */
 internal enum class ScanWork(val words: String) {
-    FACES("faces"), SCENES("scenes"), COVERS("covers"), GROUPS("people groups")
+    FACES("faces"), SCENES("scenes"), COVERS("covers"), GROUPS("people groups"),
+    /** #2539: the time it stood still because Atlas was being used. */
+    WAITS("waits while Atlas was used")
 }
 
 /** What the batches of this process did since it started; [ScanRunLog] keeps the differences. */
@@ -135,7 +137,8 @@ internal data class ScanStretch(
             if (parts.first() != "v1") return null
             val at = parts.drop(1).associate { it.substringBefore('=') to it.substringAfter('=', "") }
             val work = ScanWork.entries.map { w ->
-                at[w.name]?.split('/')?.map { it.toLongOrNull() ?: return null }?.takeIf { it.size == 2 } ?: return null
+                // A record from before #2539 has no waits.
+                (at[w.name] ?: if (w == ScanWork.WAITS) "0/0" else null)?.split('/')?.map { it.toLongOrNull() ?: return null }?.takeIf { it.size == 2 } ?: return null
             }
             return ScanStretch(
                 startedAt = at["start"]?.toLongOrNull() ?: return null,

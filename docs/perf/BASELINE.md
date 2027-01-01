@@ -254,7 +254,7 @@ Refs #119 A2 (grid scroll), A4 (thumbnail/decode), A12 and A15. Atlas keeps a co
 - The copies look like the original at that size: likeness to the exact average of the photo 24.0, 23.7 and 23.0 dB, against 24.4, 23.7 and 21.7 dB for the original's own decode, and 20.7 to 21.4 dB for Android's thumbnail.
 - These photos are full of noise, so the copies are large. The plain ones of the scroll test take 32 KB.
 
-The older comparison at 384 pixels, which led to this tier, gave the same picture in [run 52638968799](https://github.com/LPStruiksma/atlas-gallery/actions/runs/52638968799) and again in the run above: original 73.2, 282.8 and 520.4 ms against 1.0 to 1.2 ms for a stored file, and for a 1080p video 78.0 ms against 0.57 ms stored and 1.69 ms from Android. The emulator has no encoder for 4K video, so that row is missing. Videos follow in #2630.
+The older comparison at 384 pixels, which led to this tier, gave the same picture in [run 52638968799](https://github.com/LPStruiksma/atlas-gallery/actions/runs/52638968799) and again in the run above: original 73.2, 282.8 and 520.4 ms against 1.0 to 1.2 ms for a stored file, and for a 1080p video 78.0 ms against 0.57 ms stored and 1.69 ms from Android. The emulator has no encoder for 4K video, so that row is missing.
 
 ### A whole screen
 
@@ -276,9 +276,35 @@ Photos of 1.2 megapixels hardly gain anything in this test. What a phone gains h
 
 At most 4 GB, a thirty-second of the phone's storage if that is less (below 128 GB), and never so much that less than 2 GB stays free. At some 50 KB a copy that is 80,000 photos, 30 % of a library of 270,000, the newest first. The two kinds of test photos show the limits: 133,000 (49 %) at 32 KB and 39,000 (14 %) at 110 KB. How large the copies of real photos are is in the report of the speed test ("sharp pictures"). Without a copy a photo is shown as it was before.
 
-Not served from a copy: the day view (up to 900 pixels), an open photo, the editor, a photo whose short side is at most 680 pixels or six times as long as it is high, videos, and a photo that has just been edited. On a screen 1,440 pixels wide three columns ask for more than 544 pixels and read the original too; four and more use the copy.
+Not served from a copy: the day view (up to 900 pixels), an open photo, the editor, a photo whose short side is at most 680 pixels or six times as long as it is high, and a photo that has just been edited. On a screen 1,440 pixels wide three columns ask for more than 544 pixels and read the original too; four and more use the copy.
 
 Under test instrumentation no copies are made or swept unless a test asks for it, and the budget of an emulator is 256 MB.
+
+### Made ahead while charging (#2630)
+
+While the phone charges, and is not hot, Atlas makes the copies of photos and videos that have none yet, newest first, after the small ones. `MediaThumbnailBenchmarkTest#aChargeMakesTheSharpCopiesAhead` runs that work and then reads the pictures as a tile does. Middle of three rounds, [run 53139047463, shard 0](https://github.com/LPStruiksma/atlas-gallery/actions/runs/53139047463/job/164562625241); "on demand" and "no copy" are `sharp_warm` and `micro_only` of the same run, p50 / p95 in ms:
+
+| Source | Small copy | Sharp copy | Sharp, a minute | No copy | Copy made on demand | Copy made while charging | Size |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| JPEG, 12 MP | 45 ms | 69 ms | 874 | 67.5 / 75.0 | 5.4 / 8.0 | 5.3 / 11.3 | 108 KB |
+| JPEG, 50 MP | 166 ms | 237 ms | 253 | 231.6 / 235.1 | 5.0 / 5.5 | 5.2 / 9.2 | 107 KB |
+| HEIC, 12 MP | 423 ms | 421 ms | 142 | 404.5 / 452.5 | 5.1 / 7.3 | 5.1 / 6.8 | 120 KB |
+| Video, 1080p | 65 ms | 94 ms | 641 | 63.6 / 71.7 | 5.6 / 8.2 | 5.4 / 8.2 | 16 KB |
+
+- A copy made while charging is read as fast as one made on demand. What charging adds is that the first look at a photo is sharp at once too.
+- A video shows its first frame, in the grid and in its copy. Android's own thumbnail is no source for it: 540x304 where a tile asks for 967x544, and a frame from another moment.
+- 4K video is not measured: `MediaThumbnailBenchmarkTest$Unsupported: encoder rejected 3840x2160`.
+- A charge with nothing left to do looked through the 40 pictures in 4 ms.
+
+**After one charge**, calculated from these times for a library of 270,000 that has no copies yet. First all small copies, then sharp ones until the store holds what it keeps (80,000 at some 50 KB a copy, 30 % of the library):
+
+| All photos are | All small copies | 80,000 sharp copies | Together | In a charge of 8 hours |
+|---|---:|---:|---:|---|
+| JPEG, 12 MP | 3.4 h | 1.5 h | 4.9 h | everything that fits |
+| JPEG, 50 MP | 12.4 h | 5.3 h | 17.7 h | 64 % of the small ones; the sharp ones are done in the third charge |
+| HEIC, 12 MP | 31.7 h | 9.4 h | 41.1 h | 25 % of the small ones; the sharp ones are done in the sixth charge |
+
+That is time at work on an emulator of 2 cores, which reads HEIC without the help of a chip. Android also stops such work after some minutes and lets it go on later; it then continues where it was. Copies of photos you look at are made in between as before. How far the phone is, and at how many copies a minute, is in the diagnostics ("Sharp thumbnails while charging").
 
 ### Repeat it
 

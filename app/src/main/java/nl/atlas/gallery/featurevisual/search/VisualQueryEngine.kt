@@ -291,7 +291,14 @@ class VisualQueryEngine(
         return SceneSearchResult.Ranked(ordered, ranked.scanned, ranked.skippedInvalid)
     }
 
-    fun search(query: VisualQuery): VisualQueryResult {
+    /**
+     * [allowedMediaKeys]: FIND-2 (#181), the media of one screen. The index counts as if it held only
+     * those, so none of them can fall outside the limit because the library has better ones elsewhere.
+     * [checkpoint] throws once nobody waits for the answer. It is asked with the grant, but not while a
+     * resident copy is made: the next search uses that.
+     */
+    fun search(query: VisualQuery, allowedMediaKeys: Set<String>? = null,
+               checkpoint: () -> Unit = {}): VisualQueryResult {
         if (!stillGranted()) return VisualQueryResult.empty(VisualQueryStatus.REVOKED)
         if (query.modelVersion != source.modelVersion) {
             return VisualQueryResult.empty(VisualQueryStatus.MODEL_MISMATCH)
@@ -321,7 +328,32 @@ class VisualQueryEngine(
             offer(collapseMoments(moments))
             moments.clear()
         }
-        while (true) {
+        fun consider(media: VisualMedia, cosine: Float) {
+            if (cosine >= VisualQueryBands.NEAR_DUPLICATE) { nearDuplicates++; return }
+            val band = VisualQueryBands.bandOf(cosine) ?: return
+            val hit = VisualHit(media, cosine, band)
+            if (moments.isNotEmpty() && moments[0].media.key != media.key) flushMoments()
+            if (media.frameMs != null) moments += hit else offer(hit)
+        }
+        fun isReference(media: VisualMedia) = referenceKey != null && media.key == referenceKey.key &&
+            media.frameMs == referenceKey.frameMs
+        // #2322: the resident copy, when the store can serve this epoch from it.
+        val resident = (source as? VisualResidentCodeSource)
+            ?.residentCodes { stillGranted() && !Thread.currentThread().isInterrupted }
+        if (resident != null) {
+            // The fences of the paged scan: the published snapshot, the model, the grant per page of rows.
+            if (!resident.isEmpty && !source.isCurrent()) return VisualQueryResult.empty(VisualQueryStatus.STALE)
+            if (!resident.isEmpty && resident.snapshot.dimension != probe.size)
+                return VisualQueryResult.empty(VisualQueryStatus.MODEL_MISMATCH)
+            check(resident.snapshot.count + resident.delta.rows.size <= VisualIndexStore.MAX_MEDIA) {
+                "Visual index larger than its cap"
+            }
+            scanned = SceneCodeShortlist.scoresOver(probe, resident, VisualQueryBands.FLOOR - CODE_TOLERANCE,
+                allowedMediaKeys, checkEvery = PAGE_SIZE, stopped = { checkpoint(); !stillGranted() }) { row ->
+                if (!isReference(row.media)) consider(row.media, dot(probe, row.decode()))
+            } ?: return VisualQueryResult.empty(VisualQueryStatus.REVOKED)
+        } else while (true) {
+            checkpoint()
             if (!stillGranted()) return VisualQueryResult.empty(VisualQueryStatus.REVOKED)
             val page = source.page(after, PAGE_SIZE)
             check(page.size <= PAGE_SIZE) { "Oversized visual vector page" }
@@ -331,16 +363,10 @@ class VisualQueryEngine(
                 }
                 check(after == null || isAfter(row.cursor, after)) { "Visual pages out of order" }
                 after = row.cursor
+                if (allowedMediaKeys != null && row.media.key !in allowedMediaKeys) continue
                 scanned++
                 check(scanned <= VisualIndexStore.MAX_MEDIA) { "Visual index larger than its cap" }
-                if (referenceKey != null && row.media.key == referenceKey.key &&
-                    row.media.frameMs == referenceKey.frameMs) continue
-                val cosine = dot(probe, row.vector)
-                if (cosine >= VisualQueryBands.NEAR_DUPLICATE) { nearDuplicates++; continue }
-                val band = VisualQueryBands.bandOf(cosine) ?: continue
-                val hit = VisualHit(row.media, cosine, band)
-                if (moments.isNotEmpty() && moments[0].media.key != row.media.key) flushMoments()
-                if (row.media.frameMs != null) moments += hit else offer(hit)
+                if (!isReference(row.media)) consider(row.media, dot(probe, row.vector))
             }
             if (page.size < PAGE_SIZE) break
         }
@@ -395,6 +421,12 @@ class VisualQueryEngine(
     companion object {
         /** VisualIndexStore.loadActiveVectors' largest page. */
         const val PAGE_SIZE = 512
+
+        /**
+         * A row's cosine from its stored codes and from its decoded vector differ by float rounding only
+         * (about 1e-7 per component). Rows this close under the floor are still scored exactly.
+         */
+        private const val CODE_TOLERANCE = 1e-3
 
         /** Higher score first; ties by media key, then image before keyframes, then frame. */
         val BEST_FIRST: Comparator<VisualHit> = compareByDescending<VisualHit> { it.score }

@@ -107,7 +107,6 @@ import nl.atlas.gallery.featuremedia.microThumbnailsAllowed
 import nl.atlas.gallery.featuremedia.MicroThumbnailWarmer
 import nl.atlas.gallery.featuremedia.MicroThumbnailWarmScheduler
 import nl.atlas.gallery.featuremedia.microWarmForCatalog
-import nl.atlas.gallery.featuremedia.microWarmCharging
 import nl.atlas.gallery.featuremedia.ThumbnailPipeline
 import nl.atlas.gallery.featuremedia.gridReadProbe
 import kotlinx.coroutines.delay
@@ -248,7 +247,9 @@ import nl.atlas.gallery.featuregrid.GalleryZoomStop
 import nl.atlas.gallery.featuregrid.PicturesStartupPreferences
 import nl.atlas.gallery.featureperf.LocalPerfA1PhotoDraw
 import nl.atlas.gallery.featureperf.PicturesPhotoWitness
+import nl.atlas.gallery.featureperf.StartStep
 import nl.atlas.gallery.featureperf.photoDrawModifier
+import nl.atlas.gallery.featureperf.startSteps
 import nl.atlas.gallery.featuregrid.isCurrentFor
 import nl.atlas.gallery.featureorganization.SamsungSelectionBottomBar
 import nl.atlas.gallery.featureorganization.AlbumTransferMode
@@ -345,8 +346,6 @@ import nl.atlas.gallery.featureorganization.resolveBatchSelection
 import nl.atlas.gallery.featuregrid.RatioLayout
 import nl.atlas.gallery.featurepeopleui.FaceDiscoveryUiState
 import nl.atlas.gallery.featurepeopleui.PeopleActionAvailability
-import nl.atlas.gallery.featurepeopleui.LocalReviewDisplay
-import nl.atlas.gallery.featurepeopleui.ReviewDisplay
 import nl.atlas.gallery.featurepeopleui.PeopleHomeScreen
 import nl.atlas.gallery.featurepeopleui.PeopleHelpQueues
 import nl.atlas.gallery.featurepeopleui.PeopleSortChoice
@@ -859,12 +858,31 @@ class MainActivity : ComponentActivity() {
 
     internal var perfA1Probe: PerfA1FrameProbe? = null
 
+    // Background work gives way while someone is using Atlas ([AtlasInUse]).
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        AtlasInUse.touched()
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        AtlasInUse.touched()
+        return super.dispatchKeyEvent(event)
+    }
+
+    /** A dialog or sheet is a window of its own: its touches do not come here, its coming and going does. */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        AtlasInUse.touched()
+        super.onWindowFocusChanged(hasFocus)
+    }
+
     override fun onStart() {
+        AtlasInUse.touched()
         super.onStart()
         perfA1Probe?.onStarted()
     }
 
     override fun onStop() {
+        AtlasInUse.left()
         perfA1Probe?.onStopped()
         super.onStop()
     }
@@ -877,6 +895,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         startupTrace?.mark(StartupPhase.ACTIVITY)
+        startSteps.reached(StartStep.SCREEN)
         super.onCreate(savedInstanceState)
         pickSession = savedInstanceState?.getInt(PICK_SESSION_KEY, 0) ?: 0
         pendingShortcut = AlbumShortcuts.routeFrom(intent)
@@ -2263,7 +2282,6 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
             microWarmForCatalog(
                 items = media,
-                charging = microWarmCharging(context),
                 prepare = { store.prepareCatalog(media.size) { authorized() } },
                 isMissing = { store.verifiedSize(it) == 0L },
                 authorized = authorized,
@@ -2274,7 +2292,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             publishedGallery.matchesGrantedScope(grants), gate = authorized)
                 },
                 deferRemainder = { MicroThumbnailWarmScheduler.enqueue(context) },
-                cancelDeferred = { MicroThumbnailWarmScheduler.cancel(context) }
+                cancelDeferred = { MicroThumbnailWarmScheduler.smallCopiesDone(context) }
             )
         }
     }
@@ -2786,9 +2804,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
     }
     val peopleDisplay: PeopleDisplayModel = viewModel()
-    val reviewDisplay = remember(discoveryHost, collectionsGrant, grants, hiddenKeys, hiddenAlbums) {
-        ReviewDisplay(discoveryHost::scopeCurrent)
-    }
+    val reviewDisplay = remember(discoveryHost, grants, hiddenKeys, hiddenAlbums) { ReviewDisplay() }
     val previousFrame = peopleDisplay.held(grants, hiddenKeys, hiddenAlbums,
         discoveryHost::retainsPeopleDisplay)
     // Hidden keys are reapplied asynchronously on every publication. Bridge
@@ -9077,7 +9093,10 @@ private fun GridTilePreview(
         val shown = fallback ?: micro
         if (shown != null) {
             // Once per tile instance when its picture first exists (not per recomposition).
-            LaunchedEffect(shown) { drawSignal?.drawn() }
+            LaunchedEffect(shown) {
+                startSteps.reached(StartStep.PICTURE)
+                drawSignal?.drawn()
+            }
             val image = remember(shown) { shown.asImageBitmap() }
             Image(image, contentDescription = if (copyOnly && !showSharp) media.name else null, contentScale = scale,
                 modifier = Modifier.matchParentSize().photoDrawModifier(photoDraw, publicationEpoch, tile,
@@ -9101,6 +9120,7 @@ private fun GridTilePreview(
                     if (state is AsyncImagePainter.State.Success) {
                         tile?.sharpSucceeded()
                         gridReadProbe?.invoke("visible", media.id, state.result.dataSource)
+                        startSteps.reached(StartStep.PICTURE)
                         drawSignal?.drawn()
                         val image = state.result.image
                         if (image.width > 0 && image.height > 0) currentOnImageSize?.invoke(image.width, image.height)

@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -50,8 +51,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import java.io.IOException
+import java.lang.ref.WeakReference
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
@@ -88,6 +91,7 @@ import nl.atlas.gallery.featureface.FaceFrameReader
 import nl.atlas.gallery.featureface.FaceQualityBackfillRunner
 import nl.atlas.gallery.featureface.FaceQualityBackfillResult
 import nl.atlas.gallery.featureface.FaceMediaKey
+import nl.atlas.gallery.featureface.GalleryRowsByKey
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featureface.durableFaceKeyOrNull
 import nl.atlas.gallery.featureface.FaceScanConditions
@@ -678,10 +682,12 @@ internal enum class NextBatch { NOW, LATER, NONE }
  * stop or one failed photo continues at once. A hold (thermal, unplugged,
  * battery, detector busy or stalled) retries after a delay, so the run never
  * ends silently while People still says it is scanning (#436 review F1).
- * A drained queue or a stale scope queues nothing.
+ * A drained queue or a stale scope queues nothing. A batch that gave way to
+ * the user is followed at once by one that first waits until Atlas is quiet.
  */
 internal fun nextBatchAfter(stop: FaceBatchStop): NextBatch = when (stop) {
-    FaceBatchStop.PHOTO_LIMIT, FaceBatchStop.TIME_LIMIT, FaceBatchStop.PHOTO_FAILED -> NextBatch.NOW
+    FaceBatchStop.PHOTO_LIMIT, FaceBatchStop.TIME_LIMIT, FaceBatchStop.PHOTO_FAILED,
+    FaceBatchStop.IN_USE -> NextBatch.NOW
     FaceBatchStop.HELD, FaceBatchStop.DETECTOR_PENDING, FaceBatchStop.DETECTOR_STALLED -> NextBatch.LATER
     FaceBatchStop.NO_PENDING, FaceBatchStop.PERMISSION_STALE -> NextBatch.NONE
 }
@@ -2401,14 +2407,13 @@ internal class PeopleDiscoveryHost(
      * goes on as it was ([KeptReview]); the next one that needs it reads it again, from its packed copy.
      */
     suspend fun letGoOfUnusedReview() = reviewHeld.collectLatest { held ->
-        if (!held) return@collectLatest
-        while (true) {
+        // Once more when a review was stored while this one went: that changes nothing in [reviewHeld].
+        while (held && reviewHeld.value) {
             val left = reviewUsedAt + REVIEW_KEPT_MS - clockElapsedMs()
-            if (left <= 0) break
-            delay(left)
+            if (left > 0) { delay(left); continue }
+            if (reviews.count { it.letGo() } > 0) readStats.reviewLetGo()
+            notePeopleHeld()
         }
-        if (reviews.count { it.letGo() } > 0) readStats.reviewLetGo()
-        notePeopleHeld()
     }
 
     /** #1546: persist the start of a long step; returns its start time. */
@@ -2627,6 +2632,9 @@ internal class PeopleDiscoveryHost(
             val batchEndMs = clockElapsedMs()
             visualThroughput.recordBatch(embedder.modelVersion, result, batchStartMs, batchEndMs,
                 pictureMs, modelMs)
+            // #2322: what was just indexed goes into the copy a scene search reads, when there is one.
+            if (canContinue()) try { store.codeSnapshots.keepUp(visual.epoch, embedder.modelVersion, canContinue) }
+                catch (_: SQLException) { }
             visual.queue.remove(when (result.stop) {
                 // None of them is queued any more: look past them next time.
                 VisualScanStop.NOTHING_CLAIMED -> places
@@ -2668,7 +2676,9 @@ internal class PeopleDiscoveryHost(
             var publicationContinues = false
             var publicationFailed = false
             var partAt: Long? = null
-            try {
+            // The user is using Atlas: grouping waits too, with the batch that comes after.
+            val gaveWay = result.stop == FaceBatchStop.IN_USE
+            if (!gaveWay) try {
                 // This is a real grouping stage, not a queued scan; clear the marker
                 // in finally even when publication is cancelled or fails.
                 groupingEpoch = owned.epoch
@@ -2719,8 +2729,9 @@ internal class PeopleDiscoveryHost(
                 qualityCursor = if (qualityNext) owned.epoch to attempted!! else null
             }
             // A drained (or absent) visual queue frees the ~100 MB embedder; the
-            // next run that has visual work opens it again.
-            if (visualNext == NextBatch.NONE) closeEmbedder()
+            // next run that has visual work opens it again. So does a wait for the
+            // user, whose photos have more use for that memory.
+            if (visualNext == NextBatch.NONE || gaveWay) closeEmbedder()
             val paused = synchronized(lock) { pausedByUser }
             if (!manualForegroundActive && !paused && scopeCurrent()) when (
                 combineNextBatch(when {
@@ -3937,8 +3948,8 @@ internal class PeopleDiscoveryHost(
      * The face's source is resolved through the live scope's authorized
      * directory (grant, key and revision) before any pixel is read, and the
      * scope is checked again after the decode, so a revoked or changed source
-     * never yields a crop. Crops live only in a bounded in-memory cache that a
-     * new epoch or a revoke empties. [large] is the one big face on a page (#1898).
+     * never yields a crop. Crops live only in a bounded in-memory cache that other
+     * photo access or a revoke empties. [large] is the one big face on a page (#1898).
      * Blocking; IO only.
      */
     fun faceCrop(epoch: String?, nativeFaceUid: String, large: Boolean = false): Bitmap? {
@@ -3946,17 +3957,31 @@ internal class PeopleDiscoveryHost(
         val s = synchronized(lock) { scope?.takeIf { optedIn && it.epoch == epoch } }
             ?: return null
         if (!scopeCurrent(epoch)) return null
+        val access = photoAccess(s.galleryGrant) ?: return null
         val location = try { store.faceLocation(epoch, nativeFaceUid) }
             catch (_: SQLException) { null } ?: return null
         val media = FaceMediaKey(location.media.key, location.media.revision)
         val uri = try { s.directory.authorizedUri(media) }
             catch (_: SecurityException) { return null }
-        val key = FaceCropKey(epoch, nativeFaceUid, media.canonicalMediaKey, media.sourceRevision)
+        val key = FaceCropKey(access, nativeFaceUid, media.canonicalMediaKey, media.sourceRevision)
         val crop = if (large) largeFaceCrop(key, uri, location.box, location.frameMs) ?: return null
         else faceCrops.get(key) ?: decodeCrop(uri, location.box, location.frameMs)
             ?.also { faceCrops.put(key, it) } ?: return null
         // A revoke may have raced the decode; never hand out a crop past it.
         return crop.takeIf { scopeCurrent(epoch) }
+    }
+
+    /**
+     * #2486: the crop [faceCrop] gave last for this face, when it is still in memory and [epoch] may
+     * still be read: for the first frame of a page that opens again. Reads no disk, so Main may ask.
+     * Whether the face is still there, and its photo unchanged, [faceCrop] answers right after.
+     */
+    fun heldFaceCrop(epoch: String?, nativeFaceUid: String, large: Boolean = false): Bitmap? {
+        if (epoch == null) return null
+        val s = synchronized(lock) { scope?.takeIf { optedIn && it.epoch == epoch } } ?: return null
+        if (!scopeCurrent(epoch)) return null
+        val access = photoAccess(s.galleryGrant) ?: return null
+        return (if (large) largeFaceCrops else faceCrops).last(access, nativeFaceUid)
     }
 
     /**
@@ -4073,6 +4098,8 @@ internal class PeopleDiscoveryHost(
             catch (_: SecurityException) { null }
             catch (_: IllegalArgumentException) { null }
         }
+
+        override fun galleryRows(epoch: String): GalleryRowsByKey? = scope(epoch)?.directory?.galleryRows()
 
         override fun personName(epoch: String, person: PersonKey): String? =
             // A name only: never load the whole People snapshot for it (OOM fix).
@@ -4376,6 +4403,34 @@ internal fun visualIndexLeftOutText(leftOut: Int): String = when {
 }
 
 /**
+ * What the page of unknown faces shows, for when it is opened again: then that is there in its first
+ * frame, to look at, while the page is read anew. Owned above the page, never saved in a Bundle.
+ */
+internal class ReviewDisplay {
+    private var shown: PeopleReviewPage? = null
+    private var review: WeakReference<PeopleClusterReviewState>? = null
+    private var access: String? = null
+
+    fun keep(page: PeopleReviewPage?, photoAccess: String?) {
+        shown = page?.let { PeopleReviewPage(it.queue, null, it.nextCursor) }
+        review = page?.clusters?.let(::WeakReference)
+        access = photoAccess
+    }
+
+    /**
+     * Only under the same [photoAccess] ([PeopleDiscoveryHost.photoAccess]), which a new photo does not
+     * change. #2580: and only as long as the People host keeps its review, which takes 100 MB.
+     */
+    fun page(photoAccess: String?): PeopleReviewPage? {
+        val page = shown?.takeIf { photoAccess != null && photoAccess == access } ?: return null
+        val groups = review ?: return page
+        return groups.get()?.let { PeopleReviewPage(page.queue, it, page.nextCursor) }
+    }
+}
+
+internal val LocalReviewDisplay = staticCompositionLocalOf<ReviewDisplay?> { null }
+
+/**
  * The unknown-face review route: detection decisions are durable (store
  * `face_reviews`), and so is identity review (#434): naming, assigning,
  * splitting, merging and Undo go through [PeopleDiscoveryHost.review], which
@@ -4411,7 +4466,8 @@ internal fun PeopleReviewRoute(
     val access = remember(version, galleryGrant) { host.photoAccess(galleryGrant) }
     var after by remember(access) { mutableStateOf<IndexedFacePageCursor?>(null) }
     var reload by remember { mutableIntStateOf(0) }
-    var page by remember(access) { mutableStateOf<PeopleReviewPage?>(null, referentialEqualityPolicy()) }
+    val lastVisit = LocalReviewDisplay.current
+    var page by remember(access) { mutableStateOf(lastVisit?.page(access), referentialEqualityPolicy()) }
     // A batch can publish observations/groups without changing the permission
     // epoch. Refresh on the host change signal too, or an initially empty (or
     // temporarily missing) page stays on screen for the entire review visit.
@@ -4447,6 +4503,7 @@ internal fun PeopleReviewRoute(
             shown.clusters != null && host.liveReview(liveEpoch) === shown.clusters)
     val current = page?.takeIf { isLive(it, version) }
     val displayed = page?.takeIf { access != null && host.retainsPeopleDisplay() }
+    SideEffect { lastVisit?.keep(displayed, access) }
     // A face keeps its id in the next catalogue, so its picture comes from the one that is live.
     val cropEpoch = host.publishedAvatarEpoch(galleryGrant) ?: displayed?.queue?.permissionEpoch
     // #447: a refused tap wrote nothing. Say why, in the person page's words, and load the page
