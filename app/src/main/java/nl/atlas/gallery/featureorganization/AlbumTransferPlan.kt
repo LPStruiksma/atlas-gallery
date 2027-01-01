@@ -65,7 +65,7 @@ fun albumNameProblemText(problem: AlbumNameProblem): String = when (problem) {
     AlbumNameProblem.TOO_LONG -> "Use $MAX_ALBUM_NAME_CHARS characters or fewer"
     AlbumNameProblem.BAD_CHARACTER -> "Names can't contain / \\ : * ? \" < > |"
     AlbumNameProblem.DOT_NAME -> "Names can't start with a dot"
-    AlbumNameProblem.EXISTS -> "An album with this name already exists"
+    AlbumNameProblem.EXISTS -> "A folder with this name already exists"
 }
 
 fun newAlbumRelativePath(name: String): String = NEW_ALBUM_PARENT + name.trim() + "/"
