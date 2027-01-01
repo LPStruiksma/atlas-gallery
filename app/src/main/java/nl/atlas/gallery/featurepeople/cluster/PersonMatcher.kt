@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featurepeople.cluster
 
+import java.util.stream.IntStream
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 
 /**
@@ -107,6 +108,8 @@ internal object PersonMatcher {
     }
 
     /** Crowd-corrected mean cosine of a face (as [unit]) to person [k]'s confirmed faces. */
+    private const val AT_ONCE = 512
+
     private fun mean(people: People, k: Int, unit: FloatArray, crowd: Float, dim: Int, w: Float): Float {
         var dot = 0f
         val base = k * dim
@@ -145,14 +148,19 @@ internal object PersonMatcher {
         return resolve(out)
     }
 
-    /** Per face: the one person it fits, before the one-face-per-picture rule. */
+    /**
+     * Per face: the one person it fits, before the one-face-per-picture rule. [known] (#2392): a match that this
+     * gave the face when only [moved] were other than they are now; it fitted nobody else then, so nor does it now.
+     */
     private fun score(
         people: People, faces: Map<NativeFaceObservationId, FaceEmbedding>,
         candidates: Iterable<NativeFaceObservationId>, reviews: ClusterReviewFacts,
-        dim: Int, w: Float, floor: Float
+        dim: Int, w: Float, floor: Float,
+        moved: Set<PersonKey> = emptySet(), known: (NativeFaceObservationId) -> PersonMatch? = { null }
     ): List<Tentative> {
         val barred = barred(people, reviews)
-        val p = people.keys.size
+        val everybody = people.keys.indices
+        val some = everybody.filter { people.keys[it] in moved }
         val unit = FloatArray(dim)
         val out = ArrayList<Tentative>()
         for (id in candidates) {
@@ -162,7 +170,13 @@ internal object PersonMatcher {
             var best = -1
             var bestMean = Float.NEGATIVE_INFINITY
             var reaching = 0
-            for (k in 0 until p) {
+            val had = known(id)
+            if (had != null && had.person !in moved) {
+                best = people.indexOf.getValue(had.person)
+                bestMean = had.mean
+                reaching = 1
+            }
+            for (k in if (had == null) everybody else some) {
                 val mean = mean(people, k, unit, face.crowd, dim, w)
                 if (mean < floor) continue
                 // A person a human answer bars still counts as "also fits".
@@ -236,20 +250,29 @@ internal object PersonMatcher {
         val held = held(faces, reviews, dim, policy.crowdWeight)
         val people = people(faces, reviews, dim, held)
         val out = HashMap<NativeFaceObservationId, PersonMatch>(matched.size * 2)
-        val unit = FloatArray(dim)
+        // Over all cores (#2389): tens of thousands of faces, each against its person.
+        val all = matched as? List ?: matched.toList()
+        val means = FloatArray(all.size)
+        if (people != null) IntStream.range(0, (all.size + AT_ONCE - 1) / AT_ONCE).parallel().forEach { page ->
+            val unit = FloatArray(dim)
+            for (i in page * AT_ONCE until minOf(all.size, (page + 1) * AT_ONCE)) {
+                val (face, person) = all[i]
+                val k = people.indexOf[person] ?: continue
+                face.unitInto(unit)
+                means[i] = mean(people, k, unit, face.crowd, dim, policy.crowdWeight)
+            }
+        }
         var kept = 0
-        for ((face, person) in matched) {
+        for ((i, match) in all.withIndex()) {
+            val (face, person) = match
             val id = face.observation
             if (reviews.placed.isNotEmpty() && id in reviews.placed) {
                 out[id] = held[id] ?: return null
                 kept++
                 continue
             }
-            val k = people?.indexOf?.get(person) ?: return null
-            face.unitInto(unit)
-            val mean = mean(people, k, unit, face.crowd, dim, policy.crowdWeight)
-            if (mean < floor) return null
-            out[id] = PersonMatch(person, mean)
+            if (people?.indexOf?.get(person) == null || means[i] < floor) return null
+            out[id] = PersonMatch(person, means[i])
         }
         return out.takeIf { kept == held.size }
     }
@@ -280,17 +303,19 @@ internal object PersonMatcher {
         val left = held(faces, after, dim, w)
         val near = named.toHashSet()
         for (examples in listOf(before, after).mapNotNull { people(faces, it, dim, only = people) }) {
-            for (face in faces.values) if ((0 until examples.keys.size).any { k ->
-                    dot(face.quantized, examples.sums, k * dim) * face.scale / examples.counts[k] -
-                        w * (face.crowd + examples.crowd[k]) / 2f >= policy.personMatchFloor - FaceClusterer.FILTER_SLACK
-                }) near += face.observation
+            near += FaceTable.observations(faces) { face -> examples.keys.indices.any { k ->
+                dot(face.quantized, examples.sums, k * dim) * face.scale / examples.counts[k] -
+                    w * (face.crowd + examples.crowd[k]) / 2f >= policy.personMatchFloor - FaceClusterer.FILTER_SLACK
+            } }
         }
         val pictures = FrameKeys(near.size)
         for (id in near) faces[id]?.let { pictures.add(it.frame) }
-        if (pictures.any { true }) for (face in faces.values) if (face.frame in pictures) near += face.observation
+        if (pictures.any { true }) near += FaceTable.observations(faces) { it.frame in pictures }
 
         val fresh = people(faces, after, dim, left)
-            ?.let { resolve(score(it, faces, near, after, dim, w, policy.personMatchFloor)) }.orEmpty()
+            ?.let { resolve(score(it, faces, near, after, dim, w, policy.personMatchFloor, people) { id ->
+                old[id]?.takeIf { id !in before.placed }
+            }) }.orEmpty()
         if (left == leftBefore && near.all { it in leftBefore || old[it] == fresh[it] }) return old
         val out = HashMap(old)
         out.keys.removeAll(leftBefore.keys)

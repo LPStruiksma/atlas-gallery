@@ -155,6 +155,12 @@ import nl.atlas.gallery.featurepeopleui.UnknownFacesReviewScreen
 import nl.atlas.gallery.featurepeopleui.PeopleActionAvailability
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepeople.groups.PersonGroupChange
+import nl.atlas.gallery.featurepeople.groups.PersonGroupFileStore
+import nl.atlas.gallery.featurepeople.groups.PersonGroupHolder
+import nl.atlas.gallery.featurepeople.groups.PersonGroupLifecycle
+import nl.atlas.gallery.featurepeople.groups.PersonGroups
+import nl.atlas.gallery.featurepeople.groups.PersonGroupsEdit
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState
 import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
@@ -184,6 +190,7 @@ import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featurepersistence.IndexedFacePageCursor
 import nl.atlas.gallery.featurepersistence.IndexedMedia
 import nl.atlas.gallery.featurepersistence.PublishedPeopleCounts
+import nl.atlas.gallery.featurepersistence.ReviewCopy
 import nl.atlas.gallery.featurepersistence.StoredPersonEdit
 import nl.atlas.gallery.featurepersistence.StoredYearsFace
 import nl.atlas.gallery.featurepeople.splitcommit.SplitCommitResult
@@ -775,7 +782,9 @@ internal class PeopleDiscoveryHost(
      */
     private val onCarried: () -> Unit = {},
     /** PRIV-3 (#1238): invoked when [revoke] clears People (opt-out or photo-grant loss). */
-    private val onRevoked: () -> Unit = {}
+    private val onRevoked: () -> Unit = {},
+    /** #1756: the role and associations of each named person. In memory only unless the app supplies its file. */
+    val personGroups: PersonGroupHolder = PersonGroupHolder(null)
 ) {
     companion object {
         /**
@@ -826,6 +835,8 @@ internal class PeopleDiscoveryHost(
         private fun create(context: Context): PeopleDiscoveryHost = PeopleDiscoveryHost(
             optInMemory = PeopleOptInMemory.preferences(context),
             photoGrantToken = { galleryPhotoGrantToken(context) },
+            personGroups = PersonGroupHolder(PersonGroupFileStore.inFilesDir(context.filesDir)) { what, error ->
+                Log.e("PeopleDiscoveryHost", what, error) },
             store = FaceIndexStore(context),
             photoGrantCurrent = { readGalleryMediaGrant(context).let { it.images || it.selected } },
             inferenceFactory = {
@@ -1021,6 +1032,8 @@ internal class PeopleDiscoveryHost(
     private val faceCrops = FaceCropCache<Bitmap>(FACE_CROP_CACHE_ENTRIES)
     private val largeFaceCrops = FaceCropCache<Bitmap>(LARGE_FACE_CROP_CACHE_ENTRIES)
     private val largeFaceCropLock = Any()
+    /** #170: which faces stand for a group where only a few fit. */
+    internal val shownFaces = PeopleShownFaces(store, ::scopeCurrent) { hiddenInput.keys }
 
     /**
      * The identity-review snapshot last handed out, with the store generation
@@ -1468,6 +1481,7 @@ internal class PeopleDiscoveryHost(
         liveHome = null
         faceCrops.clear()
         largeFaceCrops.clear()
+        shownFaces.clear()
         PeopleScanWorkRuntime.clear()
         scheduler.cancel()
         scheduler.disarm()
@@ -2091,6 +2105,7 @@ internal class PeopleDiscoveryHost(
         optInMemory.savePublishedVisual(null)
         faceCrops.clear()
         largeFaceCrops.clear()
+        shownFaces.clear()
         PeopleScanWorkRuntime.clear()
         scheduler.cancel()
         scheduler.disarm()
@@ -2335,6 +2350,36 @@ internal class PeopleDiscoveryHost(
             // Raw reason (standing rule): class and message, never a row.
             Log.w("ATLAS_FACE", "people_faces failed ms=${clockElapsedMs() - started}", e)
             stepEnded("count_people", stepAt, e)
+        }
+    }
+
+    /**
+     * #2389: brings the packed copy that a whole read of the review is quick with up to date: all of it once
+     * after the update, and later what changed. In small steps with pauses three times as long, so an answer, a
+     * scan or the page on screen hardly notices. What is not there yet is read from the tables. Not while the
+     * phone is short of storage.
+     */
+    suspend fun keepReviewCopy() = withContext(Dispatchers.IO) {
+        val epoch = synchronized(lock) { scope }?.epoch ?: return@withContext
+        if (!power().storageNotLow) return@withContext
+        var place: ReviewCopy.Place? = ReviewCopy.Place()
+        var steps = 0
+        var worked = 0L
+        try {
+            while (place != null && scopeCurrent(epoch)) {
+                val started = clockElapsedMs()
+                place = store.fillReviewCopy(epoch, place)
+                val took = clockElapsedMs() - started
+                readStats.copyKept(took)
+                worked += took
+                if (place != null) { steps++; delay((3 * took).coerceIn(5L, 500L)) }
+            }
+        } catch (e: RuntimeException) {
+            if (e is CancellationException) throw e
+            // Raw reason (standing rule): class and message, never a row.
+            Log.w("ATLAS_FACE", "review_copy failed steps=$steps ms=$worked", e)
+        } finally {
+            if (steps > 0) Log.i("ATLAS_FACE", "review_copy steps=$steps ms=$worked complete=${place == null}")
         }
     }
 
@@ -3021,7 +3066,8 @@ internal class PeopleDiscoveryHost(
         if (earlier != null && servedReview == null) PeopleHeld.note(earlier.clusters.faceCount, 0)
         val stored = try { store.peopleReview(epoch, earlier) } finally { notePeopleHeld() }
             ?: return if (live || held) heldReview(epoch) else null
-        readStats.reviewRead(clockElapsedMs() - started, stored.followed)
+        readStats.reviewRead(clockElapsedMs() - started, stored.followed,
+            copied = !stored.followed && store.libraryReadCopied)
         LiveReview(PeopleClusterReviewState(epoch, "$epoch|${stored.generation}",
             stored.clusters, stored.names, hidden = stored.hidden,
             ignored = stored.ignored, birthDates = stored.birthDates), stored.generation)
@@ -3145,6 +3191,9 @@ internal class PeopleDiscoveryHost(
                     next.copy(sourceGeneration = epoch + "|" + generation), generation)
                     .also { servedReview = it }
                 liveHome = null
+                personGroups.afterReview(live.state.names.keyValues(), next.names.keyValues(),
+                    (command.action as? PeopleReviewAction.MergePeople)?.let {
+                        PersonGroupLifecycle.Merge(it.source.value, it.target.value) }, pending?.id)
                 PeopleReviewOutcome.Accepted(generation,
                     pending?.let { PeopleUndoToken(epoch, generation, it.id) })
             }
@@ -3255,6 +3304,7 @@ internal class PeopleDiscoveryHost(
                     sourceGeneration = token.epoch + "|" + generation), generation)
                     .also { servedReview = it }
                 liveHome = null
+                personGroups.afterReviewUndo(token.id, live.state.names.keyValues(), restored.names.keyValues())
                 PeopleReviewOutcome.Accepted(generation, undo = null)
             }
         }
@@ -3313,6 +3363,31 @@ internal class PeopleDiscoveryHost(
         editPerson("Birth date", { store.setPersonBirthDate(it, person, born) }) {
             it.copy(birthDates = if (born != null) it.birthDates + (person to born) else it.birthDates - person)
         }
+
+    /**
+     * #1756: the role and associations the owner chose for [person], in place of [opened]. They do
+     * not depend on the photo list, so a library that is being read again does not stop it. IO only.
+     */
+    fun setPersonGroups(person: PersonKey, opened: PersonGroups, chosen: PersonGroups): PersonGroupsEdit =
+        editGroups { personGroups.edit(person.value, opened, chosen, it) }
+
+    /** Undo of one accepted [setPersonGroups]. IO only. */
+    fun undoPersonGroups(change: PersonGroupChange): PersonGroupsEdit = editGroups { personGroups.undo(change, it) }
+
+    private fun editGroups(edit: (named: Set<String>) -> PersonGroupsEdit): PersonGroupsEdit {
+        val outcome = synchronized(reviewLock) {
+            val named = if (!synchronized(lock) { optedIn } || !photoGrantCurrent()) null
+                else ((liveReview ?: servedReview)?.state ?: liveEpoch?.let { currentReview(it)?.state })?.names
+            if (named == null) PersonGroupsEdit.Refused("NOT_LOADED", "No review state to check the person against: " +
+                "${scopeRefusal(liveEpoch.orEmpty())?.detail ?: "People is between two photo lists"}")
+            else edit(named.keyValues())
+        }
+        if (outcome is PersonGroupsEdit.Refused) Log.w("PeopleDiscoveryHost",
+            "Role and association refused ${outcome.code}: ${outcome.detail}", outcome.error)
+        return outcome
+    }
+
+    private fun Map<PersonKey, String>.keyValues(): Set<String> = keys.mapTo(HashSet()) { it.value }
 
     /**
      * One edit to a person beside the review facts. It is about the person, not about the photo
@@ -3606,6 +3681,29 @@ internal class PeopleDiscoveryHost(
                 try { s.directory.authorizedUris(media.map { FaceMediaKey(it.key, it.revision) }) }
                 catch (_: SecurityException) { null }
             }?.filterNotNullTo(HashSet())
+        }
+
+    /**
+     * PEOPLE-FILTER-1 (#2528): the named people on each photo, by URI under the current grant, for
+     * the row of faces on a page. [on]: only the photos that also hold this person, which is a
+     * small read. Null while the scope is gone or not readable yet ([readServed]). Blocking; IO only.
+     */
+    fun namedPeopleByPhoto(galleryGrant: String?, on: PersonKey? = null): Map<String, Set<String>>? =
+        readServed(galleryGrant) { s, storeEpoch ->
+            store.servedNamedPeople(storeEpoch, on)?.let { members ->
+                val media = members.keys.toList()
+                try { s.directory.authorizedUris(media.map { FaceMediaKey(it.key, it.revision) }) }
+                catch (_: SecurityException) { null }?.let { uris ->
+                    // Few different groups of people stand on very many photos: one set for each.
+                    val groups = HashMap<Set<String>, Set<String>>()
+                    HashMap<String, Set<String>>(media.size * 2).also { out ->
+                        media.forEachIndexed { i, one -> uris[i]?.let {
+                            val here = members.getValue(one)
+                            out[it] = groups.getOrPut(here) { here }
+                        } }
+                    }
+                }
+            }
         }
 
     /**
@@ -3974,6 +4072,8 @@ internal fun hostRefusalReason(
     else -> code.lowercase(java.util.Locale.ROOT).replace('_', '-')
 }
 
+private const val REVIEW_COPY_WAIT_MS = 5_000L
+
 /** Process-owned IO scope so starting or stopping Scan now never dies with a screen composition. */
 private val manualScanCommandScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
 
@@ -4052,6 +4152,8 @@ internal fun <T> rememberPeopleDiscoveryOf(
             value = shownPeopleStatus(host, value, published)
         }
     }
+    // #2389: not beside the start of the app, and at most this often while a scan or answers go on.
+    LaunchedEffect(host) { host.changes.collect { delay(REVIEW_COPY_WAIT_MS); host.keepReviewCopy() } }
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     val appContext = LocalContext.current.applicationContext
@@ -4239,8 +4341,7 @@ internal fun PeopleReviewRoute(
     var loadedReload by remember { mutableIntStateOf(0) }
     // PEOPLE-OPEN-1 (#1805): keep the last page of this grant on screen while
     // a newer one loads (a scan signals a change after every batch, so nulling
-    // it made the screen fall back to "not ready" most of the time). Actions
-    // stay off until the fresh page for the current version has arrived.
+    // it made the screen fall back to "not ready" most of the time).
     LaunchedEffect(galleryGrant, liveEpoch, after, reload, version) {
         loadedVersion = null
         val asked = reload
@@ -4256,9 +4357,13 @@ internal fun PeopleReviewRoute(
     }
     val userEdits = LocalUserEdits.current
     val editFeedback = (LocalContext.current.applicationContext as? AtlasApplication)?.editFeedback
-    val current = page?.takeIf {
-        loadedVersion == version && it.queue.permissionEpoch == liveEpoch
-    }
+    // #2526: a scan signals several times per batch. The groups on screen can be answered for as long
+    // as they are the live ones, so the buttons do not go grey each time the page is read again; they
+    // do when the groups were replaced, until the new ones are here.
+    fun isLive(shown: PeopleReviewPage, signal: Long): Boolean =
+        shown.queue.permissionEpoch == liveEpoch && (loadedVersion == signal ||
+            shown.clusters != null && host.liveReview(liveEpoch) === shown.clusters)
+    val current = page?.takeIf { isLive(it, version) }
     val displayed = page?.takeIf { access != null && host.retainsPeopleDisplay() }
     // A face keeps its id in the next catalogue, so its picture comes from the one that is live.
     val cropEpoch = host.publishedAvatarEpoch(galleryGrant) ?: displayed?.queue?.permissionEpoch
@@ -4289,9 +4394,7 @@ internal fun PeopleReviewRoute(
             // A tap captured before a same-epoch batch update is stale even
             // before Compose receives the change signal and recomposes.
             page?.takeIf {
-                loadedVersion == host.changes.value &&
-                    it.queue.permissionEpoch == liveEpoch &&
-                    host.scopeCurrent(it.queue.permissionEpoch)
+                isLive(it, host.changes.value) && host.scopeCurrent(it.queue.permissionEpoch)
             }?.let {
                 NativeReviewActionSnapshot(
                     NativeReviewScope(it.queue.permissionEpoch, it.queue.sourceGeneration),
@@ -4331,9 +4434,14 @@ internal fun PeopleReviewRoute(
             FaceCropPreview(host, cropEpoch, candidate.key.nativeFaceUid,
                 "Photo preview unavailable")
         },
-        scanState = scanState?.restrictedToGrant(liveEpoch)
+        scanState = scanState?.restrictedToGrant(liveEpoch),
+        clearFaces = { group -> rememberClearFaces(host, cropEpoch, group.id, group.members, HEADER_FACES) },
+        allFaces = { group -> rememberAllFaces(host, cropEpoch, group.id, group.members) }
     )
 }
+
+/** The most faces a group's header has room for, in the widest window. */
+private const val HEADER_FACES = 17
 
 /**
  * VS-V2: an authorised video's VS-V1a keyframes for the visual index, through

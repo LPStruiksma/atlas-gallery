@@ -1,0 +1,11 @@
+#2527 OVERVIEW-1: three and four people across, and album orders both ways; synthetic, S24+
+people-2527-medium-light-100
+people-2527-medium-light-200
+people-2527-medium-dark-100
+people-2527-medium-dark-200
+people-2527-small-light-100
+people-2527-small-light-200
+people-2527-small-dark-100
+people-2527-small-dark-200
+albums-2527-name-reversed-light
+albums-2527-name-reversed-dark
