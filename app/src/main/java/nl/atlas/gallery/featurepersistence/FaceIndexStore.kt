@@ -214,7 +214,9 @@ class FaceIndexStore(
     /** Faces grouping takes; a library above it keeps its groups (#2360). Injected low in tests only. */
     private val faceLimit: Int = FaceClusterState.MAX_FACES,
     /** Rows in a part of [ReviewCopy], when not as many as it says itself. Injected low in tests only. */
-    copyPartRows: Int? = null
+    copyPartRows: Int? = null,
+    /** The memory [FaceShelves] takes, for every single face too, when not what it takes itself. In tests only. */
+    shelfMemory: ((Int) -> java.nio.ByteBuffer?)? = null
 ) : SQLiteOpenHelper(context, "atlas_face_discovery.db", null, SCHEMA_VERSION) {
     companion object {
         /**
@@ -2509,7 +2511,8 @@ class FaceIndexStore(
     private var pendingPlacement: PlacementLog.Step? = null
 
     private val reviewCopy = ReviewCopy({ meteredStatements++ }, copyPartRows)
-    private val libraryRead = LibraryRead({ meteredStatements++ }, { meteredRowsRead++ }, copy = reviewCopy)
+    private val libraryRead = LibraryRead({ meteredStatements++ }, { meteredRowsRead++ }, copy = reviewCopy,
+        shelves = if (shelfMemory == null) FaceShelves() else FaceShelves(1, shelfMemory))
 
     /** #2389: whether the last whole read of the library had its faces from [fillReviewCopy]. For diagnostics. */
     val libraryReadCopied: Boolean get() = libraryRead.copied
