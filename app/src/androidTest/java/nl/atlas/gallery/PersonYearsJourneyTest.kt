@@ -121,7 +121,7 @@ abstract class PersonYearsJourney(dark: Boolean) : PersonYearsSetup(dark, "586-p
         openPerson("Mila", PERSON)
         choose("atlas-person-ignore")
         compose.awaitThat("People without Mila", WAIT_MS) { listed("Daan", PERSON) && !listed("Mila", PERSON) }
-        choose("atlas-people-ignored-open")
+        compose.openLeftOutPeople(ignored = true)
         compose.awaitThat("the ignored people", WAIT_MS) { listed("Mila", IGNORED) }
         evidence("ignored-people")
         openPerson("Mila", IGNORED)

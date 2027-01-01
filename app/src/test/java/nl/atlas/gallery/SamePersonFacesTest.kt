@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.SaverScope
@@ -7,9 +8,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
@@ -21,9 +25,12 @@ import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
 import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
 import nl.atlas.gallery.featurepeopleui.PersonPageTarget
 import nl.atlas.gallery.featurepeopleui.SamePersonQueueItem
+import nl.atlas.gallery.featurepeopleui.captureQueueName
+import nl.atlas.gallery.featurepeopleui.samePersonQueueAnswer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -119,6 +126,50 @@ class SamePersonFacesTest {
         assertEquals(listOf(24, 16), library.groups().map { it.members.size })
     }
 
+    /** ONE-14A (#1898): the phone turns in the middle of a round. */
+    @Test fun turningThePhoneKeepsTheMarksAndUndo() {
+        val round = SamePersonQueueSession()
+        val phone = StateRestorationTester(compose)
+        open(round, phone::setContent)
+        tap("atlas-same-queue-other-mixed")
+        phone.emulateSavedInstanceStateRestore()
+        wait("the question") { shows(hasTestTag("atlas-same-queue-subject-more")) }
+        compose.onNode(hasTestTag("atlas-same-queue-other-mixed")).assertIsOn()
+        compose.onNode(hasTestTag("atlas-same-queue-subject-mixed")).assertIsOff()
+        tap("atlas-same-queue-other-mixed")
+
+        val before = library.groups().map { it.members }
+        tap("atlas-same-queue-yes")
+        wait("one group") { library.groups().size == 1 && shows(hasTestTag("atlas-same-queue-undo")) }
+        phone.emulateSavedInstanceStateRestore()
+        tap("atlas-same-queue-undo")
+        wait("the same question") { shows(hasTestTag("atlas-same-queue-subject-more")) }
+        assertEquals(before, library.groups().map { it.members })
+        // Asked again, it starts without marks.
+        compose.onNode(hasTestTag("atlas-same-queue-other-mixed")).assertIsOff()
+        assertEquals(0, closed)
+    }
+
+    /** Somebody else answered while a name was being given: the page says so and leads back. */
+    @Test fun aNameForAChangedGroupLeadsBackToTheQuestion() {
+        val round = SamePersonQueueSession()
+        open(round)
+        val live = checkNotNull(library.host.liveReview(library.epoch))
+        val asked = round.found.single()
+        compose.runOnUiThread {
+            round.nameRequest = checkNotNull(captureQueueName(live, asked, true,
+                library.host.stableSamePersonSkipScope(library.epoch)))
+            assertTrue(library.host.review(PeopleClusterReviewCommand(live, samePersonQueueAnswer(asked, same = false))))
+        }
+        wait("what changed") { shows(hasText("Group changed")) }
+        assertFalse(shows(hasTestTag("atlas-same-queue-yes")))
+        assertFalse(shows(hasTestTag("atlas-person-name-dialog")))
+        tap("atlas-same-queue-return")
+        wait("the list without it") { shows(hasText("No open questions.")) }
+        assertNull(round.nameRequest)
+        assertEquals(0, closed)
+    }
+
     /** What is open belongs to one pair of groups, and is kept when the phone is turned. */
     @Test fun anotherQuestionStartsClosed() {
         val item = question(1, 2)
@@ -154,12 +205,15 @@ class SamePersonFacesTest {
     private fun id(number: Int) = NativeFaceObservationId("%032x".format(number))
     private fun face(index: Int) = "atlas-same-queue-face-$index"
 
-    private fun open() {
+    private fun open(
+        round: SamePersonQueueSession = SamePersonQueueSession(),
+        show: (@Composable () -> Unit) -> Unit = compose::setContent
+    ) {
         library.publish()
-        compose.setContent {
+        show {
             AtlasGalleryTheme {
                 if (shown) SamePersonQueueRoute(library.host,
-                    PeopleHomeSummary(library.epoch, "synthetic", emptyMap(), emptyList())) { closed++ }
+                    PeopleHomeSummary(library.epoch, "synthetic", emptyMap(), emptyList()), round) { closed++ }
             }
         }
         wait("the question") { shows(hasTestTag("atlas-same-queue-subject-more")) && shows(hasText("1 open question")) }

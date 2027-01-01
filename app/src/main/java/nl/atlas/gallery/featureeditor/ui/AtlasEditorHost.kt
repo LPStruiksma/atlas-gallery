@@ -9,7 +9,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -105,7 +104,7 @@ internal fun AtlasEditorHost(
     modifier: Modifier = Modifier,
     onPhotoChanged: (String) -> Unit = {},
     onLibraryChanged: () -> Unit = {},
-    dark: Boolean = isSystemInDarkTheme(),
+    dark: Boolean = nl.atlas.gallery.atlasDark(),
     onReady: ((edit: (EditOperation) -> Unit) -> Unit)? = null,
     ownWrites: OwnPhotoWrites? = null,
 ) {

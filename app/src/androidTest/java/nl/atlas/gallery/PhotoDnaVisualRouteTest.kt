@@ -87,7 +87,7 @@ class PhotoDnaVisualRouteTest {
         waitFor(hasTestTag("photo-dna-exact-group"))
         // A radio row would leave an extra control below each tile; the new
         // Keep affordance is the tappable caption, not a second radio.
-        assertEquals(1, rule.onAllNodes(hasTestTag("photo-dna-keep-badge")).fetchSemanticsNodes().size)
+        assertEquals(1, rule.onAllNodes(hasTestTag("photo-dna-keep-badge"), useUnmergedTree = true).fetchSemanticsNodes().size)
         rule.onAllNodes(hasTestTag("photo-dna-keeper"))[0].assertIsSelected()
         rule.onAllNodes(hasTestTag("photo-dna-final-review"))[0].assertIsNotEnabled()
         rule.onAllNodes(hasTestTag("photo-dna-stage"))[1].performClick()

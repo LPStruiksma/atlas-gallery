@@ -7,14 +7,15 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import java.io.File
+import kotlin.math.abs
 import nl.atlas.gallery.featuresearch.SearchHistoryEntry
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.searchHistoryStoreFor
@@ -122,7 +123,9 @@ internal class PagePlacesJvmTest : SortedPagesDriver() {
         waitFor("the recent searches") { exists(hasTestTag("atlas-search-recents")) }
         assertInPlace("while the field is open")
         frame("$name-field-halfway")
-        assertTrue("the open field is the higher header", headerBottom() > restingHeader + 100f)
+        // #1227: the large cover photo makes room for the field, so the header is another height than it was.
+        assertTrue("the open field is another header: $restingHeader, now ${headerBottom()}",
+            abs(headerBottom() - restingHeader) > 100f)
 
         compose.onNodeWithTag("atlas-search-scope-library").performSemanticsAction(SemanticsActions.OnClick)
         waitFor("the Search tab") { exists(hasTestTag(FIELD)) && !exists(album) }
@@ -169,10 +172,10 @@ internal class PagePlacesJvmTest : SortedPagesDriver() {
         assertEquals("the album's place after $how", place, ids())
     }
 
-    // ---------------------------------------------------------------- Library insights
+    // ---------------------------------------------------------------- Storage
 
     /** The row's own order is no new order of Pictures, whose place it once reset. */
-    @Test fun picturesKeepsItsPlaceAndItsOrderUnderLibraryInsights() {
+    @Test fun picturesKeepsItsPlaceAndItsOrderWhileStorageHasItsOwn() {
         waitFor("Pictures") { ids().isNotEmpty() && exists(hasTestTag(TIMELINE)) }
         // All sixty fit on one screen of its small squares.
         choose("atlas-view-original", ROWS)
@@ -181,10 +184,12 @@ internal class PagePlacesJvmTest : SortedPagesDriver() {
         openRow()
         awaitGrid("largest first", largest(harbour))
         back()
-        waitFor("Library insights again") { exists(ROW) }
+        waitFor("Storage again") { exists(ROW) }
         assertFalse(exists(album))
         back()
         back()
+        waitFor("Collections again") { exists(hasTestTag("atlas-collections-landing")) }
+        compose.onNodeWithTag("atlas-nav-photos").performClick()
         waitFor("Pictures again") { exists(hasTestTag(ROWS)) && ids().isNotEmpty() }
         frames(40)
         assertEquals("Pictures' place", place, ids())
@@ -193,7 +198,7 @@ internal class PagePlacesJvmTest : SortedPagesDriver() {
         waitFor("newest first") { ids().let { it.isNotEmpty() && it == newestFirst.take(it.size) } }
     }
 
-    @Test fun aGridFromLibraryInsightsKeepsItsOrderForTheWholeVisit() {
+    @Test fun aGridFromStorageKeepsItsOrderForTheWholeVisit() {
         openInsights()
         openRow()
         awaitGrid("largest first", largest(harbour))
@@ -220,14 +225,17 @@ internal class PagePlacesJvmTest : SortedPagesDriver() {
         assertLine("Date taken, newest first")
     }
 
+    /** Collections → Clean up → Storage. */
     private fun openInsights() {
-        waitFor("the menu button") { exists(hasTestTag("atlas-header-more")) }
-        compose.onNodeWithTag("atlas-header-more").performSemanticsAction(SemanticsActions.OnClick)
-        waitFor("the menu") { exists(hasTestTag("atlas-library-status")) }
-        compose.onNodeWithTag("atlas-library-status").performClick()
-        waitFor("Settings") { exists(hasTestTag("atlas-settings-library-insights")) }
-        compose.onNodeWithTag("atlas-settings-library-insights").performScrollTo().performClick()
-        waitFor("Library insights") { exists(ROW) }
+        waitFor("the slab") { exists(hasTestTag("atlas-nav-albums")) }
+        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        for ((list, row) in listOf("atlas-collections-list" to "atlas-collections-clean-up",
+            "atlas-clean-up-list" to "atlas-clean-up-storage")) {
+            waitFor(list) { exists(hasTestTag(list)) }
+            compose.onNodeWithTag(list).performScrollToNode(hasTestTag(row))
+            compose.onNodeWithTag(row).performSemanticsAction(SemanticsActions.OnClick)
+        }
+        waitFor("Storage") { exists(ROW) }
     }
 
     private fun openRow() {
@@ -257,7 +265,7 @@ internal class PagePlacesJvmTest : SortedPagesDriver() {
             assertEquals("$what: nothing above it", start, topOf(order.first()), 1f)
         }
         // The order line leaves with her photos (#2353): from the middle of the page it is one way up.
-        down(TIMELINE)
+        down(TIMELINE, to = 40) // her large photo (#788) is above them
         waitFor("no order line over her photos") { !exists(ORDER) }
         up(TIMELINE)
         fun aLittleDown() {
@@ -294,9 +302,9 @@ internal class PagePlacesJvmTest : SortedPagesDriver() {
     // ---------------------------------------------------------------- hands
 
     /** To the middle of the page; returns the photos there. */
-    private fun down(grid: String): List<Int> {
+    private fun down(grid: String, to: Int = if (grid == ROWS) 12 else 24): List<Int> {
         val top = ids()
-        compose.onNodeWithTag(grid).performScrollToIndex(if (grid == ROWS) 12 else 24)
+        compose.onNodeWithTag(grid).performScrollToIndex(to)
         waitFor("further down") { ids().isNotEmpty() && ids().first() != top.first() }
         frames(20)
         return ids().also {

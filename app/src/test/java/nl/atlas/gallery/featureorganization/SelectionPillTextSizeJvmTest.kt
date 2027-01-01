@@ -24,6 +24,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -65,14 +66,17 @@ import org.robolectric.annotation.GraphicsMode
 class SelectionPillTextSizeJvmTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    /** Which actions a page binds. The app's pages show [ADD], or [REMOVE] in one of the user's own albums. */
+    /**
+     * Which actions a page binds, in the order of the shared policy. The app's pages show [ADD], or
+     * [REMOVE] in one of the user's own albums. What has no room for its words is in More (ONE-9 #1226).
+     */
     private enum class Actions(val direct: List<String>, val more: List<SelectionMoreAction>) {
-        ADD(listOf("Share", "Delete", "Add to album", "More"),
-            listOf(SelectionMoreAction("Add to album", SELECTION_ADD_TO_ALBUM_TAG) {}, COPY)),
-        REMOVE(listOf("Share", "Delete", "Remove", "More"),
-            listOf(SelectionMoreAction("Remove from album", SELECTION_REMOVE_FROM_ALBUM_TAG) {}, COPY)),
-        COPY_FOLDER(listOf("Share", "Delete", "Copy", "More"), listOf(COPY)),
-        FAVOURITE(listOf("Share", "Delete", "Favourite", "More"),
+        ADD(listOf("Share", "Add to album", "Delete", "Favourite"),
+            listOf(SelectionMoreAction("Add to album", SELECTION_ADD_TO_ALBUM_TAG) {}, CREATE)),
+        REMOVE(listOf("Share", "Remove", "Delete", "Favourite"),
+            listOf(SelectionMoreAction("Remove from album", SELECTION_REMOVE_FROM_ALBUM_TAG) {}, CREATE)),
+        COPY_FOLDER(listOf("Share", "Delete", "Favourite", "Copy"), listOf(COPY)),
+        FAVOURITE(listOf("Share", "Delete", "Favourite"),
             listOf(SelectionMoreAction("AI Edit", "atlas-selection-ai-edit") {})),
         UNFAVOURITE(listOf("Share", "Delete", "Unfavourite"), emptyList())
     }
@@ -83,6 +87,7 @@ class SelectionPillTextSizeJvmTest {
     /** #1196: more is selected than can be shared at once. */
     private var limit by mutableStateOf(BatchShareLimit.NONE)
     private var opened: Long? = null
+    private var favourites = 0
     private val photos = List(60) { i ->
         MediaRecord(i.toLong(), "content://atlas.test/2287/$i", "Still $i", "DCIM/ATLAS-TEST/", 1_000L + i,
             1_700_000_000_000L - i, isVideo = false, widthPixels = 100, heightPixels = 100)
@@ -95,7 +100,7 @@ class SelectionPillTextSizeJvmTest {
                 AtlasGalleryTheme(dark = dark) {
                     Scaffold(bottomBar = {
                         SamsungSelectionBottomBar(3, enabled = true, allFavourite = actions == Actions.UNFAVOURITE,
-                            onShare = {}, onTrash = {}, onFavourite = {}, moreActions = actions.more,
+                            onShare = {}, onTrash = {}, onFavourite = { favourites++ }, moreActions = actions.more,
                             shareLimit = batchShareLimitText(limit))
                     }) { insets ->
                         CompositionLocalProvider(LocalAtlasBottomChrome provides insets.calculateBottomPadding(),
@@ -131,7 +136,12 @@ class SelectionPillTextSizeJvmTest {
     private fun assertWholeLabels(at: String) {
         val pill = bounds("atlas-selection-pill")
         val found = labels()
-        assertEquals(at, actions.direct, found.map { it.second.layoutInput.text.text })
+        val shown = found.map { it.second.layoutInput.text.text }
+        assertEquals("$at: in the order of the policy", actions.direct.filter { it in shown }, shown - "More")
+        assertTrue("$at: Share and Delete are always there: $shown", "Share" in shown && "Delete" in shown)
+        if (fontScale <= 1f) assertEquals("$at: all of them", actions.direct, shown - "More")
+        // What the bar leaves out is in More, never gone.
+        if (shown.size < actions.direct.size || actions == Actions.ADD) assertTrue("$at: $shown", "More" in shown)
         for ((box, text) in found) {
             val words = text.layoutInput.text.text
             val label = "$at: \"$words\""
@@ -170,23 +180,50 @@ class SelectionPillTextSizeJvmTest {
     @Test @Config(sdk = [35], qualifiers = "w320dp-h640dp-320dpi")
     fun everyLabelIsWholeOnASmallPhone() {
         show()
-        // Not FAVOURITE: at 200% its four words are some 14 dp wider than this phone, and no page shows it.
-        everyTextSize("320 dp", listOf(Actions.ADD, Actions.REMOVE))
+        everyTextSize("320 dp")
     }
 
     @Test @Config(sdk = [35], qualifiers = LANDSCAPE)
     fun everyLabelIsWholeInLandscape() { show(); everyTextSize("landscape") }
 
-    /** At normal text nothing changed: 60 dp high, and four equal parts. */
-    @Test fun atNormalTextThePillIsAsItWas() {
+    /** At normal text every name is on one line, and the bar as high as the tab bar it takes the place of. */
+    @Test fun atNormalTextTheBarIsAsHighAsTheTabBar() {
         show()
-        val pill = bounds("atlas-selection-pill")
-        assertEquals(60 * density, pill.height, 1f)
-        val buttons = listOf("share", "trash", "transfer", "more").map { bounds("atlas-selection-$it") }
-        for (button in buttons) {
-            assertEquals("equally wide", (pill.width - 8 * density) / 4, button.width, 1.5f)
-            assertEquals("the whole height", pill.height, button.height, 1f)
+        for (choice in Actions.entries) {
+            compose.runOnIdle { actions = choice }
+            compose.waitForIdle()
+            val pill = bounds("atlas-selection-pill")
+            assertEquals("$choice", 60 * density, pill.height, 1f)
+            assertEquals("$choice", 76 * density, bounds("atlas-selection-bottom-bar").height, 2f)
+            assertTrue("$choice", labels().all { it.second.lineCount == 1 })
         }
+    }
+
+    /** More says what the bar had no room for, and that does the same thing. */
+    @Test fun whatTheBarLeavesOutIsInMore() {
+        show()
+        compose.runOnIdle { fontScale = 2f }
+        compose.waitForIdle()
+        compose.onNodeWithTag("atlas-selection-favourite").assertDoesNotExist()
+        compose.onNodeWithTag("atlas-selection-more").performClick()
+        compose.onNodeWithTag("atlas-selection-more-menu").assertExists()
+        compose.onNodeWithTag("atlas-selection-create").assertExists()
+        compose.onNodeWithTag("atlas-selection-more-favourite").performClick()
+        compose.waitForIdle()
+        assertEquals(1, favourites)
+        compose.onNodeWithTag("atlas-selection-more-menu").assertDoesNotExist()
+    }
+
+    /** Delete stays where it is known however little room there is; the others go from the end. */
+    @Test fun theLastActionsGoToMoreAndNeverDelete() {
+        val all = listOf(MediaAction.SHARE, MediaAction.ADD_TO_ALBUM, MediaAction.DELETE, MediaAction.FAVOURITE)
+        fun fits(room: Int, more: Boolean = true) = actionsThatFit(all, room, more) { 50 }
+        assertEquals(all, fits(250))
+        assertEquals(all, fits(200, more = false))
+        assertEquals(all.take(3), fits(249))
+        assertEquals(listOf(MediaAction.SHARE, MediaAction.ADD_TO_ALBUM, MediaAction.DELETE), fits(200, more = true))
+        assertEquals(listOf(MediaAction.SHARE, MediaAction.DELETE), fits(199))
+        assertEquals(listOf(MediaAction.DELETE), fits(0))
     }
 
     /** The page's last photo, scrolled to the end, lies above the pill and takes a tap. */
@@ -308,5 +345,6 @@ class SelectionPillTextSizeJvmTest {
         const val SHARE_LIMIT = "atlas-selection-share-limit"
         const val LANDSCAPE = "w780dp-h360dp-land-480dpi"
         val COPY = SelectionMoreAction("Copy to folder", "atlas-selection-copy-to-album") {}
+        val CREATE = SelectionMoreAction("Create", "atlas-selection-create") {}
     }
 }

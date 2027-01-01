@@ -30,7 +30,7 @@ class ScopedNamedPeopleTest {
             named = listOf(adam to setOf(elsewhere), ada to setOf(a.uri, clip.uri, elsewhere)))
         assertEquals(listOf("k-ada"), offered.map { it.source.personKey })
         assertEquals("only what this screen holds is counted", SuggestionInside(1, 1, cover = clip), offered.single().inside)
-        assertEquals("1 photo · 1 video", suggestionCount(offered.single().inside!!, Locale.ENGLISH))
+        assertEquals("1 photo and 1 video", suggestionCount(offered.single().inside!!, Locale.ENGLISH))
     }
 
     @Test fun peopleWithoutAPhotoHereDoNotCrowdOutTheOneWhoHasOne() {

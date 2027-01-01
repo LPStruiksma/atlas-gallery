@@ -22,7 +22,7 @@ assert.match(albums, /val coverCorner = RoundedCornerShape\(AtlasSpace\.CoverCor
 assert.match(albums, /style = MaterialTheme\.typography\.titleSmall/);
 assert.match(albums, /style = MaterialTheme\.typography\.labelMedium/);
 assert.match(main, /val albumDetailOpen = photosControls && album != null && albumReturnToAlbums/);
-assert.match(main, /subtitle = if \(photosControls && !settingsOpen && !statusOpen\) \{/);
+assert.match(main, /subtitle = if \(month != null\) month\.count\s+else if \(photosControls && !settingsOpen && !statusOpen\) \{/);
 assert.match(main, /if \(albumDetailOpen && !sortPending && !albumSelectionPending\)/);
 assert.match(main, /else photosHeaderStatus\(sortPending && pictures\.items\.isEmpty\(\),\s*albumSelectionPending && pictures\.items\.isEmpty\(\), pictures\.items\.size\)/);
 assert.match(main, /header = if \(headerScrollsWithGrid\)/);

@@ -48,7 +48,7 @@ class PeopleByAssociationTest {
     private val choice = PeopleGroupChoice()
     private val search = ScopedSearchState()
 
-    private fun open() = compose.setContent {
+    private fun open(size: Int = 2) = compose.setContent {
         AtlasGalleryTheme(dark = false) {
             PeopleHomeScreen(
                 state = PeopleHomeUiState(discovery = FaceDiscoveryUiState(FaceDiscoveryPhase.FINISHED,
@@ -56,7 +56,7 @@ class PeopleByAssociationTest {
                 onOpenProfile = {}, currentPermissionEpoch = GRANT, gridState = grid,
                 nativePeopleReview = roster, nativePeopleSourceGeneration = "generation",
                 helpQueues = PeopleHelpQueues(samePersonCount = 3, onSamePerson = {}),
-                tileDensity = TileDensityControl("people", PEOPLE_TILE_LABELS, 2),
+                tileDensity = TileDensityControl("people", PEOPLE_TILE_LABELS, size),
                 search = search, group = choice,
                 peopleWords = SearchPeople(emptyList(), groups))
         }
@@ -90,6 +90,20 @@ class PeopleByAssociationTest {
         compose.waitForIdle()
         compose.onNodeWithTag("atlas-search-group-chip").assertDoesNotExist()
         assertEquals(place, compose.runOnIdle { grid.firstVisibleItemIndex to grid.firstVisibleItemScrollOffset })
+    }
+
+    /** As rows the first person is one large photo, which is another person in the association. */
+    @Test fun theRowsComeBackAtTheSamePlaceToo() {
+        open(PEOPLE_EXPANDED)
+        compose.onNodeWithText("40").assertIsDisplayed()
+        compose.onNodeWithTag("atlas-people-home").performScrollToIndex(12)
+        val place = compose.runOnIdle { grid.firstVisibleItemIndex to grid.firstVisibleItemScrollOffset }
+        show("group:label:family")
+        assertEquals(listOf("Person 03", "Person 30"), shown())
+        compose.onNodeWithText("2").assertIsDisplayed()
+        show("everyone")
+        assertEquals(place, compose.runOnIdle { grid.firstVisibleItemIndex to grid.firstVisibleItemScrollOffset })
+        compose.onNodeWithText("40").assertIsDisplayed()
     }
 
     @Test fun theListIsSearchedByRoleAndAssociationToo() {

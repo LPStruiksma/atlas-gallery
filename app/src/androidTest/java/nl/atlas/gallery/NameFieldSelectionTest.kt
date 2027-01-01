@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -70,8 +71,8 @@ abstract class NameFieldSelectionJourney(private val dark: Boolean, fontScale: F
 
     private val fields = listOf(
         Field("person", "atlas-person-name-field", "Wilhelmina-Alexandra van der Synthetic-Example") { save ->
-            PersonNameDialog("Wilhelmina-Alexandra van der Synthetic-Example", suggestions = { emptyList() },
-                suggestionPortrait = {}, onDismiss = {}, onSave = save)
+            PersonNamePage(remember { PersonNameDraft("Wilhelmina-Alexandra van der Synthetic-Example") }, face = {},
+                suggestions = { emptyList() }, portrait = {}, onDismiss = {}, onSave = save, onPick = {})
         },
         Field("album", "atlas-album-name-field", "Summer 2025") { save ->
             NameSheet(title = "Rename album", initial = "Summer 2025", confirmLabel = "Save",

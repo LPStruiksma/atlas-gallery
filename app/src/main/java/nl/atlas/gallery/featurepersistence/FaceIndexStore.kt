@@ -4398,6 +4398,35 @@ class FaceIndexStore(
         }
     }
 
+    /**
+     * #2028: the faces on each of [photos] that is still at that revision, with where they are and how good
+     * their picture is. Null while [epoch] is not the served one. Blocking; IO only.
+     */
+    internal fun servedPhotoFaces(epoch: String, photos: Collection<IndexedMedia>): Map<IndexedMedia, List<StoredPhotoFace>>? =
+        authorizedEmbeddingRead<Map<IndexedMedia, List<StoredPhotoFace>>?>(epoch, null) { db, version ->
+            val wanted = photos.associateBy { it.key }
+            val out = HashMap<IndexedMedia, MutableList<StoredPhotoFace>>()
+            for (chunk in wanted.keys.chunked(FACE_MEDIA_CHUNK)) {
+                meteredStatements++
+                db.rawQuery("""SELECT c.media_key,c.revision,f.l,f.t,f.r,f.b,f.quality_score FROM catalog c
+                    CROSS JOIN faces f ON f.media_key=c.media_key AND f.frame_ms IS NULL
+                    CROSS JOIN embeddings e ON e.face_uid=f.face_uid AND e.model_version=?
+                        AND e.source_revision=c.revision
+                    WHERE c.state='processed' AND c.media_key IN (${chunk.joinToString(",") { "?" }})""",
+                    (listOf(version) + chunk).toTypedArray()).use { c ->
+                    while (c.moveToNext()) {
+                        meteredRowsRead++
+                        val photo = wanted.getValue(c.getString(0))
+                        if (photo.revision != c.getString(1)) continue
+                        out.getOrPut(photo) { ArrayList() }.add(StoredPhotoFace(
+                            IndexedFaceBox(c.getFloat(2), c.getFloat(3), c.getFloat(4), c.getFloat(5)),
+                            if (c.isNull(6)) null else c.getFloat(6)))
+                    }
+                }
+            }
+            out
+        }
+
     /** Search needs only a count. Keep the epoch, revision and model check in one read. */
     internal fun embeddingCount(epoch: String, key: String, revision: String): Int {
         validEpoch(epoch)

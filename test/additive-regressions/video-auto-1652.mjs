@@ -7,6 +7,7 @@ const viewer = read("GalleryViewer.kt");
 const main = read("MainActivity.kt");
 const external = read("featureintents/ExternalViewerHost.kt");
 const settings = read("AtlasSettingsScreen.kt");
+const rows = read("AtlasSettingsRows.kt");
 const auto = read("ViewerVideoAutoplay.kt");
 const rotation = read("RotationRoutes.kt");
 const page = viewer.slice(viewer.indexOf("internal fun VideoPage("), viewer.indexOf("internal fun PlaybackKeepScreenOn("));
@@ -40,7 +41,7 @@ test("VIDEO-AUTO #1652: the gallery's viewers read the Settings switch; ON by de
   assert.match(main, /val viewerVideoAutoplay = remember\(context\) \{ ViewerVideoAutoplay\.fromPrefs\(context\) \}/);
   assert.equal((main.match(/videoAutoplay = viewerVideoAutoplay,/g) ?? []).length, 2);
   assert.match(external, /videoAutoplay = LocalContext\.current\.let/);
-  assert.match(settings, /Text\("Play videos automatically"/);
-  assert.match(settings, /\.toggleable\(value = on, role = Role\.Switch/);
+  assert.match(settings, /SettingsSwitchRow\("Play videos automatically"/);
+  assert.match(rows, /toggleable\(value = checked,[\s\S]{0,40}role = Role\.Switch/);
   assert.match(settings, /VideoAutoplayRow\(\)/);
 });

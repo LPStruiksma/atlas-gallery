@@ -48,7 +48,7 @@ class AlbumQuickFindScreenTest {
         }
     }
 
-    @Test fun unavailableCoverDoesNotCreateAnEditAction() {
+    @Test fun aFolderWithoutActionsHasNone() {
         val albums = listOf(
             AlbumSummary("Fiction/Café/", "Café", 1, 1, 0, null, false, 10L)
         )
@@ -57,7 +57,7 @@ class AlbumQuickFindScreenTest {
                 AtlasAlbumsScreen(
                     albums = albums, sort = AlbumSort.NAME, onSort = {},
                     mediaFilter = AlbumMediaFilter.ALL, onMediaFilterChange = {},
-                    onOpenAlbum = {}, onChooseCover = null
+                    onOpenAlbum = {}
                 )
             }
         }

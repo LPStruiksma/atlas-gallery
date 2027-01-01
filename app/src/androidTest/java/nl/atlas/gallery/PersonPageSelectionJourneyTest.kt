@@ -50,6 +50,7 @@ import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
+import nl.atlas.gallery.testkit.tapFavouriteOfSelection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -137,10 +138,15 @@ abstract class PersonPageSelectionJourney(
             compose.assertGridDragIsCounted(REAL_SHAPE_ROWS, "a person's real-shape rows", person = true)
             val actions = compose.onNodeWithTag(REAL_SHAPE_ROWS).fetchSemanticsNode().config[SemanticsActions.CustomActions]
             compose.runOnIdle { actions.first { it.label == SQUARE_GRID_ACTION }.action() }
-            compose.waitForNode(hasTestTag("atlas-timeline-media-$first"), WAIT_MS, useUnmergedTree = true)
+            // Under a large photo only the first row of squares is on the screen; [first] is brought there below.
+            compose.awaitThat("the squares are back", WAIT_MS) {
+                ids.any { compose.exists(hasTestTag("atlas-timeline-media-$it"), useUnmergedTree = true) }
+            }
         }
 
         // 1. Long-press starts the Photos selection: its top bar and its pill.
+        // Under a large name and photo her first row may begin below the screen.
+        compose.onNodeWithTag("atlas-timeline-grid").performScrollToNode(hasTestTag("atlas-timeline-media-$first"))
         compose.onNodeWithTag("atlas-timeline-media-$first").performTouchInput { longClick() }
         compose.waitForNode(hasTestTag("atlas-selection-count") and hasText("1 selected"), WAIT_MS)
         compose.waitForNode(hasTestTag("atlas-selection-bottom-bar"), WAIT_MS)
@@ -168,8 +174,6 @@ abstract class PersonPageSelectionJourney(
         // 2. "Remove from this person" is one extra action in More.
         compose.tap(hasTestTag("atlas-selection-more"))
         compose.waitForNode(hasTestTag("atlas-selection-remove-from-person"), WAIT_MS,
-            useUnmergedTree = true)
-        compose.waitForNode(hasTestTag("atlas-selection-more-favourite"), WAIT_MS,
             useUnmergedTree = true)
         compose.waitForIdle()
         saveUiEvidence("person-select-1747-two-selected.png")
@@ -207,8 +211,7 @@ abstract class PersonPageSelectionJourney(
         // 5. Favourite goes through Android's own consent and marks both photos.
         if (Build.VERSION.SDK_INT >= 30) {
             compose.waitForNode(hasTestTag("atlas-selection-count") and hasText("2 selected"), WAIT_MS)
-            compose.tap(hasTestTag("atlas-selection-more"))
-            compose.tap(hasTestTag("atlas-selection-more-favourite"), useUnmergedTree = true)
+            compose.tapFavouriteOfSelection()
             allowMediaConsentUnless { favourites(listOf(first, second)) }
             compose.awaitThat("both chosen photos are favourites", WAIT_MS) {
                 favourites(listOf(first, second))
@@ -380,8 +383,7 @@ abstract class PersonPageSelectionJourney(
             compose.tap(hasText("Discover faces"), timeoutMs = WAIT_MS) { scanShown() }
             return
         }
-        compose.tap(hasTestTag("atlas-header-more"))
-        compose.awaitThat("People ⋮ menu with Discover faces") {
+        compose.awaitThat("People scan line with Turn on") {
             compose.exists(hasTestTag("atlas-people-start"), useUnmergedTree = true)
         }
         compose.tap(hasTestTag("atlas-people-start"), timeoutMs = WAIT_MS) { scanShown() }

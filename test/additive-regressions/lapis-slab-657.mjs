@@ -29,10 +29,11 @@ test('the slab holds two places and the search sphere, no People place', () => {
   assert.doesNotMatch(activity, /atlasCaptureTabBackdrop/);
 });
 
-test('People and Stories keep a home as Collections sections', () => {
+test('People, Albums and Stories open from their row in Collections', () => {
   assert.match(design, /ALBUMS\("Albums"\), PEOPLE\("People"\), STORIES\("Stories"\)/);
-  assert.match(activity, /AtlasCollectionsSections\(AtlasCollectionsSection\.ALBUMS, onSelectCollectionsSection\)/);
-  assert.match(activity, /AtlasCollectionsSections\(AtlasCollectionsSection\.PEOPLE, onSelectCollectionsSection\)/);
+  // #1221, #1227: each opens from its row in Collections and has an arrow back, not a row of chips.
+  assert.doesNotMatch(activity + design, /AtlasCollectionsSections\(/);
+  assert.match(activity, /AtlasCollectionsSection\.PEOPLE -> \{/);
   assert.match(activity, /AtlasCollectionsSection\.STORIES -> \{ tab = 1; storiesOpen = true \}/);
   assert.match(design, /if \(destination == AtlasDestination\.PEOPLE\) AtlasDestination\.ALBUMS else destination/);
 });

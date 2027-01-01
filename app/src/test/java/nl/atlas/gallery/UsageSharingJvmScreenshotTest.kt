@@ -1,13 +1,10 @@
 package nl.atlas.gallery
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import nl.atlas.gallery.usageupload.UsageSharing
@@ -25,9 +22,11 @@ import org.robolectric.annotation.GraphicsMode
 class UsageSharingJvmScreenshotTest {
     @Composable private fun Rows(upload: UsageUploadState, trace: OwnTraceState, font: Float) {
         CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, font)) {
-            Column(Modifier.padding(16.dp)) {
-                UsageSharingRows(UsageSharing(MutableStateFlow(upload), MutableStateFlow(trace),
-                    {}, { null }, { null }, {}, {}, { _, _ -> null }), onTurnedOn = {})
+            Column {
+                val sharing = UsageSharing(MutableStateFlow(upload), MutableStateFlow(trace),
+                    {}, { null }, { null }, {}, {}, { _, _ -> null })
+                UsageUploadRows(sharing, onTurnedOn = {}, onKey = {})
+                OwnTraceRows(sharing)
             }
         }
     }

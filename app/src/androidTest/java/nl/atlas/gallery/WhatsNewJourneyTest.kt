@@ -74,8 +74,8 @@ class WhatsNewJourneyTest {
         assertEquals(listOf("feature", "improvement", "fix"), log.releases[0].groups.map { it.type })
         assertEquals(listOf("feature", "fix"), log.releases[2].groups.map { it.type })
         assertEquals("24 November 2026, build 261124101", whatsNewSubline(log.releases[0]))
-        assertEquals("0.5.0", whatsNewRowValue(log))
-        assertEquals("None in this build", whatsNewRowValue(null))
+        assertEquals("0.5.0, 24 November 2026", whatsNewRowValue(log, "0.5.0"))
+        assertEquals("0.5.0", whatsNewRowValue(null, "0.5.0"))
         assertNull(AtlasChangelog.parse("{\"schema\": 2, \"releases\": []}"))
         assertNull(AtlasChangelog.parse("not json"))
         assertEquals(emptyList<AtlasChangelog.Release>(),
@@ -104,10 +104,9 @@ class WhatsNewJourneyTest {
                             } else {
                                 Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                                     AtlasSettingsScreen(
-                                        scanPhase = null, onPauseScan = null, onResumeScan = null,
-                                        visualIndexOn = null, showPhotoDetails = false,
+                                        scan = null, onPauseScan = null, onResumeScan = null,
+                                        visualIndexOn = null,
                                         versionName = installed, onVisualIndex = {},
-                                        onPeopleNumbers = {}, onPhotoDetails = {},
                                         onDiagnostics = {}, changelog = changelog)
                                 }
                             }
@@ -127,26 +126,26 @@ class WhatsNewJourneyTest {
 
             // Row in About shows the newest version.
             compose.onNodeWithTag("atlas-settings-whats-new").performScrollTo()
-                .assertIsDisplayed().assert(hasText("0.5.0"))
+                .assertIsDisplayed().assert(hasText("0.5.0", substring = true))
             saveUiEvidence("whatsnew-row-$mode.png")
 
-            // Installed = newest: one sphere, on 0.5.0; internal entries never shown.
+            // Installed = newest: one mark, on 0.5.0; internal entries never shown.
             open()
             assertEquals(1, compose.onAllNodesWithTag("atlas-whats-new-installed").fetchSemanticsNodes().size)
-            assertTrue(sphereBelongsTo("0.5.0"))
+            assertTrue(installedIs("0.5.0"))
             assertEquals(0, compose.onAllNodes(hasText("Must never show.")).fetchSemanticsNodes().size)
             saveUiEvidence("whatsnew-list-$mode.png")
             back()
             closed()
 
-            // Installed = older (0.4.0): sphere moves there, and an empty release says so.
+            // Installed = older (0.4.0): the mark moves there, and an empty release says so.
             installed = "0.4.0"
             generation++
             compose.waitForIdle()
             open()
             compose.onNodeWithText("Small fixes and maintenance.").performScrollTo().assertIsDisplayed()
             compose.onNodeWithTag("atlas-whats-new-release-0.4.0").performScrollTo()
-            assertTrue(sphereBelongsTo("0.4.0"))
+            assertTrue(installedIs("0.4.0"))
             compose.waitForIdle()
             saveUiEvidence("whatsnew-older-$mode.png")
             compose.onNodeWithTag("atlas-whats-new-back").performClick()
@@ -157,7 +156,7 @@ class WhatsNewJourneyTest {
             generation++
             compose.waitForIdle()
             compose.onNodeWithTag("atlas-settings-whats-new").performScrollTo()
-                .assert(hasText("None in this build"))
+                .assert(hasText(installed, substring = true))
             open()
             compose.onNodeWithTag("atlas-whats-new-empty").assertIsDisplayed()
             saveUiEvidence("whatsnew-empty-$mode.png")
@@ -208,11 +207,10 @@ class WhatsNewJourneyTest {
                 AccessibilityService.GLOBAL_ACTION_BACK))
     }
 
-    private fun sphereBelongsTo(version: String): Boolean {
-        val sphere = compose.onNodeWithTag("atlas-whats-new-installed").fetchSemanticsNode()
-        assertEquals(listOf("Installed version"),
-            sphere.config[SemanticsProperties.ContentDescription])
+    private fun installedIs(version: String): Boolean {
+        val mark = compose.onNodeWithTag("atlas-whats-new-installed", useUnmergedTree = true).fetchSemanticsNode()
+        assertEquals("Installed version", mark.config[SemanticsProperties.Text].joinToString("") { it.text })
         val release = compose.onNodeWithTag("atlas-whats-new-release-$version").fetchSemanticsNode()
-        return release.boundsInRoot.contains(sphere.boundsInRoot.center)
+        return release.boundsInRoot.contains(mark.boundsInRoot.center)
     }
 }

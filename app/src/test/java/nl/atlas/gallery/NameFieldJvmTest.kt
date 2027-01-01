@@ -56,6 +56,7 @@ import org.robolectric.annotation.GraphicsMode
 class NameFieldJvmTest {
     private val saved = mutableListOf<String>()
     private var closed = 0
+    private val picked = mutableListOf<String>()
 
     private fun open(content: @Composable () -> Unit, check: OpenWindows.() -> Unit) =
         OpenWindows { AtlasGalleryTheme(dark = false) { content() } }.use(check)
@@ -74,13 +75,15 @@ class NameFieldJvmTest {
 
     // ---- A person -----------------------------------------------------------
 
+    /** In the headline of a person page, or in the dialog of the Same person? question. */
     @Composable
     private fun PersonName(
         initial: String, original: String = initial, question: Boolean = false,
         people: List<NativePersonAlbum> = emptyList()
-    ) = PersonNameDialog(initial = initial, suggestions = { people }, suggestionPortrait = {},
-        onDismiss = { closed++ }, onSave = { saved += it },
-        sourcePreview = if (question) ({ _ -> }) else null, originalName = original)
+    ) = if (question) PersonNameDialog(initial = initial, suggestions = { people }, suggestionPortrait = {},
+        onDismiss = { closed++ }, onSave = { saved += it }, sourcePreview = { _ -> }, originalName = original)
+    else PersonNamePage(remember { PersonNameDraft(initial) }, face = {}, suggestions = { people }, portrait = {},
+        onDismiss = { closed++ }, onSave = { saved += it }, onPick = { picked += it.name })
 
     @Test fun aPersonsNameIsReplacedByTyping() = open({ PersonName("Åda van der Example 🐱") }) {
         replaces(PERSON, "Åda van der Example 🐱")
@@ -135,7 +138,7 @@ class NameFieldJvmTest {
         open({ PersonName("Ada", people = listOf(twin)) }) {
             type(PERSON, "Ad")
             click("atlas-person-name-suggestion")
-            assertEquals(listOf("Ada"), saved)
+            assertEquals(listOf("Ada"), picked)
             assertEquals(0, closed)
         }
     }

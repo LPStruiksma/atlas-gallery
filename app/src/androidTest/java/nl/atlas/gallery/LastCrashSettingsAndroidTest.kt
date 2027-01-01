@@ -24,21 +24,17 @@ class LastCrashSettingsAndroidTest {
         compose.setContent {
             AtlasEvidenceHarness {
                 AtlasSettingsScreen(
-                    scanPhase = null, onPauseScan = null, onResumeScan = null,
-                    visualIndexOn = null, showPhotoDetails = false,
-                    versionName = "0.3.0", onVisualIndex = {}, onPeopleNumbers = {},
-                    onPhotoDetails = {},
+                    scan = null, onPauseScan = null, onResumeScan = null,
+                    visualIndexOn = null,
+                    versionName = "0.3.0", onVisualIndex = {},
                     onDiagnostics = {}, onReadLastCrash = { report },
                     onCopyLastCrash = { copied = it }, onShareLastCrash = { shared = it }
                 )
             }
         }
-        compose.onNodeWithTag("atlas-settings-advanced").performScrollTo().performClick()
-        compose.onNodeWithTag("atlas-settings-last-crash").performScrollTo().performClick()
+        compose.openSettingsPages("atlas-settings-help", "atlas-settings-last-crash")
         compose.onNodeWithTag("atlas-settings-last-crash-text").performScrollTo()
             .assertIsDisplayed()
-        // Names backup adds Settings rows above Advanced. Scroll before tapping
-        // the now-lower actions so a clipped button cannot swallow the click.
         compose.onNodeWithTag("atlas-settings-last-crash-copy").performScrollTo()
             .assertIsDisplayed()
         compose.waitForIdle()
