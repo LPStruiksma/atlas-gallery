@@ -17,7 +17,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * #603 step 1 only: actual v3 codec, default Pictures sort and catalogue
+ * #603: the actual codec, default Pictures sort and catalogue
  * timeline index. No timing assertion: hosted JVM wall time is diagnostic.
  * Each cold sample is the first decode in a fresh -Xint process; encoding
  * runs in the parent, never warming the measured process.
@@ -208,7 +208,7 @@ object CachedFirstFrameStageChild {
 
         fun measure(index: Int, report: Boolean) {
             val start = System.nanoTime()
-            val snapshot = checkNotNull(cache.inputStream().use { GalleryInventoryCacheCodec.decode(it) })
+            val snapshot = checkNotNull(GalleryInventoryCacheCodec.decode(cache))
             val decoded = System.nanoTime()
             val sorted = sortMedia(snapshot.items, MediaSort.default, 0L, locale)
             val sortedAt = System.nanoTime()
