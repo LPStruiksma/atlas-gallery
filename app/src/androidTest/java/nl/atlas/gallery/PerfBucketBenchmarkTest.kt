@@ -361,7 +361,7 @@ class PerfBucketBenchmarkTest {
                         isDecoded = { id -> model.thumbs.containsKey(id) && witness.hasDrawnDecoded(id) },
                         requireDrawWithContentIds = true,
                         extraFailureFields = {
-                            " thumb_failures=${model.decodeFailures.size} window_failures=${model.windowFailures.size}"
+                            " thumb_down=${witness.thumbDown} thumb_failures=${model.decodeFailures.size} window_failures=${model.windowFailures.size}"
                         }
                     )
                     report("prototype", witness, pid)
@@ -518,7 +518,7 @@ class PerfBucketBenchmarkTest {
         return out
     }
 
-    private class Bounds(val left: Float, val top: Float, val width: Float, val height: Float)
+    private data class Bounds(val left: Float, val top: Float, val width: Float, val height: Float)
 
     private fun boundsOf(activity: Activity, wanted: String): Bounds? = onMain {
         nodes(activity).firstOrNull { tagOf(it) == wanted }?.boundsInWindow
@@ -570,10 +570,16 @@ class PerfBucketBenchmarkTest {
         }
         val loc = IntArray(2)
         onMain { activity.window.decorView.getLocationOnScreen(loc) }
+        val windowState = onMain {
+            "has_focus=${activity.hasWindowFocus()} insets=${activity.window.decorView.rootWindowInsets}"
+        }
         val grabX = loc[0] + thumb.left + thumb.width / 2f
         val grabY = loc[1] + thumb.top + thumb.height / 2f
         val endY = loc[1] + trackNow.top + thumb.height / 2f +
             expect.destFraction * (trackNow.height - thumb.height)
+
+        log("event=scrub_target arm=$arm pid=$pid thumb=$thumb track=$trackNow " +
+            "grab_x=$grabX grab_y=$grabY end_y=$endY $windowState")
 
         // Main-thread settle detection tied directly to real decoded destination draws.
         val scrubStartNs = AtomicLong(Long.MAX_VALUE)
@@ -582,7 +588,7 @@ class PerfBucketBenchmarkTest {
         val settledIds = AtomicReference<List<Long>>(emptyList())
         val settledStateNs = AtomicLong(0L)
         val settledLatch = CountDownLatch(1)
-        val lastDiag = AtomicReference("visible=0 decoded=0 in_dest=0 pending=0 candidate_vsync=-1")
+        val lastDiag = AtomicReference<String?>(null)
 
         var candidateVsync = -1L
         var candidateIds: List<Long> = emptyList()
@@ -673,14 +679,20 @@ class PerfBucketBenchmarkTest {
         val ids = settledIds.get()
         val destinationOk = ids.isNotEmpty() && ids.all { it in expect.destIds }
         if (settled == null || !destinationOk) {
+            val focus = instrumentation.uiAutomation.executeShellCommand("dumpsys window windows")
+            val focusedWindow = ParcelFileDescriptor.AutoCloseInputStream(focus).bufferedReader().useLines { lines ->
+                lines.filter { "mCurrentFocus" in it }.joinToString().ifEmpty { "unavailable" }
+            }
             val reason = when {
+                lastDiag.get() == null -> "no_scrub_draw"
                 settledVsync.get() <= 0L -> "no_decoded_destination_settle"
                 settled == null -> "no_completed_settled_frame"
                 else -> "wrong_destination"
             }
             log("event=scrub arm=$arm pid=$pid outcome=${if (settled == null) "unmeasured" else "invalid"} " +
                 "reason=$reason visible_decoded=${ids.size} dest_month=${expect.destMonth} " +
-                "${lastDiag.get()}${extraFailureFields()} ${witness.summary()}")
+                "${lastDiag.get() ?: "settle_hooks_evaluated=0"}${extraFailureFields()} ${witness.summary()} " +
+                "focused_window=$focusedWindow")
             return
         }
         log("event=scrub arm=$arm pid=$pid outcome=ok " +
@@ -892,6 +904,8 @@ internal class PerfBucketFrameWitness(private val window: Window) {
             }
         }, 1_000L)
     }
+
+    @Volatile var thumbDown = false
 
     /** Main thread, from BucketTile's drawWithContent: this vsync drew decoded photo [id]. */
     fun noteDecodedPhotoDraw(id: Long) {

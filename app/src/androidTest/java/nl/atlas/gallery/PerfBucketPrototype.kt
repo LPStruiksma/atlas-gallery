@@ -21,7 +21,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -375,7 +378,7 @@ internal fun BucketTimelineScreen(model: BucketWindows, witness: PerfBucketFrame
     var trackPx by remember { mutableFloatStateOf(0f) }
     var grabAnchor by remember { mutableStateOf<Float?>(null) }
     val thumbPx = with(androidx.compose.ui.platform.LocalDensity.current) { 48.dp.toPx() }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing)) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize().testTag("atlas-ratio-gallery")) {
             items(timeline.flatCount) { flat ->
                 val month = timeline.monthOfFlat(flat)
@@ -428,6 +431,7 @@ internal fun BucketTimelineScreen(model: BucketWindows, witness: PerfBucketFrame
                         // finger landed while it is down, so positions are stable container offsets.
                         val down = awaitFirstDown(requireUnconsumed = false)
                         down.consume()
+                        witness.thumbDown = true
                         val anchor = fraction * (trackPx - thumbPx)
                         grabAnchor = anchor
                         try {

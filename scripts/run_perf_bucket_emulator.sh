@@ -99,9 +99,12 @@ def collect_diagnostic_lines(events, event_name, pid):
     found.sort(key=lambda pair: pair[0])
     return "\n".join(text for _, text in found)
 
+def missing_only_scrub(result):
+    return result["status"] == "unmeasured" and result["reason"].startswith("scrub_")
+
 def evaluate_sample(path, arm, mode):
     result = evaluate_events(path, arm, mode)
-    if result["status"] in ("valid", "unsupported_counts"):
+    if result["status"] in ("valid", "unsupported_counts") or missing_only_scrub(result):
         try:
             with open(path.removesuffix(".logcat.txt") + ".instrument-status.txt") as fh:
                 status = fh.read().strip()
@@ -338,6 +341,7 @@ if cmd == "aggregate":
         s["window_errors"] += len(res["window_errors"])
         if res["status"] == "valid":
             s["valid"] += 1
+        if res["status"] == "valid" or missing_only_scrub(res):
             if res["cached_first_ms"] is not None:
                 s["cached_first"].append(res["cached_first_ms"])
             if res["uncached_first_ms"] is not None:
@@ -357,11 +361,11 @@ if cmd == "aggregate":
                 s["by"][res["first_completed_by"]] = s["by"].get(res["first_completed_by"], 0) + 1
             if res["scrub_completed_by"]:
                 s["scrub_by"][res["scrub_completed_by"]] = s["scrub_by"].get(res["scrub_completed_by"], 0) + 1
-        elif res["status"] == "unsupported_counts":
+        if res["status"] == "unsupported_counts":
             s["unsupported"].append((idx, res["unsupported_summary"], res["unsupported_full"]))
         elif res["status"] == "invalid":
             s["invalid"].append(f"#{idx}:{res['reason']}")
-        else:
+        elif res["status"] == "unmeasured":
             s["unmeasured"].append(f"#{idx}:{res['reason']}")
 
     shortfalls = []
@@ -384,6 +388,7 @@ if cmd == "aggregate":
         "# PERF-BUCKET results", "",
         "head `%s`, emulator `%s` API %s, %s synthetic MediaStore rows, UTC months, newest first, required valid samples=%d."
         % (head, model, api, rows, required),
+        "Each metric includes successful measurements even when only the scrub was unmeasured. Only complete samples count toward the target.",
         "Emulator numbers are relative; S24+ performance is unverified.", "",
     ]
     if shortfalls:
@@ -652,6 +657,7 @@ run_arm() {
     (( attempts <= SAMPLES + MAX_RETRIES )) || { echo "PERF_BUCKET arm=$label gave_up_after=$((attempts - 1)) valid=$valid/$SAMPLES"; break; }
     seed_cache "seed-$label-$attempts"
     adb shell am force-stop "$PKG"
+    adb shell cmd statusbar collapse
     adb logcat -c || true
     sleep 2
     rc=0
