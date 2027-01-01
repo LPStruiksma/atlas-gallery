@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featurepeopleui
 
+import java.text.NumberFormat
 import nl.atlas.gallery.LocalPortraitOfGroup
 import nl.atlas.gallery.SearchInside
 import nl.atlas.gallery.MediaRecord
@@ -399,13 +400,14 @@ fun PeopleHomeScreen(
             }
             return@Column
         }
-        val compact = tileDensity?.stop == PEOPLE_COMPACT
+        val stop = tileDensity?.stop ?: PEOPLE_EXPANDED
+        val compact = stop >= PEOPLE_COMPACT
         Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
-            // Compact: as many 120 dp covers as fit (two on S24+ portrait, five in
-            // landscape so the first row's names stay above the fold); Expanded
-            // is today's one full-width row per person.
-            columns = if (compact) GridCells.Adaptive(120.dp) else GridCells.Fixed(1),
+            // Side by side: as many covers as fit (two, three or four on a phone held
+            // upright, more in landscape, so the first row's names stay above the
+            // fold); Expanded is today's one full-width row per person.
+            columns = peopleColumns(stop),
             state = gridState,
             modifier = Modifier.fillMaxSize()
                 .then(density.modifier)
@@ -434,9 +436,9 @@ fun PeopleHomeScreen(
                 if (compact) Box(Modifier.padding(bottom = 16.dp)) { when (tile) {
                     is PeopleGridTile.Imported -> {
                         val first = importedPhotoRows[tile.profile.personId].orEmpty().firstOrNull()
-                        CompactPersonTile(tile.profile.name,
+                        CompactPersonTile(stop, tile.profile.name,
                             if (tile.profile.name.isBlank()) null
-                            else peopleMediaCountLabel(tile.profile.accessiblePhotos, 0, locale),
+                            else compactPersonCount(stop, tile.profile.accessiblePhotos, 0, locale),
                             description = tile.profile.name.takeIf { it.isNotBlank() }?.let {
                                 peopleMediaCountContentDescription(it, tile.profile.accessiblePhotos, 0, locale)
                             },
@@ -453,7 +455,7 @@ fun PeopleHomeScreen(
                         val canOpen = currentNative != null && onOpenNativePersonAlbum != null &&
                             liveNativePeopleAtAction != null
                         val first = nativePhotoRows[tile.tile.person].orEmpty().firstOrNull()
-                        CompactPersonTile(tile.tile.name, peopleMediaCountLabel(photos, videos, locale),
+                        CompactPersonTile(stop, tile.tile.name, compactPersonCount(stop, photos, videos, locale),
                             description = peopleMediaCountContentDescription(tile.tile.name, photos, videos, locale),
                             tag = "atlas-native-person-album",
                             onOpen = if (!canOpen) null else {
@@ -471,7 +473,7 @@ fun PeopleHomeScreen(
                     }
                     is PeopleGridTile.Unnamed -> {
                         val open = openGroup(tile)
-                        CompactPersonTile("", null, description = null, tag = "atlas-people-unnamed",
+                        CompactPersonTile(stop, "", null, description = null, tag = "atlas-people-unnamed",
                             onOpen = open, onAddName = open) { m ->
                             Box(m) { GroupPortrait(tile.face, nativePortrait) }
                         }
@@ -501,13 +503,27 @@ fun PeopleHomeScreen(
         onDismiss = { viewOpen = false })
 }
 
-/** People's stops, largest first (brief r3b): today's rows, then the photo-first roster. */
-val PEOPLE_TILE_LABELS = listOf("Expanded", "Compact")
+/**
+ * People's stops, largest first: the rows, then the photo-first roster with two, three or four
+ * people across a phone (#2527). Only the index is stored, so 1 stays the former Compact.
+ */
+val PEOPLE_TILE_LABELS = listOf("Expanded", "Large", "Medium", "Small")
 const val PEOPLE_EXPANDED = 0
+/** The first stop with people side by side. */
 const val PEOPLE_COMPACT = 1
-/** "Several", never "two across": Compact is responsive (r3a item 2). */
-internal val PEOPLE_TILE_HINTS = listOf("Name, count and three photos per person",
-    "Several people side by side, photo first")
+/** The sizes speak for themselves, as in Albums; only the rows need a word. */
+internal val PEOPLE_TILE_HINTS = listOf("Name, count and three photos per person")
+
+/** Narrowest cover of each side-by-side stop, for 12 dp gaps on a 360 dp phone and wider. */
+private val PEOPLE_COVER_MIN = listOf(120.dp, 100.dp, 72.dp)
+
+internal fun peopleColumns(stop: Int): GridCells = if (stop < PEOPLE_COMPACT) GridCells.Fixed(1)
+    else GridCells.Adaptive(PEOPLE_COVER_MIN[(stop - PEOPLE_COMPACT).coerceAtMost(PEOPLE_COVER_MIN.lastIndex)])
+
+/** Two across has room for "1,240 photos"; a smaller tile shows the number, and TalkBack still says it all. */
+private fun compactPersonCount(stop: Int, photos: Int, videos: Int, locale: Locale): String =
+    if (stop <= PEOPLE_COMPACT) peopleMediaCountLabel(photos, videos, locale)
+    else NumberFormat.getInstance(locale).format(photos + videos)
 
 /** The host's People tile size, stored for People only (Expanded by default). */
 @Composable
@@ -516,11 +532,13 @@ fun rememberPeopleTileDensity(): TileDensityControl =
 
 /**
  * PINCH-ALL Compact (frames 04, 06, 10): a rounded-square real photo, then
- * the name (wrapping, never shrunk) and count. An unnamed person shows a
- * lapis "Add name" as its own 48 dp target.
+ * the name and count. Two across the name wraps; with more people in a row it
+ * keeps to one line, so the rows stay even. An unnamed person shows a lapis
+ * "Add name" as its own 48 dp target.
  */
 @Composable
 private fun CompactPersonTile(
+    stop: Int,
     name: String,
     count: String?,
     description: String?,
@@ -529,6 +547,8 @@ private fun CompactPersonTile(
     onAddName: (() -> Unit)?,
     cover: @Composable (Modifier) -> Unit
 ) {
+    val several = stop > PEOPLE_COMPACT
+    val nameStyle = if (several) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium
     Column(Modifier.fillMaxWidth()
         .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
         .then(if (description != null) Modifier.semantics(mergeDescendants = true) {
@@ -541,11 +561,13 @@ private fun CompactPersonTile(
             TextButton(onClick = { onAddName?.invoke() }, enabled = onAddName != null,
                 modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget).testTag("atlas-people-add-name"),
                 contentPadding = PaddingValues(horizontal = 0.dp)) {
-                Text("Add name", style = MaterialTheme.typography.titleMedium)
+                // An action keeps all its words, also at a large font in the smallest tile.
+                Text("Add name", style = nameStyle)
             }
         } else {
-            Spacer(Modifier.height(8.dp))
-            Text(name, Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(if (several) 4.dp else 8.dp))
+            Text(name, Modifier.fillMaxWidth(), style = nameStyle,
+                maxLines = if (several) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
             count?.let {
                 Text(it, Modifier.fillMaxWidth().testTag("atlas-people-count"),
                     style = MaterialTheme.typography.bodySmall,

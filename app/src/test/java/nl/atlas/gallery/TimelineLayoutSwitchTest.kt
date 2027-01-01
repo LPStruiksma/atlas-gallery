@@ -20,21 +20,12 @@ class TimelineLayoutSwitchTest {
 
     /** Header, media 0, media 1, header, media 2, media 3 ... (two per day). */
     private fun displayed(source: List<MediaRecord>, epoch: Long): TimelineDisplayedSlots {
-        val slots = ArrayList<TimelineSlot>()
-        val positions = IntArray(source.size)
-        val headers = ArrayList<TimelineHeaderPosition>()
-        source.indices.forEach { i ->
-            if (i % 2 == 0) {
-                val header = TimelineSlot.Header("header:DAY:$i", "Day $i", i,
-                    minOf(2, source.size - i))
-                headers.add(TimelineHeaderPosition(slots.size, header))
-                slots.add(header)
-            }
-            positions[i] = slots.size
-            slots.add(TimelineSlot.Media("media:${source[i].uri}", i))
+        val headers = source.indices.step(2).mapIndexed { k, i ->
+            TimelineHeaderPosition(i + k, TimelineSlot.Header("header:DAY:$i", "Day $i", i, minOf(2, source.size - i)))
         }
         return TimelineDisplayedSlots(source, epoch,
-            GridTimelineIndex(slots, positions, headers, grouped = true), GridDensity.MEDIUM, TimelineSort.NEWEST)
+            GridTimelineIndex(source.size, headers, grouped = true) { TimelineSlot.Media("media:${source[it].uri}", it) },
+            GridDensity.MEDIUM, TimelineSort.NEWEST)
     }
 
     @Test fun headerAtViewportTopAnchorsFirstRealMedia() {
