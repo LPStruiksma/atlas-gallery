@@ -225,7 +225,7 @@ private val funnelDisplay = FontFamily(
         variationSettings = FontVariation.Settings(FontVariation.weight(800)))
 )
 @OptIn(ExperimentalTextApi::class)
-private val funnelSans = FontFamily(
+internal val funnelSans = FontFamily(
     Font(R.font.funnel_sans, weight = FontWeight.Normal,
         variationSettings = FontVariation.Settings(FontVariation.weight(400))),
     Font(R.font.funnel_sans, weight = FontWeight.Medium,
