@@ -109,6 +109,8 @@ internal data class AtlasDiagnosticsSnapshot(
     val batteryExempt: Boolean? = null,
     val fileBytes: Map<String, Long?> = emptyMap(),
     val work: Map<String, AtlasWorkDiagnostic> = emptyMap(),
+    /** #2610: when each stretch of the background scan began, and what it did; newest first. */
+    val backgroundScans: List<Pair<java.time.Instant, String>> = emptyList(),
     val lastCrash: String? = null,
     val exits: List<AtlasProcessExitDiagnostic> = emptyList(),
     val scans: List<AtlasScanDiagnostic> = emptyList(),
@@ -343,6 +345,8 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
         line("Background $key attempts", count(work?.attempts))
         line("Background $key stop reason code", count(work?.stopReason))
     }
+    if (s.backgroundScans.isEmpty()) line("Background scan", "none since this record began")
+    for ((at, what) in s.backgroundScans) line("Background scan $at", what)
     // Never copy the stored report verbatim. Even a corrupted/app-modified file
     // cannot smuggle its free-text message into an export: every line has to be in the
     // form Atlas writes (#2349).

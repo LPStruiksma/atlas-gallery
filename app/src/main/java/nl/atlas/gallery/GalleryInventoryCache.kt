@@ -200,9 +200,15 @@ internal class GalleryInventoryCacheFile(fileProvider: () -> File) {
      */
     private val file: File by lazy(fileProvider)
     private val fileLock = Any()
-    private val revoked = AtomicBoolean(false)
-    /** Guarded by [fileLock]: a [beginRestore] cleanup not yet done on disk. */
-    private var pendingRestore = PendingRestore.NONE
+
+    /**
+     * What Main may change while [fileLock] is held for a whole read or write of the file:
+     * whether access is [revoked], how often that happened ([times]), and the cleanup of a
+     * [beginRestore] that is not done on disk yet ([pending]).
+     */
+    private class Access(val revoked: Boolean, val times: Int, val pending: PendingRestore)
+    private val access = java.util.concurrent.atomic.AtomicReference(Access(false, 0, PendingRestore.NONE))
+    private val revoked: Boolean get() = access.get().revoked
     // Only the last successfully renamed snapshot may suppress a rewrite.
     // Guarded by fileLock; never treat an unverified cold read as persisted.
     private var persisted: GalleryInventoryCacheCodec.Snapshot? = null
@@ -214,7 +220,7 @@ internal class GalleryInventoryCacheFile(fileProvider: () -> File) {
     fun read(checkActive: () -> Unit = {}): GalleryInventoryCacheCodec.Snapshot? =
         synchronized(fileLock) {
             settleLocked()
-            if (revoked.get() || !file.isFile) null
+            if (revoked || !file.isFile) null
             else try {
                 file.inputStream().use { GalleryInventoryCacheCodec.decode(it, checkActive) }
             } catch (cancelled: java.util.concurrent.CancellationException) {
@@ -233,9 +239,10 @@ internal class GalleryInventoryCacheFile(fileProvider: () -> File) {
               checkpoint: GalleryMediaCheckpoint? = null, checkActive: () -> Unit = {}) {
         synchronized(fileLock) {
             settleLocked()
-            if (revoked.get()) return
+            val before = access.get()
+            if (before.revoked) return
             val last = persisted
-            if (last != null && !revoked.get() && file.isFile &&
+            if (last != null && !revoked && file.isFile &&
                 last.grant == grant && last.checkpoint == checkpoint && last.items == items) return
             val tmp = File(file.parentFile, file.name + ".tmp")
             try {
@@ -243,9 +250,10 @@ internal class GalleryInventoryCacheFile(fileProvider: () -> File) {
                     GalleryInventoryCacheCodec.encode(it, grant, items, checkActive, checkpoint)
                 }
                 // Revocation can arrive during encode, even when cancellation
-                // hasn't reached the writer. Never publish that late snapshot.
+                // hasn't reached the writer. Never publish that late snapshot,
+                // not even when access has been given again since.
                 checkActive()
-                if (revoked.get()) {
+                if (access.get().times != before.times) {
                     tmp.delete()
                     return
                 }
@@ -271,12 +279,12 @@ internal class GalleryInventoryCacheFile(fileProvider: () -> File) {
      * Once this returns, any writer still encoding will skip the rename.
      */
     fun invalidate() {
-        revoked.set(true)
+        access.updateAndGet { Access(true, it.times + 1, it.pending) }
         // Cannot clear here without waiting on the IO monitor; settle/delete
         // invalidate the persisted reference before any regranted write.
     }
 
-    internal fun isInvalidatedForTest(): Boolean = revoked.get()
+    internal fun isInvalidatedForTest(): Boolean = revoked
 
     fun revoke() {
         invalidate()
@@ -303,18 +311,20 @@ internal class GalleryInventoryCacheFile(fileProvider: () -> File) {
     }
 
     /**
-     * #435: the no-IO half of [restore], safe on Main. It decides now, under
-     * the lock, what [restore] would delete and clears the revoked flag; the
+     * #435: the no-IO half of [restore], safe on Main. It decides now what
+     * [restore] would delete and clears the revoked flag; the
      * deletion itself runs at the next [settle], [read], [write] or delete,
      * whichever comes first, so nothing can read or write the old bytes before
      * they are gone. The caller queues [settle] on an IO dispatcher.
+     *
+     * #603: and it waits for nobody. Every start of Atlas comes here while the
+     * kept library is being read, and Main used to wait until all of it was.
      */
     fun beginRestore(current: GalleryMediaGrant) {
-        synchronized(fileLock) {
-            val clearFile = revoked.get() || !current.hasAny || current.selectionScoped
-            pendingRestore = if (clearFile || pendingRestore == PendingRestore.FILE_AND_TEMP)
-                PendingRestore.FILE_AND_TEMP else PendingRestore.TEMP_ONLY
-            revoked.set(false)
+        access.updateAndGet {
+            val clearFile = it.revoked || !current.hasAny || current.selectionScoped
+            Access(false, it.times, if (clearFile || it.pending == PendingRestore.FILE_AND_TEMP)
+                PendingRestore.FILE_AND_TEMP else PendingRestore.TEMP_ONLY)
         }
     }
 
@@ -324,9 +334,8 @@ internal class GalleryInventoryCacheFile(fileProvider: () -> File) {
     }
 
     private fun settleLocked() {
-        val pending = pendingRestore
+        val pending = access.getAndUpdate { Access(it.revoked, it.times, PendingRestore.NONE) }.pending
         if (pending == PendingRestore.NONE) return
-        pendingRestore = PendingRestore.NONE
         if (pending == PendingRestore.FILE_AND_TEMP) {
             persisted = null
             file.delete()
@@ -341,13 +350,13 @@ internal class GalleryInventoryCacheFile(fileProvider: () -> File) {
     fun deleteIfRevoked() {
         synchronized(fileLock) {
             settleLocked()
-            if (revoked.get()) delete()
+            if (revoked) delete()
         }
     }
 
     fun delete() {
         synchronized(fileLock) {
-            pendingRestore = PendingRestore.NONE
+            access.updateAndGet { Access(it.revoked, it.times, PendingRestore.NONE) }
             persisted = null
             file.delete()
             File(file.parentFile, file.name + ".tmp").delete()
