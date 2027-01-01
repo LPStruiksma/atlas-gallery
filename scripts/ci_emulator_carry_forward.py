@@ -5,7 +5,7 @@ Three steps, one per workflow job (docs/testing/EMULATOR_TESTS.md, "Carry-forwar
 
   plan PRIOR_HEAD HEAD PRIOR_ROOT OUT_DIR
       emulator-carry job. Decides whether HEAD may reuse the results of the
-      previous four-shard run in PRIOR_ROOT (its downloaded shard artifacts).
+      previous full-suite run in PRIOR_ROOT (its downloaded shard artifacts).
       Always exits 0 with `carry=true|false` and `reason=...` lines for
       $GITHUB_OUTPUT; carry=false means the full suite runs. On carry it
       writes OUT_DIR/carry-plan.json.
@@ -255,7 +255,7 @@ def xml_results(results: Path) -> dict[tuple[str, str], bool]:
 
 
 def prior_run(root: Path) -> tuple[set[tuple[str, str]], dict[tuple[str, str], bool]]:
-    """Discovery and per-identity results of a previous full four-shard run."""
+    """Discovery and per-identity results of a previous full-suite run."""
     discovered = None
     results: dict[tuple[str, str], bool] = {}
     for index in range(SHARD_COUNT):
@@ -300,7 +300,7 @@ def plan(prior_head: str, head: str, prior_root: Path, out: Path) -> tuple[bool,
     rerun_classes = changed | {item.split("#", 1)[0] for item in not_passed}
     if len(rerun_classes) > MAX_RERUN_CLASSES:
         return False, (f"full suite: {len(rerun_classes)} classes would rerun on one shard "
-                       f"(limit {MAX_RERUN_CLASSES}; the four full shards are faster): "
+                       f"(limit {MAX_RERUN_CLASSES}; the full suite is faster): "
                        f"{len(not_passed)} previous tests did not pass, {len(changed)} classes changed")
     out.mkdir(parents=True, exist_ok=True)
     (out / PLAN).write_text(json.dumps({
