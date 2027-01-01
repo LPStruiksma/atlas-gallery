@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featurepeopleui
 
 import android.util.Log
+import java.lang.ref.WeakReference
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -127,7 +128,16 @@ internal var SemanticsPropertyReceiver.reviewRowDiagnostic by ReviewRowDiagnosti
 
 // Owned above the route. Never save a review page or its callbacks in a Bundle.
 internal class ReviewDisplay(val scopeCurrent: (String) -> Boolean) {
-    var page: Pair<NativeFaceReviewQueue, PeopleClusterReviewState?>? = null
+    private var shown: NativeFaceReviewQueue? = null
+    private var review: WeakReference<PeopleClusterReviewState>? = null
+
+    /** #2580: after the page closed it is there as long as the People host keeps its review, not longer. */
+    var page: Pair<NativeFaceReviewQueue, PeopleClusterReviewState?>?
+        get() {
+            val queue = shown ?: return null
+            return queue to review?.let { it.get() ?: return null }
+        }
+        set(value) { shown = value?.first; review = value?.second?.let(::WeakReference) }
 }
 
 internal val LocalReviewDisplay = staticCompositionLocalOf<ReviewDisplay?> { null }

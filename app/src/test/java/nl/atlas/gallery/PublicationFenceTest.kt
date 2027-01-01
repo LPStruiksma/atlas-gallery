@@ -41,6 +41,15 @@ class PublicationFenceTest {
     class InventedMediaProvider : ContentProvider() {
         /** Image id to file size. */
         @Volatile var images = sortedMapOf<Long, Long>()
+            set(value) {
+                // As Android does it: a new or edited row carries a newer generation.
+                val now = generation + 1
+                changedAt = value.mapValues { (id, size) -> if (field[id] == size) changedAt.getValue(id) else now }
+                field = value
+                generation = now
+            }
+        @Volatile private var generation = 10L
+        @Volatile private var changedAt = emptyMap<Long, Long>()
         @Volatile var broken = false
         override fun onCreate() = true
         override fun query(u: Uri, p: Array<String>?, s: String?, a: Array<String>?, o: String?): Cursor {
@@ -55,13 +64,17 @@ class PublicationFenceTest {
                     MediaStore.MediaColumns.VOLUME_NAME -> "external_primary"
                     MediaStore.MediaColumns.DISPLAY_NAME -> "invented-$id.jpg"
                     MediaStore.MediaColumns.RELATIVE_PATH -> "DCIM/Synthetic/"
+                    MediaStore.MediaColumns.GENERATION_ADDED, MediaStore.MediaColumns.GENERATION_MODIFIED -> changedAt[id]
                     else -> 1L
                 } })
             return cursor
         }
-        override fun call(method: String, arg: String?, extras: Bundle?) = Bundle().apply {
-            putString(Intent.EXTRA_TEXT, "v1")
-            putLong(Intent.EXTRA_INDEX, 10L)
+        override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
+            if (broken) throw IllegalStateException("synthetic provider failure")
+            return Bundle().apply {
+                putString(Intent.EXTRA_TEXT, "v1")
+                putLong(Intent.EXTRA_INDEX, generation)
+            }
         }
         override fun getType(uri: Uri): String? = null
         override fun insert(uri: Uri, values: ContentValues?): Uri? = null

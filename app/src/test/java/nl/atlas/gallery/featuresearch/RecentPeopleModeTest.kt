@@ -75,6 +75,21 @@ class RecentPeopleModeTest {
         assertEquals(3, count(replayRecentSearch(replayed, together)))
     }
 
+    /** #2519: the word is kept, not who it stood for; without one the line stays as it was. */
+    @Test fun aGroupSurvivesTheFileInBothModes() {
+        val family = SearchHistoryEntry("beach", listOf("k-mila"), SearchPeopleMode.TOGETHER, listOf("group:label:family"))
+        val or = family.copy(peopleMode = SearchPeopleMode.EITHER)
+        val alone = SearchHistoryEntry("", emptyList(), groupIds = listOf("group:name:anne marie"))
+        val state = full().remember(g, family).remember(g, or).remember(g, alone).remember(g, together)
+        val back = decodeSearchHistory(encodeSearchHistory(state))!!.entries(g)
+        assertEquals(state.entries(g), back)
+        assertEquals("four different searches", 4, back.size)
+        val replayed = replayRecentSearch(LocalSearchFacets(groupIds = setOf("group:label:work")), or)
+        assertEquals(setOf("group:label:family"), replayed.groupIds)
+        assertEquals(SearchPeopleMode.EITHER, replayed.peopleMode)
+        assertEquals("a search without a group drops it", emptySet<String>(), replayRecentSearch(replayed, together).groupIds)
+    }
+
     @Test fun pillLabelSaysWhichModeItReplays() {
         val people = listOf(SearchPerson("k-mila", "Mila"), SearchPerson("k-daan", "Daan"))
         val f = LocalSearchFacets(text = "beach", nativePersonKeys = setOf("k-mila", "k-daan"))
