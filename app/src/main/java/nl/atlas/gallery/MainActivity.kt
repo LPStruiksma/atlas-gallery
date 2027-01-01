@@ -2381,7 +2381,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             publishedGallery.matchesGrantedScope(grants), gate = authorized)
                 },
                 deferRemainder = { MicroThumbnailWarmScheduler.enqueue(context) },
-                cancelDeferred = { MicroThumbnailWarmScheduler.cancel(context) }
+                cancelDeferred = { MicroThumbnailWarmScheduler.smallCopiesDone(context) }
             )
         }
     }

@@ -110,6 +110,8 @@ internal data class AtlasDiagnosticsSnapshot(
     val powerSave: Boolean? = null,
     val batteryExempt: Boolean? = null,
     val fileBytes: Map<String, Long?> = emptyMap(),
+    /** #2630: what charging made of the sharp copies, numbers and fixed words. */
+    val sharpFill: String? = null,
     val work: Map<String, AtlasWorkDiagnostic> = emptyMap(),
     /** #2610: when each stretch of the background scan began, and what it did; newest first. */
     val backgroundScans: List<Pair<java.time.Instant, String>> = emptyList(),
@@ -343,6 +345,7 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
         "thumbnail" to "Thumbnail cache bytes", "thumbnail files" to "Thumbnail cache files", "sharp" to "Sharp thumbnail cache bytes",
         "inventory" to "Inventory cache bytes"
     )) line(label, count(s.fileBytes[key]))
+    line("Sharp thumbnails while charging", s.sharpFill ?: "none made yet")
     for (key in listOf("people", "thumbnail", "visual")) {
         val work = s.work[key]
         line("Background $key", work?.let { code(it.state, STATES) } ?: "unavailable")
