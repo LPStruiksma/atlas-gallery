@@ -42,7 +42,7 @@ private class ChangedFacts(before: ClusterReviewFacts, after: ClusterReviewFacts
 
     init {
         fun owners(some: Map<NativeFaceObservationId, PersonKey>, other: Map<NativeFaceObservationId, PersonKey>) {
-            for ((face, person) in some) if (other[face] != person) { faces += face; people += person }
+            ConfirmedFaces.of(some).eachOtherThan(other) { face, person -> faces += face; people += person }
         }
         owners(before.confirmed, after.confirmed)
         owners(after.confirmed, before.confirmed)
@@ -91,7 +91,9 @@ internal object AnswerPlacement {
         val alone = ArrayList<NativeFaceObservationId>()
         fun unnamed(face: NativeFaceObservationId) = face in state.faces && face !in reviews.confirmed && face !in matched
         for (face in changed.faces) if (face in reviews.confirmed && face !in state.reviews.confirmed) leaving += face.localHex
-        for (face in state.reviews.confirmed.keys) if (unnamed(face)) alone += face
+        ConfirmedFaces.of(state.reviews.confirmed).eachOtherThan(reviews.confirmed) { face, _ ->
+            if (unnamed(face)) alone += face
+        }
         if (matched !== state.matched) {
             for (face in matched.keys) if (face !in state.matched) leaving += face.localHex
             for (face in state.matched.keys) if (face !in state.reviews.confirmed && unnamed(face)) alone += face
@@ -227,9 +229,9 @@ internal object AnswerPlacement {
         fun nearPeople(people: Set<PersonKey>, reviews: ClusterReviewFacts, near: BooleanArray) {
             val sums = HashMap<PersonKey, FloatArray>()
             val unit = FloatArray(dimension)
-            for ((face, person) in reviews.confirmed) {
-                if (person !in people) continue
-                (state.faces[face] ?: continue).unitInto(unit)
+            reviews.confirmed.eachFace { face, person ->
+                val confirmed = (if (person in people) state.faces[face] else null) ?: return@eachFace
+                confirmed.unitInto(unit)
                 val sum = sums.getOrPut(person) { FloatArray(dimension) }
                 for (d in sum.indices) sum[d] += unit[d]
             }

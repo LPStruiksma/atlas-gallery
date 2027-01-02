@@ -3,10 +3,11 @@ package nl.atlas.gallery.featurepeople.identity
 import nl.atlas.gallery.featurepeople.cluster.ClusterLinkage
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterState
-import nl.atlas.gallery.featurepeople.cluster.FaceEmbedding
+import nl.atlas.gallery.featurepeople.cluster.FrameKeys
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeople.cluster.UnknownFaceCluster
+import nl.atlas.gallery.featurepeople.cluster.eachFace
 
 /**
  * #580 People Intelligence, step "observation -> hypothesis -> confirmed".
@@ -153,9 +154,10 @@ object SamePersonHypotheses {
         private val dim = state.dimension
         private val sums = FloatArray(groups.size * dim)
         private val crowd = FloatArray(groups.size)
-        private val frames = arrayOfNulls<HashSet<Long>>(groups.size)
+        private val frames = ArrayList<FrameKeys>(groups.size)
         private val vetoed = HashSet<Long>()
         private val samples = arrayOfNulls<Sample>(groups.size)
+        private val match = BestMatch(dim, state.policy.crowdWeight)
         private val w = state.policy.crowdWeight
 
         init {
@@ -163,17 +165,17 @@ object SamePersonHypotheses {
             val scratch = FloatArray(dim)
             for ((k, group) in groups.withIndex()) {
                 indexOf[group.id] = k
-                val seen = HashSet<Long>()
+                val seen = FrameKeys(group.members.size)
                 for (m in group.members) {
                     val face = state.faces.getValue(m)
                     face.unitInto(scratch)
                     val base = k * dim
                     for (d in 0 until dim) sums[base + d] += scratch[d]
                     crowd[k] += face.crowd
-                    if (face.frame != 0L) seen += face.frame
+                    seen.add(face.frame)
                 }
                 crowd[k] /= group.members.size
-                frames[k] = seen
+                frames += seen
             }
             // Human "not the same person" facts, as pairs of group indexes.
             for (pair in state.reviews.cannotLink) {
@@ -197,10 +199,10 @@ object SamePersonHypotheses {
                 for (d in 0 until dim) dot += sums[pa + d] * sums[pb + d]
                 val mean = dot / (na.toFloat() * nb) - w * (crowd[a] + crowd[b]) / 2f
                 if (mean < PREFILTER) continue
-                if (frames[a]!!.any { it in frames[b]!! }) continue
-                val sa = samples[a] ?: Sample(state, groups[a].members, dim).also { samples[a] = it }
-                val sb = samples[b] ?: Sample(state, groups[b].members, dim).also { samples[b] = it }
-                val best = bestMatch(sb, sa, dim, w)
+                if (frames[b].any { it in frames[a] }) continue
+                val sa = samples[a] ?: Sample(state, groups[a].members).also { samples[a] = it }
+                val sb = samples[b] ?: Sample(state, groups[b].members).also { samples[b] = it }
+                val best = match.of(sb, sa)
                 if (mean < SamePersonHypothesis.MEAN_PAIR_FLOOR &&
                     best < SamePersonHypothesis.BEST_MATCH_FLOOR) continue
                 val evidence = ArrayList<EvidenceReading>(1 + sources.size)
@@ -281,33 +283,34 @@ object SamePersonHypotheses {
     ) {
         private val dim = state.dimension
         private val p = keys.size
-        private val faces = ArrayList<List<NativeFaceObservationId>>(p)
+        private val sizes = IntArray(p)
         private val sums = FloatArray(p * dim)
         private val crowd = FloatArray(p)
-        private val frames = ArrayList<HashSet<Long>>(p)
+        private val frames = ArrayList<FrameKeys>(p)
         // Per unknown face: the people a human answer keeps it away from.
         private val barred = HashMap<NativeFaceObservationId, HashSet<Int>>()
-        private val samples = arrayOfNulls<Sample>(p)
+        private val samples = ArrayList<Sample>(p)
         private val w = state.policy.crowdWeight
+        private val match = BestMatch(dim, w)
         private val scratch = FloatArray(dim)
         private val sum = FloatArray(dim)
         private val no = HashSet<Int>()
-        private val seen = HashSet<Long>()
 
         init {
             val indexOf = HashMap<PersonKey, Int>(p * 2)
             for ((k, person) in keys.withIndex()) {
                 indexOf[person] = k
                 val members = membersOf.getValue(person).sortedBy { it.localHex }
-                faces += members
-                val seen = HashSet<Long>()
+                sizes[k] = members.size
+                samples += Sample(state, members)
+                val seen = FrameKeys(members.size)
                 for (m in members) {
                     val face = state.faces.getValue(m)
                     face.unitInto(scratch)
                     val base = k * dim
                     for (d in 0 until dim) sums[base + d] += scratch[d]
                     crowd[k] += face.crowd
-                    if (face.frame != 0L) seen += face.frame
+                    seen.add(face.frame)
                 }
                 crowd[k] /= members.size
                 frames += seen
@@ -332,21 +335,21 @@ object SamePersonHypotheses {
             val n = group.members.size
             sum.fill(0f)
             no.clear()
-            seen.clear()
+            val seen = FrameKeys(n)
             var groupCrowd = 0f
             for (m in group.members) {
                 val face = state.faces.getValue(m)
                 face.unitInto(scratch)
                 for (d in 0 until dim) sum[d] += scratch[d]
                 groupCrowd += face.crowd
-                if (face.frame != 0L) seen += face.frame
+                seen.add(face.frame)
                 barred[m]?.let(no::addAll)
             }
             groupCrowd /= n
             var own: Sample? = null
             for (k in 0 until p) {
                 if (k in no) continue
-                val np = faces[k].size
+                val np = sizes[k]
                 var dot = 0f
                 val base = k * dim
                 for (d in 0 until dim) dot += sum[d] * sums[base + d]
@@ -358,9 +361,8 @@ object SamePersonHypotheses {
                         else policy.joinThreshold
                     if (mean < rule) continue
                 }
-                val sp = samples[k] ?: Sample(state, faces[k], dim).also { samples[k] = it }
-                val sg = own ?: Sample(state, group.members, dim).also { own = it }
-                val best = bestMatch(sg, sp, dim, w)
+                val sg = own ?: Sample(state, group.members).also { own = it }
+                val best = match.of(sg, samples[k])
                 if (n >= MIN_SECOND && mean < SamePersonHypothesis.MEAN_PAIR_FLOOR &&
                     best < SamePersonHypothesis.BEST_MATCH_FLOOR) continue
                 out += PersonHypothesis(keys[k], group.id, np, n, mean, best)
@@ -372,9 +374,9 @@ object SamePersonHypotheses {
             fun of(state: FaceClusterState, people: Set<PersonKey>? = null): PeopleIndex? {
                 if (state.policy.linkage != ClusterLinkage.MEAN_PAIR) return null
                 val membersOf = HashMap<PersonKey, ArrayList<NativeFaceObservationId>>()
-                for ((face, person) in state.reviews.confirmed) {
-                    if (face !in state || (people != null && person !in people)) continue
-                    membersOf.getOrPut(person) { ArrayList() }.add(face)
+                state.reviews.confirmed.eachFace { face, person ->
+                    if ((people == null || person in people) && face in state)
+                        membersOf.getOrPut(person) { ArrayList() }.add(face)
                 }
                 val keys = membersOf.filterValues { it.size >= MIN_FIRST }.keys.sortedBy { it.value }
                 if (keys.isEmpty() || state.unknownClusters.isEmpty()) return null
@@ -383,40 +385,55 @@ object SamePersonHypotheses {
         }
     }
 
-    /** Up to [MAX_SAMPLE] unit vectors of one group, evenly spread over its sorted members. */
-    private class Sample(state: FaceClusterState, members: List<NativeFaceObservationId>, dim: Int) {
-        val count = minOf(members.size, MAX_SAMPLE)
-        val units = FloatArray(count * dim)
-        val crowd = FloatArray(count)
-        init {
-            val scratch = FloatArray(dim)
-            for (i in 0 until count) {
-                val face: FaceEmbedding = state.faces.getValue(
-                    members[(i.toLong() * members.size / count).toInt()])
-                face.unitInto(scratch)
-                scratch.copyInto(units, i * dim)
-                crowd[i] = face.crowd
-            }
+    /** Up to [MAX_SAMPLE] faces of one group, evenly spread over its sorted members. */
+    private class Sample(state: FaceClusterState, members: List<NativeFaceObservationId>) {
+        val faces = Array(minOf(members.size, MAX_SAMPLE)) {
+            state.faces.getValue(members[(it.toLong() * members.size / minOf(members.size, MAX_SAMPLE)).toInt()])
         }
     }
 
-    /** Median over [small]'s faces of their best corrected cosine in [large]. */
-    private fun bestMatch(small: Sample, large: Sample, dim: Int, w: Float): Float {
-        val best = FloatArray(small.count)
-        for (i in 0 until small.count) {
-            var top = Float.NEGATIVE_INFINITY
-            val pi = i * dim
-            for (j in 0 until large.count) {
-                var dot = 0f
-                val pj = j * dim
-                for (d in 0 until dim) dot += small.units[pi + d] * large.units[pj + d]
-                val s = dot - w * (small.crowd[i] + large.crowd[j]) / 2f
-                if (s > top) top = s
-            }
-            best[i] = top
+    /**
+     * #2736: the vectors stay where they are and are read here for one pair at a time. A reading of every group that
+     * was ever in a pair took 33 MB of a large library, as long as People was there.
+     */
+    private class BestMatch(private val dim: Int, private val w: Float) {
+        private class Units(dim: Int) {
+            val units = FloatArray(MAX_SAMPLE * dim)
+            val scratch = FloatArray(dim)
+            var of: Sample? = null
         }
-        best.sort()
-        val n = best.size
-        return if (n % 2 == 1) best[n / 2] else (best[n / 2 - 1] + best[n / 2]) / 2f
+        private val smaller = Units(dim)
+        private val larger = Units(dim)
+
+        private fun Units.read(sample: Sample): FloatArray {
+            if (of !== sample) for ((i, face) in sample.faces.withIndex()) {
+                face.unitInto(scratch)
+                scratch.copyInto(units, i * dim)
+            }
+            of = sample
+            return units
+        }
+
+        /** Median over [small]'s faces of their best corrected cosine in [large]. */
+        fun of(small: Sample, large: Sample): Float {
+            val some = smaller.read(small)
+            val others = larger.read(large)
+            val best = FloatArray(small.faces.size)
+            for (i in best.indices) {
+                var top = Float.NEGATIVE_INFINITY
+                val pi = i * dim
+                for (j in large.faces.indices) {
+                    var dot = 0f
+                    val pj = j * dim
+                    for (d in 0 until dim) dot += some[pi + d] * others[pj + d]
+                    val s = dot - w * (small.faces[i].crowd + large.faces[j].crowd) / 2f
+                    if (s > top) top = s
+                }
+                best[i] = top
+            }
+            best.sort()
+            val n = best.size
+            return if (n % 2 == 1) best[n / 2] else (best[n / 2 - 1] + best[n / 2]) / 2f
+        }
     }
 }
