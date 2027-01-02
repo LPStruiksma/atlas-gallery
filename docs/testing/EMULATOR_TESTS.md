@@ -91,7 +91,7 @@ synthetic catalogue-churn test are separate evidence and cannot substitute.
 
 `PeoplePrototypeJourneyTest` "the name is stored" failed 12 of 12 (run 44326214186) with Create brought into view but never tapped. With the click replaced by scroll-into-view plus a visibility check it passed 12 of 12 on two emulators (run 44335143186).
 
-`tap()` does not see other content drawn on top of the node (a floating bar). Compose test pointers go straight to the Compose view: they never pass the window, so the keyboard window cannot take them and a `Window.Callback` never sees them. Only `UiAutomation.injectInputEvent` travels the real path.
+`tap()` does not see other content drawn on top of the node (a floating bar). A row of a list that runs under the floating bar is tapped with `tapInList(row, listTag) { effect }`: it lifts the row clear of the bar, and does so again when a line that arrived above it pushed it back under the bar before the touch ([#2697](https://github.com/LPStruiksma/atlas-gallery/issues/2697)). Compose test pointers go straight to the Compose view: they never pass the window, so the keyboard window cannot take them and a `Window.Callback` never sees them. Only `UiAutomation.injectInputEvent` travels the real path.
 
 ### Two clocks
 
