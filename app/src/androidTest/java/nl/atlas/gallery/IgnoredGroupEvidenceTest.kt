@@ -82,10 +82,17 @@ abstract class IgnoredGroupEvidence(dark: Boolean, fontScale: Float = 1f) :
         compose.awaitThat("the stranger with their photos", WAIT_MS) {
             compose.exists(hasContentDescription("Person without a name, 3 photos"), useUnmergedTree = true)
         }
+        faces(1)
         evidence("only-groups")
         ignore("Mila", true)
         compose.awaitThat("both", WAIT_MS) { listed("Mila", IGNORED) && there(IGNORED_GROUP) }
+        faces(2)
         evidence("list")
+    }
+
+    /** Every row shows the face, not the neutral picture of a person. */
+    private fun faces(rows: Int) = compose.awaitThat("the faces of $rows", WAIT_MS) {
+        compose.onAllNodes(hasTestTag("atlas-person-face"), useUnmergedTree = true).fetchSemanticsNodes().size == rows
     }
 
     private fun openStranger(row: String) {

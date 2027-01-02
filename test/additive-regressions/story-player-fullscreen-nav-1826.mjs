@@ -13,8 +13,8 @@ test('only active Story playback hides ordinary slab navigation while retaining 
     'Only a live Story player (not its grid or after close), or the page of one person\'s Story (#586), hides the Scaffold bottomBar');
   assert.match(scaffold, /if \(photosSelection != null\) \{/,
     'the existing selection bar remains available outside Stories');
-  assert.match(scaffold, /\} else if \(!\(trashOpen && trashOwnBar && tab == 1\)\) \{(?:\s|\/\/[^\n]*\n)*AtlasGalleryNavigation\(/,
-    'the ordinary slab must retain its original branch');
+  assert.match(scaffold, /\} else if \(!\(tab == 1 && \(trashOpen && trashOwnBar \|\|\s*photoDnaOpen && !trashOpen && photoDnaPlanning\.clear\.open\)\)\) \{(?:\s|\/\/[^\n]*\n)*AtlasGalleryNavigation\(/,
+    'only the own bars of Trash (#1188) and Clear all duplicates (#1198) take the ordinary slab\'s place');
 });
 
 test('story close and story viewer keep their original navigation behavior', () => {

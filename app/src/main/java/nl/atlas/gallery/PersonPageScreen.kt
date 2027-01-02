@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -951,16 +952,19 @@ internal fun HiddenPeopleScreen(
             }
             return@Column
         }
+        // The headline ends in a line of its own, so the first row under it draws none.
+        val underHeadline = onOpenNeedsSplitting == null
         LazyColumn(Modifier.fillMaxSize().testTag("atlas-people-$name-list"), state = listState) {
-            items(visiblePeople, key = { it.person.value }) { person ->
+            itemsIndexed(visiblePeople, key = { _, person -> person.person.value }) { at, person ->
                 CollectionPageRow(person.name, null, emptyList(), onOpen = { onOpen(person) },
                     modifier = Modifier.padding(horizontal = AtlasSpace.Gutter).testTag("atlas-people-$name-person"),
-                    portrait = { portrait(person) }) { _, _ -> }
+                    portrait = { portrait(person) }, ruled = at > 0 || !underHeadline) { _, _ -> }
             }
-            items(visibleGroups, key = { it.group.anchor.localHex }) { row ->
+            itemsIndexed(visibleGroups, key = { _, row -> row.group.anchor.localHex }) { at, row ->
                 CollectionPageRow("No name", row.count, emptyList(), onOpen = { onOpenGroup(row.group) },
                     modifier = Modifier.padding(horizontal = AtlasSpace.Gutter).testTag("atlas-people-$name-group"),
                     portrait = { groupPortrait(row.group) },
+                    ruled = at > 0 || visiblePeople.isNotEmpty() || !underHeadline,
                     spoken = listOfNotNull("Person without a name", row.count).joinToString()) { _, _ -> }
             }
         }
