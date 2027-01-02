@@ -24,6 +24,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -276,6 +277,54 @@ class TestKitSelfTest {
         compose.waitForIdle()
         assertTrue("the button moved in the frame of the first press", moved)
         assertEquals("the press under which it moved tapped nothing, the next one tapped once", 1, pressed)
+    }
+
+    // A page that takes in new photos can make a tile anew on the same place: the press went with the old one.
+    @Test fun aPressUnderWhichTheNodeIsMadeAnewIsCancelledAndDoneAgain() {
+        var made by mutableIntStateOf(0)
+        var again = false
+        var pressed = 0
+        var other = 0
+        var top by mutableStateOf(0.dp)
+        compose.setContent {
+            Box(Modifier.fillMaxSize().pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (again) { again = false; made++ }
+                }
+            }) {
+                key(made) { Spacer(Modifier.offset(y = top).size(200.dp, 60.dp).testTag("tile").clickable { pressed++ }) }
+                Spacer(Modifier.align(Alignment.Center).size(200.dp, 60.dp).testTag("other").clickable { other++ })
+            }
+        }
+        for (place in listOf(100.dp, 0.dp)) {
+            compose.runOnIdle { top = place; pressed = 0; other = 0; again = true }
+            compose.tap(hasTestTag("tile"))
+            compose.runOnIdle { assertEquals("the first press did nothing, the second one tapped once", 1, pressed) }
+            compose.tap(hasTestTag("other"))
+            compose.runOnIdle { assertEquals("the pointer was up again", 1, other) }
+        }
+        assertEquals("made anew under both first presses", 2, made)
+    }
+
+    // A card that closes on the DOWN takes its node with it; the next tap on that page still works.
+    @Test fun aTapOnACardThatClosesOnTheDownLeavesNoPointerDown() {
+        var open by mutableStateOf(true)
+        var other = 0
+        compose.setContent {
+            Box(Modifier.fillMaxSize().pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    open = false
+                }
+            }) {
+                if (open) Spacer(Modifier.size(200.dp, 60.dp).testTag("card").clickable { })
+                Spacer(Modifier.align(Alignment.Center).size(200.dp, 60.dp).testTag("other").clickable { other++ })
+            }
+        }
+        compose.tap(hasTestTag("card")) { !open }
+        compose.tap(hasTestTag("other"))
+        compose.runOnIdle { assertEquals("the pointer was up again", 1, other) }
     }
 
     // Moving under the finger every time is no late layout but a fault of the page, and stays a failure.
