@@ -30,7 +30,7 @@ class AtlasConfirmJvmTest {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
                 AtlasGalleryTheme(dark = false) {
-                    AtlasConfirm("Before your first AI Edit",
+                    AtlasConfirm("Before you first edit with AI",
                         "Only the photo you chose goes to the service, without its place. ".repeat(8) + "The end.",
                         "I understand", onConfirm = { confirmed++ }, onDismiss = {},
                         confirmTag = "yes", cancelTag = "no",

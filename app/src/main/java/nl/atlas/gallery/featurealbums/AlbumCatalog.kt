@@ -301,8 +301,8 @@ fun buildAlbumSummaries(
         if (label == null ||
             (locations[ordered[index].nameKey to label] ?: 0) <= 1) album
         else album.copy(
-            locationLabel = album.relativePath.ifBlank { "Storage root" } +
-                " · " + albumStorageCaption(album.volumeName)
+            locationLabel = album.relativePath.ifBlank { "Not in a folder" } +
+                ", " + albumStorageCaption(album.volumeName)
         )
     }
     checkActive?.invoke()
@@ -341,11 +341,11 @@ private class SortableAlbum(val album: AlbumSummary, val nameKey: String)
 private fun albumLocationContext(
     relativePath: String, volumeName: String, samePathAcrossVolumes: Boolean
 ): String {
-    val parent = if (relativePath.isEmpty()) "Storage root"
+    val parent = if (relativePath.isEmpty()) "Not in a folder"
         else relativePath.trimEnd('/').substringBeforeLast('/', "")
             .ifBlank { "Top-level folder" }
     return if (samePathAcrossVolumes)
-        "$parent · ${albumStorageCaption(volumeName)}" else parent
+        "$parent, ${albumStorageCaption(volumeName)}" else parent
 }
 
 internal fun albumStorageCaption(volumeName: String): String = when (volumeName) {

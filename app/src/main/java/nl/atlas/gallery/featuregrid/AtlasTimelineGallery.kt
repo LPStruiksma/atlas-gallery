@@ -1492,7 +1492,7 @@ fun AtlasTimelineGallery(
                                             Modifier.fillMaxHeight()
                                                 .clickable(
                                                     role = Role.Button,
-                                                    onClickLabel = "Review ${slot.label} with Declutter"
+                                                    onClickLabel = "Keep or delete, one by one: ${slot.label}"
                                                 ) {
                                                     val end = slot.firstMediaIndex + slot.mediaCount
                                                     if (slot.firstMediaIndex >= 0 && slot.mediaCount > 0 &&

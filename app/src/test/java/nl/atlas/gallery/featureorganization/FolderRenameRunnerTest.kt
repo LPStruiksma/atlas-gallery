@@ -97,7 +97,7 @@ class FolderRenameRunnerTest {
         assertTrue(result.reasons.getValue(uri(2)).contains("java.lang.SecurityException: synthetic denial"))
         assertTrue(result.reasons.getValue(uri(3)).contains("update rows=0"))
         assertTrue(result.reasons.getValue(uri(4)).contains("readFailure=java.io.FileNotFoundException: synthetic"))
-        assertEquals("Moved 1 of 4 to Holidays · 2 not moved · 1 not confirmed",
+        assertEquals("Moved 1 of 4 to Holidays, 2 not moved, 1 not confirmed",
             folderRenameResultText(result))
         assertTrue(folderRenameOffersRetry(FolderRenameConsentOutcome.Applied(result)))
     }
@@ -117,7 +117,7 @@ class FolderRenameRunnerTest {
         val outcome = runner.onConsent(pendingFor(runner), resultOk = false)
         assertEquals(FolderRenameConsentOutcome.Denied, outcome)
         assertTrue(fake.updates.isEmpty())
-        assertEquals("Rename canceled · your folder is unchanged", folderRenameMessage(outcome))
+        assertEquals("Rename cancelled", folderRenameMessage(outcome))
     }
 
     @Test fun recreatedActivityNeverReappliesConsent() {
@@ -137,7 +137,7 @@ class FolderRenameRunnerTest {
         val outcome = runner.onConsent(pending, true)
         assertTrue(outcome is FolderRenameConsentOutcome.Stale)
         assertTrue(fake.updates.isEmpty())
-        assertEquals("Folder changed · nothing was renamed. Try again", folderRenameMessage(outcome))
+        assertEquals("The folder changed. Try again", folderRenameMessage(outcome))
     }
 
     @Test fun scopeTurningHiddenOrDestinationAppearingIsStale() {

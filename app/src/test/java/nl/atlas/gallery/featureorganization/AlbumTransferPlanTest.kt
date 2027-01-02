@@ -94,7 +94,7 @@ class AlbumTransferPlanTest {
     }
 
     @Test fun copyWarningDoesNotTurnSuccessfulCopiesIntoFailures() {
-        assertEquals("Copied 2 items to Trip · Location may be missing from 1 copied item",
+        assertEquals("Copied 2 items to Trip. Location may be missing from 1 copied item",
             albumTransferMessage(AlbumTransferMode.COPY, "Trip", AlbumTransferResult(2, 0, 0, 1)))
         assertEquals("Moved 2 items to Trip",
             albumTransferMessage(AlbumTransferMode.MOVE, "Trip", AlbumTransferResult(2, 0, 0, 1)))
@@ -103,9 +103,9 @@ class AlbumTransferPlanTest {
     @Test fun resultToastSaysWhatHappened() {
         assertEquals("Copied 3 items to Trip",
             albumTransferMessage(AlbumTransferMode.COPY, "Trip", AlbumTransferResult(3, 0, 0)))
-        assertEquals("Moved 1 item to Trip · 2 couldn't be moved · 1 already in Trip",
+        assertEquals("Moved 1 item to Trip. 2 couldn't be moved. 1 already in Trip",
             albumTransferMessage(AlbumTransferMode.MOVE, "Trip", AlbumTransferResult(1, 2, 1)))
-        assertEquals("Nothing was moved · 2 already in Trip",
+        assertEquals("Nothing was moved. 2 already in Trip",
             albumTransferMessage(AlbumTransferMode.MOVE, "Trip", AlbumTransferResult(0, 0, 2)))
     }
 }

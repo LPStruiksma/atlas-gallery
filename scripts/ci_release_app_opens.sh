@@ -125,8 +125,8 @@ adb shell input keyevent KEYCODE_BACK
 see "Sort: Date taken, newest first" "Pictures after Photo"
 open "Collections" "Settings" "Collections for Stories"
 reach "Stories" "the row of Stories"
-open "Stories" "Back to gallery" "Stories"
-open "Back to gallery" "Settings" "Collections after Stories"
+open "Stories" "Back" "Stories"
+open "Back" "Settings" "Collections after Stories"
 open "Settings" "People and search" "Settings"
 ADDED_SECONDS=$((PREP_SECONDS + SECONDS - OPEN_START))
 echo "Release app added pages time: ${ADDED_SECONDS}s"

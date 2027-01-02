@@ -31,7 +31,7 @@ import org.junit.runner.RunWith
 
 /**
  * #1460: the denied-location continuation at S24+ size, light and dark, at 100 %
- * and 200 % font: the copy result with its "Retry location access" action, the
+ * and 200 % font: the copy result with its "Allow location access" action, the
  * retry dialog's "Open Settings" variant and the Settings dialog. These are the
  * production composables MainActivity shows; the journeys
  * (SelectionMoveRepublication*JourneyTest) capture the 100 % "Allow" variant in
@@ -66,7 +66,7 @@ abstract class MediaLocationContinuationJourney(private val dark: Boolean, priva
         // The result's 8 s timer must not run out between capture looks.
         compose.mainClock.autoAdvance = false
         val messages = SelectionResultMessages()
-        messages.show("Copied 2 items to Holiday 2019 · Location may be missing from 2 copied items",
+        messages.show("Copied 2 items to Holiday 2019. Location may be missing from 2 copied items",
             retryMediaLocation = true)
         compose.setContent {
             AtlasGalleryTheme(dark = dark) {

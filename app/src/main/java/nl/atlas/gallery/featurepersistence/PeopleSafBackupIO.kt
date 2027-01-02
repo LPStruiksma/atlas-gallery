@@ -70,7 +70,7 @@ class PeopleSafBackupIO(private val resolver: ContentResolver) {
         }
     }?.applicationContext
 
-    private fun noteContext() = checkNotNull(app) { "Reopen the gallery to back up memories" }
+    private fun noteContext() = checkNotNull(app) { "Reopen Atlas to back up memories" }
 
     companion object {
         const val MIME_TYPE = "application/octet-stream"
@@ -79,23 +79,13 @@ class PeopleSafBackupIO(private val resolver: ContentResolver) {
         const val NAMES_EXPORT_WARNING =
             "This file contains private People names, birth dates, relationships, groups, review keys and photo memories, " +
             "including text, file names and folder hints. It contains no photos or face vectors. " +
-            "Your chosen document provider may sync the unencrypted file to a cloud. " +
-            "Choose local storage for an offline copy."
+            "The file is not encrypted, and the app you save it to may copy it to a cloud. " +
+            "Choose this phone to keep it offline."
         const val NAMES_IMPORT_WARNING =
             "Import adds groups and saved memories. It keeps existing relationships and memories. " +
             "It applies names, birth dates, hidden and ignored flags and review " +
             "decisions for existing local People keys. Matching names may be updated. Unknown " +
             "keys and conflicting decisions are skipped; photos stay untouched."
-        const val EXPORT_WARNING =
-            "The selected document provider may upload this unencrypted backup to a cloud. " +
-            "It contains confirmed People names and absolute image paths (no photo bytes). " +
-            "Choose an on-device destination if you want local storage. Keep a separate " +
-            "protected copy; this export does not include app settings or SAF grants."
-        const val IMPORT_WARNING =
-            "Import adds only new confirmed assignments. Conflicting face IDs or person " +
-            "names cancel the entire import; existing assignments are never erased. " +
-            "Only continue after reviewing the source, row count and checksum. " +
-            "This does not restore settings, SAF access or original photographs."
     }
 
     // Separate from the path-bearing backup; both retain independent formats.

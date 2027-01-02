@@ -104,7 +104,7 @@ internal fun SettingsReportPage(onBack: () -> Unit, onDiagnostics: () -> Unit,
                 SettingsActionRow("Share text file", "atlas-settings-export-diagnostics-share", { onShare(ready) })
             }
             if (problem != null) {
-                SettingsActionRow("Retry", "atlas-settings-export-diagnostics-retry", { attempt++ })
+                SettingsActionRow("Try again", "atlas-settings-export-diagnostics-retry", { attempt++ })
                 SettingsNote("Could not prepare diagnostics\n$problem",
                     "atlas-settings-export-diagnostics-text", problem = true)
             } else SettingsNote(ready ?: "Preparing aggregate diagnostics…",

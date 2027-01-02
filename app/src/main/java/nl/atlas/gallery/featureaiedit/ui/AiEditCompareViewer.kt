@@ -386,7 +386,7 @@ internal fun AiEditCompareViewer(
                 Box(Modifier.heightIn(min = 48.dp).clickable { retry++ }
                     .testTag("atlas-ai-edit-preview-retry").padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center) {
-                    Text("Retry", style = Label, color = AiEditColors.Ink)
+                    Text("Try again", style = Label, color = AiEditColors.Ink)
                 }
             }
         } else if (metadataFailed || plan == null) {

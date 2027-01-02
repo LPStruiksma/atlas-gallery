@@ -279,8 +279,8 @@ class PeopleAvatarPurgeJourneyTest {
         }
         compose.openPeopleSection()
         compose.awaitThat("People home", timeoutMs = WAIT_MS) { has("atlas-people-home") }
-        if (compose.onAllNodesWithText("Discover faces").fetchSemanticsNodes().isNotEmpty()) {
-            compose.onAllNodesWithText("Discover faces").onFirst().performClick()
+        if (compose.onAllNodesWithText("Group faces into people").fetchSemanticsNodes().isNotEmpty()) {
+            compose.onAllNodesWithText("Group faces into people").onFirst().performClick()
         } else {
             compose.awaitThat("Turn on, on the scan line", timeoutMs = WAIT_MS) {
                 compose.exists(hasTestTag("atlas-people-start"))

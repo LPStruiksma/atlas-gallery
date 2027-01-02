@@ -384,7 +384,7 @@ class MediaTypesRowsJvmTest {
         assertFalse(exists(failure("types")))
         ask = { _, now, _ -> MediaTypeAnswers(now, MediaNumbers(),
             MediaNumbers().apply { add("external_primary", 1L, now) }, MediaNumbers(), emptySet()) }
-        compose.onNodeWithText("Retry").performClick()
+        compose.onNodeWithText("Try again").performClick()
         await("the row after Retry") { says(UtilityType.RECENTLY_ADDED) == "Recently added, 1 video" }
         assertFalse(exists(failure("recently_added")))
     }
@@ -401,7 +401,7 @@ class MediaTypesRowsJvmTest {
         assertEquals("with its cause", "synthetic catalogue failure", log.throwable.message)
         broken = false
         ask = { _, now, _ -> answers(now) }
-        compose.onNodeWithText("Retry").performClick()
+        compose.onNodeWithText("Try again").performClick()
         await("the rows after Retry") { exists(row(UtilityType.VIDEO)) && !exists(failure("types")) }
     }
 
@@ -492,7 +492,7 @@ class MediaTypesRowsJvmTest {
         assertTrue(exists(hasText("No large files")) && exists(hasText("Photos and videos of 100 MB or more show\u00a0here.")))
         open(UtilityType.SLOW_MOTION)
         assertTrue(exists(hasText("Slow motion could not load")))
-        compose.onNodeWithText("Retry").performClick()
+        compose.onNodeWithText("Try again").performClick()
         compose.runOnIdle { assertEquals(1, retried) }
         open(UtilityType.SELFIE)
         assertFalse("not known yet", exists(hasText("No selfies")))

@@ -60,7 +60,7 @@ internal fun viewerCameraRows(
     }
     metadata.focalMm?.takeIf { it.usable() }?.let { focal ->
         val equivalent = metadata.focal35Mm?.takeIf { it > 0 }
-            ?.let { " · $it mm equiv." }.orEmpty()
+            ?.let { " ($it mm equiv.)" }.orEmpty()
         add(ViewerFactRow("Focal length",
             String.format(locale, "%.1f mm", focal) + equivalent))
     }

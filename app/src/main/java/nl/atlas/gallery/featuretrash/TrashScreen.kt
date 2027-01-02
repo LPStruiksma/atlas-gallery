@@ -400,7 +400,7 @@ fun TrashScreen(
                     modifier = Modifier.padding(top = 8.dp).testTag("atlas-trash-error-reason"))
                 Button(onClick = { reloadKey++ },
                     modifier = Modifier.padding(top = 16.dp).heightIn(min = 48.dp)
-                        .testTag("atlas-trash-retry")) { Text("Retry") }
+                        .testTag("atlas-trash-retry")) { Text("Try again") }
             }
             is TrashLoad.Items -> {
                 val overBar = PaddingValues(start = AtlasSpace.Gutter, end = AtlasSpace.Gutter,
@@ -464,7 +464,7 @@ fun TrashScreen(
                                             "Empty Trash, delete ${itemCount(items.size)} forever"
                                     }
                             ) { Text(TrashPlan.emptyLabel(items.size)) }
-                            if (!selecting && items.isEmpty()) Text("No trashed photos or videos are visible to Atlas.",
+                            if (!selecting && items.isEmpty()) Text("No photos or videos in Trash that Atlas can show.",
                                 style = MaterialTheme.typography.bodyLarge,
                                 modifier = Modifier.testTag("atlas-trash-none-visible"))
                             if (!selecting) HorizontalDivider()

@@ -108,7 +108,7 @@ abstract class FolderRenameJourney(private val dark: Boolean, private val fontSc
             typeName(newAlbum)
             compose.tap(hasTestTag("atlas-album-name-confirm"))
             answerWriteConsent(allow = false) {
-                compose.exists(hasTestTag("atlas-selection-result-text") and hasText("Rename canceled", substring = true))
+                compose.exists(hasTestTag("atlas-selection-result-text") and hasText("Rename cancelled", substring = true))
             }
             compose.waitForIdle()
             saveUiEvidence("folder-rename-1853-denied.png")

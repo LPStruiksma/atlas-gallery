@@ -569,7 +569,7 @@ internal fun AtlasStoriesScreen(
             title = "Stories",
             headline = AtlasHeadline.Page,
             onBack = close,
-            backDescription = "Back to gallery",
+            backDescription = "Back",
             backTag = "atlas-stories-back",
             orderLine = if (cards.isNotEmpty()) ({ PhotosOrderLine(sort) }) else null,
             searchOrderLine = if (tiles.isNotEmpty() && cards.isNotEmpty()) ({ PhotosOrderLine(sort) }) else null,
@@ -1065,7 +1065,7 @@ private fun StoryVideoStage(
                     // Explicit retry: never silently loop an inaccessible URI.
                     latestPaused()
                 }, modifier = Modifier.testTag("atlas-story-video-retry")) {
-                    Text("Retry video", color = Color.White)
+                    Text("Try again", color = Color.White)
                 }
             }
         }

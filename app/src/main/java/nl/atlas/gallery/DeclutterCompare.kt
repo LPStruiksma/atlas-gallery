@@ -107,9 +107,9 @@ internal fun DeclutterCompareBody(
         ) {
             Text(
                 when (hint) {
-                    is CompareQualityHint.Suggest -> "Suggested: photo ${number(hint.uri)} · ${hint.reason}"
+                    is CompareQualityHint.Suggest -> "Suggested: photo ${number(hint.uri)}, ${hint.reason}"
                     // The advisor's own reason, word for word (never a generic label).
-                    is CompareQualityHint.NoSuggestion -> "No suggestion (${hint.reason}) · tap the photos you want to keep"
+                    is CompareQualityHint.NoSuggestion -> "No suggestion (${hint.reason}). Tap the photos you want to keep."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -149,7 +149,7 @@ internal fun DeclutterCompareBody(
                         enabled = enabled,
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                             .testTag("atlas-declutter-compare-flip")
-                    ) { Text("Next · ${state.flipIndex + 1} of ${state.uris.size}") }
+                    ) { Text("Next, ${state.flipIndex + 1} of ${state.uris.size}") }
                 } else if (canAddNext) {
                     OutlinedButton(
                         onClick = onAddNext,
@@ -168,7 +168,7 @@ internal fun DeclutterCompareBody(
             val asideCount = state.notSelected.size
             if (state.canKeepSelected) {
                 Text(
-                    "Keeps ${state.selected.size} · sets aside $asideCount for your review. Nothing is deleted.",
+                    "Keeps ${state.selected.size}, sets aside $asideCount for your review. Nothing is deleted.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("atlas-declutter-compare-outcome")

@@ -153,7 +153,7 @@ class Design6QuietStatesEvidenceTest {
             compose.waitForIdle()
             compose.onNodeWithText("Albums need photo access").assertIsDisplayed()
             // Centered content must remain visible in the bounded viewport.
-            compose.onNodeWithText("Library status").assertIsDisplayed()
+            compose.onNodeWithText("Open settings").assertIsDisplayed()
             saveUiEvidence("albums-136-denied-$mode.png")
 
             compose.runOnIdle { issue = AlbumLoadIssue.READ_FAILED }
@@ -237,7 +237,7 @@ class Design6QuietStatesEvidenceTest {
             compose.onNodeWithTag("atlas-people-restoring-arc").assertExists()
             compose.onNodeWithText("Restoring people").assertIsDisplayed()
             compose.onNodeWithTag("atlas-people-empty").assertDoesNotExist()
-            compose.onNodeWithText("Discover faces").assertDoesNotExist()
+            compose.onNodeWithText("Group faces into people").assertDoesNotExist()
             saveUiEvidence("people-136-restoring-$mode.png")
 
             // Restoration stays a separate truthful status when a scan is also
@@ -257,7 +257,7 @@ class Design6QuietStatesEvidenceTest {
             compose.onNodeWithTag("atlas-people-progress").assertExists()
             // A thin progress line, no spinner wall; the centre just waits.
             compose.onNodeWithText("No people yet").assertExists()
-            compose.onNodeWithText("Discover faces").assertDoesNotExist()
+            compose.onNodeWithText("Group faces into people").assertDoesNotExist()
             saveUiEvidence("people-136-scanning-$mode.png")
 
             compose.runOnIdle { phase = FaceDiscoveryPhase.FINISHED }

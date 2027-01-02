@@ -55,9 +55,9 @@ class LargeListIdentityKeyTest {
             }
         }
         rule.onNodeWithTag("atlas-declutter-discard").performClick()
-        rule.onNodeWithTag("atlas-declutter-review").assertTextContains("Review staged (1)")
+        rule.onNodeWithTag("atlas-declutter-review").assertTextContains("Review set aside (1)")
         rule.runOnIdle { generation = PoisonEquality(sameContent) }
-        rule.onNodeWithTag("atlas-declutter-review").assertTextContains("Review staged (0)")
+        rule.onNodeWithTag("atlas-declutter-review").assertTextContains("Review set aside (0)")
         rule.onNodeWithTag("atlas-declutter-discard").assertIsEnabled()
     }
 }

@@ -156,7 +156,7 @@ class ViewerFoldersInAppJvmTest {
         openInHarbour(2)
         pickFolder("move", HILLS)
         answer(2, Activity.RESULT_CANCELED)
-        waitFor("the result") { message() == "Move canceled · your photos are unchanged" }
+        waitFor("the result") { message() == "Move cancelled" }
         assertEquals(before, library.files)
         assertShown(2, "2 of 3")
         assertFalse("the grid did not start a selection", back { exists("atlas-selection-pill") })
@@ -168,7 +168,7 @@ class ViewerFoldersInAppJvmTest {
         library.change(2) { null }
         waitFor("the library without it") { inventory().none { it == 2L } }
         choose(HILLS)
-        waitFor("the reason") { message() == "Selection changed · select again" }
+        waitFor("the reason") { message() == "The selection changed. Select again" }
         assertEquals(emptyList<List<Long>>(), library.asked)
         assertEquals(before - 2L, library.files)
     }
@@ -180,7 +180,7 @@ class ViewerFoldersInAppJvmTest {
         library.change(2, notify = false) { null }
         choose(HILLS)
         waitFor("a reason") { message() != null }
-        assertEquals("Nothing was moved · 1 couldn't be moved", message())
+        assertEquals("Nothing was moved. 1 couldn't be moved", message())
         assertEquals(emptyList<List<Long>>(), library.asked)
         assertEquals(before - 2L, library.files)
     }

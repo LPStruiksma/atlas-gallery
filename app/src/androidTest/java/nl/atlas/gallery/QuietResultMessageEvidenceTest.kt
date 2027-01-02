@@ -108,7 +108,7 @@ abstract class QuietResultMessageEvidence(private val dark: Boolean, private val
         assertTrue("ink contrast ${contrast(ink, surface)}", contrast(ink, surface) >= 4.5)
         assertTrue("action contrast ${contrast(action, surface)}", contrast(action, surface) >= 4.5)
 
-        val plain = "Moved selected items to Android Trash"
+        val plain = "Moved to Trash"
         compose.runOnIdle { messages.show(plain) }
         compose.waitForNode(hasTestTag("atlas-selection-result-text") and hasText(plain))
         assertSurfaceIsMist(surface)
@@ -137,7 +137,7 @@ abstract class QuietResultMessageEvidence(private val dark: Boolean, private val
         assertSurfaceIsMist(surface)
         capture("failed-move-long")
 
-        val refused = "Selected files changed or became inaccessible. Select again; nothing was trashed."
+        val refused = "These files changed or can't be opened any more. Select again; nothing was deleted."
         compose.runOnIdle { messages.show(refused) }
         compose.waitForNode(hasTestTag("atlas-selection-result-text") and hasText(refused))
         compose.onAllNodes(hasTestTag("atlas-selection-result")).fetchSemanticsNodes().let {

@@ -224,7 +224,7 @@ class PeopleReviewRefusalTest {
 
     private fun aRefusedNameIsSavedOnTheNextTap(epoch: String, line: String, name: String = "Ada") {
         wait("a message") { messages.current != null }
-        assertEquals("People was updating. Nothing was changed. Try again.", messages.current!!.text)
+        assertEquals("People was updating. Try again.", messages.current!!.text)
         assertEquals("nothing was written", emptyList<String>(), names(epoch))
         assertEquals("one line, without the name", 1, refusals().size)
         assertTrue(refusals().single(), refusals().single().startsWith(line))
@@ -514,7 +514,7 @@ class PeopleReviewRefusalTest {
         assertEquals("no tap was refused", emptyList<String>(), refusals())
     }
 
-    /** "More unknown faces" and then a new photo: the place in the list is one in the next catalogue too. */
+    /** "More new faces" and then a new photo: the place in the list is one in the next catalogue too. */
     @Test fun theNextPageIsFoundInTheNextCatalogue() {
         val first = openPage()
         val all = host.reviewPage("gallery-1")!!.queue.candidates

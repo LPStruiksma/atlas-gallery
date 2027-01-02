@@ -272,8 +272,8 @@ private fun SaveBlock(state: SaveState, saveLabel: String, label: String, saveTa
                       onSave: () -> Unit, onCancel: () -> Unit, onFreeUpSpace: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when (state) {
-            is SaveState.NoSpace -> MessageLine(notEnoughSpaceMessage(state.free, state.needed), "Retry", onSave)
-            is SaveState.Failed -> MessageLine("Not saved: ${state.reason}", "Retry", onSave)
+            is SaveState.NoSpace -> MessageLine(notEnoughSpaceMessage(state.free, state.needed), "Try again", onSave)
+            is SaveState.Failed -> MessageLine("Not saved: ${state.reason}", "Try again", onSave)
             SaveState.Cancelled -> MessageLine("Cancelled. Nothing was saved.", null) {}
             else -> Unit
         }

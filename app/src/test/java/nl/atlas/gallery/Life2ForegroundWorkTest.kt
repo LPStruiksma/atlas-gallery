@@ -25,13 +25,13 @@ class Life2ForegroundWorkTest {
     @Test fun manualScanCopyUsesOneAtlasFindingFacesAndNoMiddleDots() {
         val us = Locale.US
         val nl = Locale.forLanguageTag("nl-NL")
-        assertEquals("Preparing face scan", manualScanProgressLine(0, 0, us))
+        assertEquals("Getting ready", manualScanProgressLine(0, 0, us))
         assertEquals("Finding faces, 12,340 of 271,000", manualScanProgressLine(12_340, 271_000, us))
         assertEquals("Finding faces, 12.340 of 271.000", manualScanProgressLine(12_340, 271_000, nl))
 
-        assertEquals("Preparing face scan", manualScanNotificationText(ManualScanNotificationState(preparing = true), us))
+        assertEquals("Getting ready", manualScanNotificationText(ManualScanNotificationState(preparing = true), us))
         assertEquals("12,340 of 271,000", manualScanNotificationText(ManualScanNotificationState(12_340, 271_000), us))
-        assertEquals("Stopping face scan", manualScanNotificationText(ManualScanNotificationState(12_340, 271_000, stopping = true), us))
+        assertEquals("Stopping", manualScanNotificationText(ManualScanNotificationState(12_340, 271_000, stopping = true), us))
         assertFalse(manualScanProgressLine(12_340, 271_000, us).contains("·"))
     }
 

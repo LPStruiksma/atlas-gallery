@@ -1,5 +1,7 @@
 package nl.atlas.gallery.featurepeopleui
 
+import java.util.Locale
+import nl.atlas.gallery.peopleScanLine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -12,8 +14,7 @@ class PeopleContractTest {
     @Test fun unavailableDiscoveryNeverOffersFalseIndexingClaim() {
         val state = FaceDiscoveryUiState()
         assertEquals(FaceDiscoveryPhase.UNAVAILABLE, state.phase)
-        assertTrue(discoveryHeadline(state).contains("isn't in this build"))
-        assertTrue(discoveryExplanation(state).contains("does not scan faces"))
+        assertNull("nothing true to say without a scanner", peopleScanLine(state, Locale.US))
         assertFalse(state.isBusy)
     }
 
@@ -68,18 +69,16 @@ class PeopleContractTest {
             key.copy(ordinal = 32)
             throw AssertionError("out-of-range detector ordinal was accepted")
         } catch (_: IllegalArgumentException) { }
-        assertTrue(discoveryExplanation(FaceDiscoveryUiState(
-            phase = FaceDiscoveryPhase.REVIEW_AVAILABLE)).contains("not identified"))
     }
 
     @Test fun holdStatesAreExplicitAndDoNotSuggestScanning() {
         val permissions = FaceDiscoveryUiState(
             FaceDiscoveryPhase.PERMISSION_REQUIRED, observedPermissionEpoch = "grant-7")
-        assertTrue(discoveryHeadline(permissions).contains("access"))
-        assertTrue(discoveryExplanation(FaceDiscoveryUiState(
-            FaceDiscoveryPhase.STORAGE_LOW)).contains("not make room"))
-        assertTrue(discoveryExplanation(FaceDiscoveryUiState(
-            FaceDiscoveryPhase.BATTERY_LOW)).contains("battery"))
+        assertEquals("Needs photo access", peopleScanLine(permissions, Locale.US))
+        assertEquals("Paused, storage almost full",
+            peopleScanLine(FaceDiscoveryUiState(FaceDiscoveryPhase.STORAGE_LOW), Locale.US))
+        assertEquals("Paused, battery low",
+            peopleScanLine(FaceDiscoveryUiState(FaceDiscoveryPhase.BATTERY_LOW), Locale.US))
     }
 
     @Test fun zeroFaceCountNeedsVerifiedCurrentGrantAndRevision() {

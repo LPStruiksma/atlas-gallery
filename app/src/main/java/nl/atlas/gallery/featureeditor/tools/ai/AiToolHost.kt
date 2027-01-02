@@ -25,7 +25,7 @@ enum class ProcessingClass(val key: String) { LOCAL("local"), EXTERNAL_PROVIDER(
 
 /** The three editor-hosted AI tools. Fixed options, never ranked suggestions. */
 enum class AiToolKind(val patchTool: PatchTool, val processing: ProcessingClass, val label: String) {
-    AI_EDIT(PatchTool.AI_EDIT, ProcessingClass.EXTERNAL_PROVIDER, "AI Edit"),
+    AI_EDIT(PatchTool.AI_EDIT, ProcessingClass.EXTERNAL_PROVIDER, "Edit with AI"),
     FACE_SWAP(PatchTool.FACE_SWAP, ProcessingClass.LOCAL, "Swap person"),
     ERASE(PatchTool.ERASE, ProcessingClass.LOCAL, "Erase"),
 }

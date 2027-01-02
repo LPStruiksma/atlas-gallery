@@ -115,7 +115,7 @@ class FolderRenameFlow internal constructor(
     private suspend fun requestConsent(candidate: FolderRenamePending): Boolean {
         val stale = withContext(Dispatchers.IO) { runner.currentBeforeConsent(candidate) }
         if (stale != null) {
-            if (candidate.retry) results.show("Folder changed · nothing was renamed. Try again")
+            if (candidate.retry) results.show("The folder changed. Try again")
             else saveError = candidate.newName to "The folder changed. Try again"
             return false
         }
@@ -142,7 +142,7 @@ class FolderRenameFlow internal constructor(
                     duration = if (outcome == FolderRenameConsentOutcome.Denied) SelectionResultDuration.SHORT
                         else SelectionResultDuration.LONG,
                     action = if (result != null && folderRenameOffersRetry(outcome)) SelectionResultAction(
-                        "Retry", "atlas-folder-rename-retry") {
+                        "Try again", "atlas-folder-rename-retry") {
                         retry(result.source, result.destination, result.newName)
                     } else null)
             } catch (failure: Exception) {

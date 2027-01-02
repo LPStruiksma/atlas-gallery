@@ -73,7 +73,7 @@ class CompactHeaderJourneyTest {
         awaitClosed("atlas-photos-sort-menu")
         // A new order is computed off Main and republishes the Photos header
         // when it lands; a menu opened before that is closed with it. Wait for
-        // "Ordering library…" to settle, as a user would see it (#530).
+        // "Sorting your photos…" to settle, as a user would see it (#530).
         waitForSortSettled()
         openPopup("atlas-photos-sort", "atlas-media-sort-random")
         compose.onNodeWithTag("atlas-media-sort-random").assertIsSelected()

@@ -413,7 +413,7 @@ private fun albumTwins(albums: Collection<SearchAlbumLocation>): Map<SearchAlbum
         .filter { it.size > 1 }.flatMap { same -> same.map { it to (same - it) } }.toMap()
 
 /** The folder and the storage it is on: what tells two albums of one name apart. */
-private fun SearchAlbumLocation.folder(): String = relativePath.trimEnd('/').ifEmpty { "Storage root" }
+private fun SearchAlbumLocation.folder(): String = relativePath.trimEnd('/').ifEmpty { "Not in a folder" }
 private fun SearchAlbumLocation.storage(): String = albumStorageCaption(volumeName)
 
 internal fun scopedFacetChips(
@@ -434,7 +434,7 @@ internal fun scopedFacetChips(
         // A chip is short: it shows only what differs. TalkBack says both.
         val differs = listOfNotNull(loc.folder().takeIf { same.any { it.relativePath != loc.relativePath } },
             loc.storage().takeIf { same.any { it.relativePath == loc.relativePath } })
-        chips.add(ScopedFacetChip((listOf(name) + differs).joinToString(" · "), "Album",
+        chips.add(ScopedFacetChip((listOf(name) + differs).joinToString(", "), "Album",
             if (same.isEmpty()) name else "$name, ${loc.folder()}, ${loc.storage()}",
             leftOut = loc in facets.excludedAlbumLocations, turn = { it.turned(loc) }) { it.without(loc) })
     }
@@ -601,7 +601,7 @@ internal fun ScopedFacetPanel(
             }
             val saysItself = source.groupId != null || source.placeId != null
             val detail = if (isName) kind else suggestion.inside?.let { "$kind, ${suggestionCount(it, locale)}" }
-                ?: if (saysItself) kind else "$kind · ${suggestion.subtitle}"
+                ?: if (saysItself) kind else "$kind, ${suggestion.subtitle}"
             val cover = suggestion.inside?.cover
             Row(
                 Modifier.fillMaxWidth().heightIn(min = AtlasTokens.Spacing.MinimumTarget)
@@ -640,7 +640,7 @@ internal fun ScopedFacetPanel(
                     Text(detail, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (place != null) Text("${place.folder()} · ${place.storage()}",
+                    if (place != null) Text("${place.folder()}, ${place.storage()}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2, overflow = TextOverflow.Ellipsis,

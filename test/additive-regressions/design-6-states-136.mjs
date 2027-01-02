@@ -67,7 +67,7 @@ test('Albums: no albums, filtered empty, access and error each have one line', (
   assert.match(albums, /AlbumMediaFilter\.VIDEOS -> "No video albums"/);
   assert.match(albums, /"Albums need photo access"/);
   assert.match(albums, /"Couldn’t load albums"/);
-  assert.match(albums, /if \(accessFailure\) "Library status" else "Try again"/);
+  assert.match(albums, /if \(accessFailure\) "Open settings" else "Try again"/);
   assert.doesNotMatch(albums, /ATLAS can only show albums you allow it to access/);
   assert.doesNotMatch(albums, /Your original photos haven’t been changed/);
   assert.doesNotMatch(cover, /permission-aware|currently available media items/);
@@ -89,7 +89,7 @@ test('People: not started, scanning and no faces found read differently', () => 
   assert.match(people, /-> "No people yet"/);
   assert.match(people, /-> "No people found"/);
   assert.match(people, /else -> "No people"/);
-  assert.match(people, /actionLabel = if \(onStart != null\) "Discover faces" else null/);
+  assert.match(people, /actionLabel = if \(onStart != null\) "Group faces into people" else null/);
   assert.match(people, /titleTag = "atlas-people-empty"/);
   assert.match(people, /testTag\("atlas-people-restoring"\)/);
   assert.match(people, /AtlasEmptyState\(title = "No matching people"/);

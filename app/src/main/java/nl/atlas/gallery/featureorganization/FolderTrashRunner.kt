@@ -69,8 +69,8 @@ fun folderTrashMessage(folderName: String, outcome: FolderTrashOutcome): String 
     val number = NumberFormat.getIntegerInstance()
     val done = outcome.trashed.size
     if (done == 0 && outcome.unknown == 0) {
-        return if (outcome.consented) "Nothing was moved to Trash. Your folder is unchanged"
-        else "Delete canceled · your folder is unchanged"
+        return if (outcome.consented) "Nothing was moved to Trash"
+        else "Deletion cancelled"
     }
     if (done == outcome.total) {
         val kinds = TrashPlan.kindsLabel(outcome.total - outcome.videos, outcome.videos)

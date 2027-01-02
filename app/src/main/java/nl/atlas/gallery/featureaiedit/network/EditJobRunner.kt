@@ -234,12 +234,12 @@ class EditJobWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     override suspend fun getForegroundInfo(): ForegroundInfo {
         val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channel = "atlas-ai-edit-jobs"
-        manager.createNotificationChannel(NotificationChannel(channel, "AI image edits",
+        manager.createNotificationChannel(NotificationChannel(channel, "Edit with AI",
             NotificationManager.IMPORTANCE_LOW))
         val notification = Notification.Builder(applicationContext, channel)
             .setSmallIcon(android.R.drawable.stat_sys_upload)
-            .setContentTitle("ATLAS AI Edit")
-            .setContentText("Processing your selected image")
+            .setContentTitle("Edit with AI")
+            .setContentText("Editing your photo")
             .setOngoing(true).build()
         return ForegroundInfo(26015, notification)
     }

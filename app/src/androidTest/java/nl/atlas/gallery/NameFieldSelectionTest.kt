@@ -78,8 +78,8 @@ abstract class NameFieldSelectionJourney(private val dark: Boolean, fontScale: F
             NameSheet(title = "Rename album", initial = "Summer 2025", confirmLabel = "Save",
                 placeholder = "Album name", check = { AlbumNameCheck.Ok }, onConfirm = save, onDismiss = {})
         },
-        Field("living", "atlas-album-name-field", "Ada · Beach · Photos") { save ->
-            NewAlbumSheetContent(emptyList(), save, save, {}, "Ada · Beach · Photos", NewAlbumKind.LIVING,
+        Field("living", "atlas-album-name-field", "Ada, Beach, Photos") { save ->
+            NewAlbumSheetContent(emptyList(), save, save, {}, "Ada, Beach, Photos", NewAlbumKind.LIVING,
                 livingOnly = true)
         },
         Field("filter", "atlas-filters-name-field", "My filter 1") { save ->

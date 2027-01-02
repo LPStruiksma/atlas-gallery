@@ -607,8 +607,8 @@ class PersonSceneSearchEntrancesJourneyTest {
         compose.openPeopleSection(WAIT_MS)
         compose.waitForNode(hasTestTag("atlas-people-home"), WAIT_MS, useUnmergedTree = true)
         if (compose.exists(hasTestTag("atlas-people-empty"), useUnmergedTree = true) &&
-            compose.exists(hasText("Discover faces"), useUnmergedTree = true)) {
-            compose.tap(hasText("Discover faces"), timeoutMs = WAIT_MS) { scanShown() }
+            compose.exists(hasText("Group faces into people"), useUnmergedTree = true)) {
+            compose.tap(hasText("Group faces into people"), timeoutMs = WAIT_MS) { scanShown() }
         } else {
             compose.awaitThat("People scan line with Turn on") {
                 compose.exists(hasTestTag("atlas-people-start"), useUnmergedTree = true)
@@ -626,7 +626,7 @@ class PersonSceneSearchEntrancesJourneyTest {
     private fun scanShown(): Boolean =
         compose.exists(hasTestTag("atlas-people-progress-line"), useUnmergedTree = true) ||
             compose.exists(hasTestTag("atlas-people-empty"), useUnmergedTree = true) &&
-            !compose.exists(hasText("Discover faces"), useUnmergedTree = true)
+            !compose.exists(hasText("Group faces into people"), useUnmergedTree = true)
 
     private fun liveScanEpoch(): String? = PeopleScanWorkRuntime.acquire(fixture.target)?.use { it.epoch }
 

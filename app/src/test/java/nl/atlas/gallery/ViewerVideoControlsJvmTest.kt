@@ -422,7 +422,7 @@ internal class ViewerVideoControlsJvmTest : ViewerVideoStage() {
         // Still on its way, or not yet 180 ms still.
         doubleTap(.2f)
         after(900)
-        assertEquals("Gallery controls hidden", state("atlas-video-surface"))
+        assertEquals("Controls hidden", state("atlas-video-surface"))
         assertTrue("${fake.log}", fake.log.none { it.startsWith("seek") })
         assertFalse(there("atlas-video-mark-back"))
     }

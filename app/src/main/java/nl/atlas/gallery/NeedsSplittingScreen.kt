@@ -124,7 +124,7 @@ internal fun NeedsSplittingScreen(
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
         .testTag(if (hiddenOnly) "atlas-hidden-needs-splitting" else "atlas-needs-splitting")) {
         AtlasGalleryHeader(
-            title = if (hiddenOnly) "Hidden · Needs splitting" else "Needs splitting",
+            title = if (hiddenOnly) "Hidden mixed-up groups" else "Mixed-up groups",
             headline = AtlasHeadline.Sub,
             onBack = onBack)
         if (load == NeedsSplittingLoad.Loading) {
@@ -142,13 +142,13 @@ internal fun NeedsSplittingScreen(
                 if (onRetry != null) {
                     TextButton(onClick = onRetry,
                         modifier = Modifier.heightIn(min = 48.dp)
-                            .testTag("atlas-needs-splitting-retry")) { Text("Retry") }
+                            .testTag("atlas-needs-splitting-retry")) { Text("Try again") }
                 }
             }
         } else if (rows.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(if (hiddenOnly) "No hidden groups need splitting"
-                    else "No groups need splitting",
+                Text(if (hiddenOnly) "No hidden mixed-up groups"
+                    else "No mixed-up groups",
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
@@ -163,7 +163,7 @@ internal fun NeedsSplittingScreen(
                             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                             contentAlignment = Alignment.Center) { face(row.cover) }
                         Column {
-                            Text(row.name ?: "Unnamed group",
+                            Text(row.name ?: "No name",
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodyLarge)
                             Text(if (row.faces == 1) "1 face" else "${row.faces} faces",

@@ -86,7 +86,7 @@ internal fun cleanUpDeck(
     val sorted = sortMedia(own, order, seed, cancellationCheckpoint = check)
     val sortName = "${order.key.name}:${order.direction.name}"
     return if (album != null) CleanUpDeck(album.relativePath, sorted, "album", source.key, album.mediaFilter.name, sortName)
-        else CleanUpDeck("Pictures · ${source.title}", sorted, "month", source.key, "pictures", sortName)
+        else CleanUpDeck("Pictures, ${source.title}", sorted, "month", source.key, "pictures", sortName)
 }
 
 /** An album's own order; a month stands in Pictures' when that goes by date, else the newest first. */

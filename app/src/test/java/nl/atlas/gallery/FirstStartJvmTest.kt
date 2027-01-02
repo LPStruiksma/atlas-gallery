@@ -50,11 +50,11 @@ class FirstStartJvmTest {
             override fun get(index: Int): ChangingPicture = throw IllegalStateException("synthetic: the library cannot be read")
         }
         firstStart {
-            val seen = framesUntil("the failure") { shown(hasText("Retry")) }
+            val seen = framesUntil("the failure") { shown(hasText("Try again")) }
             assertEquals("the first frame", LOADING, seen.first())
             assertEquals("the last frame", FAILED, seen.last())
             library.pictures = pictures
-            compose.onNode(hasText("Retry")).performSemanticsAction(SemanticsActions.OnClick)
+            compose.onNode(hasText("Try again")).performSemanticsAction(SemanticsActions.OnClick)
             framesUntil("the photos") { shown(PHOTO) }
         }
     }

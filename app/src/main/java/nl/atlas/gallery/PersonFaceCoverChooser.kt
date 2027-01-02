@@ -114,7 +114,7 @@ internal fun PersonCoverPage(
     val shownUid = pending?.localHex ?: selectedUid
     AtlasTaskPage(
         title = "Cover photo",
-        sub = if (personName.isNullOrBlank()) "Choose one face" else "$personName · choose one face",
+        sub = if (personName.isNullOrBlank()) "Choose one face" else "$personName, choose one face",
         onBack = onDismiss,
         backTag = "atlas-person-cover-back",
         modifier = Modifier.testTag("atlas-person-cover-chooser"),

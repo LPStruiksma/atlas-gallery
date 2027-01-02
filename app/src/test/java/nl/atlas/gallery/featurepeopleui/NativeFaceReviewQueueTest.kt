@@ -127,7 +127,7 @@ class NativeFaceReviewQueueTest {
         ))
     }
 
-    /** #447: the word a refused face decision or "More unknown faces" gets in the log. */
+    /** #447: the word a refused face decision or "More new faces" gets in the log. */
     @Test fun aRefusedPageHasAReason() {
         val p = page()
         fun reason(live: NativeReviewActionSnapshot?, epoch: String? = "grant1") =

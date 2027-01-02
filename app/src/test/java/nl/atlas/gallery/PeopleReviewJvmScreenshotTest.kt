@@ -267,7 +267,7 @@ class PeopleReviewJvmScreenshotTest {
         PersonMergeConfirm(name, NativePersonAlbum(PersonKey("synthetic-ada"), "Ada", faces(ADA, 24), emptyList()),
             onDismiss = {}, onMerge = {},
             portraits = {
-                SamePersonMergeFaces(portraitBitmap(face(MILA, 0)) to (name ?: "Unnamed group"),
+                SamePersonMergeFaces(portraitBitmap(face(MILA, 0)) to (name ?: "No name"),
                     portraitBitmap(face(ADA, 0)).takeIf { !loading } to "Ada")
             }, loading = loading, error = error, onRetry = {})
     }
@@ -303,7 +303,7 @@ class PeopleReviewJvmScreenshotTest {
         )) {
             show(phoneText) { MergeDialog(name, error, loading) }
             assertDialogReachable("atlas-same-queue-merge-face", "atlas-person-merge-confirm",
-                name ?: "Unnamed group", "Ada", line)
+                name ?: "No name", "Ada", line)
         }
     }
 
@@ -820,8 +820,8 @@ class PeopleReviewJvmScreenshotTest {
         show {
             NewFaces(null, candidates(DetectionReviewChoice.LATER), busy = { busy }, onNextPage = { asked++ })
         }
-        scrollToText("More unknown faces")
-        val more = compose.onNodeWithText("More unknown faces")
+        scrollToText("More new faces")
+        val more = compose.onNodeWithText("More new faces")
         val tap = checkNotNull(more.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
         // A second tap in the same frame: the button does not know yet.
         compose.runOnUiThread { busy = true; tap() }

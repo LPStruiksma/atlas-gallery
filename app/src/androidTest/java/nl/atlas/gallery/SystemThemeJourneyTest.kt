@@ -432,7 +432,7 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
         settle()
         saveUiEvidence("settings-664-help-$mode.png")
         compose.openSettingsPages("atlas-settings-report", "atlas-settings-diagnostics")
-        waitFor(hasTestTag("atlas-header-title") and hasText("Library status"))
+        waitFor(hasTestTag("atlas-header-title") and hasText("Diagnostic status"))
         waitFor(hasTestTag("atlas-header-back"))
         settle()
         saveUiEvidence("settings-664-diagnostics-$mode.png")

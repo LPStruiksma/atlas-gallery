@@ -18,7 +18,7 @@ class ManualFaceScanGuardTest {
     }
 
     @Test fun missingSensorOrBackgroundFailsClosed() {
-        assertEquals("ATLAS is in the background", ManualFaceScanGuard(90, 0, false).holdReason())
+        assertEquals("Atlas is in the background", ManualFaceScanGuard(90, 0, false).holdReason())
         assertEquals("Battery status unavailable", ManualFaceScanGuard(null, 0, true).holdReason())
         assertEquals("Thermal status unavailable", ManualFaceScanGuard(90, null, true).holdReason())
     }

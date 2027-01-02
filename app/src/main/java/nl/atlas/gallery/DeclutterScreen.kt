@@ -60,8 +60,8 @@ internal class DeclutterRounds {
     /** How many this one tap has already moved to Trash. */
     var moved = 0
 
-    /** What a round that did not happen may say: never [nothing] after rounds that did. */
-    fun soFar(nothing: String) = if (moved == 0) nothing else "$moved were moved to Trash before this"
+    /** What a round that did not happen says after rounds that did; without them nothing. */
+    val before: String get() = if (moved == 0) "" else ". $moved were moved to Trash before this"
 }
 
 /**
@@ -596,7 +596,7 @@ private fun DeclutterReviewScreen(
             wrapTitle = true,
             headline = AtlasHeadline.Sub,
             onBack = { requestLeave() },
-            backDescription = "Back to Gallery",
+            backDescription = "Back",
             actions = {
                 AtlasSearch(
                     query = searchText,
@@ -624,9 +624,9 @@ private fun DeclutterReviewScreen(
                             ) {
                                 Text(
                                     when (pendingCount) {
-                                        0 -> "Searches your staged files. None yet."
-                                        1 -> "Searches your 1 staged file."
-                                        else -> "Searches your $pendingCount staged files."
+                                        0 -> "Searches what you set aside. Nothing yet."
+                                        1 -> "Searches the 1 file you set aside."
+                                        else -> "Searches the $pendingCount files you set aside."
                                     },
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -634,7 +634,7 @@ private fun DeclutterReviewScreen(
                                     onClick = { reviewing = true },
                                     enabled = !verifying,
                                     modifier = Modifier.testTag("atlas-declutter-search-show-staged")
-                                ) { Text("Show staged files") }
+                                ) { Text("Show what you set aside") }
                             }
                         }
                     }
@@ -706,13 +706,13 @@ private fun DeclutterReviewScreen(
                                 Column(Modifier.testTag("atlas-declutter-search-empty"),
                                     horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(
-                                        if (pending.isEmpty()) "No staged files yet"
-                                        else "No matching staged files",
+                                        if (pending.isEmpty()) "Nothing set aside yet"
+                                        else "Nothing you set aside matches",
                                         style = MaterialTheme.typography.titleMedium,
                                         color = MaterialTheme.colorScheme.onBackground
                                     )
                                     Text(
-                                        if (pending.isEmpty()) "Swipe left on a photo to stage it."
+                                        if (pending.isEmpty()) "Swipe left on a photo to set it aside."
                                         else "Clear the search to see all ${pending.size}.",
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -807,13 +807,13 @@ private fun DeclutterReviewScreen(
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onBackground)
                     Text(if (session.unmarked.isNotEmpty()) "Removed choices remain undecided when you reopen this review."
-                        else "${pendingCount} staged for review",
+                        else "${pendingCount} set aside for review",
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Button(onClick = { reviewing = true },
                 modifier = Modifier.fillMaxWidth().testTag("atlas-declutter-review")) {
-                Text("Review staged (${pendingCount})")
+                Text("Review set aside (${pendingCount})")
             }
             TextButton(onClick = { undoLast() },
                 enabled = !verifying && session.lastDecision != null) { Text("Undo last decision") }
@@ -949,7 +949,7 @@ private fun DeclutterReviewScreen(
                 TextButton(onClick = { reviewing = true },
                     enabled = !verifying,
                     modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-declutter-review")) {
-                    Text("Review staged (${pendingCount})")
+                    Text("Review set aside (${pendingCount})")
                 }
             }
             // TIDY-1C (#944): Compare and File sit under the original row, by the thumb.

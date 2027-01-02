@@ -53,7 +53,7 @@ class DeclutterProgressivePreviewTest {
         rule.onNodeWithTag("atlas-declutter-photo-hires").assertExists()
 
         // Last-stage status is reset for a new source, not inherited.
-        rule.onNodeWithTag("atlas-declutter-review").assertTextContains("Review staged (0)")
+        rule.onNodeWithTag("atlas-declutter-review").assertTextContains("Review set aside (0)")
         rule.mainClock.autoAdvance = true
     }
 

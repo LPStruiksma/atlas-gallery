@@ -50,9 +50,9 @@ class FaceSearchUnavailableScreenTest {
         }
 
         compose.onNodeWithTag("atlas-face-results-unavailable").assertExists()
-        compose.onNodeWithText("Search unavailable, try again.").assertExists()
+        compose.onNodeWithText("Not enough memory for this search.").assertExists()
         compose.onNodeWithText(
-            "This device ran out of memory preparing face search. No photo was changed."
+            "Close some apps and try again."
         ).assertExists()
         compose.onNodeWithTag("atlas-face-results-grid").assertDoesNotExist()
         compose.waitForIdle()
@@ -86,8 +86,8 @@ class FaceSearchUnavailableScreenTest {
                 compose.runOnIdle { dark = theme; fontScale = scale }
                 val suffix = "${if (theme) "dark" else "light"}-${(scale * 100).toInt()}"
                 compose.onNodeWithTag("atlas-face-results-version-mismatch").assertIsDisplayed()
-                compose.onNodeWithText("Your photos need to be scanned again.").assertIsDisplayed()
-                compose.onNodeWithText("Go to People to check face discovery, then search again.").assertIsDisplayed()
+                compose.onNodeWithText("Atlas needs to find the faces again.").assertIsDisplayed()
+                compose.onNodeWithText("Check People to see if Atlas has finished finding faces, then search again.").assertIsDisplayed()
                 compose.onNodeWithText("Go to People").assertIsDisplayed()
                 compose.onNodeWithTag("atlas-face-results-grid").assertDoesNotExist()
                 compose.waitForIdle()

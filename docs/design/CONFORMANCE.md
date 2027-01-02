@@ -14,7 +14,7 @@ This map gives each component its owning unit for each part. A component without
 |---|---|---|
 | Tokens, type and shapes (paper, rule, 52 sp headline, 4 dp tiles) | n/a | EDITORIAL-0 [#2027](https://github.com/LPStruiksma/atlas-gallery/issues/2027) and EDITORIAL-0B [#2044](https://github.com/LPStruiksma/atlas-gallery/issues/2044), done (paper ground, `Rule` role, `Radii.PhotoTile` 4 dp, 52 / 32 sp ink headlines on every shared-header screen) |
 | Shared page header and title | ONE-2 [#1210](https://github.com/LPStruiksma/atlas-gallery/issues/1210) | EDITORIAL-0 #2027 built the component (`AtlasGalleryHeader`: 52 / 32 sp headline block, same-baseline `secondary`, rule; slim bar elsewhere), on the Collections, Albums and People landing pages; EDITORIAL-0B [#2044](https://github.com/LPStruiksma/atlas-gallery/issues/2044) put it on every other shared-header screen: 52 sp on Pictures, Search start, Settings, Stories and album pages, 32 sp on sub-screens (Library status and insights, Hidden, Needs splitting, Unknown faces, pickers, Keep or delete). The day layer stays with EDITORIAL-1 #2028. Done |
-| Wording, one name per concept | ONE-1 [#1208](https://github.com/LPStruiksma/atlas-gallery/issues/1208), hold | n/a |
+| Wording, one name per concept | ONE-1 [#1208](https://github.com/LPStruiksma/atlas-gallery/issues/1208): done on every screen except the last texts of `PeopleDiscoveryHost.kt` and `PersonPageRoute.kt`; every change and every exception is in [`ONE_1_WORDS_1208.md`](ONE_1_WORDS_1208.md) | n/a |
 | Message lane (one snackbar) and confirm dialog | ONE-2 #1210 (FOLD A, B); Phase B: selection and Hide results share one lane and look on Pictures | EDITORIAL-0 #2027 (colours, type) |
 | View sheet and order line | ONE-2 #1210 (Phase B: Pictures uses the View sheet; Editorial sheet title and rules), SORT-UI [#1797](https://github.com/LPStruiksma/atlas-gallery/issues/1797), done | EDITORIAL-0 #2027 |
 | Menus (More) hold actions only | ONE-3 [#1212](https://github.com/LPStruiksma/atlas-gallery/issues/1212): Settings is out of every ⋮ and is the gear of Collections only; Select is the first item in Pictures, the pages of Collections, albums, Search results and a person's photos. Left: selecting whole albums and people | EDITORIAL-0 #2027 |
@@ -53,7 +53,7 @@ This map gives each component its owning unit for each part. A component without
 ## Choke points (2026-12-13)
 
 1. **ONE-2 #1210 shared parts.** ONE-3, 4, 5, 6, 7, 9, 10, 11 and 12 all wait on it. Phase A is on main. Phase B needs `MainActivity.kt`, and 36 open PRs mention that file. ONE-2 now has priority:max. The coordinator assigns the MainActivity slot (12-13 order: #1872, then #2025 APP-SIZE, then ready-first among #2023, #1877, #2024 and ONE-2, with ONE-2 first once its PR is CLEAN).
-2. **ONE-1 #1208 wording.** ONE-4, 6, 11 and 12 wait on it. Its first draft, #1394, is held behind #1154.
+2. **ONE-1 #1208 wording.** Done but for two files, see [`ONE_1_WORDS_1208.md`](ONE_1_WORDS_1208.md).
 3. **The MainActivity single-writer rule.** EDITORIAL-1 (if it needs the host) queues behind ONE-2.
 
 EDITORIAL-0 touches only `featuredesign/**`, so it can land now and changes the look of every screen that uses the shared header and tokens.

@@ -13,7 +13,7 @@ fun MediaLocationConsentDialog(onAllow: () -> Unit, onNotNow: () -> Unit) {
     AlertDialog(
         onDismissRequest = onNotNow,
         title = { Text("Keep photo locations?") },
-        text = { Text("Let ATLAS read where photos were taken, so copies keep their location.") },
+        text = { Text("Let Atlas read where photos were taken, so copies keep their location.") },
         confirmButton = {
             TextButton(onClick = onAllow,
                 modifier = Modifier.testTag("atlas-copy-location-allow")) { Text("Allow") }
@@ -26,7 +26,7 @@ fun MediaLocationConsentDialog(onAllow: () -> Unit, onNotNow: () -> Unit) {
 }
 
 /**
- * The "Retry location access" snackbar action's dialog. It only changes the
+ * The "Allow location access" snackbar action's dialog. It only changes the
  * grant for future copies; a completed copy is never replayed. [settings] is
  * true when Android will no longer show its own request.
  */
@@ -35,7 +35,7 @@ fun MediaLocationRetryDialog(settings: Boolean, onAllow: () -> Unit, onNotNow: (
     AlertDialog(
         onDismissRequest = onNotNow,
         title = { Text("Keep photo locations?") },
-        text = { Text("Let ATLAS read where photos were taken, so future copies keep their location." +
+        text = { Text("Let Atlas read where photos were taken, so future copies keep their location." +
             if (settings) " You can check photo permissions in Android Settings." else "") },
         confirmButton = {
             TextButton(onClick = onAllow, modifier = Modifier.testTag("atlas-copy-location-retry-allow")) {

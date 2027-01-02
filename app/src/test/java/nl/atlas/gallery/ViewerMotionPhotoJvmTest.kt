@@ -116,7 +116,7 @@ internal class ViewerMotionPhotoJvmTest : ViewerVideoStage() {
         assertTrue(controlsShown())
         // Nor does a hold make the next tap a double-tap.
         tap(.5f); after(doubleTapMs + 300)
-        assertEquals("Gallery controls hidden", state("atlas-photo-surface"))
+        assertEquals("Controls hidden", state("atlas-photo-surface"))
     }
 
     @Test fun theClipEndsOnTheStillAlsoWhileTheFingerStays() {
@@ -166,9 +166,9 @@ internal class ViewerMotionPhotoJvmTest : ViewerVideoStage() {
         hold(); after(600)
         assertTrue("${fake.log}", fake.log.isEmpty())
         lift()
-        assertEquals("a long press is a slow tap", "Gallery controls hidden", state("atlas-photo-surface"))
+        assertEquals("a long press is a slow tap", "Controls hidden", state("atlas-photo-surface"))
         tap(.2f); after(doubleTapMs + 300)
-        assertEquals("Gallery controls visible", state("atlas-photo-surface"))
+        assertEquals("Controls shown", state("atlas-photo-surface"))
         touch { swipe(at(.9f), at(.1f), 150) }; after(700)
         assertEquals("7 of 8", counter())
     }

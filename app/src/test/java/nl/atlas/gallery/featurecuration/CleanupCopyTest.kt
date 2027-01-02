@@ -10,13 +10,13 @@ class CleanupCopyTest {
     private val us = Locale.US
 
     @Test fun pluralsFollowTheCount() {
-        assertEquals("Duplicates · 1 group", PhotoDnaCopy.duplicatesHeader(1))
-        assertEquals("Duplicates · 2 groups", PhotoDnaCopy.duplicatesHeader(2))
-        assertEquals("Duplicates · 0 groups", PhotoDnaCopy.duplicatesHeader(0))
-        assertEquals("Similar photos · 1 pair", PhotoDnaCopy.similarHeader(1))
-        assertEquals("Similar photos · 3 pairs", PhotoDnaCopy.similarHeader(3))
+        assertEquals("Exact copies, 1 group", PhotoDnaCopy.duplicatesHeader(1))
+        assertEquals("Exact copies, 2 groups", PhotoDnaCopy.duplicatesHeader(2))
+        assertEquals("Exact copies, 0 groups", PhotoDnaCopy.duplicatesHeader(0))
+        assertEquals("Similar photos, 1 pair", PhotoDnaCopy.similarHeader(1))
+        assertEquals("Similar photos, 3 pairs", PhotoDnaCopy.similarHeader(3))
         assertEquals("Checked 1 file", PhotoDnaCopy.checked(1, 0))
-        assertEquals("Checked 2 files · 5 more next time", PhotoDnaCopy.checked(2, 5))
+        assertEquals("Checked 2 files, 5 more next time", PhotoDnaCopy.checked(2, 5))
         assertEquals("2 copies, up to 1 KB to free", PhotoDnaCopy.groupHeader(2, 323, us))
         assertEquals("1 copy, nothing to clear", PhotoDnaCopy.groupHeader(1, 0, us))
     }

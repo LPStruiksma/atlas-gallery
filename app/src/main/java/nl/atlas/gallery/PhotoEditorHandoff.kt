@@ -31,7 +31,7 @@ internal object PhotoEditorHandoff {
         return Intent(action).apply {
             // MediaStore-backed content URIs, not file:// paths or full album access.
             setDataAndType(uri, "image/*")
-            clipData = ClipData.newRawUri("Selected ATLAS photo", uri)
+            clipData = ClipData.newRawUri("Selected Atlas photo", uri)
             addFlags(flags)
             if (samsungOnly) setPackage(SAMSUNG_GALLERY)
         }

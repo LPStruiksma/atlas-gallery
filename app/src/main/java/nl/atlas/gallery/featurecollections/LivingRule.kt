@@ -394,4 +394,4 @@ fun livingRuleFromSearch(
 
 /** A name to start from when a search becomes a living album: its chips in words. */
 fun livingAlbumNameFor(rule: LivingRule, nameOf: (String) -> String?, timeZone: TimeZone = TimeZone.getDefault()): String =
-    livingRuleChips(rule, nameOf, combinePeople = true, timeZone).joinToString(" · ") { it.label }.take(60).trim()
+    livingRuleChips(rule, nameOf, combinePeople = true, timeZone).joinToString(", ") { it.label }.take(60).trim()

@@ -113,7 +113,7 @@ internal fun faceAnswer(state: FaceSearchState, why: String?, place: SearchInsid
     FaceSearchState.Idle, FaceSearchState.Searching -> finding()
     FaceSearchState.NotIndexed -> SearchInsideAnswer("not-ready", "Face search isn’t ready", why,
         listOf(SearchInsideAct.PEOPLE, SearchInsideAct.AGAIN))
-    FaceSearchState.VersionMismatch -> SearchInsideAnswer("scan-again", "Your photos need to be scanned again", why,
+    FaceSearchState.VersionMismatch -> SearchInsideAnswer("scan-again", "Atlas needs to find the faces again", why,
         listOf(SearchInsideAct.PEOPLE, SearchInsideAct.AGAIN))
     FaceSearchState.Revoked -> cleared(why)
     FaceSearchState.Unavailable -> SearchInsideAnswer("memory", "Not enough memory for this search", why,
@@ -136,7 +136,7 @@ internal fun pictureAnswer(state: FindSimilarState, why: String?, place: SearchI
         FindSimilarProblem.REFERENCE_UNREADABLE -> SearchInsideAnswer("unreadable", "This picture can’t be read", why,
             listOf(SearchInsideAct.CHOOSE_PICTURE, SearchInsideAct.AGAIN))
     }
-    FindSimilarState.VersionMismatch -> SearchInsideAnswer("scan-again", "Your photos need to be scanned again", why,
+    FindSimilarState.VersionMismatch -> SearchInsideAnswer("scan-again", "Atlas needs a fresh look at your photos", why,
         listOf(SearchInsideAct.SETTINGS, SearchInsideAct.AGAIN))
     FindSimilarState.Revoked -> cleared(why)
     FindSimilarState.Failed -> SearchInsideAnswer("failed", "This search couldn’t finish", why,

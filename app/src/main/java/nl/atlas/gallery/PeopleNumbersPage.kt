@@ -50,7 +50,7 @@ internal fun PeopleNumbersPage(numbers: PeopleNumbers?, loaded: Boolean, onBack:
                 }
                 SettingsActionRow("Copy", "atlas-people-numbers-copy", {
                     context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(
-                        ClipData.newPlainText("ATLAS People numbers", numbers.line()))
+                        ClipData.newPlainText("Atlas People numbers", numbers.line()))
                 }, "One line of numbers. No names or photos.")
             }
             !loaded -> CircularProgressIndicator(Modifier.padding(AtlasSpace.Gutter).size(28.dp)

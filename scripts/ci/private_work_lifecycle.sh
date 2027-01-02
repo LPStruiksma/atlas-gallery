@@ -157,7 +157,7 @@ pw_route() {
   if [[ "$kind" == ai ]]; then
     root=cache/atlas-ai-edit
     menu='atlas-viewer-ai-edit'
-    menu_text='AI Edit'
+    menu_text='Edit with AI'
     flow_tag='atlas-ai-edit-screen'
   else
     root=cache/atlas-identity-kept

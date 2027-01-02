@@ -986,9 +986,9 @@ internal fun recheckPhotoDnaTrash(
     val plan = result.plan
     if (liveTokens == null || liveTokens != result.tokens ||
         request.scopeEpoch != plan.scopeEpoch)
-        return PhotoDnaTrashCheck.Refused("Your library changed. Review again; nothing was trashed.")
+        return PhotoDnaTrashCheck.Refused("Your photos changed. Review them again.")
     val group = plan.exactGroups.singleOrNull { it.key == request.exactGroupKey }
-        ?: return PhotoDnaTrashCheck.Refused("This group is no longer current. Nothing was trashed.")
+        ?: return PhotoDnaTrashCheck.Refused("This group has changed. Review it again.")
     val memberUris = group.members.mapTo(HashSet()) { it.uri }
     val live = HashMap<String, MediaRecord>(memberUris.size)
     liveSource.forEachIndexed { index, record ->
@@ -1005,10 +1005,10 @@ internal fun recheckPhotoDnaTrash(
             request.explicitlySelectedUris, liveTokens.scopeEpoch, liveAssets)
     } catch (_: IllegalArgumentException) {
         return PhotoDnaTrashCheck.Refused(
-            "These files changed or are no longer identical. Nothing was trashed.")
+            "These files changed or are no longer identical. Review them again.")
     }
     val keeper = live[review.keeperUri]
-        ?: return PhotoDnaTrashCheck.Refused("The kept copy is unavailable. Nothing was trashed.")
+        ?: return PhotoDnaTrashCheck.Refused("The copy to keep is gone. Nothing was deleted.")
     return PhotoDnaTrashCheck.Ready(keeper, review.selectedUris.map { live.getValue(it) })
 }
 
@@ -1032,9 +1032,9 @@ internal fun savePhotoDnaKeeper(
     save: (VerifiedKeepFamily, String) -> Unit,
     checkpoint: () -> Unit = {}
 ): PhotoDnaKeepOutcome {
-    val changed = PhotoDnaKeepOutcome.Refused("These files changed. Keep was not saved.")
+    val changed = PhotoDnaKeepOutcome.Refused("These files changed. Your choice was not saved.")
     val group = result.plan.exactGroups.singleOrNull { it.key == groupKey }
-        ?: return PhotoDnaKeepOutcome.Refused("This group is no longer current. Keep was not saved.")
+        ?: return PhotoDnaKeepOutcome.Refused("This group has changed. Your choice was not saved.")
     if (group.members.none { it.uri == keeperUri }) return changed
     val records = group.members.map { result.records[it.uri] ?: return changed }
     val fresh = group.members.zip(records).map { (planned, record) ->
@@ -1053,9 +1053,9 @@ internal fun savePhotoDnaKeeper(
     } catch (_: IllegalArgumentException) {
         changed
     } catch (_: IllegalStateException) {
-        PhotoDnaKeepOutcome.Refused("Couldn't save Keep. Nothing was changed.")
+        PhotoDnaKeepOutcome.Refused("Couldn't save your choice. Try again.")
     } catch (_: android.database.SQLException) {
-        PhotoDnaKeepOutcome.Refused("Couldn't save Keep. Nothing was changed.")
+        PhotoDnaKeepOutcome.Refused("Couldn't save your choice. Try again.")
     }
 }
 

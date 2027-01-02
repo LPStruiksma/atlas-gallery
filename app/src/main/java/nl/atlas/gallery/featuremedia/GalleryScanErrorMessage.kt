@@ -12,9 +12,9 @@ internal fun galleryScanFailureMessage(cause: Exception): String = when (cause) 
     is SecurityException ->
         "Photo access was interrupted. Check Photos permission and refresh."
     is GalleryScanOutOfMemory ->
-        "ATLAS ran low on memory while refreshing. Try refreshing again."
+        "Atlas ran low on memory while refreshing. Try refreshing again."
     is IllegalStateException ->
-        "Gallery contents changed or became unavailable. Try refreshing."
+        "Your photos changed or became unavailable. Try refreshing."
     else ->
-        "Couldn't read the gallery. Try refreshing."
+        "Couldn't read your photos. Try refreshing."
 }

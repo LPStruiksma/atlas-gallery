@@ -36,7 +36,7 @@ fun planBatchSelection(
         state.selectedCount >= 0 && state.eligibleCount >= 0 &&
         state.selectedCount <= state.eligibleCount
     val caption = when {
-        !state.sourceCurrent -> "Library changed · select again"
+        !state.sourceCurrent -> "Your photos changed. Select again"
         state.isOperating -> "Working with selection…"
         state.selectedCount < 0 || state.eligibleCount < 0 ||
             state.selectedCount > state.eligibleCount ->

@@ -326,13 +326,13 @@ abstract class PersonYearsSetup(dark: Boolean, private val shots: String, fontSc
     }
 
     /**
-     * Publish through the app's own "Discover faces", then answer the scan with the two people.
+     * Publish through the app's own "Group faces into people", then answer the scan with the two people.
      * [stranger] of them stays without a name.
      */
     protected fun seedPeople(stranger: String? = null) {
         compose.openPeopleSection(WAIT_MS)
         compose.waitForNode(hasTestTag("atlas-people-home"), WAIT_MS, useUnmergedTree = true)
-        compose.tap(hasText("Discover faces"), timeoutMs = WAIT_MS) {
+        compose.tap(hasText("Group faces into people"), timeoutMs = WAIT_MS) {
             PeopleScanWorkRuntime.acquire(target)?.use { true } == true ||
                 compose.exists(hasTestTag("atlas-people-progress-line"), useUnmergedTree = true)
         }

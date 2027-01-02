@@ -6,7 +6,7 @@ import nl.atlas.gallery.featurepeople.cluster.MixedGroupMarks
 
 /**
  * HUB-1B (#211): one unnamed group the owner marked "not one person", for
- * People ⋮ → "Needs splitting (N)" (stage 3, #212). [target] opens its group
+ * "Mixed-up groups (N)" (stage 3, #212). [target] opens its group
  * page, where the manual split already is; [key] is stable while the group
  * keeps its anchor face. Listing a group splits, joins or rejects nothing.
  */

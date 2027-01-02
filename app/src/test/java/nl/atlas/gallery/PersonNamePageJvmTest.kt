@@ -96,7 +96,7 @@ class PersonNamePageJvmTest {
 
     @Composable
     private fun SameName(here: String? = "Mila", typed: Boolean = true, other: String = "Sanne") = PersonSameNamePage(
-        here = PersonSide(here ?: "Unnamed group", "128 photos") { Stock("mila-sun") }, named = here != null,
+        here = PersonSide(here ?: "No name", "128 photos") { Stock("mila-sun") }, named = here != null,
         other = PersonSide(other, "1,204 photos") { Stock("sanne") },
         onBack = {}, onMerge = {}, onCancel = {}, onKeepBoth = if (typed) ({}) else null)
 

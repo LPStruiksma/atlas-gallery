@@ -81,7 +81,7 @@ private fun SyntheticPersonCard() {
                 Box(contentAlignment = Alignment.Center) { PersonPortraitFallback() }
             }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Unnamed person", style = MaterialTheme.typography.titleMedium)
+                Text("No name", style = MaterialTheme.typography.titleMedium)
                 Text("Synthetic sample, no real photos", style = MaterialTheme.typography.bodyMedium)
             }
         }

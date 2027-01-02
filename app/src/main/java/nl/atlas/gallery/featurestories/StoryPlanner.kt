@@ -219,8 +219,8 @@ internal fun planStoriesWithPool(
     )
     val favorites = balanced(favoriteDays, MAX_SLIDES)
     if (favorites.size >= 4) cards += StoryCard(
-        key = "suggested:favorites", title = "Favorite moments",
-        caption = "Favorites captured in the last 120 days", kind = StoryKind.FAVORITES,
+        key = "suggested:favorites", title = "Favourite moments",
+        caption = "Favourites from the last 120 days", kind = StoryKind.FAVORITES,
         items = favorites
     )
     // Without one known position there can be no trip; skip the finder (and its checkpoints).

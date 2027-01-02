@@ -378,9 +378,9 @@ abstract class PersonPageSelectionJourney(
 
     private fun startDiscovery() {
         val emptyPage = compose.exists(hasTestTag("atlas-people-empty"), useUnmergedTree = true) &&
-            compose.exists(hasText("Discover faces"), useUnmergedTree = true)
+            compose.exists(hasText("Group faces into people"), useUnmergedTree = true)
         if (emptyPage) {
-            compose.tap(hasText("Discover faces"), timeoutMs = WAIT_MS) { scanShown() }
+            compose.tap(hasText("Group faces into people"), timeoutMs = WAIT_MS) { scanShown() }
             return
         }
         compose.awaitThat("People scan line with Turn on") {
@@ -392,7 +392,7 @@ abstract class PersonPageSelectionJourney(
     private fun scanShown(): Boolean {
         if (compose.exists(hasTestTag("atlas-people-progress-line"), useUnmergedTree = true)) return true
         val empty = compose.exists(hasTestTag("atlas-people-empty"), useUnmergedTree = true)
-        return empty && !compose.exists(hasText("Discover faces"), useUnmergedTree = true)
+        return empty && !compose.exists(hasText("Group faces into people"), useUnmergedTree = true)
     }
 
     private fun liveScanEpoch(): String? = PeopleScanWorkRuntime.acquire(target)?.use { it.epoch }

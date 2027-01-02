@@ -212,7 +212,7 @@ fun tripMetaLine(route: TripRoute): String {
 
 internal fun plural(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
 
-/** "9 March · 38 photos" for a day card. */
+/** "9 March, 38 photos" for a day card. */
 fun tripDayCountLine(day: TripDay, locale: Locale = Locale.getDefault()): String {
     val month = day.date.month.getDisplayName(TextStyle.FULL_STANDALONE, locale)
         .replaceFirstChar { it.titlecase(locale) }
@@ -220,14 +220,14 @@ fun tripDayCountLine(day: TripDay, locale: Locale = Locale.getDefault()): String
         if (day.photoCount > 0) add(plural(day.photoCount, "photo"))
         if (day.videoCount > 0) add(plural(day.videoCount, "video"))
     }.joinToString(" and ")
-    return "${day.date.dayOfMonth} $month · $counts"
+    return "${day.date.dayOfMonth} $month, $counts"
 }
 
-/** "Day 3 · Monday 9 March", the player's line under the title. */
+/** "Day 3, Monday 9 March", the player's line under the title. */
 fun tripDayLine(day: TripDay, locale: Locale = Locale.getDefault()): String {
     val month = day.date.month.getDisplayName(TextStyle.FULL_STANDALONE, locale)
         .replaceFirstChar { it.titlecase(locale) }
-    return "Day ${day.number} · ${tripWeekday(day, locale)} ${day.date.dayOfMonth} $month"
+    return "Day ${day.number}, ${tripWeekday(day, locale)} ${day.date.dayOfMonth} $month"
 }
 
 fun tripWeekday(day: TripDay, locale: Locale = Locale.getDefault()): String =

@@ -15,7 +15,7 @@ internal fun copyReport(
     context: Context, name: String, report: String, instead: String = "",
     write: (ClipData) -> Unit = { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(it) }
 ): String = try {
-    write(ClipData.newPlainText("ATLAS ${name.lowercase()}", report))
+    write(ClipData.newPlainText("Atlas ${name.lowercase()}", report))
     "$name copied"
 } catch (refused: RuntimeException) {
     Log.w("ATLAS_PERF", "event=report_not_copied report=$name characters=${report.length}", refused)

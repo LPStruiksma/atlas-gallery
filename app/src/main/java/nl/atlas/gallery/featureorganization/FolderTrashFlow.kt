@@ -130,7 +130,7 @@ fun rememberFolderTrash(
                         }
                         when (plan) {
                             is FolderTrashPlan.Refused -> results.show(
-                                "The folder changed · nothing was deleted")
+                                "The folder changed. Nothing was deleted")
                             is FolderTrashPlan.Accepted -> {
                                 val request = MediaStore.createTrashRequest(context.contentResolver,
                                     plan.uris.map(Uri::parse), true)

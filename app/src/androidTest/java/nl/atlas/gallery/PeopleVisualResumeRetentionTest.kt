@@ -405,10 +405,10 @@ class PeopleVisualResumeRetentionTest {
         }
         compose.openPeopleSection()
         compose.awaitThat("People tab", timeoutMs = 60_000L) { has("atlas-people-home") }
-        compose.awaitThat("Discover faces", timeoutMs = 60_000L) {
-            compose.onAllNodesWithText("Discover faces").fetchSemanticsNodes().isNotEmpty()
+        compose.awaitThat("Group faces into people", timeoutMs = 60_000L) {
+            compose.onAllNodesWithText("Group faces into people").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onAllNodesWithText("Discover faces").onFirst().performClick()
+        compose.onAllNodesWithText("Group faces into people").onFirst().performClick()
         val epoch = drainScan()
         val scanner = requireNotNull(host)
         val review = requireNotNull(scanner.reviewState(epoch))
@@ -516,15 +516,15 @@ class PeopleVisualResumeRetentionTest {
         return requireNotNull(last) to gaps
     }
 
-    /** First frame after resume on People: never "No people" or "Discover faces". */
+    /** First frame after resume on People: never "No people" or "Group faces into people". */
     private fun assertPeopleFirstFrame(label: String): Long {
         val started = SystemClock.elapsedRealtime()
         val seen = linkedSetOf<String>()
         try {
             compose.awaitThat("$label: named People after resume", FIRST_PEOPLE_MS) {
                 if (has("atlas-people-empty")) seen += "No people"
-                if (compose.onAllNodesWithText("Discover faces").fetchSemanticsNodes()
-                        .isNotEmpty()) seen += "Discover faces"
+                if (compose.onAllNodesWithText("Group faces into people").fetchSemanticsNodes()
+                        .isNotEmpty()) seen += "Group faces into people"
                 has("atlas-native-person-album")
             }
         } catch (error: AssertionError) {

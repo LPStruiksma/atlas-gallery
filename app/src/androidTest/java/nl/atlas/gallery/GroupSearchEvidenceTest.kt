@@ -50,7 +50,7 @@ abstract class GroupSearchEvidence(dark: Boolean) : PersonYearsSetup(dark, "1756
         compose.typeText(hasTestTag(FIELD), "my family", KeyboardAfter.Shown)
         compose.onNodeWithTag(FIELD).performImeAction()
         shows(CHIP)
-        shows(hasTestTag(CHIP) and hasAnyDescendant(hasText("Family \u00B7 2")))
+        shows(hasTestTag(CHIP) and hasAnyDescendant(hasText("Family (2)")))
         evidence("chip")
         compose.tap(hasTestTag(CHIP))
         shows("atlas-search-group-people")

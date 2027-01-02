@@ -89,6 +89,7 @@ import nl.atlas.gallery.asSelection
 import nl.atlas.gallery.asStandardSort
 import nl.atlas.gallery.featurealbums.AlbumRoute
 import nl.atlas.gallery.featurealbums.AlbumSort
+import nl.atlas.gallery.featurealbums.albumDisplayName
 import nl.atlas.gallery.featuredesign.AtlasConfirm
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
@@ -305,7 +306,7 @@ private fun PhotoChooser(pick: SwapPickState, who: String?, machine: SwapPersonM
         pick.personPhotoUris.orEmpty().let { theirs -> if (theirs.isEmpty()) emptyList() else all.filter { it.uri in theirs } }
     }?.items.orEmpty()
 
-    val albumName = route?.let { it.relativePath.trimEnd('/').substringAfterLast('/').ifBlank { "Root" } }
+    val albumName = route?.let { albumDisplayName(it.relativePath) }
     val albumChip = rememberOverviewScopeChip(albumName.orEmpty(), page?.items?.firstOrNull())
     @Composable fun Header(orderLine: (@Composable () -> Unit)?, find: (@Composable () -> Unit)?) = AtlasGalleryHeader(
         title = albumName ?: "Choose photos",

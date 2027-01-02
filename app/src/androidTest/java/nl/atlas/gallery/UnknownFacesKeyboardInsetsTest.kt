@@ -905,7 +905,7 @@ class UnknownFacesKeyboardInsetsTest {
         PeopleDiscoveryHost.replaceAppForTest(host)
     }
 
-    /** "Discover faces", retried while People recomposes (as in [PeoplePrototypeJourneyTest]). */
+    /** "Group faces into people", retried while People recomposes (as in [PeoplePrototypeJourneyTest]). */
     private fun startDiscovery() {
         awaitTag("atlas-people-home")
         repeat(3) { attempt ->
@@ -918,12 +918,12 @@ class UnknownFacesKeyboardInsetsTest {
     }
 
     private fun clickStart() {
-        val emptyButton = compose.onAllNodesWithText("Discover faces", useUnmergedTree = true)
+        val emptyButton = compose.onAllNodesWithText("Group faces into people", useUnmergedTree = true)
             .fetchSemanticsNodes()
         if (compose.onAllNodes(hasTestTag("atlas-people-empty"), useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty() && emptyButton.isNotEmpty()
         ) {
-            compose.onAllNodesWithText("Discover faces").onFirst().performClick()
+            compose.onAllNodesWithText("Group faces into people").onFirst().performClick()
             return
         }
         // Scanning already on: the scan line offers no Turn on.
@@ -937,7 +937,7 @@ class UnknownFacesKeyboardInsetsTest {
                 .fetchSemanticsNodes().isNotEmpty()) return true
         val empty = compose.onAllNodes(hasTestTag("atlas-people-empty"), useUnmergedTree = true)
             .fetchSemanticsNodes().isNotEmpty()
-        return empty && compose.onAllNodesWithText("Discover faces", useUnmergedTree = true)
+        return empty && compose.onAllNodesWithText("Group faces into people", useUnmergedTree = true)
             .fetchSemanticsNodes().isEmpty()
     }
 

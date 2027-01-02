@@ -100,7 +100,7 @@ class ViewerMoreMenuTest {
     /** Source guards on the viewer wiring: the order, the helper, no chooser, no logging. */
     @Test fun viewerWiringKeepsOrderAndUsesOnlyTheHelper() {
         val viewer = source("GalleryViewer.kt")
-        val ai = viewer.indexOf("\"atlas-viewer-ai-edit\", \"AI Edit\"")
+        val ai = viewer.indexOf("\"atlas-viewer-ai-edit\", \"Edit with AI\"")
         val swap = viewer.indexOf("\"atlas-viewer-swap-person\", \"Swap person\"")
         val print = viewer.indexOf("\"atlas-viewer-print\", \"Print\"")
         val wall = viewer.indexOf("\"atlas-viewer-set-wallpaper\", \"Set as wallpaper\"")

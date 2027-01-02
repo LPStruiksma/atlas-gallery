@@ -175,8 +175,8 @@ class EditorMembershipRefreshJvmTest {
 
     @Test fun swapPersonStaysOpen() = checkRefresh("atlas-viewer-swap-person", "swap-person-flow")
 
-    private val unavailable = hasText("The selected photo is not currently accessible.")
-    private val back = hasText("Back to gallery")
+    private val unavailable = hasText("This photo can't be opened right now.")
+    private val back = hasText("Back")
 
     private fun present(matcher: SemanticsMatcher) = compose.onAllNodes(matcher, useUnmergedTree = true)
         .fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()

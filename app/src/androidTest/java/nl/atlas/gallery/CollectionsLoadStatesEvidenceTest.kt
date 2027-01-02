@@ -128,7 +128,7 @@ class CollectionsLoadStatesEvidenceTest {
         show(collectionsLoadView(CollectionLoad.READY, ready, ready, failed),
             "1798-collections-people-failed-font200-light")
         compose.onNodeWithText("People could not load").assertIsDisplayed()
-        compose.onNodeWithText("Retry").performClick()
+        compose.onNodeWithText("Try again").performClick()
         compose.runOnIdle { assertEquals(1, retries.size) }
     }
 }

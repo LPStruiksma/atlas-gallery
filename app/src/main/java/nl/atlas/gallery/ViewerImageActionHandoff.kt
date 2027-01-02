@@ -190,7 +190,7 @@ internal object ViewerImageActionHandoff {
         else -> throw error
     }
 
-    private const val LABEL = "Selected ATLAS photo"
+    private const val LABEL = "Selected Atlas photo"
 
     /**
      * Same value as `ClipDescription.EXTRA_IS_SENSITIVE` (API 33). Kept as a

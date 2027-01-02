@@ -34,9 +34,9 @@ class LibraryPlace internal constructor(
     /** "Town" is what a place is when nothing else is said. */
     val detail: String get() = when (kind) {
         PlaceAtlas.Kind.COUNTRY -> "Country"
-        PlaceAtlas.Kind.REGION -> listOfNotNull("Region", within).joinToString(" · ")
-        PlaceAtlas.Kind.DISTRICT -> listOfNotNull("District", within).joinToString(" · ")
-        PlaceAtlas.Kind.ISLAND -> listOfNotNull("Island", within).joinToString(" · ")
+        PlaceAtlas.Kind.REGION -> listOfNotNull("Region", within).joinToString(", ")
+        PlaceAtlas.Kind.DISTRICT -> listOfNotNull("District", within).joinToString(", ")
+        PlaceAtlas.Kind.ISLAND -> listOfNotNull("Island", within).joinToString(", ")
         PlaceAtlas.Kind.TOWN -> within ?: "Town"
     }
 }

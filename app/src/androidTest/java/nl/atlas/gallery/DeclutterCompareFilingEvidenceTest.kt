@@ -95,7 +95,7 @@ class DeclutterCompareFilingEvidenceTest {
                 AtlasGalleryTheme(dark = dark) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         key(dark, fontScale) {
-                            DeclutterScreen("Photo DNA", deck, onExit = {}, onTrashRequest = {},
+                            DeclutterScreen("Exact copies and similar photos", deck, onExit = {}, onTrashRequest = {},
                                 scopeKey = key, keepStore = store, compareSimilar = true,
                                 filing = DeclutterFilingHost(
                                     recentFor = { albums }, picked = null, busy = false, messageFor = { null },

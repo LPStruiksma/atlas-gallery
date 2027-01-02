@@ -59,9 +59,9 @@ class FolderTrashRunnerTest {
 
     @Test fun cancelledAndUnchanged() {
         val active = states(TrashRowState.ACTIVE, TrashRowState.ACTIVE, TrashRowState.ACTIVE)
-        assertEquals("Delete canceled · your folder is unchanged",
+        assertEquals("Deletion cancelled",
             folderTrashMessage("Trips", folderTrashOutcome(uris, 0, active, consented = false)))
-        assertEquals("Nothing was moved to Trash. Your folder is unchanged",
+        assertEquals("Nothing was moved to Trash",
             folderTrashMessage("Trips", folderTrashOutcome(uris, 0, active, consented = true)))
     }
 

@@ -81,10 +81,10 @@ internal fun folderMenu(
     add(AtlasHeaderMenuItem("Hide folder", "atlas-folder-hide",
         subtitle = "Its photos leave Pictures too", onClick = { deeds.hide(key) }))
     add(AtlasHeaderMenuItem("Add to Home screen", "atlas-album-pin-shortcut", onClick = { deeds.pin(key) }))
-    if (onDeclutter != null) add(AtlasHeaderMenuItem("Declutter", "atlas-open-declutter", onClick = onDeclutter))
+    if (onDeclutter != null) add(AtlasHeaderMenuItem("Keep or delete, one by one", "atlas-open-declutter", onClick = onDeclutter))
     // #1854: only a folder whose every item may go to Android's Trash.
     if (offers.delete) add(AtlasHeaderMenuItem("Delete folder", "atlas-folder-delete",
-        subtitle = "Items go to Trash", onClick = { deeds.delete(key) }))
+        subtitle = "Its photos and videos go to Trash", onClick = { deeds.delete(key) }))
 }
 
 /** The one menu of an album, a list that holds no files: on its page ([onSelect]) and on its card. */

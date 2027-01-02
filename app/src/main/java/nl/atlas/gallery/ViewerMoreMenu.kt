@@ -86,10 +86,10 @@ import nl.atlas.gallery.ViewerImageActionHandoff.Selection
 
 /** Atlas-owned error dialogs for B and C. Copy is fixed by the E3 design. */
 internal enum class ViewerImageActionError(val title: String, val body: String) {
-    WALLPAPER_NO_HANDLER("No app can set wallpaper", "Nothing was changed."),
+    WALLPAPER_NO_HANDLER("No app can set wallpaper", "An app that sets wallpaper has to be installed and turned on first."),
     WALLPAPER_UNSUPPORTED(
         "Can't use this file as wallpaper",
-        "The format is not supported or the photo is no longer available. Nothing was changed."
+        "The format is not supported or the photo is no longer available."
     ),
     // No clipboard write was attempted, so "not changed" is known.
     COPY_REVOKED("Couldn't copy image", "The photo can't be read right now. The clipboard was not changed."),

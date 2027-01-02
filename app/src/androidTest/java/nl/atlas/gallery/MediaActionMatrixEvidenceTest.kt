@@ -53,7 +53,7 @@ class MediaActionMatrixEvidenceTest {
         // Search results and the Hidden view are hosted by the same MainActivity pill call
         // as Pictures; their own More lists (AI Edit for one photo, Hide/Unhide) are rendered.
         "search" to listOf(
-            more("AI Edit", "atlas-selection-ai-edit"),
+            more("Edit with AI", "atlas-selection-ai-edit"),
             more("Add to album", SELECTION_ADD_TO_ALBUM_TAG),
             more("Copy to folder", "atlas-selection-copy-to-album"),
             more("Move to folder", "atlas-selection-move-to-album"),

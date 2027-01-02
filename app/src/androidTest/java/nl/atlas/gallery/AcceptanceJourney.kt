@@ -257,7 +257,7 @@ abstract class AcceptanceJourney(private val traces: Boolean = false) {
     }
 
     private fun discoverFaces() {
-        if (compose.exists(hasText("Discover faces"))) compose.tap(hasText("Discover faces"))
+        if (compose.exists(hasText("Group faces into people"))) compose.tap(hasText("Group faces into people"))
         else {
             compose.waitForNode(hasTestTag("atlas-people-start"))
             compose.tap(hasTestTag("atlas-people-start"))

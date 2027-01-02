@@ -247,7 +247,7 @@ internal class MediaTypeCollections(
         val at = progress.value
         when {
             type in failed -> AtlasEmptyState(title = "${type.label} could not load",
-                actionLabel = "Retry", onAction = onRetry, titleTag = "atlas-type-failed")
+                actionLabel = "Try again", onAction = onRetry, titleTag = "atlas-type-failed")
             looking.value && type.fromFiles -> AtlasGalleryLoading("Looking for ${type.label.lowercase()}",
                 done = at?.done, total = at?.total)
             else -> AtlasEmptyState(

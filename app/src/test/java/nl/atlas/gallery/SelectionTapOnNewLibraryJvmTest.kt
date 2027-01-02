@@ -118,7 +118,7 @@ class SelectionTapOnNewLibraryJvmTest {
         }
         tapNow("atlas-selection-trash")
         compose.mainClock.autoAdvance = true
-        app.waitFor("why nothing happens") { app.exists(hasText("Selection changed · select again")) }
+        app.waitFor("why nothing happens") { app.exists(hasText("The selection changed. Select again")) }
         assertEquals("no batch began", emptyList<Any>(), began)
         val said = ShadowLog.getLogsForTag(BATCH_LOG).map { it.msg }
         assertTrue("$said", said.any { "TRASH refused: none of them is in the library now" in it })

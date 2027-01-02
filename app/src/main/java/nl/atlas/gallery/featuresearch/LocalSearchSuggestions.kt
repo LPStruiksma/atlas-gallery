@@ -192,9 +192,9 @@ class IndexedSearchSuggestions(sources: List<SearchSuggestionSource>) {
             .map { candidate ->
                 val item = candidate.item
                 SearchSuggestion(item, if (item.kind == SearchSuggestionKind.CONFIRMED_PERSON)
-                    "Reviewed person" else
-                    item.albumRelativePath!!.trimEnd('/').ifEmpty { "Root album" } +
-                        (item.albumVolume?.let { " · $it" } ?: ""))
+                    "Person" else
+                    item.albumRelativePath!!.trimEnd('/').ifEmpty { "Not in a folder" } +
+                        (item.albumVolume?.let { ", $it" } ?: ""))
             }.toList()
     }
 }
@@ -247,9 +247,9 @@ fun planLocalSearchSuggestions(
         .map { candidate ->
             val item = candidate.item
             SearchSuggestion(item, if (item.kind == SearchSuggestionKind.CONFIRMED_PERSON)
-                "Reviewed person" else
-                item.albumRelativePath!!.trimEnd('/').ifEmpty { "Root album" } +
-                    (item.albumVolume?.let { " · $it" } ?: ""))
+                "Person" else
+                item.albumRelativePath!!.trimEnd('/').ifEmpty { "Not in a folder" } +
+                    (item.albumVolume?.let { ", $it" } ?: ""))
         }.toList()
 }
 

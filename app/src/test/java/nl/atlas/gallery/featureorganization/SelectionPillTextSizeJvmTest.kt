@@ -77,7 +77,7 @@ class SelectionPillTextSizeJvmTest {
             listOf(SelectionMoreAction("Remove from album", SELECTION_REMOVE_FROM_ALBUM_TAG) {}, CREATE)),
         COPY_FOLDER(listOf("Share", "Delete", "Favourite", "Copy"), listOf(COPY)),
         FAVOURITE(listOf("Share", "Delete", "Favourite"),
-            listOf(SelectionMoreAction("AI Edit", "atlas-selection-ai-edit") {})),
+            listOf(SelectionMoreAction("Edit with AI", "atlas-selection-ai-edit") {})),
         UNFAVOURITE(listOf("Share", "Delete", "Unfavourite"), emptyList())
     }
 

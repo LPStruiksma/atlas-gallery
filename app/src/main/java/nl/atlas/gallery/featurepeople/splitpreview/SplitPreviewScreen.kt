@@ -184,7 +184,7 @@ fun SplitPreviewScreen(
                     }
                     SplitPreviewStatus.ERROR -> {
                         AtlasEmptyState("Couldn't load suggested groups.", compact = true, bottomInset = 0.dp)
-                        ReviewButton("Retry", onRetry, Modifier.testTag("split-preview-retry"),
+                        ReviewButton("Try again", onRetry, Modifier.testTag("split-preview-retry"),
                             ReviewButtonKind.Filled)
                     }
                     SplitPreviewStatus.READY ->

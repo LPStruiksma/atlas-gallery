@@ -18,5 +18,5 @@ assert.match(script, /run_living_relaunch_phase cleanup cleanupAfterForceStop/);
 assert.match(script, /PASS: #1788 living albums survive a separate-process restart/);
 // The Save / Clear filters actions share a FlowRow, never a plain Row.
 assert.match(controls, /FlowRow\([\s\S]{0,200}horizontalArrangement = Arrangement\.End[\s\S]{0,300}SaveAsLivingAlbumButton/);
-assert.match(controls, /Text\(if \(filters\.excludedAlbumLocations\.isEmpty\(\)\) "Selected albums · any" else "Albums",[^)]*\n?[^)]*modifier = Modifier\.weight\(1f\)\)/);
+assert.match(controls, /Text\(if \(filters\.excludedAlbumLocations\.isEmpty\(\)\) "Selected albums, any of them" else "Albums",[^)]*\n?[^)]*modifier = Modifier\.weight\(1f\)\)/);
 console.log('org-live process restart and large-text guards OK');

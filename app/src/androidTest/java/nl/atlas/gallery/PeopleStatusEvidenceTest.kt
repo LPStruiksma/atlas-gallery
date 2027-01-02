@@ -142,7 +142,7 @@ class PeopleStatusEvidenceTest {
                 compose.waitForIdle()
                 compose.onNodeWithTag("atlas-people-status").assertExists()
                 // ONE-6A (#1806): the People page shows its one short scan line;
-                // Settings keeps peopleStatusLine's words (checked below).
+                // Settings has faceScanSettingsValue's words (checked below).
                 val peopleExpected = peopleScanLine(
                     FaceDiscoveryUiState(next,
                         processed = if (next == FaceDiscoveryPhase.FINISHED) 10

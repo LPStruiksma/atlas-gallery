@@ -43,7 +43,7 @@ class AlbumCatalogTest {
             albumCoverRouteContext(shared))
         assertEquals("Camera, DCIM, Storage ABCD-1234",
             albumCoverRouteContext(sd))
-        assertEquals("On device, Storage root, Device storage",
+        assertEquals("On device, Not in a folder, Device storage",
             albumCoverRouteContext(phone.copy(relativePath = "")))
         assertEquals("On device, Top-level folder, Device storage",
             albumCoverRouteContext(phone.copy(relativePath = "On device/")))
@@ -111,8 +111,8 @@ class AlbumCatalogTest {
             listOf(primary, removable), volumeOf = volumeOf)
         val phone = albums.single { it.volumeName == "external_primary" }
         val sd = albums.single { it.volumeName == "ABCD-1234" }
-        assertEquals("DCIM · Device storage", phone.locationLabel)
-        assertEquals("DCIM · Storage ABCD-1234", sd.locationLabel)
+        assertEquals("DCIM, Device storage", phone.locationLabel)
+        assertEquals("DCIM, Storage ABCD-1234", sd.locationLabel)
         assertEquals("DCIM/Camera/", phone.relativePath)
         assertEquals("DCIM/Camera/", sd.relativePath)
     }
@@ -122,15 +122,15 @@ class AlbumCatalogTest {
             media(1, "Pictures/Camera/", 10),
             media(2, "Pictures/camera/", 20)
         ))
-        assertEquals("Pictures/Camera/ · Shared storage",
+        assertEquals("Pictures/Camera/, Shared storage",
             siblings.single { it.title == "Camera" }.locationLabel)
-        assertEquals("Pictures/camera/ · Shared storage",
+        assertEquals("Pictures/camera/, Shared storage",
             siblings.single { it.title == "camera" }.locationLabel)
         val root = buildAlbumSummaries(listOf(
             media(3, "", 30),
             media(4, "On device/", 40)
         ))
-        assertEquals("Storage root", root.single { it.relativePath == "" }.locationLabel)
+        assertEquals("Not in a folder", root.single { it.relativePath == "" }.locationLabel)
         assertEquals("Top-level folder",
             root.single { it.relativePath == "On device/" }.locationLabel)
         // MediaStore normally canonicalizes trailing slashes, but exact

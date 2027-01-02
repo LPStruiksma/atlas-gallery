@@ -711,7 +711,7 @@ private fun showBatchResult(done: BatchSettled, screen: BatchScreen) {
     val results = if (done.plan?.fromViewer == true) screen.viewerResults() else screen.results
     if (outcome == null) {
         results.show(when (done.action) {
-            BatchRoundAction.TRASH -> "Couldn't verify selected files. Nothing was trashed."
+            BatchRoundAction.TRASH -> "Couldn't check these files, so they were not deleted."
             BatchRoundAction.FAVOURITE -> "Couldn't change favourites."
             BatchRoundAction.COPY -> "Couldn't copy the selection."
             BatchRoundAction.MOVE -> "Couldn't move the selection."

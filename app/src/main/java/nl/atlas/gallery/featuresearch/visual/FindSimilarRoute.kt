@@ -251,14 +251,14 @@ private fun Problem(
     val (tag, title, body) = when (problem) {
         FindSimilarProblem.INDEX_OFF -> Triple("index-off",
             "Similar-photo search is off.",
-            "Turn on the Visual search index in Settings. ATLAS compares your photos on this device only.")
+            "Turn on Search by what is in a photo in Settings. Atlas compares your photos on this phone only.")
         FindSimilarProblem.INDEX_NOT_READY -> Triple("not-indexed",
             "Your photos are still being prepared for similar-photo search.",
-            "Try again once the Visual search index in Settings has finished.")
+            "Try again once Search by what is in a photo in Settings is up to date.")
         FindSimilarProblem.REFERENCE_UNREADABLE -> Triple("unreadable",
             "This photo can't be searched.",
-            "ATLAS couldn't read it on this device. No photo was changed.")
-        null -> Triple("failed", "Find similar couldn't finish.", "No photo was changed. Try again.")
+            "Atlas couldn't read it. Choose another photo.")
+        null -> Triple("failed", "Find similar couldn't finish.", "Try again.")
     }
     val settings = problem == FindSimilarProblem.INDEX_OFF || problem == FindSimilarProblem.INDEX_NOT_READY
     SearchResultsPage("Similar photos", "atlas-find-similar-back", onBack, rememberLazyGridState(),

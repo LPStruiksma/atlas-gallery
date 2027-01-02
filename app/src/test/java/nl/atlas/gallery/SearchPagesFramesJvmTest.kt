@@ -98,9 +98,9 @@ class SearchPagesFramesJvmTest {
     @Test fun twoAlbumsWithOneNameAt200Percent() = frame("find-combo-1920-same-name-suggestions-font200",
         Page.PICTURES, words = "har", fontScale = 2f, awaitText = "Storage 1a2b-3c4d", shell = twins())
     @Test fun twoChipsWithOneName() = frame("find-combo-1920-same-name-chips", Page.PICTURES,
-        chips = bothHarbours, awaitText = "Harbour · Storage 1a2b-3c4d", shell = twins())
+        chips = bothHarbours, awaitText = "Harbour, Storage 1a2b-3c4d", shell = twins())
     @Test fun twoChipsWithOneNameAt200Percent() = frame("find-combo-1920-same-name-chips-font200", Page.PICTURES,
-        chips = bothHarbours, fontScale = 2f, awaitText = "Harbour · Storage 1a2b-3c4d", shell = twins())
+        chips = bothHarbours, fontScale = 2f, awaitText = "Harbour, Storage 1a2b-3c4d", shell = twins())
     @Test fun peopleSuggestions() = frame("find-combo-1920-people-suggestions", Page.PEOPLE, words = "har",
         awaitText = "Inside People, also matching")
     @Test fun peopleWithAnAlbumChip() = frame("find-combo-1920-people-album", Page.PEOPLE,

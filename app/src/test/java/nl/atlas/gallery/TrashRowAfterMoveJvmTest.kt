@@ -96,7 +96,7 @@ class TrashRowAfterMoveJvmTest {
     }
 
     private fun movedToTrash() = compose.runOnIdle {
-        messages.show("Moved selected items to Android Trash", movedToTrash = true,
+        messages.show("Moved to Trash", movedToTrash = true,
             action = SelectionResultAction("Undo", "atlas-trash-undo") {})
     }
 

@@ -279,7 +279,7 @@ class PeopleSearchStateEvidenceTest {
 
         // #1221: People has no menu.
         compose.onNodeWithTag("atlas-header-more").assertDoesNotExist()
-        assertNoText(compose, "Same person?", "Show skipped", "Discover faces")
+        assertNoText(compose, "Same person?", "Show skipped", "Group faces into people")
         listOf("atlas-people-pause", "atlas-people-resume").forEach {
             compose.onNodeWithTag(it).assertDoesNotExist()
         }

@@ -72,7 +72,7 @@ class HeaderScrollAwayJourneyTest {
                 ?.config?.getOrElseNullable(SemanticsProperties.VerticalScrollAxisRange) { null }
                 ?.maxValue?.invoke() ?: -1f
             val counts = compose.onAllNodes(headlineCount or
-                hasText("Ordering library", substring = true))
+                hasText("Sorting your photos", substring = true))
                 .fetchSemanticsNodes().joinToString { node ->
                     node.config.getOrElseNullable(SemanticsProperties.Text) { null }
                         ?.joinToString { it.text }.orEmpty()

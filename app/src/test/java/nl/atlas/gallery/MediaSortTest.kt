@@ -71,10 +71,10 @@ class MediaSortTest {
         // five built-in comparator keys or treating a sort as a button action.
         val options = MediaSort.standardOptions.map {
             MediaSortOption(it, mediaSortOptionLabel(it))
-        } + listOf(MediaSortOption("media_count", "Media count"),
+        } + listOf(MediaSortOption("media_count", "Number of photos"),
             MediaSortOption("relevance", "Relevance", directionSupported = false))
         val chosen = MediaSortSelection("media_count", SortDirection.DESCENDING)
-        assertEquals("Media count", options.single { it.key == chosen.key }.label)
+        assertEquals("Number of photos", options.single { it.key == chosen.key }.label)
         assertEquals(chosen, chosen.copy(direction = SortDirection.DESCENDING))
         assertEquals(SortDirection.ASCENDING,
             chosen.copy(direction = SortDirection.ASCENDING).direction)

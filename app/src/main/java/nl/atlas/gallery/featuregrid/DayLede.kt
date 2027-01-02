@@ -53,7 +53,7 @@ internal fun dayLedeText(
         else DateTimeFormatter.ofPattern(if (date.year == today.year) "LLLL" else "LLLL yyyy", locale)
             .format(date).startingLarge(locale)
     return DayLedeText(date.dayOfMonth.toString(), listOfNotNull(name, place).joinToString(", "),
-        listOfNotNull(month, count).joinToString(" \u00b7 "),
+        listOfNotNull(month, count).joinToString(", "),
         spoken = listOfNotNull(dayHeadingLabel(epochDay, today, locale), place, count).joinToString(", "))
 }
 

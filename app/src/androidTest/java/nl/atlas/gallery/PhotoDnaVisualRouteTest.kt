@@ -115,7 +115,7 @@ class PhotoDnaVisualRouteTest {
                     onReviewRequested = {}, accessible = accessible)
             }
         }
-        waitFor(hasText("Similar photos · 3 pairs", substring = true))
+        waitFor(hasText("Similar photos, 3 pairs", substring = true))
         val pair = hasTestTag("photo-dna-visual-pair") and
             hasAnyDescendant(hasText(records[3].name))
         rule.onNodeWithTag("photo-dna-list").performScrollToNode(pair)

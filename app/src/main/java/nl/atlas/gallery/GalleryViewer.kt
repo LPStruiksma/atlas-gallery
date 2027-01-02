@@ -436,7 +436,7 @@ private fun GalleryViewerSnapshot(
             frameSaveBusy = false
             val text = when (result) {
                 is ViewerSavedFrame.Saved ->
-                    "Frame saved · ${result.width} × ${result.height}"
+                    "Frame saved, ${result.width} × ${result.height}"
                 is ViewerSavedFrame.Failed -> {
                     android.util.Log.w("AtlasVideoFrameSave",
                         "save frame at $positionMs ms failed: ${result.reason()}", result.error)
@@ -1570,7 +1570,7 @@ private fun GalleryViewerSnapshot(
             val actionSet = mediaActionSet(MediaActionContext(MediaActionPlace.VIEWER,
                 if (current.isVideo) MediaActionKind.VIDEO else MediaActionKind.PHOTO), offeredActions, visibleLimit)
             val rows = actionSet.more.mapNotNull(::actionRow) + buildList {
-                if (aiEditOk && onAiEdit != null) add(ViewerMoreRow("atlas-viewer-ai-edit", "AI Edit", Icons.Outlined.AutoAwesome) {
+                if (aiEditOk && onAiEdit != null) add(ViewerMoreRow("atlas-viewer-ai-edit", "Edit with AI", Icons.Outlined.AutoAwesome) {
                     onAiEdit(current) })
                 if (aiEditOk && swapPort != null && swapOk)
                     add(ViewerMoreRow("atlas-viewer-swap-person", "Swap person", Icons.Outlined.SwapHoriz) {
@@ -2087,7 +2087,7 @@ private val VIDEO_HOLD_EXIT = fadeOut(AtlasMotion.rigid(AtlasMotion.RIGID_MS))
  *   captured item and in-viewer media controls; no Details, no library, no share.
  */
 enum class ViewerAccess(val details: Boolean, val backDescription: String) {
-    LIBRARY(details = true, backDescription = "Back to gallery"),
+    LIBRARY(details = true, backDescription = "Back"),
     EXTERNAL(details = true, backDescription = "Back"),
     SECURE(details = false, backDescription = "Back to camera")
 }
@@ -2439,10 +2439,10 @@ private fun ViewerVideoPage(
             if (focused) {
                 contentDescription = "Video viewer: ${media.name}"
                 stateDescription = if (chromeVisible)
-                    "Gallery controls visible" else "Gallery controls hidden"
+                    "Controls shown" else "Controls hidden"
                 onClick(
-                    label = if (chromeVisible) "Hide gallery controls"
-                        else "Show gallery controls"
+                    label = if (chromeVisible) "Hide controls"
+                        else "Show controls"
                 ) {
                     onToggleChrome()
                     true
@@ -2989,9 +2989,9 @@ private fun PhotoPage(
                         if (observePreviewLoads) this[ViewerPhotoPreviewMemoryHitKey] = previewMemoryHit
                         if (zoomPoseProbe) this[ViewerZoomPoseKey] = zoomPose
                         stateDescription = if (chromeVisible)
-                            "Gallery controls visible" else "Gallery controls hidden"
-                        onClick(label = if (chromeVisible) "Hide gallery controls"
-                            else "Show gallery controls") {
+                            "Controls shown" else "Controls hidden"
+                        onClick(label = if (chromeVisible) "Hide controls"
+                            else "Show controls") {
                             onToggleChrome()
                             true
                         }
@@ -4716,8 +4716,8 @@ private fun rememberViewerFileRename(
         if (result.resultCode != android.app.Activity.RESULT_OK) {
             renameBusy = false
             renameSource = null
-            renameError = "Android rename consent was canceled"
-            Toast.makeText(context, "Rename canceled", Toast.LENGTH_SHORT).show()
+            renameError = "You cancelled when Android asked."
+            Toast.makeText(context, "Rename cancelled", Toast.LENGTH_SHORT).show()
             android.util.Log.i("AtlasFileRename", "Android rename consent was canceled")
         } else if (source == null || oldName == null || target == null ||
             !viewerCanChangeInMediaStore(source.uri, Build.VERSION.SDK_INT)) {

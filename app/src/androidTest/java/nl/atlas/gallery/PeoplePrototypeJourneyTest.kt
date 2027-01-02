@@ -93,7 +93,7 @@ class PeoplePrototypeJourneyTest {
     private val specs = HashMap<Long, SyntheticFace.Spec>()
     @Volatile private var granted = true
     private val stores = mutableListOf<FaceIndexStore>()
-    /** The "Discover faces" choice survives a restart, like the app's preferences. */
+    /** The "Group faces into people" choice survives a restart, like the app's preferences. */
     private val optIn = object : PeopleOptInMemory {
         @Volatile var value: PeopleOptIn? = null
         override fun load() = value
@@ -401,7 +401,7 @@ class PeoplePrototypeJourneyTest {
     }
 
     /**
-     * #643: "Discover faces" is the empty page's one button; when the grid
+     * #643: "Group faces into people" is the empty page's one button; when the grid
      * already shows people (e.g. imported profiles left by another test) it
      * sits in People ⋮ instead. One tap, no retry: the tap must show the scan
      * running. A tap that People drops while it recomposes is a product
@@ -410,9 +410,9 @@ class PeoplePrototypeJourneyTest {
     private fun startDiscovery() {
         compose.waitForNode(hasTestTag("atlas-people-home"), WAIT_MS, useUnmergedTree = true)
         val emptyPage = compose.exists(hasTestTag("atlas-people-empty"), useUnmergedTree = true) &&
-            compose.exists(hasText("Discover faces"), useUnmergedTree = true)
+            compose.exists(hasText("Group faces into people"), useUnmergedTree = true)
         if (emptyPage) {
-            compose.tap(firstOf(hasText("Discover faces")), timeoutMs = WAIT_MS) { scanShown() }
+            compose.tap(firstOf(hasText("Group faces into people")), timeoutMs = WAIT_MS) { scanShown() }
             return
         }
         // ONE-6A (#1806): with people on the page, Turn on sits on the scan line.
@@ -422,11 +422,11 @@ class PeoplePrototypeJourneyTest {
         compose.tap(hasTestTag("atlas-people-start"), timeoutMs = WAIT_MS) { scanShown() }
     }
 
-    /** The scan has left idle: its progress line shows, or "Discover faces" is gone from the empty page. */
+    /** The scan has left idle: its progress line shows, or "Group faces into people" is gone from the empty page. */
     private fun scanShown(): Boolean {
         if (compose.exists(hasTestTag("atlas-people-progress-line"), useUnmergedTree = true)) return true
         val empty = compose.exists(hasTestTag("atlas-people-empty"), useUnmergedTree = true)
-        return empty && !compose.exists(hasText("Discover faces"), useUnmergedTree = true)
+        return empty && !compose.exists(hasText("Group faces into people"), useUnmergedTree = true)
     }
 
     private fun openPeople() {

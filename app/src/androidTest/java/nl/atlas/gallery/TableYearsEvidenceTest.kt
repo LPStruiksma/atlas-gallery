@@ -293,11 +293,11 @@ abstract class TableYearsEvidence(private val look: String, dark: Boolean = fals
         PeopleDiscoveryHost.replaceAppForTest(host)
     }
 
-    /** Publish through the app's own "Discover faces", then answer the scan with the invented people. */
+    /** Publish through the app's own "Group faces into people", then answer the scan with the invented people. */
     private fun seedPeople() {
         compose.openPeopleSection(WAIT_MS)
         compose.waitForNode(hasTestTag("atlas-people-home"), WAIT_MS, useUnmergedTree = true)
-        compose.tap(hasText("Discover faces"), timeoutMs = WAIT_MS) {
+        compose.tap(hasText("Group faces into people"), timeoutMs = WAIT_MS) {
             PeopleScanWorkRuntime.acquire(target)?.use { true } == true ||
                 compose.exists(hasTestTag("atlas-people-progress-line"), useUnmergedTree = true)
         }
