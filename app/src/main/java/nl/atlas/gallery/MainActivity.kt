@@ -132,6 +132,7 @@ import nl.atlas.gallery.featureaiedit.ui.AiEditScreen
 import nl.atlas.gallery.featureaiedit.ui.AiEditWorkingStore
 import nl.atlas.gallery.featureidentity.ui.SwapPersonEntry
 import nl.atlas.gallery.featureidentity.ui.SwapPersonEntryPorts
+import nl.atlas.gallery.featureidentity.ui.rememberSwapChooserSearch
 import nl.atlas.gallery.featureidentity.ui.SwapPersonMediaCheck
 import nl.atlas.gallery.featurealbums.AlbumBucketKey
 import nl.atlas.gallery.featurealbums.AlbumShortcuts
@@ -4265,12 +4266,14 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
     }
     PendingEditorEffect()
+    val swapSearch = rememberSwapChooserSearch(people, scopedPeople, discoveryPeople, publishedGallery.epoch, searchGrant)
     val swapPersonPorts = remember(discoveryHost) {
         SwapPersonEntryPorts(
             discovery = discoveryHost,
             galleryGrant = { latestSearchGrant.value },
             media = { latestMedia.value },
-            onRefresh = { vm.refresh() }
+            onRefresh = { vm.refresh() },
+            search = { swapSearch.value }
         )
     }
     // Stable across recompositions, so the viewer's off-main check runs once per photo.

@@ -13,10 +13,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -33,9 +35,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import nl.atlas.gallery.CatalogSourceKey
 import nl.atlas.gallery.FaceCropGeometry
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.PeopleDiscoveryHost
+import nl.atlas.gallery.Same
+import nl.atlas.gallery.firstWithUri
+import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featureaiedit.provider.EditImage
 import nl.atlas.gallery.featureaiedit.provider.ImageFormat
 import nl.atlas.gallery.featureface.durableFaceKeyOrNull
@@ -75,7 +81,6 @@ import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import java.security.MessageDigest
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -137,7 +142,9 @@ internal class SwapPersonEntryPorts(
     /** The authorized gallery list, newest first is not required. */
     val media: () -> List<MediaRecord>,
     /** Rescans the gallery so a saved copy appears. Called on the main thread. */
-    val onRefresh: () -> Unit
+    val onRefresh: () -> Unit,
+    /** What the shared search knows, for "Choose photos" (#1202). */
+    val search: () -> SwapChooserSearch = { SwapChooserSearch.None }
 )
 
 private sealed interface SwapSource {
@@ -242,16 +249,8 @@ internal fun SwapPersonEntry(
     onView: (String) -> Unit
 ) {
     val app = LocalContext.current.applicationContext
-    val latestPorts by rememberUpdatedState(ports)
-    val stablePorts = remember(sessionId) {
-        SwapPersonEntryPorts(
-            discovery = ports.discovery,
-            galleryGrant = { latestPorts.galleryGrant() },
-            media = { latestPorts.media() },
-            onRefresh = { latestPorts.onRefresh() }
-        )
-    }
     val vm: SwapPersonViewModel = viewModel(key = "swap-person:$sessionId")
+    remember(vm, ports) { ports.also { vm.ports = it } }
     val prepared by produceState<SwapSource>(SwapSource.Loading, sessionId) {
         value = prepareSource(app, source, sessionId)
     }
@@ -273,18 +272,25 @@ internal fun SwapPersonEntry(
             }
         }
         is SwapSource.Ready -> {
-            val host = remember(sessionId) { AtlasSwapPersonHost(app, stablePorts, source, p.file, SwapSourceFiles.dir(app.cacheDir, sessionId)) }
+            val host = remember(sessionId) { AtlasSwapPersonHost(app, { vm.ports ?: ports }, source, p.file, SwapSourceFiles.dir(app.cacheDir, sessionId)) }
             val machine = remember(vm, sessionId) {
                 vm.initialize(host, host.engine, p.image, app.cacheDir,
                     host.saver(vm, Uri.parse(source.uri)), ownerSession = sessionId)
             }
-            SwapPersonFlow(
-                state = vm.ui,
-                source = p.image,
-                machine = machine,
-                onFinished = { cleanUp(); onClose() },
-                onView = { handle -> cleanUp(); onView(handle) }
-            )
+            // "Choose photos" follows the library, the access to it and People while it is open.
+            LaunchedEffect(machine, ports) {
+                snapshotFlow { Triple(CatalogSourceKey(ports.media()), ports.galleryGrant(), Same(ports.search().roster)) }
+                    .collect { (library, access, people) -> machine.libraryIs(library, access, people) }
+            }
+            CompositionLocalProvider(LocalSwapChooserSearch provides ports.search()) {
+                SwapPersonFlow(
+                    state = vm.ui,
+                    source = p.image,
+                    machine = machine,
+                    onFinished = { cleanUp(); onClose() },
+                    onView = { handle -> cleanUp(); onView(handle) }
+                )
+            }
         }
     }
 }
@@ -295,11 +301,12 @@ internal fun SwapPersonEntry(
  */
 internal class AtlasSwapPersonHost(
     private val app: Context,
-    private val ports: SwapPersonEntryPorts,
+    private val portsNow: () -> SwapPersonEntryPorts,
     private val sourceRecord: MediaRecord,
     private val sourceFile: File,
     private val sessionDir: File
 ) : SwapPersonHost {
+    private val ports: SwapPersonEntryPorts get() = portsNow()
     private val store by lazy { profileStore(app) }
     private val models = IdentityModelStore(app.noBackupFilesDir,
         // Downloads run from the IDS-19 installer (#619); this host never fetches.
@@ -308,7 +315,7 @@ internal class AtlasSwapPersonHost(
         segmenterFactory = { nl.atlas.gallery.featureidentity.local.MultiClassFaceSegmenter.fromAssets(app.assets) })) }
     private val recents = app.getSharedPreferences("atlas_swap_person_recents", Context.MODE_PRIVATE)
     private var detected: List<TargetFaceCandidate>? = null
-    private val picks = HashMap<String, Pick>()
+    private val picks = SwapPickFiles<Pick>(File(sessionDir, "pick"))
 
     private class Pick(val record: MediaRecord, val width: Int, val height: Int, val file: File,
                        val faces: List<YuNetFace>, val vectors: List<FloatArray?>)
@@ -460,57 +467,33 @@ internal class AtlasSwapPersonHost(
 
     // ---- S8 choose photos ----
 
-    override fun discardPick(photoId: String) {
-        val discarded = synchronized(picks) { picks.remove(photoId) }
-        discarded?.file?.delete()
-    }
+    override fun discardPick(photoId: String) = picks.remove(photoId)
 
-    override fun clearPickSession() {
-        synchronized(picks) { picks.clear() }
-        File(sessionDir, "pick").deleteRecursively()
-    }
+    override fun clearPickSession() = picks.clear()
 
-    override fun photosToPick(): List<SwapPickPhoto> {
-        clearPickSession()
-        File(sessionDir, "pick").mkdirs()
-        // Keep the entire authorized still-photo catalogue. Do not decode/detect every item.
-        return ports.media().asSequence().filter { !it.isVideo }
-            .sortedByDescending { it.takenAtMillis }.distinctBy { it.uri }
-            .map { record ->
-                SwapPickPhoto(record.uri, EditImage(record.uri, 1, 1, ImageFormat.JPEG), emptyList(), record)
-            }.toList()
-    }
+    override fun photosToPick(): SwapPhotoCatalogue = SwapPhotoCatalogue.of(ports.media())
 
     /**
-     * The same People publication used by S1 and identity references supplies the named-person
-     * strip. Resolve only currently authorized, still-photo locations; never infer membership
-     * from profile names or the locally selected references.
+     * What the person's own album shows now: People's current membership under the live access.
+     * Never inferred from profile names or the locally selected references.
      */
     override fun personPhotoUris(profileId: String): Set<String>? {
         val personKey = SwapPersonPeopleRules.placeholderKey(profileId)
             ?: resolve(profileId, create = false)?.peoplePersonKey
             ?: return null
-        val reads = ports.discovery.identityPeopleReads(ports.galleryGrant()) ?: return null
-        val faces = PeopleReferenceSource(reads).faces(personKey, limit = 2_000)
-            as? PeopleFacesRead.Faces ?: return null
-        val mediaByReference = ports.media().asSequence().filter { !it.isVideo }.mapNotNull { record ->
-            val key = record.toFaceVisibleMedia(editorRevision = 0L).durableFaceKeyOrNull()
-                ?: return@mapNotNull null
-            (key.canonicalMediaKey to key.sourceRevision) to record.uri
-        }.toMap()
-        return faces.faces.mapNotNull { face ->
-            mediaByReference[face.mediaKey to face.revision]
-        }.toCollection(LinkedHashSet())
+        return ports.discovery.personAlbumUris(ports.galleryGrant(), PersonKey(personKey))
     }
 
+    private fun Pick.photo() = SwapPickPhoto(record.uri, EditImage(file.path, width, height, ImageFormat.JPEG),
+        faces.map { boxOf(it, width, height) }, record)
+
     override fun preparePick(photo: SwapPickPhoto): SwapPickPhoto? {
-        synchronized(picks) { picks[photo.id] }?.let { stored ->
-            return SwapPickPhoto(photo.id, EditImage(stored.file.path, stored.width, stored.height,
-                ImageFormat.JPEG), stored.faces.map { boxOf(it, stored.width, stored.height) }, stored.record)
-        }
-        val record = ports.media().firstOrNull { !it.isVideo && it.uri == photo.id } ?: return null
-        if (!SwapPersonMediaCheck.eligible(app, record)) return null
-        val bitmap = decodeBounded(Uri.parse(record.uri), PICK_EDGE) ?: return null
+        picks[photo.id]?.let { return it.photo() }
+        val round = picks.round
+        val record = ports.media().firstWithUri(photo.id) { !it.isVideo }
+            ?: throw SwapPickRefused("This photo is no longer in your library.")
+        if (!SwapPersonMediaCheck.eligible(app, record)) throw SwapPickRefused("This kind of photo can't be used here. Try another one.")
+        val bitmap = decodeBounded(Uri.parse(record.uri), PICK_EDGE)
         try {
             val detector = OnnxFaceDetector.fromAssets(app.assets)
             val faces = try { detector.detectFaces(bitmap).filter { it.width >= 12f && it.height >= 12f } }
@@ -521,12 +504,10 @@ internal class AtlasSwapPersonHost(
                 embedder?.let { e -> e.embedAll(bitmap, faces).map { it?.vector } }
                     ?: List(faces.size) { null }
             } finally { embedder?.close() }
-            val file = File(File(sessionDir, "pick"), digest(record.uri) + ".jpg")
-            if (!writeJpeg(bitmap, file, recycle = false)) return null
+            val file = picks.file(record.uri)
+            try { writeJpegOrThrow(bitmap, file) } catch (failure: Exception) { picks.abandon(record.uri); throw failure }
             val stored = Pick(record, bitmap.width, bitmap.height, file, faces, vectors)
-            synchronized(picks) { picks[record.uri] = stored }
-            return SwapPickPhoto(record.uri, EditImage(file.path, bitmap.width, bitmap.height,
-                ImageFormat.JPEG), faces.map { boxOf(it, bitmap.width, bitmap.height) }, record)
+            return if (picks.keep(record.uri, round, stored)) stored.photo() else null
         } finally { bitmap.recycle() }
     }
 
@@ -538,13 +519,13 @@ internal class AtlasSwapPersonHost(
     }
 
     private fun vectorFor(photo: SwapPickPhoto, box: FaceBox): FloatArray? {
-        val pick = synchronized(picks) { picks[photo.id] } ?: return null
+        val pick = picks[photo.id] ?: return null
         val i = photo.faces.indexOf(box)
         return pick.vectors.getOrNull(i)
     }
 
     override fun matchFace(photo: SwapPickPhoto, chosen: List<Pair<SwapPickPhoto, FaceBox>>): Int? {
-        val pick = synchronized(picks) { picks[photo.id] } ?: return null
+        val pick = picks[photo.id] ?: return null
         return SwapFaceMatch.index(chosen.mapNotNull { (p, b) -> vectorFor(p, b) }, pick.vectors)
     }
 
@@ -552,7 +533,11 @@ internal class AtlasSwapPersonHost(
         val label = name?.trim()?.take(IdentityProfileRules.MAX_LABEL_LENGTH)?.trim()
             ?.takeIf(IdentityProfileRules::validLabel) ?: NEW_PERSON_LABEL
         val profile = store.createManualProfile(label)
-        addReferences(profile.id, faces)
+        // Trying again makes the person anew: a half-saved one does not stay behind.
+        try { addReferences(profile.id, faces) } catch (failure: Exception) {
+            try { store.deleteProfile(profile.id) } catch (second: Exception) { failure.addSuppressed(second) }
+            throw failure
+        }
         val saved = store.profile(profile.id) ?: profile
         val first = saved.variants.firstOrNull()?.usableReferences?.firstOrNull()?.let { crop(saved, it) }
         return SwapPersonChoice(saved.id, name?.trim()?.ifEmpty { null }, saved.variants.sumOf { it.usableReferences.size },
@@ -560,10 +545,10 @@ internal class AtlasSwapPersonHost(
     }
 
     override fun addReferences(profileId: String, faces: List<Pair<SwapPickPhoto, FaceBox>>) {
-        val profile = resolve(profileId, create = true) ?: return
-        val variant = profile.variants.firstOrNull() ?: return
+        val profile = resolve(profileId, create = true) ?: error("The person is gone")
+        val variant = profile.variants.firstOrNull() ?: error("The person has no look to add photos to")
         for ((photo, box) in faces) {
-            val pick = synchronized(picks) { picks[photo.id] } ?: continue
+            val pick = picks[photo.id] ?: error("A chosen photo is not prepared any more")
             val key = pick.record.toFaceVisibleMedia(editorRevision = 0L).durableFaceKeyOrNull() ?: continue
             val normalized = runCatching {
                 ReferenceFaceBox(box.left.toFloat() / pick.width, box.top.toFloat() / pick.height,
@@ -677,19 +662,23 @@ internal class AtlasSwapPersonHost(
 
     // ---- files ----
 
-    private fun decodeBounded(uri: Uri, longEdge: Int): Bitmap? = try {
+    private fun decodeBounded(uri: Uri, longEdge: Int): Bitmap =
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(app.contentResolver, uri)) { decoder, info, _ ->
             val scale = minOf(1f, longEdge.toFloat() / max(info.size.width, info.size.height))
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             decoder.setTargetSize(max(1, (info.size.width * scale).roundToInt()), max(1, (info.size.height * scale).roundToInt()))
         }
-    } catch (_: IOException) { null } catch (_: RuntimeException) { null }
+
+    private fun writeJpegOrThrow(bitmap: Bitmap, file: File) {
+        file.parentFile?.let { check(it.isDirectory || it.mkdirs()) { "No folder for the photo" } }
+        val tmp = File(file.path + SwapPickFiles.PART)
+        tmp.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it)) { "The photo could not be written" } }
+        if (!tmp.renameTo(file)) throw IOException("The written photo could not be put in its place")
+    }
 
     private fun writeJpeg(bitmap: Bitmap, file: File, recycle: Boolean = true): Boolean = try {
-        file.parentFile?.let { check(it.isDirectory || it.mkdirs()) }
-        val tmp = File(file.path + ".part")
-        tmp.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it)) }
-        tmp.renameTo(file)
+        writeJpegOrThrow(bitmap, file)
+        true
     } catch (_: IOException) { false } catch (_: IllegalStateException) { false } finally {
         if (recycle) bitmap.recycle()
     }
@@ -700,9 +689,6 @@ internal class AtlasSwapPersonHost(
         return if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null
         else EditImage(file.path, bounds.outWidth, bounds.outHeight, ImageFormat.JPEG)
     }
-
-    private fun digest(text: String): String =
-        MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).take(16).joinToString("") { "%02x".format(it) }
 
     companion object {
         @Volatile private var sharedStore: IdentityProfileStore? = null
@@ -715,8 +701,6 @@ internal class AtlasSwapPersonHost(
         /** Same floor as the engine's [LocalFaceSwapEngine.MIN_FACE_CROP_PX]. */
         const val MIN_FACE_EDGE = 48
         const val MAX_AVATARS = 60
-        const val MAX_PICK = 36
-        const val MAX_PICK_SCAN = 120
         const val PICK_EDGE = 1024
         const val CROP_EDGE = 512
         const val CROP_MARGIN = 0.6f
