@@ -345,6 +345,7 @@ abstract class PersonYearsSetup(dark: Boolean, private val shots: String, fontSc
                 override fun cancel() = Unit
             },
             optInMemory = optIn,
+            faceCropDecoder = MediaStoreFaceCropDecoder(target.contentResolver),
             personGroups = PersonGroupHolder(PersonGroupFileStore(File(dir, "person-groups-v1.txt")))
         )
         PeopleDiscoveryHost.replaceAppForTest(host)
