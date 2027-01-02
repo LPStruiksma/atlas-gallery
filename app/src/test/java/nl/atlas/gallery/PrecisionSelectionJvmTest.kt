@@ -19,6 +19,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -74,6 +75,29 @@ internal class PrecisionSelectionJvmTest : PrecisionDriver("MONTH", 12) {
         assertEquals("still the same overview", before, places())
     }
 
+    /** Under the header the button lay on the first photos, and no scrolling could free them. */
+    @Test fun theButtonKeepsNoPhotoFromTheFinger() = theLastRowEndsAboveTheButton()
+
+    @Test fun norWithLargeText() {
+        look(false, 2f)
+        theLastRowEndsAboveTheButton()
+    }
+
+    private fun theLastRowEndsAboveTheButton() {
+        waitFor("the overview") { exists(PILL) }
+        repeat(2) { visit ->
+            if (visit == 1) enter()
+            val shown = places()
+            assertTrue("the button stands below the first row", buttonTop() > shown.values.first().y)
+            compose.onNodeWithTag(GRID).performScrollToIndex(MANY_IDS.size)
+            frames(20)
+            val (last, _) = places().entries.maxBy { it.value.y }
+            val bottom = compose.onNode(tile(last), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.bottom
+            assertTrue("the last row ($bottom) ends above the button (${buttonTop()})", bottom <= buttonTop())
+        }
+    }
+
+
     @Test fun theReturnButtonBringsChangesOfAnEarlierSelectionAlong() {
         scrollSome()
         val before = places()
@@ -93,6 +117,21 @@ internal class PrecisionSelectionJvmTest : PrecisionDriver("MONTH", 12) {
         compose.onNodeWithTag(PRECISION_PILL_TAG).performClick()
         arrive(before)
         assertTrue(exists(COUNT and hasText("2 selected")))
+    }
+
+    @Test fun aPhotoPressedAtTheFootOfTheScreenIsPointedOutAboveTheButton() {
+        scrollSome()
+        val before = places()
+        // Beside the button, at its height.
+        val pressed = before.entries.last { it.value.y < buttonTop() + 60f && it.value.x > 700f && it.value.x < 900f }.key
+        compose.onNode(tile(pressed), useUnmergedTree = true).performTouchInput { longClick() }
+        waitFor("a selection") { exists(COUNT and hasText("1 selected")) }
+        enter()
+        assertEquals(pressed, focused())
+        val edge = compose.onAllNodes(hasTestTag(PRECISION_FOCUS_TAG), useUnmergedTree = true).fetchSemanticsNodes().single()
+        assertTrue("$pressed ends above the button", edge.boundsInRoot.bottom <= buttonTop())
+        back()
+        arrive(before)
     }
 
     @Test fun aPressedPhotoThatScrolledAwayDoesNotCount() {
@@ -305,10 +344,8 @@ internal abstract class PrecisionDriver(private val stop: String, private val co
 
     protected fun nearestToTheMiddle(places: Map<Int, Offset>): Int {
         val grid = compose.onNodeWithTag(GRID).fetchSemanticsNode().boundsInRoot
-        // Scrolled, the button stands 8 dp under what is left of the header.
         val top = if (1 in places) compose.onNodeWithTag("atlas-scrolling-header").fetchSemanticsNode().boundsInRoot.bottom
-            else compose.onNodeWithTag(PRECISION_PILL_TAG).fetchSemanticsNode().let {
-                it.boundsInRoot.top - with(it.layoutInfo.density) { 8.dp.toPx() } }
+            else compose.onNodeWithTag("atlas-header").fetchSemanticsNode().boundsInRoot.bottom
         val middle = Offset(grid.center.x, (top + grid.bottom) / 2)
         return places.minWith(compareBy({ (it.value - middle).getDistanceSquared() }, { it.key })).key
     }
@@ -329,6 +366,8 @@ internal abstract class PrecisionDriver(private val stop: String, private val co
         compose.onNodeWithTag(PRECISION_PILL_TAG).assertHeightIsAtLeast(48.dp)
         frames(20)
     }
+
+    protected fun buttonTop() = compose.onNodeWithTag(PRECISION_PILL_TAG).fetchSemanticsNode().boundsInRoot.top
 
     protected fun tap(id: Int) = compose.onNode(tile(id), useUnmergedTree = true).performTouchInput { click() }
 
@@ -370,7 +409,10 @@ internal abstract class PrecisionDriver(private val stop: String, private val co
         frame("$name-$look")
         enter()
         frame("$name-focus-$look")
-        places().keys.toList().let { tap(it[27]); tap(it[34]); tap(focused()) }
+        val middle = focused()
+        // The one pointed out first: with large text the selection bar is taller than the tab bar, and the button stands on it.
+        val over = places().keys.toList().let { it.subList(0, it.indexOf(middle)) }
+        tap(middle); tap(over[over.size - 9]); tap(over[over.size - 18])
         waitFor("a selection") { exists(COUNT and hasText("3 selected")) }
         frame("$name-selected-$look")
         back()

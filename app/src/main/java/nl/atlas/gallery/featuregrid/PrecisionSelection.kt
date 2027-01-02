@@ -16,7 +16,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -51,7 +50,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.util.WeakHashMap
@@ -72,6 +72,10 @@ import nl.atlas.gallery.findActivity
 internal const val SELECT_PRECISELY = "Select precisely"
 internal const val PRECISION_PILL_TAG = "atlas-select-precisely"
 internal const val PRECISION_FOCUS_TAG = "atlas-precision-focus"
+
+/** What the grid keeps free at its end for the button: its height with 8 dp above and below. */
+internal fun Density.precisionPillRoom(): Dp =
+    maxOf(AtlasTokens.Spacing.MinimumTarget, AtlasTokens.Type.NavigationLineHeight.toDp() + 16.dp) + 16.dp
 
 /** The size a visit selects at. */
 internal val PRECISION_LEVEL = GridDensity.SMALL
@@ -262,19 +266,19 @@ internal fun SpokenFocus(enabled: Boolean, onFocus: (action: String, place: Rect
 }
 
 /**
- * The one button of this pathway, at the same place in the overview and in the seven columns. [topPx]
- * is read while it is placed, so it follows the header without composing anything.
+ * The one button of this pathway, at the same place in the overview and in the seven columns. It stands at
+ * the foot of the page, for under the header it lay on the first photos, which no scrolling could free.
  */
 @Composable
 internal fun PrecisionPill(
-    visible: Boolean, returnColumns: Int?, topPx: () -> Int, modifier: Modifier = Modifier, onClick: () -> Unit
+    visible: Boolean, returnColumns: Int?, modifier: Modifier = Modifier, onClick: () -> Unit
 ) {
-    AnimatedVisibility(visible, modifier.offset { IntOffset(0, topPx()) },
+    AnimatedVisibility(visible, modifier,
         enter = fadeIn(AtlasMotion.rigid(200)), exit = fadeOut(AtlasMotion.rigid(200))) {
         val label = returnColumns?.let(::returnLabel) ?: SELECT_PRECISELY
         val ink = MaterialTheme.colorScheme.onPrimaryContainer
         Row(
-            Modifier.padding(start = 16.dp, top = 8.dp, end = 64.dp)
+            Modifier.padding(start = 16.dp, top = 8.dp, end = 64.dp, bottom = 8.dp)
                 .heightIn(min = AtlasTokens.Spacing.MinimumTarget)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.primaryContainer)

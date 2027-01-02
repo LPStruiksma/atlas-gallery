@@ -647,7 +647,10 @@ fun AtlasTimelineGallery(
             .dragSelectHold(dragSelect, frameScope)) {
             val widthPx = with(localDensity) { maxWidth.roundToPx() }
             val heightPx = with(localDensity) { maxHeight.roundToPx() }
-            val endPaddingPx = with(localDensity) { LocalAtlasBottomChrome.current.roundToPx() }
+            // #1441: every size keeps the same room at its end, so none of them moves when the button comes or goes.
+            val endPadding = LocalAtlasBottomChrome.current + if (precisionOffered) with(localDensity) { precisionPillRoom() } else 0.dp
+            val endPaddingPx = with(localDensity) { endPadding.roundToPx() }
+            val dayEndPaddingPx = with(localDensity) { LocalAtlasBottomChrome.current.roundToPx() }
             fun columnsFor(level: GridDensity): Int = landscapeGridColumns(
                 widthPx, heightPx, level.columns, gapPx)
             if (widthPx < 64 || heightPx <= 0) return@BoxWithConstraints
@@ -973,7 +976,7 @@ fun AtlasTimelineGallery(
                             val targets = LinkedHashMap<Int, Int>()
                             if (anchors.isNotEmpty()) for ((index, y) in
                                 listOf(anchors.first(), anchors[anchors.size / 2], anchors.last()))
-                                dayPlan.ladderGhost(index, .5f, y, info.beforeContentPadding, endPaddingPx)?.warmTargets(targets)
+                                dayPlan.ladderGhost(index, .5f, y, info.beforeContentPadding, dayEndPaddingPx)?.warmTargets(targets)
                             warmMediaTiles(warmContext, items, warmEpoch, targets, intArrayOf(previewPixels),
                                 "#1912 squares")
                         }
@@ -987,7 +990,7 @@ fun AtlasTimelineGallery(
                 fun ghostFor(c: CrossPinch, level: Int, focusY: Float = c.focus.y): LadderGhost? {
                     if (c.anchorIndex !in items.indices) return null
                     if (isDayLevel(level)) return dayPlans[stopAtLevel(level)]
-                        ?.ladderGhost(c.anchorIndex, c.fractionY, focusY, c.topPaddingPx, endPaddingPx)
+                        ?.ladderGhost(c.anchorIndex, c.fractionY, focusY, c.topPaddingPx, dayEndPaddingPx)
                     val d = GridDensity.entries.getOrNull(level) ?: return null
                     return recentPlans.peek(d)?.takeIf { matchingPlanFor(it, d) }?.geometry
                         ?.ladderGhost(c.anchorIndex, c.fractionY, focusY, c.topPaddingPx, endPaddingPx)
@@ -1185,7 +1188,9 @@ fun AtlasTimelineGallery(
                         gridState.firstVisibleItemScrollOffset, visibleMarks(ready).orEmpty(), photo.mediaKey,
                         c.focus.y, sourceKey, bounds)
                     precision.spoken = null
-                    goPrecisely(c, PRECISION_LEVEL)
+                    // At its own height, but not at the foot, where the button lies over it.
+                    val lowest = heightPx - endPaddingPx - bounds.cellSidePx(columnsFor(PRECISION_LEVEL)) / 2f
+                    goPrecisely(c, PRECISION_LEVEL, lowest.takeIf { c.focus.y > it })
                 }
                 fun leavePrecisely() {
                     val visit = precision.visit ?: return
@@ -1340,7 +1345,7 @@ fun AtlasTimelineGallery(
                     state = gridState,
                     contentPadding = PaddingValues(start = 3.dp, end = 3.dp,
                         top = with(localDensity) { shellHeaderPx.toDp() },
-                        bottom = LocalAtlasBottomChrome.current).aboveResultCards(),
+                        bottom = endPadding).aboveResultCards(),
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = Modifier.zIndex(if (liveOnTop) 1f else 0f)
@@ -1606,13 +1611,10 @@ fun AtlasTimelineGallery(
                 onThumbTap = if (atlasEnabled) ({ atlas.open() }) else null
             )
         }
-        if (precisionOffered) PrecisionPill(precisionPill, visiting?.columns, topPx = {
-            // Under the header, and at the top of the page under the first month's name as well.
-            val info = gridState.layoutInfo
-            val first = info.visibleItemsInfo.firstOrNull()?.takeIf {
-                it.index == 0 && displayedPlan?.geometry?.timeline?.slots?.getOrNull(0) is TimelineSlot.Header }
-            maxOf(headerBottomPx(), first?.let { info.beforeContentPadding + it.offset.y + it.size.height } ?: 0)
-        }) {
+        // Above the bar at the foot of the screen, where the grid keeps room for it: a photo under it scrolls free.
+        if (precisionOffered) PrecisionPill(precisionPill, visiting?.columns, Modifier.align(Alignment.BottomStart)
+            .padding(PaddingValues(bottom = LocalAtlasBottomChrome.current).aboveResultCards())) {
+
             val go = if (precision.visit == null) precision.enter else precision.leave
             go?.invoke()
         }
