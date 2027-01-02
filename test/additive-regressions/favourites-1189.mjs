@@ -22,7 +22,7 @@ assert.match(collection, /LaunchedEffect\(key, accessEpoch, retryEpoch, enabled\
 assert.match(main, /val filled = rememberFilledCollections\(curationSource\.takeIf \{ \(hiddenKeys \?: prefetchedHidden\) != null \},\s+publishedGallery\.epoch,/);
 assert.match(types, /favourites = rememberFavouritesCollection\(source, accessEpoch, retryEpoch, enabled, scope\)/);
 assert.match(main, /val filled = filledPageTitle\(openRoute\) != null\s+val source = if \(filled\) picturesShown\.orEmpty\(\) else library/);
-assert.match(types, /if \(route == FavouritesRoute\.album\) "Favourites" else mediaTypeOf\(route\)\?\.label/);
+assert.match(types, /FavouritesRoute\.album -> "Favourites"[\s\S]{0,80}else -> mediaTypeOf\(route\)\?\.label/);
 assert.match(main, /if \(route\.volumeName == FavouritesRoute\.VOLUME\) return record\.isKnownFavourite\(\)/);
 // The last row stays while the next library is counted only under the same grant and hidden sets,
 // and goes with the access.

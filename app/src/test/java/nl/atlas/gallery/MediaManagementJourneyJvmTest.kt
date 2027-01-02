@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.ViewConfiguration
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.state.ToggleableState
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToNode
 import nl.atlas.gallery.testkit.AppDriver
 import nl.atlas.gallery.testkit.FakeChangeRequest
@@ -266,7 +268,8 @@ class MediaManagementJourneyJvmTest {
     private fun openTheFolder() {
         app.openCollection("albums", "atlas-album-card")
         app.waitFor("the folder") { app.exists("atlas-album-card") }
-        app.tapFirst("atlas-album-card")
+        // Its middle lies behind the floating tab bar since Unsorted stands above it (#2401).
+        app.node("atlas-album-card").performSemanticsAction(SemanticsActions.OnClick)
         app.waitFor("its photos") { app.photos().isNotEmpty() }
     }
 
