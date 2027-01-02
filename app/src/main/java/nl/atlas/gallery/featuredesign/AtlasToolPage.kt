@@ -2,6 +2,7 @@ package nl.atlas.gallery.featuredesign
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -29,11 +30,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -116,6 +119,20 @@ internal fun atlasToolNameStyle(): TextStyle = MaterialTheme.typography.bodyLarg
     fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold,
     color = MaterialTheme.colorScheme.onBackground)
 
+/** What a row is busy with, on its result line: how far it is, or null while that is not known. */
+internal class AtlasToolProgress(val part: Float?, val tag: String)
+
+/**
+ * As high as [sample] would be, which is neither drawn nor read out: what comes later in the place of
+ * [content] moves nothing under it (#2744).
+ */
+@Composable
+internal fun AtlasToolRoom(sample: @Composable () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) =
+    Box(modifier, contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.alpha(0f).clearAndSetSemantics {}) { sample() }
+        content()
+    }
+
 /**
  * One way to go: the name, what is there, an arrow, and the rule under it. The whole row is one
  * button. [leading] is decoration.
@@ -130,6 +147,10 @@ internal fun AtlasToolRow(
     nameMaxLines: Int = Int.MAX_VALUE,
     /** False while what it opens is not known yet: no arrow, and no tap that does nothing. */
     enabled: Boolean = true,
+    /** [result] is not the end of it yet. */
+    progress: AtlasToolProgress? = null,
+    /** About the longest thing [result] can say: the lines that takes are kept free for it, at any size of letters. */
+    resultRoom: String? = null,
     leading: (@Composable () -> Unit)? = null
 ) = Column(modifier.fillMaxWidth().clickable(enabled, role = Role.Button, onClick = onClick)) {
     Row(Modifier.fillMaxWidth().heightIn(min = 76.dp)
@@ -139,13 +160,32 @@ internal fun AtlasToolRow(
         Column(Modifier.weight(1f)) {
             Text(name, Modifier.testTag(nameTag), style = atlasToolNameStyle(),
                 maxLines = nameMaxLines, overflow = TextOverflow.Ellipsis)
-            if (result != null) Text(result, Modifier.padding(top = 2.dp),
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (resultRoom != null) Box(Modifier.padding(top = 2.dp)) {
+                ToolResult(resultRoom, null, Modifier.alpha(0f).clearAndSetSemantics {})
+                if (result != null) ToolResult(result, progress)
+            } else if (result != null) ToolResult(result, progress, Modifier.padding(top = 2.dp))
         }
         if (enabled) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
             Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        // The arrow comes with the result: its place is kept, so the words do not break differently then.
+        else if (resultRoom != null) Spacer(Modifier.size(24.dp))
     }
     AtlasToolRule()
+}
+
+@Composable
+private fun ToolResult(text: String, progress: AtlasToolProgress?, modifier: Modifier = Modifier) {
+    val style = MaterialTheme.typography.bodyMedium
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    if (progress == null) Text(text, modifier, style = style, color = color)
+    // A running count is not read aloud each time it grows.
+    else Row(modifier.semantics { if (progress.part == null) liveRegion = LiveRegionMode.Polite }.testTag(progress.tag)) {
+        // No higher than a line of the letters, so the row is as high as with a result in it. The words beside it say
+        // the same, so it is no stop of its own inside the button that the row is.
+        AtlasLoadingArc(progress.part, Modifier.clearAndSetSemantics {}, size = 20.dp)
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = style, color = color)
+    }
 }
 
 /** One quiet sentence under the headline or between the rows. */

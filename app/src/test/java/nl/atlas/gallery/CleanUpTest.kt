@@ -52,13 +52,15 @@ class CleanUpTest {
     private fun lines(check: CopiesCheck) = check.copiesLine(Locale.UK) to check.pairsLine(Locale.UK)
 
     @Test fun nothingIsClaimedBeforeALook() {
-        assertEquals(null to null, lines(check(null, settled = false)))
         assertEquals("not known yet whether there was a look", null to null, lines(check(null, wanted = null)))
         check(null, wanted = false).let {
             assertEquals(CopiesPhase.UNSTARTED, it.phase)
             assertEquals("Not checked yet" to "Not checked yet", lines(it))
         }
         assertEquals("Checking copies…" to "Checking pairs…", lines(check(null)))
+        // #2744: a library that is not there yet changes nothing about what there is to say or to do.
+        for (wanted in listOf(null, false, true)) assertEquals("$wanted", check(null, wanted = wanted),
+            check(result(6, same = 3), settled = false, wanted = wanted))
         check(null, failed = true, wanted = false).let {
             assertEquals(CopiesPhase.FAILED, it.phase)
             assertEquals("Check failed" to "Check failed", lines(it))
@@ -67,11 +69,16 @@ class CleanUpTest {
 
     @Test fun copiesAreSaidAsSoonAsTheyAreKnownAndPairsOnlyWhenTheirLookEnded() {
         val found = result(6, same = 3)
+        check(null, running = true, progress = PhotoDnaProgress(1_200, 18_412)).let {
+            assertEquals("the count stands where the first answer comes",
+                "Checking 1,200 of 18,412 photos" to "Checking pairs…", lines(it))
+        }
         check(found, running = true, progress = PhotoDnaProgress(2, 6)).let {
             assertEquals(CopiesPhase.RUNNING, it.phase)
-            assertEquals("2 extra copies, up to 6.0 MB to free" to "Checking pairs…", lines(it))
-            assertEquals(2 to 6, it.checked to it.total)
+            assertEquals("2 extra copies, up to 6.0 MB to free" to "Checking 2 of 6 photos", lines(it))
+            assertEquals(1 / 3f, it.progress)
         }
+        assertEquals("2 extra copies, up to 6.0 MB to free" to "Checking pairs…", lines(check(found, running = true)))
         assertEquals("the second look has not begun, but nothing is finished", CopiesPhase.RUNNING, check(found).phase)
         found.look(6, decodes = 100)
         check(found).let {
@@ -189,5 +196,11 @@ class CleanUpTest {
         assertEquals(listOf(20L, 63L, 62L), newestOfThreeDays(burst + other, utc).map { it.id })
         assertEquals("fewer days, fewer photos", listOf(20L), newestOfThreeDays(burst, utc).map { it.id })
         assertNull(newestOfThreeDays(emptyList(), utc).firstOrNull())
+        // Whether there will be three is said before, and means the same three.
+        val libraries = listOf(burst + other, burst, emptyList(), other, other.drop(1), other.takeLast(3), burst.take(1) + other.take(2),
+            listOf(record(70, "2026-12-20"), record(71, "2026-12-21"), record(72, "2026-12-20"), record(73, "2026-12-21")))
+        for (library in libraries) assertEquals("${library.map { it.id }}",
+            newestOfThreeDays(library, utc).size == 3, hasPhotosOfThreeDays(library, utc))
+        assertEquals(setOf(true, false), libraries.map { hasPhotosOfThreeDays(it, utc) }.toSet())
     }
 }

@@ -77,7 +77,7 @@ class CleanUpSomePhotosJvmTest {
         press("atlas-clean-up-list", "atlas-clean-up-similar")
         app.waitFor("the review, still looking") { app.exists("photo-dna-pairs-look") }
         app.back()
-        app.waitFor("Clean up, still looking") { app.exists("atlas-clean-up") && line("similar") == "Checking pairs…" }
+        app.waitFor("Clean up, still looking") { app.exists("atlas-clean-up") && line("similar")?.startsWith("Checking") == true }
         held = null
         reading.countDown()
         app.waitFor("their pair") { line("similar") == "1 pair" }
