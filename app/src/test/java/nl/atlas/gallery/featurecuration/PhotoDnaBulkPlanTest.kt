@@ -146,4 +146,38 @@ class PhotoDnaBulkPlanTest {
     }
 
     @Test fun duplicateLiveUriStops() = stop(StopCause.DUPLICATE_LIVE_URI, "b", media + copy)
+
+    @Test fun aNewHeartIsCalledProtectedThoughItAlsoChangesTheRevision() =
+        stop(StopCause.COPY_PROTECTED, "b",
+            listOf(keeper, copy.copy(revision = "v2", sha256AtRevision = "v2", favorite = true), protectedCopy))
+
+    private val four = listOf(asset("a"), asset("b"), asset("c"), asset("d"))
+    private fun without(vararg uris: String, keepers: Map<String, String> = emptyMap(),
+                        media: List<CurationAsset> = four) = PhotoDnaBulkPlan.freeze(
+        CurationReviewPlan.build("scope", media, emptyList()), keepers, uris.toSet())
+
+    @Test fun aLeftOutCopyStaysAndIsStillChecked() {
+        val plan = without("c")
+        check(plan.totalCount == 2 && plan.totalBytes == 20L)
+        check(plan.groups.single().members == four)
+        check(plan.nextRound(emptySet(), "scope", four) == Round.Ready(listOf("b", "d")))
+        check(plan.nextRound(setOf("c"), "scope", four) == Round.Stop(StopCause.INVALID_CONFIRMATION, "c"))
+        check(plan.nextRound(emptySet(), "scope", four - asset("c")) == Round.Stop(StopCause.MEMBER_MISSING, "c"))
+        check(plan.nextRound(emptySet(), "scope", four.map { if (it.uri == "c") it.copy(revision = "v2") else it }) ==
+            Round.Stop(StopCause.REVISION_CHANGED, "c"))
+    }
+
+    @Test fun aGroupLeftOutWholeIsNotInThePlan() {
+        val media = four + listOf(asset("e", other), asset("f", other))
+        val plan = without("b", "c", "d", media = media)
+        check(plan.groups.map { it.digest } == listOf(other))
+        check(plan.nextRound(emptySet(), "scope", media) == Round.Ready(listOf("f")))
+        check(without("b", "c", "d").totalCount == 0)
+    }
+
+    @Test fun aLeftOutCopyCanBecomeTheKeeper() {
+        val plan = without("c", keepers = mapOf(digest to "c"))
+        check(plan.groups.single().keeperUri == "c")
+        check(plan.nextRound(emptySet(), "scope", four) == Round.Ready(listOf("a", "b", "d")))
+    }
 }
