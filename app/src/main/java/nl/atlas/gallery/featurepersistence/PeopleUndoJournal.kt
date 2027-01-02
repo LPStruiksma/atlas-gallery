@@ -6,6 +6,8 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.EOFException
 import nl.atlas.gallery.featureface.NativeFaceObservationId
+import nl.atlas.gallery.featurepeople.cluster.ClusterReviewFacts
+import nl.atlas.gallery.featurepeople.cluster.ConfirmedFaces
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterer
 import nl.atlas.gallery.featurepeople.cluster.MixedGroupMarks
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
@@ -101,6 +103,14 @@ object PeopleUndoJournal {
             changed.associateWith { after[it] })
     }
 
+    private fun confirmedChange(before: ClusterReviewFacts, after: ClusterReviewFacts): PeopleUndoMapDelta {
+        val changed = LinkedHashSet<NativeFaceObservationId>()
+        ConfirmedFaces.of(before.confirmed).eachOtherThan(after.confirmed) { face, _ -> changed += face }
+        ConfirmedFaces.of(after.confirmed).eachOtherThan(before.confirmed) { face, _ -> changed += face }
+        return PeopleUndoMapDelta(changed.associate { it.localHex to before.confirmed[it]?.value },
+            changed.associate { it.localHex to after.confirmed[it]?.value })
+    }
+
     private fun <T> setChange(before: Set<T>, after: Set<T>): PeopleUndoSetDelta<T> =
         PeopleUndoSetDelta(before - after, after - before)
 
@@ -114,14 +124,14 @@ object PeopleUndoJournal {
             old.splitApart != new.splitApart
         if (!supported(action) && !(splitChanged && supportedAfterSplit(action)) ||
             before.permissionEpoch != after.permissionEpoch) return null
-        val a = PeopleReviewRecords.rows(before.clusters.reviews)
-        val b = PeopleReviewRecords.rows(after.clusters.reviews)
+        val a = PeopleReviewRecords.rows(old, confirmed = false)
+        val b = PeopleReviewRecords.rows(new, confirmed = false)
         val groups = if (action is PeopleReviewAction.AcceptSplit || splitChanged)
             mapChange(ClusterPublication.membership(before.clusters),
                 ClusterPublication.membership(after.clusters))
             else PeopleUndoMapDelta.NONE
         return PeopleUndoDelta(
-            mapChange(a.confirmed, b.confirmed),
+            confirmedChange(old, new),
             setChange(a.cannotLink, b.cannotLink),
             setChange(a.rejected, b.rejected),
             setChange(a.sameUnknown, b.sameUnknown),

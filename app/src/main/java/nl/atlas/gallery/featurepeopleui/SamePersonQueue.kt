@@ -2,10 +2,12 @@ package nl.atlas.gallery.featurepeopleui
 
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import java.security.MessageDigest
+import nl.atlas.gallery.featurepeople.cluster.ConfirmedFaces
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
 import nl.atlas.gallery.featurepeople.cluster.MixedGroupMarks
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeople.cluster.UnknownFaceCluster
+import nl.atlas.gallery.featurepeople.cluster.eachFace
 import nl.atlas.gallery.featurepeople.identity.PersonHypothesis
 import nl.atlas.gallery.featurepeople.identity.SamePersonHypotheses
 import nl.atlas.gallery.featurepeople.identity.SamePersonHypothesis
@@ -40,8 +42,8 @@ internal fun samePersonSideFaces(
     fun group(id: FaceClusterId) = state.clusters.unknownClusters.firstOrNull { it.id == id }?.members
     val subject = when (val side = item.subject) {
         is PersonPageTarget.Unnamed -> group(side.cluster)
-        is PersonPageTarget.Named -> state.clusters.reviews.confirmed.entries
-            .filter { it.value == side.person && it.key in state.clusters }.map { it.key }.sortedBy { it.localHex }
+        is PersonPageTarget.Named -> ConfirmedFaces.of(state.clusters.reviews.confirmed).of(side.person)
+            .filter { it in state.clusters }.sortedBy { it.localHex }
     }?.takeIf { it.isNotEmpty() } ?: return null
     return subject to (group(item.other) ?: return null)
 }
@@ -64,7 +66,7 @@ class SamePersonSkipTokens(private val state: PeopleClusterReviewState, private 
     private val unknown by lazy(LazyThreadSafetyMode.NONE) { state.clusters.unknownClusters.associateBy { it.id } }
     private val confirmed by lazy(LazyThreadSafetyMode.NONE) {
         val people = HashMap<PersonKey, ArrayList<NativeFaceObservationId>>()
-        for ((face, person) in state.clusters.reviews.confirmed) people.getOrPut(person) { ArrayList() }.add(face)
+        state.clusters.reviews.confirmed.eachFace { face, person -> people.getOrPut(person) { ArrayList() }.add(face) }
         for (faces in people.values) faces.sortBy { it.localHex }
         people
     }
@@ -162,7 +164,9 @@ class SamePersonQueueCursor(
     private var ready = false
     private var pairs: SamePersonHypotheses.PairIndex? = null
     private var people: SamePersonHypotheses.PeopleIndex? = null
-    private var confirmed: Map<PersonKey, List<NativeFaceObservationId>> = emptyMap()
+    /** #2736: of every named person the number of faces and the few that a question shows, not all of them. */
+    private var confirmed: Map<PersonKey, Pair<Int, List<NativeFaceObservationId>>> = emptyMap()
+    /** The groups that [pairs] asks about. */
     private var byId: Map<FaceClusterId, UnknownFaceCluster> = emptyMap()
     @Volatile private var position = 0
     @Volatile private var found: List<SamePersonQueueItem> = emptyList()
@@ -192,12 +196,15 @@ class SamePersonQueueCursor(
         val asking = state.names.keys.filterTo(HashSet(), state::asksAbout)
         if (asking.isNotEmpty()) {
             people = SamePersonHypotheses.PeopleIndex.of(clusters, asking)
-            confirmed = clusters.reviews.confirmed.entries.filter { it.key in clusters }
-                .groupBy({ it.value }, { it.key }).mapValues { (_, v) -> v.sortedBy { it.localHex } }
+            val faces = HashMap<PersonKey, ArrayList<NativeFaceObservationId>>()
+            clusters.reviews.confirmed.eachFace { face, person ->
+                if (face in clusters) faces.getOrPut(person) { ArrayList() }.add(face)
+            }
+            confirmed = faces.mapValues { (_, own) -> own.size to sample(own.sortedBy { it.localHex }) }
         }
         mixedPeople = MixedGroupMarks.markedPeople(clusters).keys
         pairs = SamePersonHypotheses.PairIndex.of(clusters)
-        if (pairs != null) byId = groups.associateBy { it.id }
+        pairs?.let { byId = groups.subList(0, it.size).associateBy { group -> group.id } }
         ready = true
     }
 
@@ -218,10 +225,10 @@ class SamePersonQueueCursor(
                 named.clear()
                 index.forGroup(group, named)
                 for (q in named) {
-                    val own = confirmed[q.person] ?: continue
+                    val (faces, own) = confirmed[q.person] ?: continue
                     if (q.person in mixedPeople) continue
                     bucket += Scored(SamePersonQueueItem(PersonPageTarget.Named(q.person),
-                        state.names[q.person], own.size, sample(own),
+                        state.names[q.person], faces, own,
                         group.id, size, sample(group.members)), q.strength, q, null)
                 }
             }

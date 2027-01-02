@@ -23,6 +23,7 @@ import nl.atlas.gallery.featureface.FaceQualityBackfillFace
 import nl.atlas.gallery.featureface.FaceQualityBackfillSource
 import nl.atlas.gallery.featurepeople.cluster.ClusterPolicy
 import nl.atlas.gallery.featurepeople.cluster.ClusterReviewFacts
+import nl.atlas.gallery.featurepeople.cluster.ConfirmedFaces
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterDiagnostics
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterState
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterer
@@ -2578,6 +2579,8 @@ class FaceIndexStore(
             ?: FaceClusterer.restore(version, ClusterPolicy.DEFAULT, library.all,
                 library.groups.map { group -> group.map { it.observation } } +
                     library.matched.map { listOf(it.first.observation) }, facts)
+        // #2736: the faces are here to stay, so the answers about them need no text of their own.
+        (facts.confirmed as? ConfirmedFaces)?.shareKeysWith(state.faces)
         return state.also(sharedFaces::remember)
     }
 
@@ -2664,11 +2667,16 @@ class FaceIndexStore(
             pairs("SELECT face_a,face_b FROM people_split_apart"))
     }
     private fun reviewFacts(db: SQLiteDatabase): ClusterReviewFacts {
-        val rows = reviewRows(db)
-        return if (rows.confirmed.isEmpty() && rows.cannotLink.isEmpty() &&
-            rows.rejected.isEmpty() && rows.sameUnknown.isEmpty() &&
-            rows.mixedGroups.isEmpty() && rows.placed.isEmpty())
-            ClusterReviewFacts.NONE else PeopleReviewRecords.facts(rows)
+        val rows = reviewRows(db, confirmed = false)
+        meteredStatements++
+        val confirmed = db.rawQuery("SELECT face_uid,person_key FROM people_confirmed", null).use { c ->
+            PeopleReviewRecords.Confirmed(c.count).also {
+                while (c.moveToNext()) { meteredRowsRead++; it.add(c.getString(0), c.getString(1)) }
+            }
+        }
+        return PeopleReviewRecords.facts(rows, confirmed).let {
+            if (it == ClusterReviewFacts.NONE) ClusterReviewFacts.NONE else it
+        }
     }
     private fun personNames(db: SQLiteDatabase): Map<PersonKey, String> {
         meteredStatements++
@@ -3910,7 +3918,8 @@ class FaceIndexStore(
         }
         val everyMember = if (change == null) everyRow() else null
         val hiddenRows = hidden.mapTo(HashSet()) { it.value }
-        val newRows = PeopleReviewRecords.rows(clusters.reviews)
+        // #2736: an answer that [change] tells of needs no list of every confirmed face, unless it cannot be used.
+        val knownRows = PeopleReviewRecords.rows(clusters.reviews, confirmed = change == null)
         val nameRows = names.entries.associate { it.key.value to it.value }
         val committed = write { db -> metered(db, { lastReviewWork = it }) {
             // #39: allowed while new faces wait for publication; the
@@ -3929,6 +3938,7 @@ class FaceIndexStore(
             }
             // What was at rest then and is now has not been touched: the rows are those of [from].
             val part = change?.takeIf { atRest }
+            val newRows = if (part == null && change != null) PeopleReviewRecords.rows(clusters.reviews) else knownRows
             val old = reviewRows(db, confirmed = part == null)
             fun pairDelta(table: String, a: String, b: String,
                           delta: PeopleReviewRecords.SetDelta<Pair<String, String>>) {
@@ -3975,7 +3985,7 @@ class FaceIndexStore(
                 }, SQLiteDatabase.CONFLICT_REPLACE) != -1L) { "Review membership write failed" }
             // A suppressed write must roll the whole review back, not half-apply it.
             check(if (part == null) reviewRows(db) == newRows
-                else reviewRows(db, confirmed = false) == newRows.copy(confirmed = emptyMap()) &&
+                else reviewRows(db, confirmed = false) == newRows &&
                     holds(db, "people_confirmed", "person_key", part.confirmedBefore, part.confirmedAfter)) {
                 "Review facts were not persisted"
             }
