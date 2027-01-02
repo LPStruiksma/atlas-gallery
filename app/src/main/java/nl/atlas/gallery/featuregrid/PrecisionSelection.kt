@@ -86,6 +86,9 @@ internal fun GridDensity.isOverview(): Boolean = this == GridDensity.MONTH || th
 /** The way back names the overview it goes to. */
 internal fun returnLabel(columns: Int): String = "$columns columns"
 
+/** A photo from [y] on that is at least partly between [top], the header's edge, and [bottom], the bar's. */
+internal fun inPrecisionView(y: Int, height: Int, top: Int, bottom: Int): Boolean = y < bottom && y + height > top
+
 /**
  * The photo a visit opens on. [explicit], the photo last pressed or read out by TalkBack, when it is
  * still in view between [top] and [bottom]; otherwise the one whose centre is nearest to the middle of
@@ -99,7 +102,7 @@ internal fun precisionFocus(
     var bestDistance = Long.MAX_VALUE
     for (cell in cells) {
         if (cell.width <= 0 || cell.height <= 0 || cell.itemIndex < 0) continue
-        if (cell.y >= bottom || cell.y + cell.height <= top) continue
+        if (!inPrecisionView(cell.y, cell.height, top, bottom)) continue
         if (explicit != null && cell.mediaKey == explicit) return cell
         // Twice the distance, so halves stay whole numbers and a tie is exactly a tie.
         val dx = (2L * cell.x + cell.width) - width

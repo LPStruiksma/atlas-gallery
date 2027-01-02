@@ -2,6 +2,7 @@ package nl.atlas.gallery.featuregrid
 
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
 import nl.atlas.gallery.featuredesign.LocalAtlasResultClearance
+import nl.atlas.gallery.featuredesign.LocalAtlasResultClearance
 import nl.atlas.gallery.featuredesign.aboveResultCards
 import nl.atlas.gallery.featuredesign.atOwnEnd
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
@@ -25,6 +26,7 @@ import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.MutableState
+import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
 import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
 import kotlin.math.roundToInt
 import androidx.compose.ui.text.style.TextOverflow
@@ -610,18 +612,28 @@ fun AtlasTimelineGallery(
     val pinch = rememberGalleryPinchLadder()
     val headingFade = remember { mutableStateOf<androidx.compose.runtime.State<Float>?>(null) }
     val dragSelect = rememberDragSelectHold(items, enabled = onSelectionChange != null)
-    val precisionShown by remember(gridState) {
+    /** The same rows that are laid out, with a photo of [which] among them: also while its picture still loads. */
+    fun photoLaidOut(which: (LazyGridItemInfo, LazyGridLayoutInfo) -> Boolean): Boolean {
+        val slots = displayedPlan?.geometry?.timeline?.slots
+        val info = gridState.layoutInfo
+        return slots != null && slots.size == info.totalItemsCount &&
+            info.visibleItemsInfo.any { slots.getOrNull(it.index) is TimelineSlot.Media && which(it, info) }
+    }
+    val resultClearance = LocalAtlasResultClearance.current
+    val barAtFootPx = with(localDensity) { LocalAtlasBottomChrome.current.roundToPx() }
+    val precisionShown by remember(gridState) { derivedStateOf { photoLaidOut { _, _ -> true } } }
+    // A visit opens on a photo that is in view: not one behind the header or the bar at the foot.
+    val precisionInView by remember(gridState, headerMotion, barAtFootPx) {
         derivedStateOf {
-            // The same rows that are laid out, with a photo among them: also while its picture still loads.
-            val slots = displayedPlan?.geometry?.timeline?.slots
-            val info = gridState.layoutInfo
-            slots != null && slots.size == info.totalItemsCount &&
-                info.visibleItemsInfo.any { slots.getOrNull(it.index) is TimelineSlot.Media }
+            photoLaidOut { cell, info ->
+                inPrecisionView(info.beforeContentPadding + cell.offset.y, cell.size.height, headerBottomPx(),
+                    info.viewportSize.height - barAtFootPx)
+            }
         }
     }
     val visiting = precision.visit
     val precisionPill = precisionOffered && items.isNotEmpty() && precisionShown && !atlasShowing &&
-        (density.isOverview() && precision.canEnter || visiting != null)
+        (density.isOverview() && precision.canEnter && precisionInView || visiting != null)
     LaunchedEffect(selectedMediaUris == null) { if (selectedMediaUris == null) precision.pressed = null }
     val gridPlace = remember { arrayOfNulls<LayoutCoordinates>(1) }
     SpokenFocus(precisionPill && visiting == null) { action, read ->
@@ -1186,7 +1198,7 @@ fun AtlasTimelineGallery(
                 fun enterPrecisely() {
                     if (cross != null || precision.visit != null || !density.isOverview()) return
                     val cells = shownCells() ?: return
-                    val photo = precisionFocus(cells, widthPx, headerBottomPx(), heightPx,
+                    val photo = precisionFocus(cells, widthPx, headerBottomPx(), heightPx - barPx,
                         precision.spoken ?: precision.pressed)
                         ?: return
                     val c = beginCrossOn(photo)
@@ -1194,8 +1206,8 @@ fun AtlasTimelineGallery(
                         gridState.firstVisibleItemScrollOffset, visibleMarks(ready).orEmpty(), photo.mediaKey,
                         c.focus.y, sourceKey, bounds)
                     precision.spoken = null
-                    // At its own height, but not at the foot, where the button lies over it.
-                    val lowest = heightPx - endPaddingFor(PRECISION_LEVEL, visit = true) -
+                    // At its own height, but not at the foot, where the button and the result cards lie over it.
+                    val lowest = heightPx - endPaddingFor(PRECISION_LEVEL, visit = true) - resultClearance.heightPxNow() -
                         bounds.cellSidePx(columnsFor(PRECISION_LEVEL)) / 2f
                     goPrecisely(c, PRECISION_LEVEL, lowest.takeIf { c.focus.y > it })
                 }

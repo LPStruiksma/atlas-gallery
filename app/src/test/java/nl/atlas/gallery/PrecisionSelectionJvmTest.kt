@@ -347,7 +347,11 @@ internal abstract class PrecisionDriver(private val stop: String, private val co
         val grid = compose.onNodeWithTag(GRID).fetchSemanticsNode().boundsInRoot
         val top = if (1 in places) compose.onNodeWithTag("atlas-scrolling-header").fetchSemanticsNode().boundsInRoot.bottom
             else compose.onNodeWithTag("atlas-header").fetchSemanticsNode().boundsInRoot.bottom
-        val middle = Offset(grid.center.x, (top + grid.bottom) / 2)
+        // The grid runs on behind the bar; the button stands 8 dp above that.
+        val bottom = compose.onNodeWithTag(PRECISION_PILL_TAG).fetchSemanticsNode().boundsInRoot.bottom +
+            with(compose.density) { 8.dp.toPx() }
+        assertTrue("$bottom is above the foot of the grid, ${grid.bottom}", bottom < grid.bottom)
+        val middle = Offset(grid.center.x, (top + bottom) / 2)
         return places.minWith(compareBy({ (it.value - middle).getDistanceSquared() }, { it.key })).key
     }
 

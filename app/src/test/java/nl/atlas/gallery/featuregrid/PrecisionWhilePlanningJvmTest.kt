@@ -19,14 +19,19 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 import nl.atlas.gallery.LocalGalleryPublicationEpoch
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featuredesign.AtlasResultClearance
+import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
+import nl.atlas.gallery.featuredesign.LocalAtlasResultClearance
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -62,9 +67,13 @@ class PrecisionWhilePlanningJvmTest {
     private var epoch by mutableStateOf(1L)
     private var selected by mutableStateOf<Set<String>?>(null)
 
+    private var bar by mutableStateOf(0.dp)
+    private val cards = AtlasResultClearance()
+
     private fun show(level: GridDensity) = compose.setContent {
         MaterialTheme {
-            CompositionLocalProvider(LocalGalleryPublicationEpoch provides epoch) {
+            CompositionLocalProvider(LocalGalleryPublicationEpoch provides epoch,
+                LocalAtlasBottomChrome provides bar, LocalAtlasResultClearance provides cards) {
                 Box(Modifier.size(360.dp, 640.dp)) {
                     AtlasTimelineGallery(items = items, sort = TimelineSort.NEWEST, gridState = rememberLazyGridState(),
                         onOpen = {}, modifier = Modifier.fillMaxSize(), viewKey = "precise-jvm-$level",
@@ -113,6 +122,50 @@ class PrecisionWhilePlanningJvmTest {
         val top = nodes(RETURN).single().boundsInRoot.top
         assertTrue("$edge ends above the button at $top", edge.bottom <= top)
         assertFalse(edge.isEmpty)
+    }
+
+    /** The grid draws on behind the bar at the foot, which nobody can see through. */
+    @Test fun aPressedPhotoThatIsNowBehindTheBarIsNotTheOneItOpensOn() {
+        bar = 120.dp
+        show(GridDensity.MONTH)
+        await("the button", PILL and isEnabled())
+        val barTop = compose.onRoot().fetchSemanticsNode().boundsInRoot.bottom - with(compose.density) { bar.toPx() }
+        val hidden = nodes(TILE).first { it.boundsInRoot.top >= barTop + 1f }.config[SemanticsProperties.TestTag]
+        compose.onNode(hasTestTag(hidden), useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnLongClick)
+        compose.waitForIdle()
+        assertEquals(1, selected?.size)
+        val middle = nodes(TILE).minBy { abs(it.boundsInRoot.center.y - barTop / 2f) }.boundsInRoot.center.y
+        val row = nodes(TILE).filter { abs(it.boundsInRoot.center.y - middle) < 2f }.map { it.config[SemanticsProperties.TestTag] }
+        compose.onNode(PILL, useUnmergedTree = true).performClick()
+        await("the way back", RETURN)
+        await("the photo", hasTestTag(PRECISION_FOCUS_TAG))
+        compose.waitForIdle()
+        val edge = nodes(hasTestTag(PRECISION_FOCUS_TAG)).single().boundsInRoot
+        val opened = nodes(TILE).single { edge.contains(it.boundsInRoot.center) }.config[SemanticsProperties.TestTag]
+        assertTrue("$opened is in the middle row $row of what can be seen", opened in row)
+    }
+
+    /** "Hold and drag to select more" comes with the first selection and lifts the button. */
+    @Test fun aPhotoAtTheFootLandsAboveTheButtonWithAGestureTipUnderIt() {
+        bar = 80.dp
+        show(GridDensity.MONTH)
+        await("the button", PILL and isEnabled())
+        val button = nodes(PILL).single().boundsInRoot
+        val low = nodes(TILE).last { it.boundsInRoot.center.y < button.center.y && it.boundsInRoot.left > button.right }
+        val tag = low.config[SemanticsProperties.TestTag]
+        compose.onNode(hasTestTag(tag), useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnLongClick)
+        val tip = with(compose.density) { 96.dp.roundToPx() }
+        compose.runOnIdle { cards.report(tip, 0) }
+        compose.waitForIdle()
+        assertEquals("the button moved up", button.top - tip, nodes(PILL).single().boundsInRoot.top, 1f)
+        compose.onNode(PILL, useUnmergedTree = true).performClick()
+        await("the way back", RETURN)
+        await("the photo", hasTestTag(PRECISION_FOCUS_TAG))
+        compose.waitForIdle()
+        val edge = nodes(hasTestTag(PRECISION_FOCUS_TAG)).single().boundsInRoot
+        assertTrue("it is the pressed one", edge.contains(nodes(hasTestTag(tag)).single().boundsInRoot.center))
+        val top = nodes(RETURN).single().boundsInRoot.top
+        assertTrue("$edge ends above the button at $top", edge.bottom <= top)
     }
 
     private companion object {
