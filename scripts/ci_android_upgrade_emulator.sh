@@ -654,6 +654,8 @@ if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !=
   adb install -r "$NEW"
   adb install -r "$TEST"
   adb logcat -G 64M || true
+  adb shell settings put global hidden_api_blacklist_exemptions "Landroid/os/HwBinder\;"
+  adb shell settings get global hidden_api_blacklist_exemptions
   stress_fail=0
   stress_out=/tmp/atlas-stress.txt
   while read -r stress_count stress_target || [[ -n "${stress_count:-}${stress_target:-}" ]]; do

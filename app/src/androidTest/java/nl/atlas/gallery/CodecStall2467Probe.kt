@@ -4,15 +4,23 @@ import android.graphics.ImageFormat
 import android.media.ImageReader
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaExtractor
 import android.media.MediaFormat
-import android.media.MediaMetadataRetriever
-import android.media.MediaPlayer
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
+import android.view.Surface
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -32,7 +40,7 @@ class CodecStall2467Probe {
     }
 
     /** True when the encoder took [frames] frames; false when it gave no input buffer for [limitMs]. */
-    private fun encodes(frames: Int, limitMs: Long): Boolean {
+    private fun encodes(frames: Int, limitMs: Long, keep: Boolean = true): Boolean {
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, 128, 96)
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
         format.setInteger(MediaFormat.KEY_BIT_RATE, 300_000)
@@ -58,7 +66,7 @@ class CodecStall2467Probe {
             encoder.queueInputBuffer(slot, 0, 128 * 96 * 3 / 2, frame * 1_000_000L / 12, 0)
             drain()
         }
-        if (stalled) record()
+        if (stalled && keep) record()
         val closing = Thread { runCatching { encoder.stop() }; runCatching { encoder.release() } }
         closing.start(); closing.join(5_000L)
         return !stalled
@@ -85,48 +93,115 @@ class CodecStall2467Probe {
         say("END RECORD")
     }
 
-    private fun run(minutes: Int, name: String, between: (Int) -> Unit) {
-        val until = SystemClock.elapsedRealtime() + minutes * 60_000L
-        var clips = 0
-        var stalls = 0
-        say("START $name pid=${codecPid()} id=${shell("su 0 id").trim()}")
-        while (SystemClock.elapsedRealtime() < until && stalls < 3) {
-            clips++
-            if (!encodes(48, 12_000L)) {
-                stalls++
-                say("$name stall $stalls after $clips clips; a fresh encoder works: ${encodes(48, 6_000L)}")
-                say("kill: " + shell("su 0 kill -9 ${codecPid()}"))
-                SystemClock.sleep(4_000L)
-                say("new pid=${codecPid()}; an encoder works after the restart: ${runCatching { encodes(48, 6_000L) }}")
-            }
-            between(clips)
+    /** Gives its frames away as they come, as a view does. */
+    private class Screen : AutoCloseable {
+        private val thread = HandlerThread("screen2467").apply { start() }
+        private val reader = ImageReader.newInstance(128, 96, ImageFormat.PRIVATE, 4).apply {
+            setOnImageAvailableListener({ runCatching { it.acquireLatestImage()?.close() } }, Handler(thread.looper))
         }
-        say("DONE $name clips=$clips stalls=$stalls")
+        val surface: Surface get() = reader.surface
+        override fun close() { reader.close(); thread.quitSafely() }
     }
 
-    @Test fun clipsOnly() = run(6, "clipsOnly") {}
+    private val at = AtomicReference("")
 
-    /** As in the suite: the clip is also read for its thumbnail and played. */
-    @Test fun clipsReadAndPlayed() {
+    /** One decoder that starts on one surface and gets another after [afterMs]; as a player does when its view comes. */
+    private fun switchOnce(clip: File, afterMs: Long) {
+        Screen().use { first -> Screen().use { second ->
+            val extractor = MediaExtractor().apply { setDataSource(clip.path); selectTrack(0) }
+            at.set("create"); val codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            at.set("configure"); codec.configure(extractor.getTrackFormat(0), first.surface, null, 0)
+            at.set("start"); codec.start()
+            val info = MediaCodec.BufferInfo()
+            val began = SystemClock.elapsedRealtime()
+            var switched = false
+            while (SystemClock.elapsedRealtime() - began < afterMs + 25L) {
+                if (!switched && SystemClock.elapsedRealtime() - began >= afterMs) {
+                    at.set("setOutputSurface of ${codec.name} after $afterMs ms"); codec.setOutputSurface(second.surface); switched = true
+                }
+                at.set("input"); val slot = codec.dequeueInputBuffer(1_000L)
+                if (slot >= 0) {
+                    val size = extractor.readSampleData(codec.getInputBuffer(slot)!!, 0)
+                    codec.queueInputBuffer(slot, 0, size.coerceAtLeast(0), extractor.sampleTime.coerceAtLeast(0L), 0)
+                    if (!extractor.advance()) extractor.seekTo(0L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                }
+                at.set("output"); val out = codec.dequeueOutputBuffer(info, 0L)
+                if (out >= 0) codec.releaseOutputBuffer(out, true)
+            }
+            at.set("stop"); codec.stop()
+            at.set("release"); codec.release()
+            extractor.release()
+            at.set("done")
+        } }
+    }
+
+    private fun switches(name: String) {
         val clip = File(dir, "codec2467.mp4")
         ViewerVideoChromeJourneyTest().encodeSolidColourVideo(clip)
-        run(6, "clipsReadAndPlayed") { n ->
-            MediaMetadataRetriever().use { reader ->
-                reader.setDataSource(clip.path)
-                repeat(3) { reader.getFrameAtTime(it * 1_000_000L) }
+        val until = SystemClock.elapsedRealtime() + 6 * 60_000L
+        val random = java.util.Random()
+        var rounds = 0
+        var slowest = 0L
+        say("START $name own=${android.os.Process.myPid()}")
+        while (SystemClock.elapsedRealtime() < until) {
+            rounds++
+            val failure = AtomicReference<Throwable>()
+            val since = SystemClock.elapsedRealtime()
+            val work = Thread { runCatching { switchOnce(clip, random.nextInt(40).toLong()) }.onFailure(failure::set) }
+            work.start(); work.join(10_000L)
+            failure.get()?.let { say("$name round $rounds failed: ${Log.getStackTraceString(it)}") }
+            if (work.isAlive) {
+                say("STALL $name in round $rounds at: ${at.get()}")
+                record()
+                say("a fresh encoder in this process works: ${encodes(48, 8_000L, false)}")
+                throw AssertionError("stalled in round $rounds at ${at.get()}")
             }
-            if (n % 4 == 0) ImageReader.newInstance(128, 96, ImageFormat.PRIVATE, 3).use { screen ->
-                val player = MediaPlayer()
-                try {
-                    player.setDataSource(clip.path)
-                    player.setSurface(screen.surface)
-                    player.prepare()
-                    player.start()
-                    SystemClock.sleep(250L)
-                    player.seekTo(1_500)
-                    SystemClock.sleep(100L)
-                } finally { player.release() }
-            }
+            slowest = maxOf(slowest, SystemClock.elapsedRealtime() - since)
         }
+        say("DONE $name rounds=$rounds slowest=$slowest ms threads=" + shell("su 0 ls /proc/${android.os.Process.myPid()}/task").lines().size)
+    }
+
+    @Test fun switches() = switches("switches")
+
+    @Test fun switchesWithMoreAnswerThreads() {
+        Class.forName("android.os.HwBinder")
+            .getMethod("configureRpcThreadpool", Long::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+            .invoke(null, 8L, false)
+        switches("switchesWithMoreAnswerThreads")
+    }
+
+    /** The viewer's own player: prepared without a view, which comes a moment later. */
+    @Test fun players() {
+        val clip = File(dir, "codec2467.mp4")
+        ViewerVideoChromeJourneyTest().encodeSolidColourVideo(clip)
+        val until = SystemClock.elapsedRealtime() + 6 * 60_000L
+        val random = java.util.Random()
+        var rounds = 0
+        say("START players own=${android.os.Process.myPid()}")
+        while (SystemClock.elapsedRealtime() < until) {
+            rounds++
+            val shown = CountDownLatch(1)
+            val screen = Screen()
+            lateinit var player: ExoPlayer
+            instrumentation.runOnMainSync {
+                player = viewerVideoPlayer(instrumentation.targetContext.applicationContext)
+                player.addListener(object : Player.Listener { override fun onRenderedFirstFrame() = shown.countDown() })
+                player.setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(clip)))
+                player.playWhenReady = true
+                player.prepare()
+            }
+            val wait = random.nextInt(120).toLong()
+            SystemClock.sleep(wait)
+            instrumentation.runOnMainSync { player.setVideoSurface(screen.surface) }
+            if (!shown.await(12, TimeUnit.SECONDS)) {
+                say("STALL players in round $rounds, view after $wait ms, state=${player.playbackState}")
+                record()
+                say("a fresh encoder in this process works: ${encodes(48, 8_000L, false)}")
+                throw AssertionError("no picture in round $rounds")
+            }
+            instrumentation.runOnMainSync { player.release() }
+            screen.close()
+        }
+        say("DONE players rounds=$rounds")
     }
 }
