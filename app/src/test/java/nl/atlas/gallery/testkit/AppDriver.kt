@@ -177,15 +177,17 @@ internal class AppDriver(private val compose: AndroidComposeTestRule<ActivitySce
         tap("atlas-nav-albums")
         waitFor("Collections") { exists("atlas-collections-landing") }
         val card = hasTestTag("atlas-collections-category-$category")
-        // Cards that come in later push this one down, and it may lie under the floating bar:
-        // bring it above the bar and tap until its page is there.
+        // Cards that come in later push this one down, even out of the list that is laid out, and it may
+        // lie under the floating bar: bring it above the bar and tap until its page is there.
         waitFor(category) {
             if (!exists(landed)) {
                 val list = node("atlas-collections-list").performScrollToNode(card)
-                val under = compose.onNode(card).fetchSemanticsNode().let { it.positionInRoot.y + it.size.height } -
+                val place = compose.onAllNodes(card).fetchSemanticsNodes().singleOrNull() ?: return@waitFor false
+                val under = place.positionInRoot.y + place.size.height -
                     node("atlas-nav-albums").fetchSemanticsNode().positionInRoot.y
                 if (under > 0) list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, under) }
                 compose.waitForIdle()
+                if (!exists(card)) return@waitFor false
                 compose.onNode(card).performClick()
             }
             exists(landed)

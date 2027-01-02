@@ -41,10 +41,12 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.io.File
@@ -95,13 +97,16 @@ class SearchHistoryController(
         return state.shown(scope).filter { entry -> entry.personKeys.all { it in named } }
     }
 
-    /** #2400: the searches of [scope] that [typed] is the beginning of, for the rows under the field. */
-    internal fun matching(scope: SearchHistoryScope, typed: String): List<SearchHistoryEntry> {
-        if (!state.enabled || typed.isBlank()) return emptyList()
+    /** Every kept search of [scope], not only the pills, without a person who is no longer named. */
+    internal fun earlier(scope: SearchHistoryScope): List<SearchHistoryEntry> {
+        if (!state.enabled) return emptyList()
         val named = namedPersonKeys()
-        return matchingRecentSearches(
-            state.entries(scope).filter { entry -> entry.personKeys.all { it in named } }, typed)
+        return state.entries(scope).filter { entry -> entry.personKeys.all { it in named } }
     }
+
+    /** #2400: the searches of [scope] that [typed] is the beginning of, for the rows under the field. */
+    internal fun matching(scope: SearchHistoryScope, typed: String): List<SearchHistoryEntry> =
+        if (typed.isBlank()) emptyList() else matchingRecentSearches(earlier(scope), typed)
 
     fun remember(scope: SearchHistoryScope, entry: SearchHistoryEntry) =
         change { it.remember(scope, entry) }
@@ -164,13 +169,16 @@ internal const val RECENT_SEARCH_ROWS = 2
 /**
  * #2400 (FIND-3B3): the newest [RECENT_SEARCH_ROWS] of [entries] (newest first) that hold every
  * typed word at the start of one of their own, by the words the search itself compares (case and
- * accents aside). The search that is already in the field is not offered.
+ * accents aside). The search that is already in the field is not offered. [wordsOf] adds the names
+ * of the people in it, where a search can hold them.
  */
-internal fun matchingRecentSearches(entries: List<SearchHistoryEntry>, typed: String): List<SearchHistoryEntry> {
+internal fun matchingRecentSearches(
+    entries: List<SearchHistoryEntry>, typed: String, wordsOf: (SearchHistoryEntry) -> String = { it.text }
+): List<SearchHistoryEntry> {
     val words = admittedSearchQueryWordsOrNull(typed).orEmpty()
     if (words.isEmpty()) return emptyList()
     return entries.asSequence()
-        .map { it to admittedSearchQueryWordsOrNull(it.text).orEmpty() }
+        .map { it to admittedSearchQueryWordsOrNull(wordsOf(it)).orEmpty() }
         .filter { (_, own) -> own != words && words.all { word -> own.any { it.hasWordStarting(word) } } }
         .distinctBy { (_, own) -> own }
         .map { (entry, _) -> entry }
@@ -200,33 +208,45 @@ internal fun recentSearchesFor(
  */
 @Composable
 internal fun RecentSearchRows(
-    entries: List<SearchHistoryEntry>, onPick: (SearchHistoryEntry) -> Unit, modifier: Modifier = Modifier
+    entries: List<SearchHistoryEntry>, onPick: (SearchHistoryEntry) -> Unit, modifier: Modifier = Modifier,
+    labelOf: (SearchHistoryEntry) -> String = { it.text }
 ) {
     if (entries.isEmpty()) return
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         entries.forEach { entry ->
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = AtlasTokens.Spacing.MinimumTarget)
-                    .clickable { onPick(entry) }
-                    .semantics(mergeDescendants = true) {
-                        contentDescription = "Recent search ${entry.text}, search again"
-                    }
-                    .testTag("atlas-search-recent-row"),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(Modifier.padding(vertical = 4.dp).size(44.dp), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.History, contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(entry.text, style = MaterialTheme.typography.bodyLarge,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Recent search", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+            val label = labelOf(entry)
+            SearchOfferRow(Icons.Outlined.History, label, "Recent search",
+                "Recent search $label, search again", "atlas-search-recent-row") { onPick(entry) }
+        }
+    }
+}
+
+/** One offered row without a picture of its own: its words start where those of a person or an album do. */
+@Composable
+internal fun SearchOfferRow(
+    icon: ImageVector?, title: String, detail: String, spoken: String, tag: String,
+    /** What TalkBack adds after [spoken], such as the number of photos. */
+    state: String? = null,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = AtlasTokens.Spacing.MinimumTarget)
+            .clickable(onClick = onClick)
+            .semantics(mergeDescendants = true) {
+                contentDescription = spoken
+                if (state != null) stateDescription = state
             }
+            .testTag(tag),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.padding(vertical = 4.dp).size(44.dp), contentAlignment = Alignment.Center) {
+            if (icon != null) Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
