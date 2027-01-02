@@ -122,10 +122,13 @@ abstract class PicturesAtlasMonthJourney(dark: Boolean, fontScale: Float) {
     }
 
     // Lazy composition alone is not visibility. Require nonempty measured
-    // bounds intersecting the actual grid viewport, not a prefetched node.
+    // bounds intersecting the actual grid viewport. A row that the grid only
+    // prepares is measured too and reports the grid's own corner as its place,
+    // so it would be the first tile of all: only what is placed counts (#2648).
     private fun visibleBounds(matcher: SemanticsMatcher): List<Rect> {
         val viewport = compose.onNodeWithTag("atlas-timeline-grid").fetchSemanticsNode().boundsInRoot
         return compose.onAllNodes(matcher).fetchSemanticsNodes()
+            .filter { it.layoutInfo.isPlaced }
             .map { it.boundsInRoot.intersect(viewport) }
             .filter { it.width > 1f && it.height > 1f }
     }
@@ -147,6 +150,7 @@ abstract class PicturesAtlasMonthJourney(dark: Boolean, fontScale: Float) {
     private fun gridAnchor(): GridAnchor {
         val viewport = compose.onNodeWithTag("atlas-timeline-grid").fetchSemanticsNode().boundsInRoot
         return compose.onAllNodes(timelineTile).fetchSemanticsNodes()
+            .filter { it.layoutInfo.isPlaced }
             .map { node -> GridAnchor(node.config[SemanticsProperties.TestTag],
                 node.boundsInRoot.intersect(viewport)) }
             .filter { it.bounds.width > 1f && it.bounds.height > 1f }

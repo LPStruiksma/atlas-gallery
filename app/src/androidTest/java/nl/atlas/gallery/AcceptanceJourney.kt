@@ -341,11 +341,12 @@ abstract class AcceptanceJourney(private val traces: Boolean = false) {
         else -> null
     }
 
-    /** Visible tile ids in reading order. */
+    /** Tile ids in reading order. A row that the grid only prepares reports the grid's corner and is left out (#2648). */
     protected fun tiles(shown: (SemanticsNode) -> Boolean = { true }): List<Long> =
         compose.onAllNodes(SemanticsMatcher("a media tile") {
             tileId(it.config.getOrNull(SemanticsProperties.TestTag).orEmpty()) != null
-        }, useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false).filter(shown)
+        }, useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false)
+            .filter { it.layoutInfo.isPlaced && shown(it) }
             .sortedWith(compareBy({ it.boundsInRoot.top.toInt() / 8 }, { it.boundsInRoot.left }))
             .mapNotNull { tileId(it.config[SemanticsProperties.TestTag]) }.distinct()
 
@@ -376,7 +377,7 @@ abstract class AcceptanceJourney(private val traces: Boolean = false) {
         val cells = compose.onAllNodes(SemanticsMatcher("a media tile") {
             tileId(it.config.getOrNull(SemanticsProperties.TestTag).orEmpty()) != null
         }, useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false)
-            .filter { !it.boundsInRoot.isEmpty }
+            .filter { it.layoutInfo.isPlaced && !it.boundsInRoot.isEmpty }
             .sortedWith(compareBy({ it.boundsInRoot.top.toInt() / 8 }, { it.boundsInRoot.left }))
         // Empty preferences mean the order that Atlas starts with: date taken, newest first.
         val sortPrefs = instrumentation.targetContext.getSharedPreferences(MEDIA_SORT_PREFS, android.content.Context.MODE_PRIVATE)
