@@ -62,7 +62,15 @@ class PerfA1CachedFirstFrameBenchmarkTest {
     private val picturesZoomKey = "photos.zoom.v1"
     private val fixtureCount: Int
         get() = (InstrumentationRegistry.getArguments().getString("atlasPerfA1FixtureCount") ?: "6")
-            .toInt().also { require(it in setOf(6, 150_000, 250_000)) { "Unknown PERF-A1A fixture count: $it" } }
+            .toInt().also { require(it in setOf(6, 150_000, PERF_BUCKET_FIXTURE_ROWS)) { "Unknown PERF-A1A fixture count: $it" } }
+    private val bucketLayout: Boolean
+        get() = (InstrumentationRegistry.getArguments().getString("atlasPerfA1FixtureLayout") == "bucket" ||
+            InstrumentationRegistry.getArguments().getString("atlasPerfA1Preseeded") == "1")
+            .also {
+                if (it) require(fixtureCount == PERF_BUCKET_FIXTURE_ROWS) {
+                    "PERF-BUCKET layout requires $PERF_BUCKET_FIXTURE_ROWS rows, got $fixtureCount"
+                }
+            }
 
     private fun phase(expected: String) {
         assumeTrue(
@@ -100,20 +108,24 @@ class PerfA1CachedFirstFrameBenchmarkTest {
                 }
                 // Wait for a provider change when possible; rescan after a
                 // bounded timeout if publication raced observer registration.
-                val changed = java.util.concurrent.CountDownLatch(1)
-                val observer = object : android.database.ContentObserver(
-                    android.os.Handler(android.os.Looper.getMainLooper())
-                ) {
-                    override fun onChange(selfChange: Boolean) { changed.countDown() }
-                }
-                target.contentResolver.registerContentObserver(
-                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer)
-                try {
-                    changed.await(500L, java.util.concurrent.TimeUnit.MILLISECONDS)
-                } finally {
-                    target.contentResolver.unregisterContentObserver(observer)
-                }
+                awaitProviderChange(500L)
             }
+        }
+    }
+
+    private fun awaitProviderChange(timeoutMs: Long) {
+        val changed = java.util.concurrent.CountDownLatch(1)
+        val observer = object : android.database.ContentObserver(
+            android.os.Handler(android.os.Looper.getMainLooper())
+        ) {
+            override fun onChange(selfChange: Boolean) { changed.countDown() }
+        }
+        target.contentResolver.registerContentObserver(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer)
+        try {
+            changed.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } finally {
+            target.contentResolver.unregisterContentObserver(observer)
         }
     }
 
@@ -167,28 +179,44 @@ class PerfA1CachedFirstFrameBenchmarkTest {
     /**
      * The scale library is placed by the host (scripts/generate_perf_a1_library.py): nine photos per day across
      * decades rather than one giant day, and from photo 150,001 on six more on the same days.
+     * When [bucketLayout] is set (PERF-BUCKET, #591), dates spread evenly over 12 years so ten years back
+     * sits inside populated month buckets.
      */
     private fun scaleTakenMillis(index: Int): Long {
+        if (bucketLayout) return perfBucketTakenMillis(index, fixtureCount)
         val day = if (index <= 150_000) (index - 1) / 9 else (index - 150_001) / 6
         return 1_700_000_000_000L - day * 86_400_000L
     }
 
-    private fun assertFixtureAndCache() {
-        val fixtures = rows()
+    private fun fixtureIndex(name: String): Int {
+        val tail = name.removePrefix(prefix)
+        val dot = tail.lastIndexOf('.')
+        require(dot > 0) { "Unexpected fixture filename: $name" }
+        val ext = tail.substring(dot)
+        if (bucketLayout) {
+            require(ext == ".jpg" || ext == ".png") { "Unexpected PERF-BUCKET fixture extension: $name" }
+        } else {
+            require(ext == ".png") { "Unexpected PERF-A1A fixture extension: $name" }
+        }
+        return tail.substring(0, dot).toInt()
+    }
+
+    private fun assertFixtureAndCache(settleTimeoutMs: Long = 0L) {
+        val fixtures = rows(settleTimeoutMs)
         assertEquals("All synthetic Pictures images must remain granted", fixtureCount, fixtures.size)
         assertEquals(fixtureCount, fixtures.map { it.id }.distinct().size)
         val byId = fixtures.associateBy { it.id }
         // Decode the six shapes at both ends of the scale fixture; every row
         // is independently materialized, and every cached identity is checked below.
         val sample = fixtures.filter { row ->
-            val index = row.name.removePrefix(prefix).removeSuffix(".png").toInt()
+            val index = fixtureIndex(row.name)
             index <= 6 || index > fixtureCount - 6
         }
         assertEquals(minOf(fixtureCount, 12), sample.size)
         if (fixtureCount > 6) {
             // The scale arm depends on real day groups: verify the provider kept them.
             val wrongDates = sample.mapNotNull { row ->
-                val index = row.name.removePrefix(prefix).removeSuffix(".png").toInt()
+                val index = fixtureIndex(row.name)
                 val expected = scaleTakenMillis(index)
                 if (row.takenAtMillis == expected) null
                 else "${row.name} id=${row.id} takenAtMillis=${row.takenAtMillis} expected=$expected"
@@ -198,7 +226,7 @@ class PerfA1CachedFirstFrameBenchmarkTest {
         sample.forEach { row ->
             target.contentResolver.openInputStream(android.net.Uri.parse(row.uri)).use { stream ->
                 assertNotNull("Fixture bitmap became inaccessible", stream)
-                val expected = fixtureShapes[(row.name.removePrefix(prefix).removeSuffix(".png").toInt() - 1) % fixtureShapes.size]
+                val expected = fixtureShapes[(fixtureIndex(row.name) - 1) % fixtureShapes.size]
                 val actual = BitmapFactoryCompat.dimensions(stream)
                 assertEquals("Fixture dimensions changed", expected, actual)
             }
@@ -214,24 +242,35 @@ class PerfA1CachedFirstFrameBenchmarkTest {
 
     @Test fun seedCachedPicturesOutsideTimedWindow() {
         phase("seed")
+        val isBucket = bucketLayout
+        val settleMs = if (isBucket) 120_000L else 0L
         if (!marker.exists()) {
             assertTrue("First-start benchmark must not inherit a Pictures zoom",
                 !densityPrefs.contains("photos") && !densityPrefs.contains(picturesZoomKey))
-            // Mark ownership first: even a failed partial insert is removable
-            // in the host's unconditional cleanup path.
-            assertEquals("Fixture folder must be empty before claiming ownership, or hold the host's library",
-                if (fixtureCount > 6) fixtureCount else 0, rows().size)
-            assertTrue(marker.createNewFile())
-            if (fixtureCount == 6) insertFixture()
+            if (isBucket) {
+                val loaded = settledLoad(settleTimeoutMs = settleMs)
+                val fixtures = loaded.filter { it.relativePath == "Pictures/$folder/" && it.name.startsWith(prefix) }
+                assertEquals("Preseeded fixture rows must match count", fixtureCount, fixtures.size)
+                assertEquals("No foreign media may share the library with a preseeded fixture",
+                    loaded.size, fixtures.size)
+                assertTrue(marker.createNewFile())
+            } else {
+                // Mark ownership first: even a failed partial insert is removable
+                // in the host's unconditional cleanup path.
+                assertEquals("Fixture folder must be empty before claiming ownership, or hold the host's library",
+                    if (fixtureCount > 6) fixtureCount else 0, rows().size)
+                assertTrue(marker.createNewFile())
+                if (fixtureCount == 6) insertFixture()
+            }
         }
         if (fixtureCount > 6) {
             File(target.noBackupFilesDir, "atlas-pictures-startup-matrix").writeText("enabled")
         }
-        val all = rows()
+        val all = rows(settleTimeoutMs = settleMs)
         assertEquals(fixtureCount, all.size)
         GalleryInventoryCacheFile(inventoryFile).write(
             GalleryMediaGrant(images = true, videos = true, selected = false), all)
-        assertFixtureAndCache()
+        assertFixtureAndCache(settleTimeoutMs = settleMs)
     }
 
     @Test fun verifyFreshPicturesAndCacheAfterColdFrame() {
@@ -288,20 +327,72 @@ class PerfA1CachedFirstFrameBenchmarkTest {
         assertFixtureAndCache()
     }
 
+    private fun ownedFixtureCursor() =
+        requireNotNull(target.contentResolver.query(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            arrayOf(MediaStore.MediaColumns._ID),
+            "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?",
+            arrayOf("Pictures/$folder/", "$prefix%"),
+            null
+        )) { "MediaStore returned null cursor during owned fixture cleanup" }
+
+    private fun ownedFixtureIdsDirect(): List<Long> {
+        val ids = ArrayList<Long>()
+        ownedFixtureCursor().use {
+            while (it.moveToNext()) ids += it.getLong(0)
+        }
+        return ids
+    }
+
     @Test fun cleanupOnlyPerfA1Fixture() {
         phase("cleanup")
         assertTrue("Cleanup requires its own fixture marker", marker.isFile)
-        val fixtures = rows()
-        assertTrue("Cleanup refuses an oversized fixture", fixtures.size <= fixtureCount)
-        android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "cleanup begin rows=${fixtures.size}")
-        fixtures.forEachIndexed { index, row ->
-            assertTrue("Only one invented MediaStore row may be deleted",
-                target.contentResolver.delete(android.net.Uri.parse(row.uri), null, null) == 1)
-            if ((index + 1) % 5_000 == 0 || index + 1 == fixtures.size) {
-                android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "cleanup rows=${index + 1}/${fixtures.size}")
+        if (bucketLayout) {
+            // Query the owned folder directly so cleanup cannot fail on a full-library
+            // GalleryProviderSnapshotChanged race after an interrupted 250k seed, and
+            // delete in bounded ID batches (one giant IN clause overflows CursorWindow).
+            val ownedIds = ownedFixtureIdsDirect()
+            assertTrue("Cleanup refuses an oversized fixture (${ownedIds.size} > $fixtureCount)",
+                ownedIds.size <= fixtureCount)
+            android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "cleanup begin rows=${ownedIds.size} mode=owned_direct")
+            var deleted = 0
+            ownedIds.chunked(400).forEach { chunk ->
+                val count = target.contentResolver.delete(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    "${MediaStore.MediaColumns._ID} IN (${chunk.joinToString(",")})",
+                    null
+                )
+                assertTrue("Deleted $count rows for owned batch of ${chunk.size}", count in 0..chunk.size)
+                deleted += count
+                if (deleted % 5_000 < count || deleted == ownedIds.size) {
+                    android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "cleanup rows=$deleted/${ownedIds.size}")
+                }
             }
+            // If the host's volume scan is still retiring rows for unpacked files, wait on
+            // MediaStore change notifications up to the same 120 s settling window instead of sleeping.
+            val deadline = android.os.SystemClock.elapsedRealtime() + 120_000L
+            var remaining = ownedFixtureCursor().use { it.count }
+            while (remaining > 0 && android.os.SystemClock.elapsedRealtime() < deadline) {
+                android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "cleanup remaining=$remaining deleted_by_app=$deleted")
+                awaitProviderChange(2_000L)
+                remaining = ownedFixtureCursor().use { it.count }
+            }
+            assertEquals("Owned fixture rows remained after direct cleanup (deleted_by_app=$deleted)", 0, remaining)
+            assertEquals(0, rows(settleTimeoutMs = 120_000L).size)
+            android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "cleanup remaining=0 deleted_by_app=$deleted")
+        } else {
+            val fixtures = rows()
+            assertTrue("Cleanup refuses an oversized fixture", fixtures.size <= fixtureCount)
+            android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "cleanup begin rows=${fixtures.size}")
+            fixtures.forEachIndexed { index, row ->
+                assertTrue("Only one invented MediaStore row may be deleted",
+                    target.contentResolver.delete(android.net.Uri.parse(row.uri), null, null) == 1)
+                if ((index + 1) % 5_000 == 0 || index + 1 == fixtures.size) {
+                    android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "cleanup rows=${index + 1}/${fixtures.size}")
+                }
+            }
+            assertEquals(0, rows(settleTimeoutMs = 120_000L).size)
         }
-        assertEquals(0, rows(settleTimeoutMs = 120_000L).size)
         // The host also pm-clears this isolated emulator after the test.
         assertTrue(marker.delete())
         if (inventoryFile.isFile) assertTrue(inventoryFile.delete())
@@ -315,6 +406,19 @@ class PerfA1CachedFirstFrameBenchmarkTest {
         }
     }
 }
+
+/** PERF-BUCKET (#591): the 250k month-bucket fixture, opt-in via atlasPerfA1FixtureLayout=bucket. */
+internal const val PERF_BUCKET_FIXTURE_ROWS = 250_000
+internal const val PERF_BUCKET_NEWEST_MILLIS = 1_700_000_000_000L
+internal const val PERF_BUCKET_SPAN_DAYS = 4_380
+
+/**
+ * Expected DATE_TAKEN of PERF-BUCKET row [index] (1-based): spread evenly over 4,380 days
+ * (12 years, so ten years back is inside the data and the month buckets are populated).
+ */
+internal fun perfBucketTakenMillis(index: Int, fixtureCount: Int = PERF_BUCKET_FIXTURE_ROWS): Long =
+    PERF_BUCKET_NEWEST_MILLIS -
+        ((index - 1).toLong() * PERF_BUCKET_SPAN_DAYS / fixtureCount) * 86_400_000L
 
 /** Host-only: choose a Pictures stop via accessibility or real touchscreen input. */
 @RunWith(AndroidJUnit4::class)
