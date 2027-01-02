@@ -596,6 +596,22 @@ class SwapPersonViewModelTest {
         assertEquals("the same choice", session, m.state.pick!!.session)
     }
 
+    /** #1202: with other access, Next waits until it is known which of the chosen photos may still be used. */
+    @Test fun nextWaitsForTheLibraryOfAnotherAccess() {
+        val queue = ArrayDeque<Runnable>()
+        val m = waitingMachine(queue); m.start()
+        m.libraryIs("library 1", "grant 1", "people 1")
+        m.choosePhotos(); queue.drain()
+        listOf(0, 2, 3).forEach { m.togglePick(m.state.pick!!.photos[it]) }
+        queue.drain()
+        assertTrue(m.state.pick!!.canContinue)
+        m.libraryIs("library 1", "grant 2", "people 1")
+        assertEquals(3, m.state.pick!!.chosen.size)
+        assertFalse(m.state.pick!!.canContinue)
+        queue.drain()
+        assertTrue(m.state.pick!!.canContinue)
+    }
+
     /** #1202: of two readings that overlap, the older one is not shown. */
     @Test fun onlyTheLastReadingOfTheLibraryIsShown() {
         val queue = ArrayDeque<Runnable>()

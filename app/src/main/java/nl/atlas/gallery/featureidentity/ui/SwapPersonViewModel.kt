@@ -224,7 +224,8 @@ data class SwapPickState(
     val name: String = "",
     val message: String? = null
 ) {
-    val canContinue: Boolean get() = chosen.size in MIN_PICK..MAX_PICK && preparing.isEmpty()
+    /** Not while the library is read for another access: what was chosen may not be in it any more. */
+    val canContinue: Boolean get() = chosen.size in MIN_PICK..MAX_PICK && preparing.isEmpty() && !loading
 
     companion object {
         const val MIN_PICK = 3
