@@ -30,7 +30,14 @@ data class CollectionManifest(
     val refs: List<MediaRef>
 )
 
-data class ManifestImportResult(val newCollections: Int, val newRefs: Int, val newMemberships: Int)
+data class ManifestTitleConflict(val collectionUid: String, val localTitle: String, val importedTitle: String)
+
+data class ManifestImportResult(
+    val newCollections: Int,
+    val newRefs: Int,
+    val newMemberships: Int,
+    val titleConflicts: List<ManifestTitleConflict> = emptyList()
+)
 
 /** A future collection kind that was deliberately ignored, with its source index. */
 data class SkippedManifestKind(val index: Int, val kind: String)
