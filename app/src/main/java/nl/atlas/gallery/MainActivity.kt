@@ -3659,9 +3659,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             pendingSelectionRestore = null
             return@LaunchedEffect
         }
-        // The person page is still resolving its list: keep the selection on
-        // its own list until the page shows one again (like sortPending below).
-        val personPagePending = personOpening != null && personPageShown == null
+        // The person page is still resolving its list, or has just reported one that [visible] does not
+        // have yet: keep the selection on its own list until then (like sortPending below).
+        val personPagePending = personOpening != null && (personPageShown == null || personPageShown !== visible)
         // Only these lists sort, narrow or merge on a worker; face and similar results arrive whole.
         val listPending = sortPending || albumSelectionPending || scopedPending || searchPending ||
             personAlbumPending
@@ -8435,16 +8435,17 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     }?.uris,
                                     onSelectionChange = { uris ->
                                         val selection = batchSelection
-                                        val source = visible
                                         if (uris == null) {
                                             batchSelection = null
                                             pendingSelectionRestore = null
                                         } else if (!batchOperating && galleryAccessCurrent()) {
                                             if (selection == null ||
                                                 selectionHome.personOpening != nativeAlbum.opening) {
-                                                // Bind to the exact list the page shows.
+                                                // Bind to the exact list the page shows: [visible] gets it a
+                                                // frame later, and the selection then follows.
+                                                val source = personPageShown.orEmpty()
                                                 if (selectionHere.personOpening == nativeAlbum.opening &&
-                                                    source === personPageShown && source.isNotEmpty()) {
+                                                    source.isNotEmpty()) {
                                                     selectionHome = selectionHere
                                                     batchSelection = if (uris.isEmpty())
                                                         GalleryBatchSelection.empty(source,
@@ -8452,7 +8453,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                                     else GalleryBatchSelection.of(source,
                                                         publishedGallery.epoch, uris)
                                                 }
-                                            } else if (selection.isCurrentFor(source,
+                                            } else if (selection.isCurrentFor(visible,
                                                     publishedGallery.epoch, true)) {
                                                 batchSelection = selection.replaced(uris)
                                             }
