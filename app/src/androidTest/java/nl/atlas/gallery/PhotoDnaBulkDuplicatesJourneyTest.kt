@@ -10,12 +10,12 @@ import android.graphics.Paint
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -44,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import nl.atlas.gallery.featurecuration.CurationAsset
 import nl.atlas.gallery.featurecuration.CurationReviewPlan
 import nl.atlas.gallery.featurecuration.PhotoDnaBulkPlan.StopCause
@@ -57,11 +60,14 @@ import nl.atlas.gallery.featurecuration.PhotoDnaClearStep
 import nl.atlas.gallery.featurecuration.PhotoDnaPart
 import nl.atlas.gallery.featurecuration.PhotoDnaReviewScreen
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
+import nl.atlas.gallery.featuredesign.AtlasSystemBarIcons
+import nl.atlas.gallery.featuregrid.awaitChoreographerFrames
 import nl.atlas.gallery.testkit.ConfigurationRule
 import nl.atlas.gallery.testkit.KeyboardRule
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.exists
+import nl.atlas.gallery.testkit.rootViews
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -306,6 +312,19 @@ private fun drawnPhoto(seed: Int, width: Int, height: Int): Bitmap =
     }
 
 /** Every state the unit names, as the app draws it, with drawn photos and invented names. */
+/** Until the last frame stands on the screen, a screenshot shows the state before it. */
+private fun ComposeTestRule.awaitDrawn() {
+    waitForIdle()
+    val drawn = CountDownLatch(1)
+    val root = rootViews().first()
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+        root.viewTreeObserver.registerFrameCommitCallback { drawn.countDown() }
+        root.invalidate()
+    }
+    assertTrue("the state is drawn", drawn.await(10, TimeUnit.SECONDS))
+    awaitChoreographerFrames(3)
+}
+
 private class ClearStates {
     private val bitmaps = HashMap<String, androidx.compose.ui.graphics.ImageBitmap>()
     private val photo: @Composable (CurationAsset, Modifier) -> Unit = { asset, modifier ->
@@ -369,9 +388,12 @@ private class ClearStates {
     fun Show() {
         val density = LocalDensity.current
         CompositionLocalProvider(LocalDensity provides Density(density.density, scale)) {
+            AtlasSystemBarIcons(dark)
             AtlasGalleryTheme(dark = dark) {
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
-                    key(shown) { all.getValue(shown)() }
+                // The root of MainActivity: without its content colour the Back arrow is black on black.
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background,
+                    contentColor = MaterialTheme.colorScheme.onBackground) {
+                    Box(Modifier.fillMaxSize().statusBarsPadding()) { key(shown) { all.getValue(shown)() } }
                 }
             }
         }
@@ -393,6 +415,7 @@ class PhotoDnaClearStatesEvidenceTest {
             val page = if (name in COPIES) "photo-dna-list" else "photo-dna-clear"
             if (name != "empty") assertTrue("$name is shown", rule.exists(hasTestTag(page)))
             assertFalse("its own bar only in the review", name in COPIES && rule.exists(hasTestTag("photo-dna-clear-bar")))
+            rule.awaitDrawn()
             saveUiEvidence("dna-b1-1198-$name-${if (dark) "dark" else "light"}-${scale.toInt()}x.png")
         }
     }
@@ -413,6 +436,7 @@ class PhotoDnaClearSideEvidenceTest {
             rule.runOnIdle { states.shown = name; states.dark = name == "uncertain" }
             rule.waitForIdle()
             assertTrue("$name keeps its bar", rule.exists(hasTestTag("photo-dna-clear-bar")))
+            rule.awaitDrawn()
             saveUiEvidence("dna-b1-1198-side-$name-2x.png")
         }
     }
