@@ -192,7 +192,7 @@ internal fun UnsortedEmptyPage(failed: Boolean, onRetry: () -> Unit, onBack: () 
         FlowRow(Modifier.padding(top = AtlasQuietState.ActionGap),
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            AtlasQuietAction("Back", onBack, tag = "atlas-unsorted-back")
+            AtlasQuietAction("Back", onBack, tag = "atlas-unsorted-back", primary = false)
             AtlasQuietAction("Browse Pictures", onPictures, tag = "atlas-unsorted-pictures")
         }
     }
