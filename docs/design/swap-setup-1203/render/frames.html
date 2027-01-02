@@ -1,0 +1,153 @@
+<!doctype html>
+<!--
+  #1203: PROPOSED states of the one-time download of Swap person, in its S6 sheet and on its
+  Settings page. Wireframes drawn in HTML, NOT Compose renders. Synthetic imagery only (drawn in
+  this file). The values are the app's own tokens (docs/design/EDITORIAL.md, AtlasTokens.kt) under
+  their names; a build uses the tokens, never these numbers.
+  One frame per ?f=<id>; ?theme=dark; ?font=2 for 200 % font; ?ann=0 hides the annotations.
+  Viewport 384 x 832 dp at deviceScaleFactor 2.8125 = S24+ 1080 x 2340 px.
+-->
+<html><head><meta charset="utf-8"><title>loading</title>
+<style>
+@font-face{font-family:"Funnel Sans";src:url("../../../../app/src/main/res/font/funnel_sans.ttf")}
+@font-face{font-family:"Funnel Display";src:url("../../../../app/src/main/res/font/funnel_display.ttf")}
+:root{--ground:#FBFBF8;--raised:#F2F3F8;--ink:#0E1030;--ink2:#5A5F7A;--fill:#2639C9;--btext:#2639C9;--on:#FFF;--rule:#E3E4EC;--err:#B3261E;--scrim:rgba(0,0,0,.627);
+ --title:32px/36px;--group:18px/24px;--body:15px/22px;--small:14px/20px;--label:14px/20px;--dlg:24px/32px}
+:root.dark{--ground:#000;--raised:#14152A;--ink:#F2F3F8;--ink2:#9AA0B8;--fill:#3448E0;--btext:#8C9BFF;--rule:#24263A;--err:#F2B8B5}
+/* 200 %: Android scales large text less than small text; the sizes are read from the 200 % renders of today's sheet. */
+:root.big{--title:41px/45px;--group:34px/42px;--body:28.5px/40px;--small:27px/37px;--label:27px/37px;--dlg:38px/46px}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:384px;height:832px;overflow:hidden;background:var(--ground);color:var(--ink);font-family:"Funnel Sans",sans-serif;font-weight:400}
+.status{position:absolute;left:0;right:0;top:0;height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 20px;font-size:13px;font-weight:600;z-index:3}
+.nav{height:24px;flex:none;display:flex;align-items:center;justify-content:center}
+.nav i{width:108px;height:4px;border-radius:2px;background:var(--ink);opacity:.5}
+.title{font-family:"Funnel Display";font-weight:700;font-size:1px;font:700 var(--title) "Funnel Display";letter-spacing:-.045em}
+.body{font:400 var(--body) "Funnel Sans";letter-spacing:.5px}
+.small{font:400 var(--small) "Funnel Sans";letter-spacing:.4px}
+.quiet{color:var(--ink2)}
+.err{color:var(--err)}
+/* S6: the sheet over the photo */
+.canvas{position:absolute;inset:0;background:#000}
+.canvas svg{position:absolute;left:0;top:158px;width:384px;height:512px}
+.scrim{position:absolute;inset:0;background:var(--scrim)}
+.sheet{position:absolute;left:0;right:0;bottom:0;max-height:749px;background:var(--ground);border-radius:28px 28px 0 0;display:flex;flex-direction:column}
+:root.dark .sheet{border:1px solid var(--rule);border-bottom:0}
+.handle{height:24px;flex:none;display:flex;align-items:center;justify-content:center}
+.handle i{width:32px;height:4px;border-radius:2px;background:var(--ink2);opacity:.4}
+.words{flex:0 1 auto;min-height:0;overflow:hidden;padding:0 16px}
+.words .title{padding-bottom:12px}
+.words .gap{height:20px}
+.acts{flex:none;padding:8px 16px 12px;background:var(--ground)}
+.acts.cut{border-top:1px solid var(--rule)}
+.btn{min-height:48px;border-radius:24px;display:flex;align-items:center;justify-content:center;text-align:center;padding:6px 24px;font:600 var(--label) "Funnel Sans";letter-spacing:.1px;color:var(--ink)}
+.btn.go{background:var(--fill);color:var(--on)}
+.line{display:flex;align-items:center;gap:12px;min-height:48px}
+.line svg{flex:none;width:48px;height:48px}
+/* Settings page */
+.page{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--ground)}
+.bar{margin-top:36px;height:64px;flex:none;display:flex;align-items:center;padding-left:4px}
+.icon{width:48px;height:48px;display:flex;align-items:center;justify-content:center}
+.head{padding:14px 16px 13px}
+.hr{height:1px;background:var(--rule);margin:0 16px;flex:none}
+.scroll{flex:1;min-height:0;overflow:hidden}
+.grp{padding:28px 16px 8px;font:600 var(--group) "Funnel Display"}
+.row{min-height:56px;padding:10px 16px;display:flex;flex-direction:column;justify-content:center}
+.row b{font:600 var(--body) "Funnel Sans";letter-spacing:.5px}
+.row.act b{color:var(--btext)}
+.row.off b{color:var(--ink2)}
+.row .small{padding-top:2px}
+.txt{padding:12px 16px}
+/* AtlasConfirm */
+.dwrap{position:absolute;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:0 24px;z-index:5}
+.dialog{width:100%;background:var(--raised);border-radius:22px;padding:24px;display:flex;flex-direction:column;gap:12px;max-height:740px}
+.dialog .q{font:700 var(--dlg) "Funnel Display"}
+/* annotations */
+.ann{position:absolute;z-index:100;pointer-events:none}
+.badge{width:24px;height:24px;border-radius:12px;background:#E0007A;color:#fff;font:700 13px/24px "Funnel Sans";text-align:center;box-shadow:0 0 0 2px #fff}
+.tt{outline:1.5px dashed #E0007A;outline-offset:-1px}
+.inset{background:repeating-linear-gradient(135deg,rgba(224,0,122,.16) 0 6px,transparent 6px 12px);color:#E0007A;font:700 10px "Funnel Sans";display:flex;align-items:center;padding-left:6px}
+.wf{position:absolute;left:8px;top:40px;z-index:101;background:#E0007A;color:#fff;font:700 10px/16px "Funnel Sans";padding:0 6px;border-radius:8px}
+</style></head><body><div id="app"></div>
+<script>
+const P=new URLSearchParams(location.search),F=P.get('f'),ANN=P.get('ann')!=='0',BIG=P.get('font')==='2',DARK=P.get('theme')==='dark';
+const root=document.documentElement;root.classList.toggle('dark',DARK);root.classList.toggle('big',BIG);
+const W=384,H=832,SIZE='564 MB',ABOUT=`A one-time download of about ${SIZE}. Your photos never leave this phone.`;
+const status=c=>`<div class="status" style="color:${c}"><span>9:41</span><span>▴ ◢ ▮</span></div>`,nav=`<div class="nav"><i></i></div>`;
+const a=n=>n?` data-ann="${n}"`:'';
+// A drawn pair of people, as in the app's own evidence tests: nobody's photo.
+const face=(x,y,s,skin,hair)=>`<ellipse cx="${x}" cy="${y-s*.35}" rx="${s*1.2}" ry="${s*.85}" fill="${hair}"/><ellipse cx="${x}" cy="${y}" rx="${s}" ry="${s*1.12}" fill="${skin}"/><circle cx="${x-s*.35}" cy="${y-s*.15}" r="${s*.11}" fill="#111"/><circle cx="${x+s*.35}" cy="${y-s*.15}" r="${s*.11}" fill="#111"/><path d="M${x-s*.4} ${y+s*.45} Q${x} ${y+s*.85} ${x+s*.4} ${y+s*.45}" stroke="#111" stroke-width="${s*.07}" fill="none" stroke-linecap="round"/>`;
+const photo=`<svg viewBox="0 0 384 512"><rect width="384" height="512" fill="#6E8FB5"/><rect y="320" width="384" height="192" fill="#5B7A4C"/><rect x="28" y="268" width="190" height="260" rx="44" fill="#2F4A6B"/><rect x="212" y="268" width="146" height="260" rx="38" fill="#2F4A6B"/>${face(125,212,57,'#D9A98B','#3B2A1E')}${face(284,218,42,'#A0694A','#151515')}</svg>`;
+/** The app's loading arc (AtlasLoadingArc): at [part] when it is known, else climbing. */
+function arc(part){const t=Math.PI*(1+(part==null?.5:part)),r=17,cx=24,cy=32.5;return `<svg viewBox="0 0 48 48"><path d="M${cx-r} ${cy} A${r} ${r} 0 0 1 ${cx+r} ${cy}" fill="none" stroke="var(--rule)" stroke-width="2" stroke-linecap="round"/>${part==null&&ANN?`<path d="M${cx-r-5} ${cy-8} A${r+6} ${r+6} 0 0 1 ${cx-5} ${cy-r-6}" fill="none" stroke="#E0007A" stroke-width="1.2" stroke-dasharray="2 2"/>`:''}<circle cx="${cx+r*Math.cos(t)}" cy="${cy+r*Math.sin(t)}" r="7" fill="var(--fill)"/></svg>`}
+const line=(text,part,n)=>`<div class="line"${a(n)}>${arc(part)}<div class="body quiet">${text}</div></div>`;
+/** The S6 sheet: the words scroll, the answers stay; "Not now" is in the same place in every state. */
+function sheet(o){const on=ANN;return `<div class="canvas">${photo}<div class="scrim"></div></div>${status('#fff')}
+ <div class="sheet"><div class="handle"><i></i></div><div class="words"><div class="title"${a(o.t)}>${o.title||'Get Swap person ready'}</div>
+ ${o.about===false?'':`<div class="body quiet"${a(o.s)}>${o.about||ABOUT}</div>`}${o.line||o.say?'<div class="gap"></div>':''}${o.line||''}${o.say?`<div class="body${o.err?' err':''}"${a(o.e)}>${o.say}</div>`:''}
+ ${o.more?`<div class="small quiet" style="padding-top:8px"${a(o.m)}>${o.more}</div>`:''}<div style="height:12px"></div></div>
+ <div class="acts">${(o.acts||[]).map(([label,kind,n])=>`<div class="btn ${kind} tt"${a(n)}>${label}</div>`).join('')}</div>${nav}</div>`}
+const NOT=n=>['Not now','',n],CANCEL=n=>['Cancel','',n],GO=(l,n)=>[l,'go',n];
+const GOES='You can close this. The download goes on.';
+/** Settings > Swap person, with the group of its models. */
+function page(body,over=''){return `<div class="page">${status('var(--ink)')}<div class="bar"><div class="icon tt"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z" fill="var(--ink)"/></svg></div></div>
+ <div class="head"><div class="title">Swap person</div></div><div class="hr"></div><div class="scroll">${body}</div>${nav}</div>${over}`}
+const group=(rows,n)=>`<div class="grp"${a(n)}>Swap person models</div><div class="hr"></div>${rows}`;
+const act=(l,v,n,p)=>`<div class="row act tt"${a(n)}><b>${l}</b>${v?`<div class="small quiet">${v}</div>`:''}${p?`<div class="small err">${p}</div>`:''}</div>`;
+const say=(t,n,e)=>`<div class="txt body${e?' err':''}"${a(n)}>${t}</div>`;
+const fact=(l,v,n)=>`<div class="row"${a(n)}><b style="font-weight:400">${l}</b><div class="small quiet">${v}</div></div>`;
+const wait=(t,p,n)=>`<div style="padding:4px 16px">${line(t,p,n)}</div>`;
+const confirm=`<div class="dwrap"><div class="dialog"><div class="q" data-ann="1">Remove the Swap person models?</div><div class="body" data-ann="2">This frees 578 MB. Your photos, the people you made and your saved versions stay. To use Swap person again, download the models again.</div><div class="btn go tt" data-ann="3">Remove</div><div class="btn tt" data-ann="4" style="color:var(--btext)">Cancel</div></div></div>`;
+const installed=(n)=>say('Ready to use. Your photos never leave this phone.',n?1:0)+group(fact('On this phone','578 MB',n?2:0)+act('Remove','Photos, people and saved versions stay.',n?3:0));
+const tile=(x,sel)=>`<div style="position:relative;width:82px" ${sel?'data-ann="1"':''}><div style="width:82px;height:82px;border-radius:4px;overflow:hidden;background:#9DB4C8"><svg viewBox="0 0 82 82">${face(41,46,20,x[1],x[2])}</svg></div>${sel?'<div style="position:absolute;right:4px;top:4px;width:22px;height:22px;border-radius:11px;background:var(--fill);border:2px solid #fff"></div>':''}<div class="small" style="padding-top:6px">${x[0]}</div></div>`;
+const people=(text,n)=>`<div class="canvas">${photo}<div class="scrim"></div></div>${status('#fff')}<div class="sheet" style="height:499px"><div class="handle"><i></i></div><div class="words" style="flex:1"><div class="title">Swap person</div><div class="hr" style="margin:0"></div><div style="height:12px"></div>${line(text,null,n)}<div style="display:flex;gap:8px;padding-top:12px">${tile(['Noor','#D9A98B','#3B2A1E'],true)}${tile(['Sam','#A0694A','#151515'])}</div></div>${nav}</div>`;
+const fail=(text,n={})=>sheet({say:text,err:1,e:1,acts:[GO('Try again',2),NOT(3)],...n});
+const FR={
+'01-first-look':()=>people('Checking Swap person…',2),
+'02-check-failed':()=>fail('Atlas could not check if Swap person is ready. Try again.',{about:false}),
+'03-offer':()=>sheet({t:1,s:2,acts:[GO('Download',3),NOT(4)]}),
+'04-waiting':()=>sheet({line:line('Waiting to download',0,1),more:GOES,m:2,acts:[CANCEL(3),NOT(4)]}),
+'05-waiting-for-a-connection':()=>sheet({line:line('Waiting for a connection, 212 of 564 MB',212/564,1),more:GOES,m:2,acts:[CANCEL(3),NOT(4)]}),
+'06-trying-again':()=>sheet({line:line('Trying again…',null,1),more:GOES,acts:[CANCEL(2),NOT(3)]}),
+'07-downloading':()=>sheet({line:line('Downloading, 212 of 564 MB',212/564,1),more:GOES,m:2,acts:[CANCEL(3),NOT(4)]}),
+'08-checking-files':()=>sheet({line:line('Checking the files',null,1),more:GOES,acts:[CANCEL(2),NOT(3)]}),
+'09-no-connection':()=>fail('No connection. Try again when you’re online.'),
+'10-space-measured':()=>fail('Free about 361 MB and try again.'),
+'11-space-not-measured':()=>fail('Free some space and try again.'),
+'12-file-check-failed':()=>fail('The download didn’t check out. Try again.'),
+'13-host-refused':()=>fail('The download isn’t available right now. Try again later.'),
+'14-blocked':()=>sheet({title:'Swap person setup is unavailable',t:1,about:'Your photos and saved versions stay as they are.',acts:[['Close','',2]]}),
+'15-cancelling':()=>sheet({line:line('Stopping the download…',null,1),acts:[NOT(2)]}),
+'16-cancelled':()=>sheet({say:'The download was stopped and its files are gone.',e:1,acts:[GO('Download',2),NOT(3)]}),
+'17-cancel-left-files':()=>fail('The download stopped, but some of its files are still here. Try again to remove them.',{about:false}),
+'18-installed-goes-on':()=>people('Getting Noor’s photos…',2),
+'19-reopened':()=>sheet({line:line('Downloading, 388 of 564 MB',388/564,1),more:GOES,acts:[CANCEL(2),NOT(3)]}),
+'20-no-notifications':()=>sheet({line:line('Downloading, 212 of 564 MB',212/564,0),more:'You can close this. The download goes on, and you can follow it in Settings, Swap person.',m:1,acts:[CANCEL(2),NOT(3)]}),
+'30-settings-not-installed':()=>page(group(act('Download',`One time, ${SIZE}. Your photos never leave this phone.`,2),1)),
+'31-settings-waiting':()=>page(group(wait('Waiting for a connection',0,1)+act('Cancel','',2))),
+'32-settings-downloading':()=>page(group(wait('Downloading, 212 of 564 MB',212/564,1)+act('Cancel','',2))),
+'33-settings-checking-files':()=>page(group(wait('Checking the files',null,1)+act('Cancel','',2))),
+'34-settings-partial':()=>page(group(act('Try again',`212 of 564 MB are here. It goes on from there.`,1,'No connection. Try again when you’re online.')+act('Remove','Frees 212 MB. Photos, people and saved versions stay.',2))),
+'35-settings-installed':()=>page(installed(1)),
+'36-settings-remove-confirm':()=>page(installed(0),confirm),
+'37-settings-removing':()=>page(group(wait('Removing the models…',null,1))),
+'38-settings-remove-failed':()=>page(group(fact('Still on this phone','403 MB',1)+act('Try again','Photos, people and saved versions stay.',2,'Some files could not be removed.'))),
+'39-settings-cancelling':()=>page(group(wait('Stopping the download…',null,1))),
+'40-settings-check-failed':()=>page(group(act('Try again','',1,'Atlas could not check if Swap person is ready.'))),
+'41-settings-unavailable':()=>page(say('Swap person setup is unavailable.',1)),
+};
+FR['50-dark-offer']=()=>FR['03-offer']();FR['51-dark-downloading']=()=>FR['07-downloading']();FR['52-dark-no-connection']=()=>FR['09-no-connection']();
+FR['53-dark-settings-installed']=()=>FR['35-settings-installed']();FR['54-dark-remove-confirm']=()=>FR['36-settings-remove-confirm']();
+FR['60-font-200-offer']=()=>FR['03-offer']();FR['61-font-200-downloading']=()=>FR['20-no-notifications']();FR['62-font-200-left-files']=()=>FR['17-cancel-left-files']();
+FR['63-font-200-settings-partial']=()=>FR['34-settings-partial']();FR['64-font-200-remove-confirm']=()=>FR['36-settings-remove-confirm']();FR['65-font-200-dark-downloading']=()=>FR['07-downloading']();
+function annotate(){if(!ANN)return;const out=[];document.querySelectorAll('[data-ann]').forEach(e=>{const r=e.getBoundingClientRect();
+ out.push(`<div class="ann badge" style="left:${Math.min(W-27,r.right-12)}px;top:${Math.max(60,Math.min(H-28,r.top-8))}px">${e.getAttribute('data-ann')}</div>`)});
+ out.push(`<div class="ann inset" style="left:0;top:0;width:${W}px;height:36px;justify-content:center">status inset 36 dp</div><div class="ann inset" style="left:0;top:${H-24}px;width:${W}px;height:24px">nav inset 24 dp</div>`);
+ out.push(`<div class="wf">WIREFRAME · proposed for #1203 · ${F}</div>`);document.body.insertAdjacentHTML('beforeend',out.join(''))}
+if(!ANN)document.write('<style>.tt{outline:none}</style>');
+document.getElementById('app').innerHTML=(FR[F]||(()=>`<p>unknown frame ${F}</p>`))();
+/** What a build must not do either: words cut off, a target under 48 dp, anything under the navigation inset. */
+function problems(){const out=[];const w=document.querySelector('.words,.scroll');if(w&&w.scrollHeight>w.clientHeight+1)out.push(`words scroll: ${w.scrollHeight} of ${w.clientHeight}`);
+ document.querySelectorAll('.tt').forEach(e=>{const r=e.getBoundingClientRect();if(r.height<47.9||r.width<47.9)out.push(`target ${r.width}x${r.height}: ${e.textContent}`);if(r.bottom>H-24+.5)out.push(`under the inset: ${e.textContent}`)});
+ document.querySelectorAll('.title,.body,.small,.btn,.q,b').forEach(e=>{if(e.scrollWidth>e.clientWidth+1&&e.clientWidth)out.push(`too wide: ${e.textContent}`)});return out}
+document.fonts.ready.then(()=>{window.frameIds=Object.keys(FR);window.frameProblems=problems();annotate();document.title='ready'});
+</script></body></html>
