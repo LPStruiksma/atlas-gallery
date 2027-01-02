@@ -182,7 +182,11 @@ class GridDensityStateTest {
         assertTrue(original.matchesMeasuredViewport(420, 820))
         assertFalse(original.matchesMeasuredViewport(820, 420))
         assertFalse(original.matchesMeasuredViewport(419, 820))
-        assertFalse(original.matchesMeasuredViewport(420, 819))
+        // #2722: the keyboard takes height; no photo moves for it.
+        assertTrue(original.matchesMeasuredViewport(420, 300))
+        assertTrue(original.copy(heightPx = 300).sameRowsAs(original))
+        for (other in listOf(original.copy(widthPx = 419), original.copy(horizontalInsetPx = 4), original.copy(gapPx = 4),
+            original.copy(itemCount = 149_999))) assertFalse("$other", other.sameRowsAs(original))
         assertFalse(original.matchesMeasuredViewport(420, 0))
         assertFalse(original.matchesMeasuredViewport(0, 820))
         assertFalse(original.matchesMeasuredViewport(-1, 820))
