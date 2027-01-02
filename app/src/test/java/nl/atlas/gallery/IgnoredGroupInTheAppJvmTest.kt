@@ -52,7 +52,7 @@ internal class IgnoredGroupInTheAppJvmTest : PersonYearsDriver() {
         openPeopleWithAStranger()
         openStranger()
         openMenu()
-        assertEquals(listOf("atlas-person-edit-name", "atlas-person-merge", "atlas-person-remove", "atlas-person-ignore"), menu())
+        assertEquals(listOf("atlas-person-select", "atlas-person-edit-name", "atlas-person-merge", "atlas-person-remove", "atlas-person-ignore"), menu())
         assertEquals("Ignore this person", text("atlas-person-ignore"))
         click("atlas-person-ignore")
         waitFor("People without the stranger") { exists(person("Mila")) && !exists(STRANGER) }
