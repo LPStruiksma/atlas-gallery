@@ -106,7 +106,7 @@ class PeopleSearchAppEvidenceTest {
         listOf("atlas-visual-index", "atlas-people-details").forEach {
             compose.onNodeWithTag(it).assertDoesNotExist()
         }
-        assertNoText(compose, "Face discovery needs attention", "Your confirmed people",
+        assertNoText(compose, "Needs attention", "Your confirmed people",
             "Your People collection starts here")
         compose.waitForIdle()
         saveUiEvidence("people-empty.png")

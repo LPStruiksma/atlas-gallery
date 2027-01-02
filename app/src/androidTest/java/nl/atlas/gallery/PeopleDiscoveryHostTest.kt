@@ -296,7 +296,7 @@ class PeopleDiscoveryHostTest {
         assertEquals(1, batch()!!.photosIndexed)
         compose.awaitThat("weak photo counted", WAIT_MS) { host.status(grant).ui.processed == 1 }
         assertEquals(1, decoded.get())
-        assertTrue(compose.onAllNodesWithText("Face discovery needs attention")
+        assertTrue(compose.onAllNodesWithText("Needs attention")
             .fetchSemanticsNodes().isEmpty())
     }
 

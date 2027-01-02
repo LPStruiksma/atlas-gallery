@@ -236,7 +236,7 @@ class LivingAlbumsProcessRelaunchTest {
         const val SHOTS_PATH = "Pictures/Screenshots/ATLAS-ORGLIVE-R1788/"
         const val PLAIN_PATH = "Pictures/ATLAS-ORGLIVE-R1788-Plain/"
         const val CATEGORY_ALBUM = "Screens after restart"
-        const val SEARCH_ALBUM = "Screenshots · Photos after restart"
+        const val SEARCH_ALBUM = "Screenshots, Photos after restart"
         const val FOLDER_ALBUM = "Plain folder after restart"
     }
 }

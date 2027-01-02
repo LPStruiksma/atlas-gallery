@@ -157,7 +157,7 @@ class SearchUnderThumbSuiteJourneyTest {
         filterThenTap("atlas-bottom-search-details")
         compose.awaitThat("the Search tab open") { compose.exists(hasTestTag("atlas-search-field")) }
         compose.onNodeWithTag("atlas-nav-search").assertIsSelected()
-        compose.waitForNode(hasText("Media date", substring = true))
+        compose.waitForNode(hasText("unknown dates are left out", substring = true))
         assertTrue("bar closed", !compose.exists(hasTestTag("atlas-bottom-search")))
         assertTrue("query not carried", !compose.exists(hasText("beach")))
         compose.awaitScreenStill("l7-660-suite-details")

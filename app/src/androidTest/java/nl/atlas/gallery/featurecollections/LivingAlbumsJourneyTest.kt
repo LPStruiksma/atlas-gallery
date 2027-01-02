@@ -467,7 +467,7 @@ abstract class LivingAlbumsSearchJourneyBase(private val theme: String) {
         saveUiEvidence("orglive-1788-search-save-living-$theme.png")
         compose.onNodeWithTag("atlas-search-save-living").performClick()
         compose.waitForNode(hasTestTag("atlas-new-album-living-only"))
-        compose.waitForNode(hasTestTag("atlas-album-name-field") and hasText("Screenshots · Photos"))
+        compose.waitForNode(hasTestTag("atlas-album-name-field") and hasText("Screenshots, Photos"))
         compose.waitForIdle()
         saveUiEvidence("orglive-1788-save-from-search-name-$theme.png")
         compose.onNodeWithTag("atlas-album-name-confirm").performClick()
@@ -518,7 +518,7 @@ abstract class LivingAlbumsSearchJourneyBase(private val theme: String) {
     private companion object {
         const val TAG = "ATLAS_ORGLIVE"
         const val CATEGORY_ALBUM = "Screens rule"
-        const val SEARCH_ALBUM = "Screenshots · Photos"
+        const val SEARCH_ALBUM = "Screenshots, Photos"
     }
 }
 

@@ -9,6 +9,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -910,8 +911,7 @@ class PersonPageJourneyTest {
         }
         compose.waitForNode(hasTestTag("atlas-same-queue-yes"), WAIT_MS, useUnmergedTree = true)
         compose.onNodeWithText("1 open question").assertExists()
-        compose.onNodeWithText("No name").assertExists()
-        compose.onNodeWithText("No name").assertExists()
+        compose.onAllNodesWithText("No name").assertCountEquals(2)
         compose.awaitThat("face crops of both sides", WAIT_MS) {
             compose.onAllNodesWithTag("atlas-person-face", useUnmergedTree = true)
                 .fetchSemanticsNodes().size >= 4

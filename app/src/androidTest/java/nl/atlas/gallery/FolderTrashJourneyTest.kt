@@ -68,7 +68,7 @@ abstract class FolderTrashJourney(private val dark: Boolean, private val fontSca
 
         if (!dark) {
             compose.tap(hasTestTag("atlas-folder-delete"))
-            answerConsent(allow = false, shot = "folder-trash-1854-consent.png") { resultSays("Delete canceled") }
+            answerConsent(allow = false, shot = "folder-trash-1854-consent.png") { resultSays("Deletion cancelled") }
             compose.waitForIdle()
             saveUiEvidence("folder-trash-1854-cancelled.png")
             assertEquals(all, fixtures.active(FIXTURE_PATH))
