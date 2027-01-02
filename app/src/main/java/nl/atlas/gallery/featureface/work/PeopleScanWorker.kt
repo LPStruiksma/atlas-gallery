@@ -258,6 +258,13 @@ suspend fun runPeopleScanBatch(
                 ScanTally.add(ScanWork.COVERS, SystemClock.elapsedRealtime() - startMs,
                     if (covers.attemptedMediaKey == null) 0 else 1)
             }
+            val eyes = session.storyEyes
+            if (eyes != null && covers?.attemptedMediaKey == null && covers?.held != true) {
+                PeopleWorkStage.now = PeopleWorkStage.STORY_EYES
+                val eyesStartMs = SystemClock.elapsedRealtime()
+                val looked = eyes.run(guard)
+                ScanTally.add(ScanWork.EYES, SystemClock.elapsedRealtime() - eyesStartMs, looked)
+            }
         }
         jobContext.ensureActive()
         // Cluster publication and any next batch are the host's decision,
@@ -293,6 +300,7 @@ internal object PeopleWorkStage {
     const val FACES = "faces"
     const val VISUAL = "visual"
     const val BACKFILL = "quality backfill"
+    const val STORY_EYES = "eyes for Stories"
     /** The run waits because the user is using Atlas ([AtlasInUse]). */
     const val GIVES_WAY = "waiting while Atlas is used"
     const val GROUPS = "people groups"

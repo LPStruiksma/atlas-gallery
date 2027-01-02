@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featureface.embed
 
+import android.graphics.Bitmap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.math.ceil
@@ -9,6 +10,8 @@ import nl.atlas.gallery.featureface.BoundedFaceFrame
 import nl.atlas.gallery.featureface.FaceEmbeddedDetection
 import nl.atlas.gallery.featureface.FaceQualityScoredDetection
 import nl.atlas.gallery.featureface.FaceEmbeddingReservation
+import nl.atlas.gallery.featureface.FaceEyes
+import nl.atlas.gallery.featureface.FaceEyesLook
 import nl.atlas.gallery.featureface.FaceInferenceReservation
 import nl.atlas.gallery.featureface.FaceMediaKey
 import nl.atlas.gallery.featureface.FacePixelBounds
@@ -21,6 +24,8 @@ import nl.atlas.gallery.featureface.UnknownFaceBox
 import nl.atlas.gallery.featureface.onnx.OnnxFaceDetector
 import nl.atlas.gallery.featureface.onnx.OnnxFaceEmbedder
 import nl.atlas.gallery.featureface.onnx.SFaceModel
+import nl.atlas.gallery.featureface.onnx.YuNetModel
+import nl.atlas.gallery.featureface.onnx.eyesIn
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featurepersistence.IndexedFaceLease
@@ -38,6 +43,7 @@ class FaceEmbeddingPipeline(
     val detectorVersion: String,
     val embedderVersion: String,
     private val qualityOnly: ((BoundedFaceFrame) -> List<FaceQualityScoredDetection>)? = null,
+    private val eyesOnly: ((BoundedFaceFrame, UnknownFaceBox, () -> Boolean) -> FaceEyesLook)? = null,
     private val infer: (BoundedFaceFrame) -> List<FaceEmbeddedDetection>
 ) : OnDeviceFaceLocator {
     private val slot = ReentrantLock()
@@ -58,6 +64,15 @@ class FaceEmbeddingPipeline(
         val scorer = qualityOnly ?: return null
         if (!slot.tryLock()) return null
         try { return scorer(frame) } finally { slot.unlock() }
+    }
+
+    val supportsEyesOnly: Boolean get() = eyesOnly != null
+
+    /** #2344: the eyes of the one face at [box], in the same exclusive slot; nothing is embedded. */
+    fun lookAtEyes(frame: BoundedFaceFrame, box: UnknownFaceBox, canContinue: () -> Boolean): FaceEyesLook {
+        val look = eyesOnly ?: return FaceEyesLook.Stopped
+        if (!slot.tryLock()) return FaceEyesLook.Stopped
+        try { return look(frame, box, canContinue) } finally { slot.unlock() }
     }
 
     override fun tryReserve(): FaceInferenceReservation? {
@@ -97,6 +112,12 @@ class FaceEmbeddingPipeline(
                             ceil(face.right.toDouble()).toInt(), ceil(face.bottom.toDouble()).toInt()
                         ), embedder.scoreWithoutEmbedding(owned.bitmap, face, owned.sourceScale))
                     }
+                },
+                eyesOnly = { frame, box, canContinue ->
+                    val bitmap = (frame as? AndroidBitmapFaceFrame)?.bitmap
+                        ?: throw IllegalArgumentException("A look at the eyes needs a bounded bitmap")
+                    val near = Bitmap.createBitmap(YuNetModel.INPUT_SIZE, YuNetModel.INPUT_SIZE, Bitmap.Config.ARGB_8888)
+                    try { detector.eyesOf(box, bitmap, near, canContinue) } finally { near.recycle() }
                 }) { frame ->
                 val bitmap = (frame as? AndroidBitmapFaceFrame)?.bitmap
                     ?: throw IllegalArgumentException("SFace needs a private bounded bitmap")
@@ -106,7 +127,7 @@ class FaceEmbeddingPipeline(
                     FaceEmbeddedDetection(FacePixelBounds(
                         floor(face.left.toDouble()).toInt(), floor(face.top.toDouble()).toInt(),
                         ceil(face.right.toDouble()).toInt(), ceil(face.bottom.toDouble()).toInt()
-                    ), embedding.vector, quality)
+                    ), embedding.vector, quality, face.eyesIn(bitmap.width, bitmap.height))
                 }
             }
         }
@@ -152,12 +173,19 @@ class PersistedFaceEmbeddingIndexPort(private val store: FaceIndexStore) : FaceS
         lease: FaceScanLease, observations: List<UnknownFaceBox>,
         vectors: List<FloatArray>, embedderVersion: String, frameMs: List<Long?>,
         qualityScores: List<nl.atlas.gallery.featureface.FaceQuality?>
+    ): Boolean = completeEmbeddingFrames(lease, observations, vectors, embedderVersion,
+        frameMs, qualityScores, emptyList())
+
+    override fun completeEmbeddingFrames(
+        lease: FaceScanLease, observations: List<UnknownFaceBox>,
+        vectors: List<FloatArray>, embedderVersion: String, frameMs: List<Long?>,
+        qualityScores: List<nl.atlas.gallery.featureface.FaceQuality?>, eyes: List<FaceEyes?>
     ): Boolean = store.completeEmbeddings(
         IndexedFaceLease(
             IndexedMedia(lease.media.canonicalMediaKey, lease.media.sourceRevision),
             lease.detectorVersion, lease.permissionEpoch, lease.opaqueToken
         ),
         observations.map { IndexedFaceBox(it.left, it.top, it.right, it.bottom) },
-        vectors, embedderVersion, frameMs, qualityScores
+        vectors, embedderVersion, frameMs, qualityScores, eyes
     )
 }

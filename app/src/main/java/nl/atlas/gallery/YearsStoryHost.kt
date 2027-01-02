@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.IdentityHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -25,6 +26,7 @@ import nl.atlas.gallery.featurepeople.groups.PersonGroupState
 import nl.atlas.gallery.featurepeople.groups.PersonGroupsRead
 import nl.atlas.gallery.featurepeople.groups.PersonRoleWords
 import nl.atlas.gallery.featurepeople.groups.groupLabelKey
+import nl.atlas.gallery.featurepersistence.StoredYearsFace
 import nl.atlas.gallery.featurestories.GroupStories
 import nl.atlas.gallery.featurestories.PEOPLE_STORY_KEY
 import nl.atlas.gallery.featurestories.PeopleStories
@@ -40,6 +42,7 @@ import nl.atlas.gallery.featurestories.THEME_STORY_KEY
 import nl.atlas.gallery.featurestories.ThemeStories
 import nl.atlas.gallery.featurestories.momentsPerDay
 import nl.atlas.gallery.featurestories.YearsCandidate
+import nl.atlas.gallery.featurestories.YearsEyes
 import nl.atlas.gallery.featurestories.YearsFace
 import nl.atlas.gallery.featurestories.YearsStory
 import nl.atlas.gallery.featurestories.YearsStoryPlanner
@@ -143,17 +146,36 @@ private fun MediaRecord.takenAtOrNull(): Long? = takenAtMillis.takeIf {
     it > 0L && dateSource in setOf(MediaDateSource.TAKEN, MediaDateSource.FILENAME_TIMESTAMP, MediaDateSource.FILENAME_DATE)
 }
 
+/** [face] with what [record] says about its photo; null for a screenshot: that is no photo of somebody. */
+private fun yearsCandidate(face: StoredYearsFace, record: MediaRecord): YearsCandidate? {
+    val media = storyMediaFromAuthorized(listOf(record)).single()
+    if (media.isScreenshot) return null
+    return YearsCandidate(record.uri, record.takenAtOrNull() ?: 0L, face.confirmed, face.quality, face.belowSizeFloor,
+        YearsFace(face.box.left, face.box.top, face.box.right, face.box.bottom,
+            face.eyes?.let { YearsEyes(it.rightX, it.rightY, it.leftX, it.leftY) }), record.displayAspectRatioOrNull(),
+        isVideo = media.isVideo, isHidden = media.isHidden, isTrashed = media.isTrashed)
+}
+
 /** [faces] with what [records] says about their photos; a photo that is not among them is left out. */
 internal fun yearsCandidates(faces: PersonYearsFaces, records: RecordsByUri): List<YearsCandidate> =
     faces.faces.mapIndexedNotNull { index, face ->
-        val record = faces.uris[index]?.let(records::find) ?: return@mapIndexedNotNull null
-        val media = storyMediaFromAuthorized(listOf(record)).single()
-        // A screenshot with somebody on it is no photo of them.
-        if (media.isScreenshot) return@mapIndexedNotNull null
-        YearsCandidate(record.uri, record.takenAtOrNull() ?: 0L, face.confirmed, face.quality, face.belowSizeFloor,
-            face.box.let { YearsFace(it.left, it.top, it.right, it.bottom) }, record.displayAspectRatioOrNull(),
-            isVideo = media.isVideo, isHidden = media.isHidden, isTrashed = media.isTrashed)
+        faces.uris[index]?.let(records::find)?.let { yearsCandidate(face, it) }
     }
+
+/**
+ * #2344: the faces that the Story of one person shows, of all [faces] of theirs; none without a
+ * Story. [record] is the photo of the face at that place, null when it may not be shown.
+ */
+internal fun yearsStoryFaces(faces: List<StoredYearsFace>, zone: ZoneId, nowMillis: Long,
+                             checkpoint: () -> Unit = {}, record: (Int) -> MediaRecord?): List<StoredYearsFace> {
+    val of = IdentityHashMap<YearsFace, StoredYearsFace>()
+    val candidates = faces.mapIndexedNotNull { index, face ->
+        if ((index and 1023) == 0) checkpoint()
+        record(index)?.let { yearsCandidate(face, it) }?.also { it.face?.let { shown -> of[shown] = face } }
+    }
+    return YearsStoryPlanner.plan(candidates, zone, nowMillis, checkpoint = checkpoint)
+        ?.frames.orEmpty().mapNotNull { it.face?.let(of::get) }
+}
 
 /** The person's card in Stories, or null when they have no Story. */
 internal fun yearsCard(person: PersonKey, name: String, faces: PersonYearsFaces, records: RecordsByUri,
@@ -192,6 +214,8 @@ internal class YearsStories {
         val themes: List<StoryCard> = emptyList(),
         /** What [shown] and [shared] were made of. */
         val basis: Basis? = null,
+        /** #2344: [PeopleDiscoveryHost.storyEyesFound] when they were. */
+        val eyes: Int = 0,
         /** The one whose own page is open, with every photo of theirs; no card for somebody who has no Story. */
         val page: Pair<PersonKey, StoryCard?>? = null
     )
@@ -314,7 +338,10 @@ internal class YearsStories {
                 val worker = currentCoroutineContext()
                 takenTimes(source) { worker.ensureActive() }
             }
-            if (before?.basis == basis) {
+            // #2344: eyes that were found in the meantime are no change in People either. They are for the
+            // next time Stories opens: what is open stays as it is.
+            val eyes = host.storyEyesFound
+            if (before?.basis == basis && (!open || before.eyes == eyes)) {
                 // New tags are no change in People: they are looked at whenever Stories opens.
                 if (open) themes(host, galleryGrant, left.source, ::times, today, zone).let { now ->
                     held?.takeIf { it.tokens == tokens && it.themes != now }?.let { held = it.copy(themes = now) }
@@ -360,7 +387,8 @@ internal class YearsStories {
                     GroupStories.find(basis.groups, members, today, zone) { worker.ensureActive() }
             }
             val themes = themes(host, galleryGrant, left.source, { times }, today, zone)
-            held = Held(tokens, cards, cards.keys.toList(), shared, themes, basis, held?.takeIf { it.tokens == tokens }?.page)
+            held = Held(tokens, cards, cards.keys.toList(), shared, themes, basis, eyes,
+                held?.takeIf { it.tokens == tokens }?.page)
         }
         val off = people == null && !host.discoveryOptedIn()
         val held = held?.takeIf { it.tokens == tokens }

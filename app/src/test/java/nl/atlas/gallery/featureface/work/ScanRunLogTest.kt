@@ -115,6 +115,20 @@ class ScanRunLogTest {
         assertTrue(older, older.contains("scenes 90 in 60 s · other 3 min"))
     }
 
+    /** #2344: the closer looks for Stories are named, and a record from before them is still read. */
+    @Test fun theLooksAtEyesAreNamed() {
+        val log = log()
+        log.begin(charging)
+        work(ScanWork.SCENES, 60_000, 90)
+        work(ScanWork.EYES, 120_000, 300)
+        log.end(ScanEnd.NOTHING_LEFT, charging)
+        val line = log.lines().single().second
+        assertTrue(line, line.contains("scenes 90 in 60 s · eyes for Stories 300 in 2 min · other 0 s"))
+        file.writeText(file.readText().replace(" EYES=120000/300", ""))
+        val older = log().lines().single().second
+        assertTrue(older, older.contains("scenes 90 in 60 s · other 2 min"))
+    }
+
     @Test fun aDamagedLineIsLeftOut() {
         execution(log(), ScanEnd.TIME_USED)
         val good = file.readText()

@@ -133,7 +133,12 @@ internal fun YearsPhoto(frame: YearsFrame, all: List<YearsFrame>, modifier: Modi
                 })
         }) { images, _ ->
             val image = images.single().measure(Constraints.fixed(at.width.roundToInt(), at.height.roundToInt()))
-            layout(w.roundToInt(), h.roundToInt()) { image.place(at.left.roundToInt(), at.top.roundToInt()) }
+            layout(w.roundToInt(), h.roundToInt()) {
+                val x = at.left.roundToInt()
+                val y = at.top.roundToInt()
+                // Only the picture is turned, around its own middle: the year and everything else stay as they are.
+                if (at.turn == 0f) image.place(x, y) else image.placeWithLayer(x, y) { rotationZ = at.turn }
+            }
         }
         if (unreadable) Column(Modifier.align(Alignment.Center).clearAndSetSemantics { }
             .testTag("atlas-years-unreadable"), horizontalAlignment = Alignment.CenterHorizontally) {
