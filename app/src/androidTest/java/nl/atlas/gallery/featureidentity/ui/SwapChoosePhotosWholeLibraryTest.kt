@@ -40,6 +40,7 @@ import nl.atlas.gallery.featureaiedit.provider.EditImage
 import nl.atlas.gallery.featureaiedit.provider.ImageFormat
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.featureface.onnx.SyntheticFace
+import nl.atlas.gallery.featuregrid.awaitChoreographerFrames
 import nl.atlas.gallery.featureidentity.engine.FaceBox
 import nl.atlas.gallery.featureidentity.engine.FakeIdentityEditEngine
 import nl.atlas.gallery.featureidentity.engine.FakeIdentityEngineConfig
@@ -232,8 +233,8 @@ class SwapChoosePhotos150kTest {
         }
         init { window.addOnFrameMetricsAvailableListener(listener, Handler(thread.looper)) }
         fun stats(): JSONObject {
+            awaitChoreographerFrames(12) // The last frames are reported a little later.
             window.removeOnFrameMetricsAvailableListener(listener)
-            Thread.sleep(200) // Late callbacks for the last frames.
             val ms = synchronized(samples) { samples.toDoubleArray() }
             return JSONObject().put("frames", ms.size)
                 .put("median_ms", BenchmarkReport.round1(BenchmarkReport.percentile(ms, 50.0)))
@@ -245,7 +246,7 @@ class SwapChoosePhotos150kTest {
     }
 
     private fun heapMb(): Double {
-        repeat(3) { Runtime.getRuntime().gc(); System.runFinalization(); Thread.sleep(100) }
+        repeat(3) { Runtime.getRuntime().gc(); System.runFinalization() }
         return BenchmarkReport.round1(Runtime.getRuntime().run { totalMemory() - freeMemory() } / 1_048_576.0)
     }
 
