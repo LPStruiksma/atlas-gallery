@@ -561,7 +561,7 @@ class VisualScanWorkAndroidTest {
         assertEquals(9, visualProgress(host).indexed)
         waitFor("left-out count") {
             exists("1 unreadable, skipped. 1 photo left out: " +
-                "Android gives it no fixed ID, so ATLAS can't find it again")
+                "Android gives it no fixed ID, so Atlas can't find it again")
         }
         compose.onNodeWithTag("atlas-people-visual-index").assertIsOn()
         assertFalse(exists("provenance"))

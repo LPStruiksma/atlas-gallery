@@ -18,8 +18,8 @@ class VisualIndexCopyTest {
 
     @Test fun leftOutPhotosAreCountedAndExplained() {
         assertEquals("Building, 5 of 10. 1 photo left out: Android gives it no fixed ID, " +
-            "so ATLAS can't find it again", words(5, 10, leftOut = 1))
+            "so Atlas can't find it again", words(5, 10, leftOut = 1))
         assertEquals("Up to date. 2 unreadable, skipped. 37 photos left out: " +
-            "Android gives them no fixed ID, so ATLAS can't find them again", words(10, 10, 2, 37))
+            "Android gives them no fixed ID, so Atlas can't find them again", words(10, 10, 2, 37))
     }
 }

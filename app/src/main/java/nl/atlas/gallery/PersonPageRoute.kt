@@ -821,7 +821,7 @@ internal fun NativePersonAlbumRoute(
     val pages = LocalViewModelStoreOwner.current
     val openLibraryStatus = {
         if (pages == null || onSearchWholeLibrary == null) {
-            feedback.show("Library status is in Settings. Close this photo to get there.",
+            feedback.show("You find this in Settings. Close this photo to get there.",
                 SelectionResultDuration.LONG)
         } else ViewModelProvider(pages)[GalleryViewModel::class.java].editNav { it.copy(settingsOpen = true) }
     }
@@ -984,7 +984,7 @@ internal fun NativePersonAlbumRoute(
             val stands = into != null && (typed == null || into.name.equals(typed, ignoreCase = true))
             if (state != null && !stands) LaunchedEffect(question) { step(before) }
             if (into != null && stands) PersonSameNamePage(
-                here = PersonSide(facts?.name ?: "Unnamed group", media?.items?.let { shown ->
+                here = PersonSide(facts?.name ?: "No name", media?.items?.let { shown ->
                     val videos = shown.count { it.isVideo }
                     personPageCount(shown.size - videos, videos)
                 }) { portrait(coverFace) },
@@ -1418,7 +1418,7 @@ internal fun HiddenPeopleRoute(
         onOpenGroup = { group ->
             val live = authorized?.permissionEpoch?.let(host::liveReview)
             if (live != null && host.scopeCurrent(live.permissionEpoch) && group in live.ignoredGroups)
-                onOpen(NativePersonAlbumRequest(PersonPageTarget.Unnamed(group), "Unnamed group"))
+                onOpen(NativePersonAlbumRequest(PersonPageTarget.Unnamed(group), "No name"))
         }
     )
 }

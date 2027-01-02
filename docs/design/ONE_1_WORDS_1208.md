@@ -44,10 +44,6 @@ Every text on a screen of Atlas that changed in the wording pass: the file, its 
 | Samsung Gallery, Google Gemini, ComfyUI, fal.ai, RunPod | Names of other products. |
 | AI edit services in Settings | The approved name of that row ([ONE4_PREFLIGHT](ONE4_PREFLIGHT.md)). |
 
-## Not in this pull request
-
-`PeopleDiscoveryHost.kt` and `PersonPageRoute.kt` are being changed by [#2752](https://github.com/LPStruiksma/atlas-gallery/pull/2752) and [#2747](https://github.com/LPStruiksma/atlas-gallery/pull/2747). Their last old words (the reasons why finding faces or the search by what is in a photo stopped, "ATLAS can't find it again", "Library status is in Settings", two times "Unnamed group") follow once those are merged. #1208 stays open until then.
-
 ## Removed, because nothing showed it
 
 `discoveryHeadline`, `discoveryExplanation`, `peopleStatusLine`, `peopleProgressLine`, `AlbumStrip` and the warnings `EXPORT_WARNING` and `IMPORT_WARNING` had no caller in the app. The tests of the four People lines now test `peopleScanLine`, the line that People and Settings show.
@@ -781,3 +777,59 @@ Every text on a screen of Atlas that changed in the wording pass: the file, its 
 | 315 | Emoji · | Emoji, |
 | 824 | } · layer selected | }, layer selected |
 | 947 | ${DecorateEdits.name(selected)} · ${position} | ${DecorateEdits.name(selected)}, ${position} |
+
+## Added after the first run on the test phone
+
+`PeopleDiscoveryHost.kt` and `PersonPageRoute.kt` waited for two other pull requests, and the renders showed that Back up names still spoke of exporting and importing "People names" and "reviews". These lines are those of `main` at [`c801e96b4`](https://github.com/LPStruiksma/atlas-gallery/tree/c801e96b4). Where a sentence became plainer, the reason it came from is written to the log next to it.
+
+### `PeopleDiscoveryHost.kt`
+
+| Line | Before | After |
+|---|---|---|
+| 1426 | Waiting for current photo access | Waiting for access to your photos |
+| 1474, 2505 | The on-device face model could not be loaded. No photo was changed. | Atlas couldn't load what it needs to find faces. |
+| 1767 | The visual index could not get a consistent list of your photos. | Your photos kept changing while Atlas looked at them. |
+| 1772 | full). Turn it on again to retry. No photo was changed. | full). Turn it off and on to try again. |
+| 1768, 1772 | Turn it on again to retry. No photo was changed. | Turn it off and on to try again. |
+| 1771 | The visual index could not be saved on this phone (storage may be | Atlas couldn't save what it saw in your photos (the storage may be |
+| 1778 | The visual index encountered an error. Turn it off and on to retry. | Something went wrong while Atlas looked at your photos. Turn it off and on to try again. |
+| 1847 | The on-device visual search model could not be loaded. No photo was changed. | Atlas couldn't load what it needs to look at your photos. Turn it off and on to try again. |
+| 1852 | The on-device visual search model does not match its index. No photo was changed. | Atlas needs a fresh look at your photos. Turn it off and on to start. |
+| 2321 | The private face index could not be prepared. No photo was changed. | Atlas couldn't open the faces it found earlier. |
+| 2328 | The private face index could not be written. No photo was changed. | Atlas couldn't save the faces it found. The storage may be full. |
+| 4071 | Detected face ${i + 1} | Face ${i + 1} |
+| 4072 | Found on this device. Not a named person. | Has no name yet. |
+| 4467, 4468 | so ATLAS can't | so Atlas can't |
+
+### `PersonPageRoute.kt`
+
+| Line | Before | After |
+|---|---|---|
+| 824 | Library status is in Settings. Close this photo to get there. | You find this in Settings. Close this photo to get there. |
+| 987, 1421 | Unnamed group | No name |
+
+### `MainActivity.kt`
+
+| Line | Before | After |
+|---|---|---|
+| 3358 | Exported ${it.names} People names and ${it.reviewDecisions} reviews | Saved ${names} names and ${answers} answers |
+| 3361 | Couldn’t export People names | Couldn’t save the names |
+| 3377 | That file is not a People names backup | That file isn’t a backup of names |
+| 3378 | Couldn’t open the People names backup | Couldn’t open that file |
+| 3387 | Export People names? | Save names to a file? |
+| 3405 | Import People names? | Restore names from this file? |
+| 3429 | Names import: ${it.applied} applied, ${it.skipped} skipped | ${it.applied} restored, ${it.skipped} left out |
+| 3432 | Couldn’t import People names | Couldn’t restore the names |
+| 3436 | Text("Import") | Text("Restore") |
+| 3408 | ${selected.second.names} names and ${selected.second.reviewDecisions} review decisions. | ${namesAndAnswers(…)}. |
+
+### `featurepersistence/PeopleSafBackupIO.kt`
+
+| Line | Before | After |
+|---|---|---|
+| 80 | This file contains private People names, birth dates, relationships, groups, review keys and photo memories, | This file holds private names, birth dates, relationships, groups, your answers about faces, and memories of photos |
+| 81 | including text, file names and folder hints. It contains no photos or face vectors. | with their text, file names and folders. It holds no photos and nothing a face can be recognised by. |
+| 85 | Import adds groups and saved memories. It keeps existing relationships and memories. | Restoring adds groups and memories, and keeps the relationships and memories you have. |
+| 86 | It applies names, birth dates, hidden and ignored flags and review | People that Atlas found again on this phone get their name, birth date and your answers back, |
+| 87 | decisions for existing local People keys. Matching names may be updated. Unknown | and are hidden or ignored again. The names they have now may change. What belongs to nobody here, |
+| 88 | keys and conflicting decisions are skipped; photos stay untouched. | or goes against an answer you gave, is left out. Your photos do not change. |

@@ -76,16 +76,22 @@ class PeopleSafBackupIO(private val resolver: ContentResolver) {
         const val MIME_TYPE = "application/octet-stream"
         const val SUGGESTED_NAME = "atlas-people.atlaspeople"
         const val NAMES_SUGGESTED_NAME = "atlas-people-names.atlasnames"
+
+        /** What a backup of names holds: "1 name and 12 answers"; an answer is one given about a face or a group. */
+        fun namesAndAnswers(names: Int, answers: Int): String =
+            (if (names == 1) "1 name" else "%,d names".format(names)) + " and " +
+                if (answers == 1) "1 answer" else "%,d answers".format(answers)
+
         const val NAMES_EXPORT_WARNING =
-            "This file contains private People names, birth dates, relationships, groups, review keys and photo memories, " +
-            "including text, file names and folder hints. It contains no photos or face vectors. " +
+            "This file holds private names, birth dates, relationships, groups, your answers about faces, and memories of photos " +
+            "with their text, file names and folders. It holds no photos and nothing a face can be recognised by. " +
             "The file is not encrypted, and the app you save it to may copy it to a cloud. " +
             "Choose this phone to keep it offline."
         const val NAMES_IMPORT_WARNING =
-            "Import adds groups and saved memories. It keeps existing relationships and memories. " +
-            "It applies names, birth dates, hidden and ignored flags and review " +
-            "decisions for existing local People keys. Matching names may be updated. Unknown " +
-            "keys and conflicting decisions are skipped; photos stay untouched."
+            "Restoring adds groups and memories, and keeps the relationships and memories you have. " +
+            "People that Atlas found again on this phone get their name, birth date and your answers back, " +
+            "and are hidden or ignored again. The names they have now may change. What belongs to nobody here, " +
+            "or goes against an answer you gave, is left out. Your photos do not change."
     }
 
     // Separate from the path-bearing backup; both retain independent formats.

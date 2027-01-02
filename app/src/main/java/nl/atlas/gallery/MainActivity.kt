@@ -3355,10 +3355,10 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 }
             }
             selectionResults.show(outcome.fold(
-                onSuccess = { "Exported ${it.names} People names and ${it.reviewDecisions} reviews" },
+                onSuccess = { "Saved ${PeopleSafBackupIO.namesAndAnswers(it.names, it.reviewDecisions)}" },
                 onFailure = {
                     logNamesFailure("Export", uri, it)
-                    "Couldn’t export People names"
+                    "Couldn’t save the names"
                 }
             ))
         }
@@ -3374,8 +3374,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 .onFailure {
                     logNamesFailure("Preview", uri, it)
                     selectionResults.show(
-                        if (it is IllegalArgumentException) "That file is not a People names backup"
-                        else "Couldn’t open the People names backup"
+                        if (it is IllegalArgumentException) "That file isn’t a backup of names"
+                        else "Couldn’t open that file"
                     )
                 }
         }
@@ -3384,7 +3384,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         AlertDialog(
             onDismissRequest = { confirmNamesExport = false },
             shape = LapisDialogShape,
-            title = { Text("Export People names?") },
+            title = { Text("Save names to a file?") },
             text = { LapisDialogBody("atlas-names-export-body") { Text(PeopleSafBackupIO.NAMES_EXPORT_WARNING) } },
             confirmButton = {
                 LapisDialogAction(onClick = {
@@ -3402,11 +3402,10 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         AlertDialog(
             onDismissRequest = { pendingNamesImport = null },
             shape = LapisDialogShape,
-            title = { Text("Import People names?") },
+            title = { Text("Restore names from this file?") },
             text = {
                 LapisDialogBody("atlas-names-import-body") {
-                    Text("${selected.second.names} names and " +
-                        "${selected.second.reviewDecisions} review decisions. " +
+                    Text(PeopleSafBackupIO.namesAndAnswers(selected.second.names, selected.second.reviewDecisions) + ". " +
                         "SHA-256: ${selected.second.checksum}\n\n" +
                         PeopleSafBackupIO.NAMES_IMPORT_WARNING)
                 }
@@ -3426,14 +3425,14 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             }
                         }
                         selectionResults.show(outcome.fold(
-                            onSuccess = { "Names import: ${it.applied} applied, ${it.skipped} skipped" },
+                            onSuccess = { "${it.applied} restored, ${it.skipped} left out" },
                             onFailure = {
                                 logNamesFailure("Import", selected.first, it)
-                                "Couldn’t import People names"
+                                "Couldn’t restore the names"
                             }
                         ))
                     }
-                }) { Text("Import") }
+                }) { Text("Restore") }
             },
             dismissButton = {
                 TextButton(onClick = { pendingNamesImport = null },
