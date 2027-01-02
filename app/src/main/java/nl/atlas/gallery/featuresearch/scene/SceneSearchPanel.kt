@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandMore
@@ -24,12 +26,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -37,11 +45,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
 import java.util.Locale
 import nl.atlas.gallery.featuredesign.AtlasLoadingArc
 import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
 import nl.atlas.gallery.featurevisual.nls.query.SceneQueryNormalizer
 import nl.atlas.gallery.featurevisual.nls.tokenizer.TokenizerSetupState
 
@@ -170,10 +180,24 @@ private fun LanguageFileCard(
     // The whole offer pushes the photos the words did find down behind the search bar, on an upright
     // phone with normal text too (#180, #2643). It is short over them, until the user asks for the rest.
     var whole by rememberSaveable { mutableStateOf(false) }
+    // Opened by a tap, the offer comes up to where its buttons are free of the search bar, which the page runs under.
+    // One too tall to stand whole between the page's head and the bar (large text) stays: it reads from its first line.
+    var opened by remember { mutableStateOf(false) }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val reveal = remember { BringIntoViewRequester() }
+    val bar = with(LocalDensity.current) { LocalAtlasBottomChrome.current.toPx() }
+    val room = LocalWindowInfo.current.containerSize.height - with(LocalDensity.current) { PAGE_HEAD.toPx() } - bar
+    LaunchedEffect(opened, size, bar, room) {
+        if (opened && size != IntSize.Zero && size.height <= room)
+            reveal.bringIntoView(Rect(0f, 0f, size.width.toFloat(), size.height + bar))
+    }
     when (setup) {
         TokenizerSetupState.Absent, TokenizerSetupState.Ready -> if (matches && !whole)
-            ShortOffer(modifier, onNotNow = actions.onNotNow, onMore = { whole = true })
-        else SceneCard(modifier,
+            ShortOffer(modifier, onNotNow = actions.onNotNow, onMore = {
+                whole = true
+                opened = true
+            })
+        else SceneCard(Modifier.bringIntoViewRequester(reveal).onSizeChanged { size = it }.then(modifier),
             OFFER,
             "Describe a moment, like \u201cMila on Daan\u2019s shoulders\u201d. Atlas needs a " +
                 "${megabytes(file.totalBytes)} language file once. It downloads from Google and stays " +
@@ -195,6 +219,9 @@ private fun LanguageFileCard(
             tag = "atlas-scene-language-failed")
     }
 }
+
+/** The status bar and the header that stays on top of a page's photos. */
+private val PAGE_HEAD = 104.dp
 
 private const val OFFER = "Search by what\u2019s in your photos"
 

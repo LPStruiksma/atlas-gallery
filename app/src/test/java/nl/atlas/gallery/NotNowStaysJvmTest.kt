@@ -1,8 +1,10 @@
 package nl.atlas.gallery
 
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -13,6 +15,7 @@ import nl.atlas.gallery.testkit.FakeMediaLibrary
 import nl.atlas.gallery.testkit.FakePeople
 import nl.atlas.gallery.testkit.FakePicture
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -43,6 +46,30 @@ class NotNowStaysJvmTest {
         assertFalse("nor is it there in landscape", offered())
         turn(S24_PORTRAIT)
         assertFalse("nor back upright", offered())
+    }
+
+    /** #2643: in Pictures' own search the page runs under the open bar; a tap on the short offer must not open a card whose buttons lie there. */
+    @Test @Config(qualifiers = "w384dp-h600dp-port-420dpi") fun theOpenedOfferStandsWithItsButtonsAboveTheBar() {
+        waitFor("Pictures") { exists("atlas-nav-search") && !exists("atlas-library-loading") }
+        frames(60)
+        compose.onNodeWithTag("atlas-nav-search").performClick()
+        waitFor("its field") { exists("atlas-scoped-search-field") }
+        compose.onNodeWithTag("atlas-scoped-search-field").performTextInput("IMG_2303_39")
+        frames(60)
+        compose.onNodeWithTag("atlas-scoped-search-field").performImeAction()
+        waitFor("the offer on scenes") { exists(OFFER) }
+        frames(60)
+        compose.onNodeWithContentDescription("More about search by what\u2019s in your photos").performClick()
+        waitFor("the whole offer") { exists(WHOLE_OFFER) }
+        frames(90)
+        val bar = compose.onNodeWithTag("atlas-bottom-search-frame", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        for (button in listOf("Not now", "Download")) {
+            val bounds = compose.onNodeWithText(button).getUnclippedBoundsInRoot()
+            assertTrue("$button at $bounds stands above the bar at $bar", bounds.bottom <= bar.top)
+        }
+        compose.onNodeWithText("Not now").performClick()
+        frames(30)
+        assertFalse("refused", offered())
     }
 
     /** Typed and sent on the Search tab, with the card above the photos. */
