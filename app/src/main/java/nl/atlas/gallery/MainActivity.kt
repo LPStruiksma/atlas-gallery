@@ -8556,24 +8556,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             // #516/#643: People is the plain Samsung grid. ⋮ holds
                             // People actions only; the visual index, People numbers
                             // and photo details sit in Settings.
-                            val splitVersion by discoveryHost.changes.collectAsState()
-                            val splitState = rememberReviewState(
-                                discoveryHost, splitVersion, discoveryPeople)
-                            val visibleSplits = remember(splitState) {
-                                needsSplittingLists(splitState?.takeIf {
-                                    discoveryHost.scopeCurrent(it.permissionEpoch)
-                                }).visible.size
-                            }
-                            // The review queues are the help card's rows (#580
-                            // Same person?, #212 Mixed-up groups, #579 New faces
-                            // to name). Show skipped lives inside the first one's queue.
-                            val currentSplitState = splitState?.takeIf {
-                                discoveryHost.scopeCurrent(it.permissionEpoch)
-                            }
-                            val peopleHelp = PeopleHelpQueues(
-                                samePersonCount = rememberSamePersonCount(discoveryHost, currentSplitState),
+                            val peopleHelp = rememberPeopleHelpQueues(
+                                discoveryHost, discoveryPeople, searchGrant,
                                 onSamePerson = vm::openSamePerson,
-                                mixedUpGroups = visibleSplits,
                                 onMixedUpGroups = { needsSplittingOpen = true })
                             Column(Modifier.fillMaxSize()) {
                             val currentImportedRows = currentRowsOf(
@@ -8618,6 +8603,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 // The host's own single-use face epoch, never the gallery
                                 // refresh: a refresh is not face discovery.
                                 currentPermissionEpoch = shownRoster?.permissionEpoch ?: discoveryEpoch,
+                                scanPermissionEpoch = discoveryEpoch,
                                 onStartDiscovery = discovery.onStart,
                                 manualScanActive = discovery.status?.manualScanActive == true,
                                 manualScanStopping = discovery.status?.manualScanStopping == true,

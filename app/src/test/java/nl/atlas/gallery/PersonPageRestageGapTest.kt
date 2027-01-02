@@ -1,11 +1,15 @@
 package nl.atlas.gallery
 
 import android.app.Application
+import android.graphics.Bitmap
+import kotlinx.coroutines.runBlocking
+import nl.atlas.gallery.featureface.AndroidBitmapFaceFrame
 import nl.atlas.gallery.featureface.FaceFrameReader
 import nl.atlas.gallery.featureface.FaceVisibleMedia
 import nl.atlas.gallery.featureface.OnDeviceFaceLocator
 import nl.atlas.gallery.featureface.onnx.SFaceModel
 import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
+import nl.atlas.gallery.featureface.work.runPeopleScanBatch
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
@@ -49,6 +53,8 @@ class PersonPageRestageGapTest {
     private val store = FaceIndexStore(RuntimeEnvironment.getApplication())
     private var probe: (() -> Unit)? = null
     private var granted = true
+    /** Runs while a scan step groups the faces it found. */
+    private var whileGrouping: () -> Unit = {}
     private val host = PeopleDiscoveryHost(
         store = store,
         photoGrantCurrent = {
@@ -60,8 +66,11 @@ class PersonPageRestageGapTest {
         photoGrantToken = { "synthetic-full-grant" },
         optInMemory = memory,
         inferenceFactory = { OnDeviceFaceLocator { emptyList() } },
-        readerFor = { FaceFrameReader { _, _ -> error("no scan in this test") } },
+        readerFor = { FaceFrameReader { _, _ ->
+            AndroidBitmapFaceFrame(Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888))
+        } },
         power = { PeoplePowerState(true, batteryNotLow = true, storageNotLow = true) },
+        publishClusters = { epoch, drained -> whileGrouping(); store.publishClustersIfDue(epoch, drained) },
         scheduler = object : PeopleScanScheduling {
             override fun start() = Unit
             override fun next() = Unit
@@ -85,8 +94,8 @@ class PersonPageRestageGapTest {
 
     private val ada = (1L..3L).map(::photo)
 
-    /** People on, three photos of one synthetic face, scanned and grouped; returns the named person. */
-    private fun seedNamed(): PersonKey {
+    /** People on, three photos of one synthetic face, scanned and grouped. */
+    private fun seed(): String {
         host.start("gallery-1", ada)
         val epoch = requireNotNull(store.activeEpoch())
         while (true) {
@@ -96,7 +105,12 @@ class PersonPageRestageGapTest {
                 SFaceModel.EMBEDDER_VERSION))
         }
         assertTrue(store.materializeClusters(epoch))
-        val review = requireNotNull(host.reviewState(epoch))
+        return epoch
+    }
+
+    /** As [seed], and the person has a name, which is returned. */
+    private fun seedNamed(): PersonKey {
+        val review = requireNotNull(host.reviewState(seed()))
         val group = review.clusters.unknownClusters.single()
         assertEquals(3, group.members.size)
         val person = PersonKey("native-" + group.id.anchor.localHex)
@@ -133,6 +147,48 @@ class PersonPageRestageGapTest {
         assertEquals("album photos", setOf<Set<String>?>(uris), albums.toSet())
         assertEquals(uris, host.personPageFaces("gallery-2", faces)?.keys)
         assertEquals(uris, host.personAlbumUris("gallery-2", person))
+    }
+
+    /**
+     * The row "New faces to name" stands above the people. Without its count in this moment it went away
+     * and came back with every library change, and the people moved up and down.
+     */
+    @Test fun theFacesToNameStayWhileTheLibraryChanges() {
+        seed()
+        var shown = shownPeopleStatus(host, null, host.status("gallery-1"), "gallery-1")
+        val before = requireNotNull(shown).run { ui.unknownObservations to actions.mayOpenReview }
+        assertEquals("three faces wait for a name", 3 to true, before)
+        val seen = ArrayList<String>()
+        val rows = ArrayList<Pair<Int, Boolean>>()
+        inTheGap {
+            val read = host.status("gallery-2")
+            shown = shownPeopleStatus(host, shown, read, "gallery-2")
+            rows += requireNotNull(shown).run { ui.unknownObservations to actions.mayOpenReview }
+            seen += "${read.ui.phase} eligible=${read.ui.eligible} faces=${read.ui.unknownObservations}"
+        }
+        assertEquals("faces to name, read as $seen", setOf(before), rows.toSet())
+    }
+
+    /** The new photo is scanned right after the change, before the page has read the new list once. */
+    @Test fun theFacesToNameStayWhenANewPhotoIsScannedAtOnce() {
+        seed()
+        var shown = shownPeopleStatus(host, null, host.status("gallery-1"), "gallery-1")
+        val before = requireNotNull(shown).run { ui.unknownObservations to actions.mayOpenReview }
+        assertEquals("three faces wait for a name", 3 to true, before)
+        host.onGalleryPublication("gallery-2") { ada + photo(9) }
+        val seen = ArrayList<String>()
+        val rows = ArrayList<Pair<Int, Boolean>>()
+        fun look() {
+            val read = host.status("gallery-2")
+            shown = shownPeopleStatus(host, shown, read, "gallery-2")
+            rows += requireNotNull(shown).run { ui.unknownObservations to actions.mayOpenReview }
+            seen += "${read.ui.phase} eligible=${read.ui.eligible} faces=${read.ui.unknownObservations}"
+        }
+        whileGrouping = ::look
+        runBlocking { runPeopleScanBatch(RuntimeEnvironment.getApplication()) { false } }
+        look()
+        assertEquals("the page read during the grouping: $seen", 2, seen.size)
+        assertEquals("faces to name, read as $seen", setOf(before), rows.toSet())
     }
 
     @Test fun aPersonNamedJustBeforeTheLibraryChangesIsStillThere() {
