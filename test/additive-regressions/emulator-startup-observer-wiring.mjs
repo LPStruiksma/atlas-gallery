@@ -84,9 +84,14 @@ test('stop runs always, after the runner and before every upload, and never chan
   assert.match(upload, /\n        if: always\(\)\n/);
   assert.match(upload, /path: \$\{\{ runner\.temp \}\}\/atlas-startup-observer\//);
   assert.match(upload, /if-no-files-found: warn/);
-  // The aggregate only downloads suite evidence; the observer artifact must not join that merge.
+  // The aggregate only downloads suite evidence (newest attempt per shard, #2694);
+  // the observer artifact must not join that merge.
   assert.ok(!'ATLAS-emulator-startup-observer-shard-0'.startsWith('ATLAS-android-UI-evidence-shard-'));
-  assert.match(job('emulator-ui'), /pattern: ATLAS-android-UI-evidence-shard-\*/);
+  const summary = job('emulator-ui');
+  assert.match(summary, /python3 scripts\/ci_latest_artifacts\.py "\$GITHUB_RUN_ID" 'ATLAS-android-UI-evidence-shard-\*' shards/);
+  assert.match(summary, /python3 scripts\/ci_latest_artifacts\.py "\$PRIOR_RUN" 'ATLAS-android-UI-evidence-shard-\[0-9\]' prior/);
+  assert.doesNotMatch(summary, /actions\/download-artifact/);
+  assert.doesNotMatch(summary, /gh run download "\$PRIOR_RUN"/);
 });
 
 const fakeAdb = [
