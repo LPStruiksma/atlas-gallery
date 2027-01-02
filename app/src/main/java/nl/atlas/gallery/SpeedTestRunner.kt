@@ -494,6 +494,7 @@ internal class SpeedTestRunner(
             SpeedTestReport.HeapPart("visual store", null,
                 "not on the Java heap: resident copy of ${visual.rows} rows mapped from a file " +
                     "(${visual.mappedBytes} bytes, built ${visual.builds}x, last build ${visual.lastBuildMs ?: "none"} ms, " +
+                    "made ahead ${visual.ahead}x, last ${visual.lastAheadMs ?: "none"} ms, " +
                     "opened again ${visual.reopened}x, renewed ${visual.renewals}x, last renewal ${visual.lastRenewalMs ?: "none"} ms, " +
                     "${visual.lastChangedKeys} changed keys read again" +
                     (visual.lastFailure?.let { ", last failure: $it" } ?: "") + ")")
