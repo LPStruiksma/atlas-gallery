@@ -77,7 +77,9 @@ internal data class FrameSample(
     val totalMs: Double,
     val deadlineMs: Double,
     /** SPEED-TEST-4 (#2156): FrameMetrics stage times in [FrameAttribution.STAGES] order; empty when unknown. */
-    val stagesMs: DoubleArray = DoubleArray(0)
+    val stagesMs: DoubleArray = DoubleArray(0),
+    /** The window stood in HDR, as it does for a photo with a gain map. */
+    val hdr: Boolean = false
 ) {
     companion object {
         /**
@@ -117,6 +119,29 @@ internal object FrameAttribution {
         if (total <= 0.0) return emptyList()
         return STAGES.indices.map { STAGES[it] to 100.0 * sums[it] / total }
             .filter { it.second >= 0.5 }.sortedByDescending { it.second }
+    }
+
+    /**
+     * #2689: what the frame in the middle spends, whether it was late or not, e.g. `a normal frame: commands 12.9 ms,
+     * animation 2.1 ms`. A step can be late because every frame is heavy, and the late ones alone do not say so.
+     */
+    fun normal(samples: List<FrameSample>): String? {
+        val known = samples.filter { it.stagesMs.size == STAGES.size }
+        if (known.isEmpty()) return null
+        return STAGES.indices.map { i ->
+            STAGES[i] to FrameStats.percentile(DoubleArray(known.size) { known[it].stagesMs[i] }.sortedArray(), 50.0)
+        }.filter { it.second >= 0.5 }.sortedByDescending { it.second }.take(3).ifEmpty { return null }
+            .joinToString(", ", "a normal frame: ") { (name, ms) -> String.format(Locale.US, "%s %.1f ms", name, ms) }
+    }
+
+    /** #2689: e.g. `412 of 1043 frames in HDR: p50 21.0 ms, the others 9.0 ms`. Null when none was. */
+    fun hdr(samples: List<FrameSample>): String? {
+        val (bright, others) = samples.partition { it.hdr }
+        if (bright.isEmpty()) return null
+        fun p50(of: List<FrameSample>) = String.format(Locale.US, "%.1f ms",
+            FrameStats.percentile(DoubleArray(of.size) { of[it].totalMs }.sortedArray(), 50.0))
+        return "${bright.size} of ${samples.size} frames in HDR: p50 ${p50(bright)}" +
+            if (others.isEmpty()) "" else ", the others ${p50(others)}"
     }
 
     /** A frame this long is a stop of the screen, and the report says when it came (#2606). */
@@ -159,6 +184,8 @@ internal object FrameAttribution {
         if (stages.isNotEmpty()) parts += "janky frames: " + stages.joinToString(", ") { (name, pct) ->
             name + " " + Math.round(pct) + " %"
         }
+        normal(samples)?.let(parts::add)
+        hdr(samples)?.let(parts::add)
         return parts.joinToString(" · ").ifEmpty { null }
     }
 }

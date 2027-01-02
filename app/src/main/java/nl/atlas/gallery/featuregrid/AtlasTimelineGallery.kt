@@ -63,7 +63,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -82,11 +81,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -106,6 +108,7 @@ import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuremedia.AnimatedImageBadge
 import nl.atlas.gallery.displayAspectRatioOrNull
 import nl.atlas.gallery.featuremedia.isAnimatedMedia
+import nl.atlas.gallery.featuremedia.mayBeAnimated
 import nl.atlas.gallery.SharedPhotoOrigins
 import nl.atlas.gallery.measureViewerReturn
 import nl.atlas.gallery.timelineSort
@@ -1360,10 +1363,16 @@ fun AtlasTimelineGallery(
                                         openCurrent(media)
                                     }
                                 }
-                                Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(3.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                val copy = if (copyOnly) rememberCopyCell(media, mediaUri, previewPixels) else null
+                                val mayMove = mayBeAnimated(media)
+                                // Cutting the corners takes a layer per tile: only for what does not draw them itself.
+                                val cut = copy == null || selecting || mayMove
+                                Box(Modifier.aspectRatio(1f).then(if (cut) Modifier.clip(GridTileShape) else Modifier)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant,
+                                        if (cut) RectangleShape else GridTileShape)
                                     .onPlaced { tileCoordinates[0] = it }
                                     .measureViewerReturn(media, catalogueEpoch)
+                                    .then(if (copy == null) Modifier else Modifier.drawBehind { with(copy) { draw() } })
                                     // The pointer long press belongs to the grid's drag
                                     // detector; TalkBack gets the same start as an action.
                                     // Labels stay inside semantics so flings do not build them per frame (#1216).
@@ -1381,17 +1390,24 @@ fun AtlasTimelineGallery(
                                             }
                                         }
                                         if (selecting) selected = isSelected
+                                        // What MediaPreview and VideoTileMark say.
+                                        if (copy != null) set(SemanticsProperties.ContentDescription,
+                                            if (media.isVideo) listOf(media.name, "Video") else listOf(media.name))
                                     }
                                     .clickable(onClick = handleClick)
                                     .testTag("atlas-timeline-media-${media.id}")) {
-                                    MediaPreview(media, Modifier.fillMaxSize(), ContentScale.Crop, previewPixels,
-                                        gridTile = true, sharp = !scrubbing, copyOnly = copyOnly, mediaUri = mediaUri)
-                                    if (media.isVideo) VideoTileMark(Modifier.align(Alignment.BottomEnd))
-                                    val animated by androidx.compose.runtime.produceState(false, mediaUri) {
-                                        value = isAnimatedMedia(warmContext, media)
+                                    if (copy == null) {
+                                        MediaPreview(media, Modifier.fillMaxSize(), ContentScale.Crop, previewPixels,
+                                            gridTile = true, sharp = !scrubbing, copyOnly = copyOnly, mediaUri = mediaUri)
+                                        if (media.isVideo) VideoTileMark(Modifier.align(Alignment.BottomEnd))
                                     }
-                                    if (animated) AnimatedImageBadge(Modifier.align(Alignment.BottomEnd),
-                                        availableWidthDp = with(localDensity) { bounds.cellSidePx(columnsFor(ready.density)).toDp().value.toInt() })
+                                    if (mayMove) {
+                                        val animated by androidx.compose.runtime.produceState(false, mediaUri) {
+                                            value = isAnimatedMedia(warmContext, media)
+                                        }
+                                        if (animated) AnimatedImageBadge(Modifier.align(Alignment.BottomEnd),
+                                            availableWidthDp = with(localDensity) { bounds.cellSidePx(columnsFor(ready.density)).toDp().value.toInt() })
+                                    }
                                     // Samsung: every tile shows its circle while selecting.
                                     if (selecting) SelectionCheckCircle(isSelected,
                                         Modifier.align(Alignment.TopStart).padding(5.dp),

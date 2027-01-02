@@ -257,8 +257,8 @@ internal abstract class ViewerVideoStage {
         rule.waitForIdle()
     }
     protected fun back() { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; after(500) }
-    /** The frame strip opens by itself (#961) and takes the first tap beside it; Back folds it. */
-    protected fun fold() { if (there("atlas-video-frame-strip")) back(); assertTrue(!there("atlas-video-frame-strip")) }
+    /** The frame strip opens by itself (#961) and takes the first tap beside it; Back leaves the photo view (#2687). */
+    protected fun fold() { if (there("atlas-video-frame-strip")) { tap(.5f); after(500) }; assertTrue(!there("atlas-video-frame-strip")) }
     protected fun more() { rule.onNodeWithTag("atlas-viewer-more").performClick(); after(600) }
     protected val dp get() = rule.activity.resources.displayMetrics.density
 

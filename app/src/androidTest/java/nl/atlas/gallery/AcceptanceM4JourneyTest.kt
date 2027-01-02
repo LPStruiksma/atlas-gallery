@@ -123,7 +123,7 @@ class AcceptanceM4JourneyTest : AcceptanceJourney(traces = true) {
                 compose.tap(hasTestTag("atlas-selection-more"))
                 compose.waitForNode(hasTestTag("atlas-selection-move-to-album"), WAIT_MS)
                 compose.tap(hasTestTag("atlas-selection-move-to-album"))
-                compose.waitForNode(hasTestTag("atlas-album-picker"), WAIT_MS)
+                compose.waitForNode(hasTestTag("atlas-album-picker-grid"), WAIT_MS)
                 compose.onNodeWithTag("atlas-album-picker-grid").performScrollToNode(hasText(MOVED))
                 compose.awaitScreenStill("the albums to choose from")
                 compose.tap(hasText(MOVED))
