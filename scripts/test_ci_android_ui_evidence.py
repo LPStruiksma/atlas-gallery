@@ -48,6 +48,223 @@ def remote_names(*names: str) -> dict[str, bytes]:
     return {PREFIX + n + ".png": PNG for n in names}
 
 
+class UpgradeTeardownTest(unittest.TestCase):
+    script = SCRIPT.with_name("ci_android_upgrade_emulator.sh").read_text()
+    seed = "nl.atlas.gallery.PerformanceProcessRelaunchTest#seedBeforeForceStop"
+    brand = "nl.atlas.gallery.SystemDarkThemeJourneyTest#brandL2PairedEvidence"
+    paused = ('java.lang.AssertionError: Activity never becomes requested state "[DESTROYED]" '
+              '(last lifecycle transition = "PAUSED")')
+    close = "\n\tat androidx.test.core.app.ActivityScenario.close(ActivityScenario.java:421)"
+    wrapped = "java.lang.AssertionError: S24 display / ActivityScenario teardown diagnostics:\nOriginal failure: "
+
+    def output(self, target, failure=""):
+        cls, method = target.split("#")
+        status = f"INSTRUMENTATION_STATUS: class={cls}\nINSTRUMENTATION_STATUS: test={method}\n"
+        stack = f"INSTRUMENTATION_STATUS: stack={failure}\n" if failure else ""
+        summary = "FAILURES!!!\nTests run: 1,  Failures: 1" if failure else "OK (1 test)"
+        return (status + "INSTRUMENTATION_STATUS_CODE: 1\n" + status + stack +
+                f"INSTRUMENTATION_STATUS_CODE: {-2 if failure else 0}\n"
+                f"INSTRUMENTATION_RESULT: stream=\n{summary}\nINSTRUMENTATION_CODE: -1\n")
+
+    def invoke(self, target, *outputs, scale="1.25", clear=0):
+        def part(start, end):
+            i = self.script.index(start)
+            return self.script[i:self.script.index(end, i)]
+
+        body = (part("RUNNER=", "# #377") + part("# #2585:", "# #143:") +
+                part("diag_full_1110()", "launcher_anr_report_1110()"))
+        if target == self.seed:
+            body += part("  # #1021: lifecycle", "  # #1788")
+            outputs += (self.output(self.seed.replace("seedBefore", "verifyAfter")),)
+        else:
+            body += "capture_brand_l2 before dark 200"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for i, output in enumerate(outputs, 1):
+                (root / str(i)).write_text(output)
+            proc = subprocess.run(["bash", "-euo", "pipefail", "-c", r"""
+timeout() { shift; "$@"; }
+adb() {
+  echo "$*" >> calls
+  case "$*" in
+    "shell settings get system font_scale") echo "$SCALE" ;;
+    "shell pm clear "*) return "$CLEAR" ;;
+    "shell am instrument "*)
+      cat "$(grep -c '^shell am instrument ' calls)" ;;
+    "logcat "*|"shell dumpsys "*) echo "device evidence" ;;
+  esac
+}
+""" + body], cwd=root, env=dict(os.environ, SCALE=scale, CLEAR=str(clear)),
+                                  text=True, capture_output=True)
+            self.calls = (root / "calls").read_text().splitlines()
+            self.runs = [line for line in self.calls if "am instrument" in line]
+            self.records = [p.read_text() for p in root.glob("ui-evidence/*.txt")]
+            return proc
+
+    def test_clean_seed_force_stop_and_verify(self):
+        proc = self.invoke(self.seed, self.output(self.seed))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(len(self.runs), 2)
+        self.assertIn("-e listener nl.atlas.gallery.testkit.AtlasRunListener", self.runs[0])
+        self.assertIn("-e atlasPerfPersistencePhase seed", self.runs[0])
+        self.assertIn("verifyAfterForceStop", self.runs[1])
+        self.assertEqual(self.calls[self.calls.index(self.runs[1])-1], "shell am force-stop nl.atlas.gallery")
+
+    def test_seed_replay_restores_disposable_fixture(self):
+        first = self.output(self.seed, self.paused + self.close)
+        proc = self.invoke(self.seed, first, self.output(self.seed))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(len(self.runs), 3)
+        self.assertEqual(self.runs[0], self.runs[1])
+        retry = self.calls.index(self.runs[1], self.calls.index(self.runs[0]) + 1)
+        self.assertEqual(self.calls[retry-3:retry], [
+            "shell pm clear nl.atlas.gallery",
+            "shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_IMAGES",
+            "shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_VIDEO"])
+        self.assertIn(first, self.records)
+        self.assertTrue(any("device evidence" in r for r in self.records))
+        self.assertIn("replay pass", proc.stdout)
+        self.assertTrue(any("first fail" in r and "replay pass" in r for r in self.records))
+        self.assertNotEqual(self.invoke(self.seed, first, clear=7).returncode, 0)
+        self.assertEqual(len(self.runs), 1)
+
+    def test_failed_seed_replay_never_verifies(self):
+        first = self.output(self.seed, self.paused + self.close)
+        proc = self.invoke(self.seed, first, first)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertEqual(len(self.runs), 2)
+        self.assertEqual(self.runs[0], self.runs[1])
+        self.assertIn("replay fail", proc.stdout)
+
+    def test_wrapped_brand_replay_and_font_cleanup(self):
+        first = self.output(self.brand, self.wrapped + self.paused + "\nCaused by: " + self.paused + self.close)
+        for replay, scale, restore in [(self.output(self.brand), "1.25", "put system font_scale 1.25"),
+                                       (first, "null", "delete system font_scale")]:
+            proc = self.invoke(self.brand, first, replay, scale=scale)
+            self.assertEqual(proc.returncode == 0, replay != first, proc.stderr)
+            self.assertEqual(len(self.runs), 2)
+            self.assertEqual(self.runs[0], self.runs[1])
+            for arg in (self.brand, "-e atlasBrandRevision before", "-e atlasBrandScale 200",
+                        "-e listener nl.atlas.gallery.testkit.AtlasRunListener"):
+                self.assertIn(arg, self.runs[0])
+            self.assertEqual(self.calls.count("shell settings put system font_scale 2.0"), 2)
+            self.assertIn("shell settings " + restore, self.calls)
+            self.assertIn("replay fail" if replay == first else "replay pass", proc.stdout)
+
+    def test_no_retry_for_unrelated_mixed_crashed_or_incomplete(self):
+        close = self.paused + self.close
+        failure = self.output(self.brand, close)
+        for output in (self.output(self.brand, "java.lang.AssertionError: missing photo"),
+                       self.output(self.brand, close + "\nSuppressed: java.lang.AssertionError: missing photo"),
+                       failure.replace("PAUSED", "RESUMED"), failure.replace(self.close, ""),
+                       failure.split("INSTRUMENTATION_CODE:")[0],
+                       "INSTRUMENTATION_RESULT: shortMsg=Process crashed.\n" + failure,
+                       self.output(self.brand).split("INSTRUMENTATION_CODE:")[0],
+                       failure.replace("stream=", "shortMsg=Process crashed."),
+                       failure.replace("Failures: 1", "Failures: 2"),
+                       failure + self.output(self.brand)):
+            with self.subTest(output=output):
+                self.assertNotEqual(self.invoke(self.brand, output).returncode, 0)
+                self.assertEqual(len(self.runs), 1)
+
+
+class PerfA1AdbTest(unittest.TestCase):
+    script = SCRIPT.with_name("ci_android_upgrade_emulator.sh").read_text()
+    pull = "30 adb pull remote sample.pftrace.part"
+    wait = "60 adb wait-for-device"
+    remove = "10 adb shell rm -f remote"
+
+    def run_shell(self, body, status="ok\n", **codes):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "sample.pid").write_text("123\n")
+            (root / "sample.status").write_text(status)
+            fake = root / "adb"
+            fake.write_text(r"""#!/bin/bash
+case "$1" in
+  pull)
+    rc=$FIRST
+    if [[ -f attempted ]]; then rc=$RETRY; fi
+    touch attempted
+    if (( rc )); then
+      echo partial > "$3"
+      echo "[  0%] $2"
+      echo "adb: device offline ($rc)" >&2
+      exit "$rc"
+    fi
+    echo complete > "$3" ;;
+  wait-for-device) echo "waiting for device" >&2; exit "$WAIT" ;;
+  shell)
+    if [[ "$2" == pm ]]; then echo "$*" >> calls; exit "$CLEAR"; fi
+    if [[ "$2" == rm ]]; then exit "$REMOVE"; fi ;;
+  *) exit 99 ;;
+esac
+""")
+            fake.chmod(0o755)
+            env = dict(FIRST=0, RETRY=0, WAIT=0, CLEAR=0, REMOVE=0, CLEANUP=0)
+            env.update(codes)
+            proc = subprocess.run(["bash", "-c", r"""
+set -euo pipefail
+timeout() {
+  if [[ "$1" == 15 ]]; then echo stop >> calls; else echo "$*" >> calls; fi
+  shift
+  "$@"
+}
+a1_phase() { echo "$*" >> calls; return "$CLEANUP"; }
+trace_prefix=sample trace_remote=remote pkg=atlas seeded=1 scale=0
+""" + body], cwd=root, text=True, capture_output=True, timeout=5,
+                env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}",
+                     **{k: str(v) for k, v in env.items()}})
+            files = {p.name: p.read_text() for p in root.glob("sample.*")}
+            return proc, (root / "calls").read_text().splitlines(), files
+
+    def test_trace_pull(self):
+        stop = self.script[self.script.index("  trace_stop() {"):self.script.index("  trace_report() {")]
+        for first, wait, retry, remove, prior, error in [
+            (0, 0, 0, 0, "", ""),
+            (7, 0, 0, 0, "", ""),
+            (7, 0, 0, 4, "", "rm exit=4\n"),
+            (7, 124, 0, 0, "", "pull wait-for-device exit=124\n"),
+            (7, 0, 9, 0, "", "pull retry exit=9\n"),
+            (7, 0, 0, 0, "prelaunch uptime exit=3\n", ""),
+        ]:
+            with self.subTest(first=first, wait=wait, retry=retry, remove=remove, prior=prior):
+                proc, calls, files = self.run_shell(
+                    stop + "trace_stop >> sample.log 2>&1", "ok\n" + prior,
+                    FIRST=first, WAIT=wait, RETRY=retry, REMOVE=remove)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                expected = ["stop", self.pull]
+                log = files["sample.log"]
+                if first:
+                    expected.append(self.wait)
+                    self.assertIn("[  0%] remote\nadb: device offline (7)\npull exit=7", log)
+                    self.assertIn(f"waiting for device\npull wait-for-device exit={wait}", log)
+                    if not wait:
+                        expected.append(self.pull)
+                        self.assertIn(f"pull retry exit={retry}", log)
+                    if retry:
+                        self.assertIn("adb: device offline (9)", log)
+                self.assertEqual(calls, expected + [self.remove])
+                self.assertEqual(files["sample.status"], "ok\n" + prior + error)
+                self.assertEqual(files.get("sample.pftrace"), None if wait or retry else "complete\n")
+
+    def test_finish(self):
+        finish = self.script[self.script.index("  a1_cleanup() {"):self.script.index("  trap a1_finish EXIT")]
+        for benchmark, wait, cleanup, clear, expected in [
+            (0, 0, 0, 0, 0), (0, 124, 0, 0, 1), (0, 0, 1, 0, 1),
+            (0, 0, 0, 1, 1), (42, 0, 0, 0, 42), (42, 124, 1, 1, 42),
+        ]:
+            with self.subTest(benchmark=benchmark, wait=wait, cleanup=cleanup, clear=clear):
+                proc, calls, _ = self.run_shell(
+                    finish + f'trace_prefix=""\ntrap a1_finish EXIT\nexit {benchmark}',
+                    WAIT=wait, CLEANUP=cleanup, CLEAR=clear)
+                self.assertEqual(calls, [self.wait, "cleanup cleanupOnlyPerfA1Fixture", "shell pm clear atlas"])
+                self.assertEqual(proc.returncode, expected, proc.stderr)
+                self.assertEqual("PASS: PERF-A1A" in proc.stdout, expected == 0)
+                if wait:
+                    self.assertIn("cleanup wait-for-device exit=124", proc.stderr)
+
+
 class EvidenceCollectionTest(unittest.TestCase):
     def run_script(self, mode: str, *, files: dict[str, bytes] | None = None,
                    listing: bytes | None = None, list_status: int = 0,

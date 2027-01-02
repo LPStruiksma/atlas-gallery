@@ -120,6 +120,8 @@ class DayCrossPinchJvmTest {
             list.performTouchInput { moveTo(0, c - Offset(0f, s)); moveTo(1, c + Offset(0f, s)) }
         }
         compose.waitForIdle()
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
         assertTrue("the spread drew both day stops", crossLayerShown())
         list.performTouchInput { up(0); up(1) }
         compose.mainClock.advanceTimeBy(1_000L)

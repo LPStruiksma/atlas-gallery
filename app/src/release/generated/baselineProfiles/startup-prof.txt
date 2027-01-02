@@ -18131,7 +18131,6 @@ SPLnl/atlas/gallery/GalleryViewModel;->access$getInventoryCache$p(Lnl/atlas/gall
 SPLnl/atlas/gallery/GalleryViewModel;->access$getMediaAccessRevoked$p(Lnl/atlas/gallery/GalleryViewModel;)Z
 SPLnl/atlas/gallery/GalleryViewModel;->access$getMediaChangeVersion$p(Lnl/atlas/gallery/GalleryViewModel;)Ljava/util/concurrent/atomic/AtomicLong;
 SPLnl/atlas/gallery/GalleryViewModel;->access$getPendingChangedItems$p(Lnl/atlas/gallery/GalleryViewModel;)Ljava/util/LinkedHashMap;
-SPLnl/atlas/gallery/GalleryViewModel;->access$getPeopleCsvGate$p(Lnl/atlas/gallery/GalleryViewModel;)Lnl/atlas/gallery/PeopleCsvSyncCoordinator;
 SPLnl/atlas/gallery/GalleryViewModel;->access$getPeopleRepo$p(Lnl/atlas/gallery/GalleryViewModel;)Lnl/atlas/gallery/PeopleRepository;
 SPLnl/atlas/gallery/GalleryViewModel;->access$getRefreshQueue$p(Lnl/atlas/gallery/GalleryViewModel;)Lnl/atlas/gallery/GalleryRefreshQueue;
 SPLnl/atlas/gallery/GalleryViewModel;->access$getRepo$p(Lnl/atlas/gallery/GalleryViewModel;)Lnl/atlas/gallery/GalleryRepository;
@@ -18153,10 +18152,8 @@ SPLnl/atlas/gallery/GalleryViewModel;->getError()Lkotlinx/coroutines/flow/StateF
 SPLnl/atlas/gallery/GalleryViewModel;->getFailedInventoryEpoch()Lkotlinx/coroutines/flow/StateFlow;
 SPLnl/atlas/gallery/GalleryViewModel;->getPeople()Lkotlinx/coroutines/flow/StateFlow;
 SPLnl/atlas/gallery/GalleryViewModel;->getPublishedInventory$ATLASGallery_app_nonMinifiedRelease()Lkotlinx/coroutines/flow/StateFlow;
-SPLnl/atlas/gallery/GalleryViewModel;->getV4SyncState()Lkotlinx/coroutines/flow/StateFlow;
 SPLnl/atlas/gallery/GalleryViewModel;->loadCachedInventory()V
 SPLnl/atlas/gallery/GalleryViewModel;->refreshForAccessChange()J
-SPLnl/atlas/gallery/GalleryViewModel;->refreshLinkedV4Csv()V
 SPLnl/atlas/gallery/GalleryViewModel;->refreshPeople()V
 SPLnl/atlas/gallery/GalleryViewModel;->restoreRevokedMediaAccessIfGranted$ATLASGallery_app_nonMinifiedRelease(Lnl/atlas/gallery/GalleryMediaGrant;)Ljava/lang/Long;
 SPLnl/atlas/gallery/GalleryViewModel;->saveInventoryCache(Lnl/atlas/gallery/GalleryMediaGrant;Ljava/util/List;)V
@@ -18328,7 +18325,6 @@ SPLnl/atlas/gallery/MainActivityKt;->AtlasApp$lambda$210(Landroidx/compose/runti
 SPLnl/atlas/gallery/MainActivityKt;->AtlasApp$lambda$22$0()Landroidx/compose/runtime/MutableState;
 SPLnl/atlas/gallery/MainActivityKt;->AtlasApp$lambda$222(Landroidx/compose/runtime/MutableState;)Lnl/atlas/gallery/PendingViewerReturn;
 SPLnl/atlas/gallery/MainActivityKt;->AtlasApp$lambda$225(Landroidx/compose/runtime/MutableState;)Ljava/lang/String;
-SPLnl/atlas/gallery/MainActivityKt;->AtlasApp$lambda$228(Landroidx/compose/runtime/MutableState;)Lnl/atlas/gallery/PeopleCsvReviewState;
 SPLnl/atlas/gallery/MainActivityKt;->AtlasApp$lambda$23(Landroidx/compose/runtime/MutableState;)Z
 SPLnl/atlas/gallery/MainActivityKt;->AtlasApp$lambda$232(Landroidx/compose/runtime/MutableState;)Z
 SPLnl/atlas/gallery/MainActivityKt;->AtlasApp$lambda$235(Landroidx/compose/runtime/MutableState;)Lkotlin/Pair;
@@ -18865,18 +18861,7 @@ SPLnl/atlas/gallery/MediaUriPrefixes;-><clinit>()V
 SPLnl/atlas/gallery/MediaUriPrefixes;-><init>()V
 SPLnl/atlas/gallery/MediaUriPrefixes;->prefixOf(Ljava/lang/String;J)Ljava/lang/String;
 Lnl/atlas/gallery/NativePersonAlbumRequest;
-Lnl/atlas/gallery/PendingPeopleCsv;
 Lnl/atlas/gallery/PendingViewerReturn;
-Lnl/atlas/gallery/PeopleCsvReviewState;
-SPLnl/atlas/gallery/PeopleCsvReviewState;-><clinit>()V
-SPLnl/atlas/gallery/PeopleCsvReviewState;-><init>(Lnl/atlas/gallery/PendingPeopleCsv;)V
-SPLnl/atlas/gallery/PeopleCsvReviewState;-><init>(Lnl/atlas/gallery/PendingPeopleCsv;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-SPLnl/atlas/gallery/PeopleCsvReviewState;->getPending()Lnl/atlas/gallery/PendingPeopleCsv;
-Lnl/atlas/gallery/PeopleCsvSyncCoordinator;
-SPLnl/atlas/gallery/PeopleCsvSyncCoordinator;-><clinit>()V
-SPLnl/atlas/gallery/PeopleCsvSyncCoordinator;-><init>()V
-SPLnl/atlas/gallery/PeopleCsvSyncCoordinator;->acceptsPeopleSnapshot(J)Z
-SPLnl/atlas/gallery/PeopleCsvSyncCoordinator;->nextPeopleSnapshotEpoch()J
 Lnl/atlas/gallery/PeopleDiscoveryBinding;
 SPLnl/atlas/gallery/PeopleDiscoveryBinding;-><clinit>()V
 SPLnl/atlas/gallery/PeopleDiscoveryBinding;-><init>(Lnl/atlas/gallery/PeopleDiscoveryStatus;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;)V

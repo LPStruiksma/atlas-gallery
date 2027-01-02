@@ -329,4 +329,34 @@ class VisualQueryEngineTest {
         assertEquals(432 to 768, VisualPoseInput.targetSize(2250, 4000))
         assertEquals(768 to 1, VisualPoseInput.targetSize(20_000, 2))
     }
+
+    /** FIND-2 (#181): the index of one screen, over more than one of the engine's pages. */
+    @Test fun ranksInsideTheMediaOfOneScreen() {
+        val rows = (0 until 1_300).flatMap { n ->
+            val cosine = 0.75f + 0.19f * n / 1_300
+            if (n % 5 == 0) listOf(media(n, 0L) to at(cosine), media(n, 1_000L) to at(cosine - 0.005f))
+            else listOf(media(n) to at(cosine))
+        }
+        val screen = listOf(0, 3, 4, 77, 600, 1_299)
+        val source = FakeSource(model, rows)
+        val result = VisualQueryEngine(source).search(query(fresh(), limit = 4),
+            allowedMediaKeys = screen.mapTo(HashSet()) { media(it).key })
+        assertEquals(VisualQueryStatus.OK, result.status)
+        assertEquals(listOf(1_299, 600, 77, 4), result.hits.map { it.media.key.takeLast(4).toInt() })
+        assertEquals(8, result.scanned)
+        assertTrue(result.truncated)
+        // None of them is indexed yet.
+        assertEquals(VisualQueryStatus.NOT_INDEXED, VisualQueryEngine(source)
+            .search(query(fresh()), allowedMediaKeys = setOf("content://synthetic/none")).status)
+    }
+
+    @Test fun aSearchNobodyWaitsForStopsBetweenPages() {
+        val source = FakeSource(model, (0 until 2_000).map { media(it) to at(0.8f) })
+        var asked = 0
+        class Gone : RuntimeException()
+        org.junit.Assert.assertThrows(Gone::class.java) {
+            VisualQueryEngine(source).search(query(fresh())) { if (++asked == 3) throw Gone() }
+        }
+        assertEquals(2, source.pages)
+    }
 }

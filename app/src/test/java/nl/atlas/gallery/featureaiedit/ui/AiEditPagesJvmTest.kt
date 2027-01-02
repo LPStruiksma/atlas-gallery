@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import nl.atlas.gallery.AtlasSettingsScreen
+import nl.atlas.gallery.AtlasSettingsState
+import nl.atlas.gallery.SettingsPlace
 import nl.atlas.gallery.JVM_SCREENSHOT_QUALIFIERS
 import nl.atlas.gallery.JvmScreenshotPair
 import nl.atlas.gallery.featureaiedit.settings.AiEditSettingsPage
@@ -194,15 +196,15 @@ class AiEditPagesJvmTest {
     }
 
     @Test fun aiEditSettingsReplaceSettingsAndBackReturnsToTheSamePlace() {
-        val open = mutableStateOf(false)
+        val state = AtlasSettingsState()
         val bars = PaddingValues(top = 24.dp, bottom = 48.dp)
         show {
             AtlasGalleryTheme(dark = true) {
                 Box(Modifier.fillMaxSize().padding(bars)) {
-                    AtlasSettingsScreen(scanPhase = null, onPauseScan = null, onResumeScan = null,
-                        visualIndexOn = null, showPhotoDetails = false, versionName = "0.0.0-jvm",
-                        onVisualIndex = {}, onPeopleNumbers = {}, onPhotoDetails = {}, onImportV4 = {},
-                        onLinkV4 = {}, onDiagnostics = {}, changelog = null, aiEditOpen = open, hostPadding = bars)
+                    AtlasSettingsScreen(scan = null, onPauseScan = null, onResumeScan = null,
+                        visualIndexOn = null, versionName = "0.0.0-jvm",
+                        onVisualIndex = {},
+                        onDiagnostics = {}, changelog = null, state = state, hostPadding = bars)
                 }
             }
         }
@@ -211,9 +213,8 @@ class AiEditPagesJvmTest {
         row.performClick()
         assertTrue(shows("aie-settings-screen"))
         assertTrue("Settings itself is gone", !shows("atlas-settings-screen"))
-        assertTrue("the host knows, and hides its own header", open.value)
         tap("aie-back")
-        assertTrue(!shows("aie-settings-screen") && !open.value)
+        assertTrue(!shows("aie-settings-screen") && state.place == SettingsPlace.MAIN)
         assertEquals(before, compose.onNodeWithTag("atlas-settings-ai-edit-open").fetchSemanticsNode().boundsInRoot)
     }
 

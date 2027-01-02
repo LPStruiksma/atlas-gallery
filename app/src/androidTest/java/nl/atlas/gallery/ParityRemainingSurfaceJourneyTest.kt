@@ -9,7 +9,6 @@ import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -69,7 +68,7 @@ abstract class ParityRemainingSurfaceJourney(private val dark: Boolean) {
     }
 
     @Test fun photosLargeZoomPaired() {
-        compose.waitForNode(hasText("photos & videos", substring = true))
+        compose.waitForNode(headlineCount)
         // #375: the header text can render before the tagged grid is composed.
         compose.waitForNode(hasTestTag(PICTURES_START_TAG))
         val grid = compose.onNodeWithTag(PICTURES_START_TAG)
@@ -97,7 +96,7 @@ abstract class ParityRemainingSurfaceJourney(private val dark: Boolean) {
     }
 
     @Test fun photosOriginalRatioPaired() {
-        compose.waitForNode(hasText("photos & videos", substring = true))
+        compose.waitForNode(headlineCount)
         // #375: the header text can render before the tagged grid is composed.
         compose.waitForNode(hasTestTag(PICTURES_START_TAG))
         val grid = compose.onNodeWithTag(PICTURES_START_TAG)

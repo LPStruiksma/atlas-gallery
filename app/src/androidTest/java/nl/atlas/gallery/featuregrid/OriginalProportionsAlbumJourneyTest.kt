@@ -52,6 +52,7 @@ import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import kotlin.math.abs
+import kotlin.math.ceil
 import java.io.ByteArrayOutputStream
 
 /**
@@ -308,13 +309,16 @@ private fun checkVisibleTiles(
     // nodes, and a detached node reports zero bounds.
     val rows = visible.groupBy { it.boundsInRoot.top.toInt() }.toSortedMap()
     val isLastRowOfAlbum = { top: Int -> top == rows.lastKey() }
+    // #2028: rows by day keep to the page's margins; the older rows run from edge to edge.
+    val margin = gallery.layoutInfo.density.run { DAY_INSET_DP * density }
+        .takeIf { m -> visible.all { it.boundsInRoot.left >= galleryBounds.left + m - 1f } } ?: 0f
     for ((top, cells) in rows) {
         if (isLastRowOfAlbum(top)) continue
         val all = visible.filter { it.boundsInRoot.top.toInt() == top }
         // BRAND-L8 (#661): a capped ORIGINAL portrait is centred narrower on purpose.
-        if (all.size == 1 && all.single().boundsInRoot.left > galleryBounds.left + 0.5f) continue
+        if (all.size == 1 && all.single().boundsInRoot.left > galleryBounds.left + margin + 1f) continue
         val used = all.sumOf { it.size.width } + gapPx * (all.size - 1)
-        assertEquals("row at $top must span the width", galleryBounds.width, used, 1.5f)
+        assertEquals("row at $top must span the width", galleryBounds.width - 2 * margin, used, 2f)
     }
     // BRAND-L8 (#661): one tall ORIGINAL photo can fill the viewport and sit
     // clipped at an edge; the per-shape loop aligns each one, and the caller
@@ -568,7 +572,7 @@ private fun firstOneColourMismatch(pixels: PixelMap): String? {
     val ys = (0 until pixels.height step 3) + (pixels.height - 1)
     for (x in xs) for (y in ys) {
         val sampled = pixels[x, y]
-        if (!same(sampled)) return "at=($x,$y) sampled=$sampled centre=$centre"
+        if (!inRoundedCorner(pixels, x, y) && !same(sampled)) return "at=($x,$y) sampled=$sampled centre=$centre"
     }
     return null
 }
@@ -587,6 +591,13 @@ private fun stepOf(node: SemanticsNode): Int =
     }.first { it.startsWith("IMG_HEADER_FIXTURE_") }
         .removePrefix("IMG_HEADER_FIXTURE_").substringBefore('.').toInt()
 
+/** #2028: rows by day round a photo's corners; the page shows there, and only there. */
+private fun inRoundedCorner(pixels: PixelMap, x: Int, y: Int): Boolean {
+    val corner = ceil(DAY_CORNER_DP * InstrumentationRegistry.getInstrumentation().targetContext
+        .resources.displayMetrics.density).toInt()
+    return minOf(x, pixels.width - 1 - x) < corner && minOf(y, pixels.height - 1 - y) < corner
+}
+
 /** Every 3rd pixel, including the outermost rows and columns, matches the centre. */
 private fun tileIsOneColour(pixels: PixelMap): Boolean {
     val centre = pixels[pixels.width / 2, pixels.height / 2]
@@ -595,7 +606,7 @@ private fun tileIsOneColour(pixels: PixelMap): Boolean {
         abs(c.green - centre.green) < 0.04f && abs(c.blue - centre.blue) < 0.04f
     val xs = (0 until pixels.width step 3) + (pixels.width - 1)
     val ys = (0 until pixels.height step 3) + (pixels.height - 1)
-    return xs.all { x -> ys.all { y -> same(pixels[x, y]) } }
+    return xs.all { x -> ys.all { y -> inRoundedCorner(pixels, x, y) || same(pixels[x, y]) } }
 }
 
 /**

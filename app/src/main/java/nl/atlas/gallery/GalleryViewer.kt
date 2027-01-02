@@ -98,9 +98,11 @@ import nl.atlas.gallery.featureorganization.mediaActionSet
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featuremedia.AnimatedViewerImage
+import nl.atlas.gallery.featuremedia.SharpThumbnails
 import nl.atlas.gallery.featuremedia.AnimatedPlayToggle
 import nl.atlas.gallery.featuremedia.rememberAnimatedViewerState
 import nl.atlas.gallery.featuremedia.AnimatedImageBadge
+import nl.atlas.gallery.featuremedia.MicroThumbnails
 import nl.atlas.gallery.featuremedia.isAnimatedMedia
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
@@ -143,6 +145,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.PlayerView
 import coil3.SingletonImageLoader
+import coil3.asImage
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import coil3.memory.MemoryCache
@@ -225,7 +228,7 @@ internal fun GalleryViewer(
     hiddenMode: Boolean = false,
     motionProbe: ViewerFilmstripMotionProbe? = null,
     onPrepareSettledUri: ((String) -> Unit)? = null,
-    returnRevealUri: String? = null,
+    returnRevealUri: () -> String? = { null },
     onCommitGestureFrame: ((String, Rect?) -> Unit)? = null,
     /** VIEW-R4 (#2310): true while the photo is dragged or pinched toward the grid, or springs back. */
     onExitDrag: ((Boolean) -> Unit)? = null,
@@ -318,7 +321,7 @@ private fun GalleryViewerSnapshot(
     hiddenMode: Boolean,
     motionProbe: ViewerFilmstripMotionProbe?,
     onPrepareSettledUri: ((String) -> Unit)?,
-    returnRevealUri: String?,
+    returnRevealUri: () -> String?,
     onCommitGestureFrame: ((String, Rect?) -> Unit)?,
     onExitDrag: ((Boolean) -> Unit)?,
     onViewerTimingUpdated: (() -> Unit)?,
@@ -1109,9 +1112,8 @@ private fun GalleryViewerSnapshot(
     val sharedPhotoViewerAlpha = LocalSharedPhotoViewerAlpha.current
     fun exitBackdropAlpha(): Float {
         val eligible = access == ViewerAccess.LIBRARY &&
-            returnRevealUri != null &&
             pagerState.currentPage == pagerState.settledPage &&
-            returnRevealUri == items[pagerState.settledPage.coerceIn(items.indices)].uri &&
+            returnRevealUri() == items[pagerState.settledPage.coerceIn(items.indices)].uri &&
             !pagerState.isScrollInProgress && !stripState.isScrollInProgress &&
             scrubOverlayState.value == null &&
             detailsProgress.floatValue == (if (detailsOpen) 1f else 0f)
@@ -1126,8 +1128,8 @@ private fun GalleryViewerSnapshot(
             viewerWidthPx.intValue = it.width
         }
         .semantics {
-            this[ViewerReturnRevealReadyKey] = returnRevealUri != null &&
-                returnRevealUri == items.getOrNull(pagerState.settledPage)?.uri
+            this[ViewerReturnRevealReadyKey] =
+                returnRevealUri()?.let { it == items.getOrNull(pagerState.settledPage)?.uri } == true
         }
         .testTag("atlas-viewer")) {
         // The photo follows a down-drag and shrinks against a dimming black
@@ -1545,6 +1547,7 @@ private fun GalleryViewerSnapshot(
             MediaAction.SHARE -> ViewerMoreRow("atlas-share-media", "Share", Icons.Outlined.Share) { startShare(current) }
             MediaAction.EDIT -> ViewerMoreRow("atlas-edit-photo", "Edit", Icons.Outlined.Edit) {
                 atlasEditorTapNs = editorOpenStart()
+                SharpThumbnails.forget(current)
                 atlasEditorUri = current.uri
             }
             MediaAction.SAVE_FRAME -> ViewerMoreRow("atlas-video-save-frame", "Save frame",
@@ -1575,6 +1578,7 @@ private fun GalleryViewerSnapshot(
                 // Today's public ACTION_EDIT handoff, unchanged (SAMSUNG_EDITOR_HANDOFF.md).
                 if (offeredEdit && onEdit != null) add(ViewerMoreRow("atlas-viewer-samsung-editor", "Open in Samsung editor",
                     Icons.AutoMirrored.Outlined.OpenInNew) {
+                    SharpThumbnails.forget(latestCurrent)
                     val launched = onEdit(latestCurrent)
                     editorReturn = editorReturn.launched(latestCurrent.uri, launched)
                 })
@@ -1702,6 +1706,8 @@ private fun GalleryViewerSnapshot(
                     WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                 .testTag("atlas-viewer-bottom-chrome")
         ) {
+            // The controls fade in, so the strip may follow the buttons by a frame: together they were a late one.
+            val built = rememberBuildSteps(1)
             // #573: one caller-granted item has no strip (never a lone filmstrip tile).
             // VIDEO-V2 (#961): a lone video still gets its frame strip (no tiles).
             val loneVideoStrip = !(access == ViewerAccess.LIBRARY || items.size > 1) && current.isVideo
@@ -1713,7 +1719,8 @@ private fun GalleryViewerSnapshot(
             val besideMin = if (current.isVideo) VIEWER_TRANSPORT_MIN
                 else if (hasStrip) STRIP_ITEM_WIDTH * 3 else 0.dp
             val fullBar = actionBar(inSheet = false)
-            val namedWidth = viewerSlabNamedWidth(fullBar)
+            // Upright the cells share the whole width: measuring the names took 5 ms of the frame the controls came in.
+            val namedWidth = if (landscapeChrome && !largeChromeText) viewerSlabNamedWidth(fullBar) else 0.dp
             val namedSlab = !landscapeChrome ||
                 !largeChromeText && bandWidth >= namedWidth + 8.dp + besideMin
             val iconRoom = bandWidth - 8.dp - (if (current.isVideo) VIEWER_TARGET + 8.dp else 0.dp)
@@ -1746,7 +1753,7 @@ private fun GalleryViewerSnapshot(
                     !stripState.isScrollInProgress && !pagerState.isScrollInProgress &&
                     selectionRequest == null
                 // #961 rev 4: the slot widens into the seeker and folds back
-                // (tap outside, Back); while folded the strip itself is live.
+                // (tap outside); while folded the strip itself is live.
                 val seekerCovering by remember(seekerExpand) {
                     derivedStateOf {
                         videoScrubBridge.seekerOpen || seekerExpand.value > 0f ||
@@ -1756,7 +1763,7 @@ private fun GalleryViewerSnapshot(
                 val videoStripShown = videoStripEligible && (loneVideoStrip || seekerCovering)
                 val stripCentreSlotPx = with(LocalDensity.current) { STRIP_ITEM_WIDTH.toPx() } / 2f
                 val latestStripEligible by rememberUpdatedState(videoStripEligible)
-                if (!loneVideoStrip) {
+                if (!loneVideoStrip) BuildStep(built, 1) {
                 LazyRow(
                     state = stripState,
                     flingBehavior = snapFling,
@@ -1993,16 +2000,28 @@ private fun GalleryViewerSnapshot(
         renameController.dialog()
         // EDIT-4 (#634): Atlas Editor over the viewer, so closing it lands on the same photo and
         // filmstrip position. Composed last: it is on top and its Back wins.
+        fun savedInPlace(uri: String) {
+            editorReturn = editorReturn.savedInPlace(uri)
+            // After a restart the editor is open again, and the photo behind it may have been copied.
+            items.getOrNull(pagerState.currentPage)?.takeIf { it.uri == uri }?.let(SharpThumbnails::forget)
+        }
+        // Strokes on a photo all count; of the swipes made in a hold only the first (#2688).
+        val moves = LocalMovesInAHold.current
+        if (atlasEditorUri == null) DisposableEffect(moves) {
+            moves?.paging(true)
+            onDispose { moves?.paging(false) }
+        }
+        SaysWhatIsOver(if (atlasEditorUri == null) "a photo" else "the editor")
         atlasEditorUri?.let { editing ->
             AtlasEditorHost(
                 uri = editing,
                 tapNanos = atlasEditorTapNs,
-                onPhotoChanged = { changed -> editorReturn = editorReturn.savedInPlace(changed) },
+                onPhotoChanged = ::savedInPlace,
                 onLibraryChanged = { onLibraryChanged?.invoke() },
                 onExit = { exit ->
                     atlasEditorUri = null
                     when (exit) {
-                        is EditorExit.SavedInPlace -> editorReturn = editorReturn.savedInPlace(exit.uri)
+                        is EditorExit.SavedInPlace -> savedInPlace(exit.uri)
                         is EditorExit.SavedCopy ->
                             Toast.makeText(context, "Saved as copy", Toast.LENGTH_SHORT).show()
                         EditorExit.Cancelled -> Unit
@@ -3117,8 +3136,12 @@ private fun ViewerPhotoPreview(
                 keyFor = { px -> media.presentationCacheKeyOrNull(px, epoch) },
                 isCached = { key -> memory[MemoryCache.Key(key)] != null })
         }
-        if (placeholder == null) preview
-        else preview.newBuilder().placeholderMemoryCacheKey(placeholder).build()
+        if (placeholder != null) preview.newBuilder().placeholderMemoryCacheKey(placeholder).build()
+        else {
+            // The year's cells have no decode of their own to borrow (#2565), only Atlas's small copy.
+            val copy = if (instant) MicroThumbnails.cachedCopyOf(media, epoch) else null
+            if (copy == null) preview else preview.newBuilder().placeholder(copy.asImage()).build()
+        }
     }
     var previewLoaded by remember(request) { mutableStateOf(false) }
     val currentOnLoaded by rememberUpdatedState(onLoaded)
@@ -3527,10 +3550,7 @@ private fun createAndroidViewerVideoPlayerHost(
     createPlayer = {
         try {
             nl.atlas.gallery.featureperf.AppTraceSpans.section("atlas_video_player_create") {
-                buildPlayer?.invoke(appContext) ?: ExoPlayer.Builder(appContext)
-                    .setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
-                    .setHandleAudioBecomingNoisy(true)
-                    .build()
+                buildPlayer?.invoke(appContext) ?: viewerVideoPlayer(appContext)
             }
         } finally {
             timingProbe?.playerCreateCount?.incrementAndGet()

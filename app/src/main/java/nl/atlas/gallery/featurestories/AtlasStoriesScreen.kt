@@ -11,28 +11,23 @@ import android.graphics.Matrix
 import android.view.TextureView
 import androidx.media3.common.VideoSize
 import android.net.Uri
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoStories
+import nl.atlas.gallery.CoverableBackHandler
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasHeadline
@@ -40,6 +35,7 @@ import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -95,6 +91,9 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import nl.atlas.gallery.PageScenes
+import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
+import nl.atlas.gallery.featureorganization.SelectionResultSnackbarHost
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.ScopedSearchState
@@ -175,6 +174,12 @@ class StoryPlaybackState {
             liveRoute = value
             restoredRoute = null
         }
+
+    /** TABLE-1 (#2413): the open page of a gathering, if any. */
+    var table: OpenTable? by mutableStateOf(null)
+
+    /** The page of one story that is open over the cards: a search of the cards does not belong to it. */
+    internal val openPage: String? get() = route?.storyKey ?: table?.key
 
     /** The route page while it belongs to the live tokens, or a restored one re-bound to [deck]. */
     fun resolvedRouteOrNull(deck: StoryDeck?, grantEpoch: String?, catalogRevision: String?): TripRoutePosition? {
@@ -267,6 +272,7 @@ class StoryPlaybackState {
     fun close() {
         position = null
         route = null
+        table = null
     }
 
     internal fun restore(saved: RestoredStoryPosition) {
@@ -340,14 +346,20 @@ private fun storyPlaybackSaver(deck: () -> StoryDeck?) = listSaver<StoryPlayback
         val route = state.savedRouteOrNull(d)?.let {
             listOf(it.storyKey, it.fingerprint, it.selectedDay ?: -1, it.openDay ?: -1)
         } ?: listOf("", "", -1, -1)
-        if (slideshow[0] == "" && route[0] == "") emptyList() else slideshow + route
+        // TABLE-1 (#2413): and an open gathering, with the year and the person it is scrolled to.
+        val table = state.table?.let {
+            listOf(it.key, it.years.firstVisibleItemIndex, it.years.firstVisibleItemScrollOffset, it.people.value)
+        } ?: listOf("", 0, 0, 0)
+        if (slideshow[0] == "" && route[0] == "" && table[0] == "") emptyList() else slideshow + route + table
     },
     restore = { saved ->
         StoryPlaybackState().apply {
             if (saved.size >= 4 && saved[0] != "") restore(RestoredStoryPosition(saved[0] as String,
                 saved[1] as String, saved[2] as Int, saved[3] as Boolean))
-            if (saved.size == 8 && saved[4] != "") restoreRoute(RestoredTripRoute(saved[4] as String,
+            if (saved.size >= 8 && saved[4] != "") restoreRoute(RestoredTripRoute(saved[4] as String,
                 saved[5] as String, (saved[6] as Int).takeIf { it > 0 }, (saved[7] as Int).takeIf { it > 0 }))
+            if (saved.size == 12 && saved[8] != "") table = OpenTable(saved[8] as String,
+                year = saved[9] as Int, yearOffset = saved[10] as Int, across = saved[11] as Int)
         }
     }
 )
@@ -407,9 +419,24 @@ internal fun AtlasStoriesScreen(
     val bestFirst = tiles.isNotEmpty() && sort.selection.key == RELEVANCE
     val matches = remember(allCards, titled, tiles, bestFirst) { storyMatches(allCards, titled, tiles, bestFirst) }
     val cards = matches.map { it.story }
-    // Above the player's early return, so closing a story finds the page where it was.
-    val gridState = rememberLazyGridState()
-    val order = sort.order(matches, toTop = { gridState.requestScrollToItem(0) }) { it.story.asSortRecord() }
+    // Above the player's early return, so closing a story finds the page where it was. A search has a
+    // list of its own: closing it brings the page back as it stood.
+    val pageGrid = rememberLazyGridState()
+    val gridState = if (searchText.isBlank()) pageGrid else rememberLazyGridState()
+    val page = rememberStoriesPageState()
+    val order = sort.order(matches, toTop = {
+        gridState.requestScrollToItem(0)
+        page.startOver()
+    }) { it.story.asSortRecord() }
+    // STORY-4 (#2555): held above an open story too, whose menu asks the same.
+    val choices = deck?.choices?.takeIf { !alone }
+    val choosing = rememberStoryChoicesOpen()
+    val sheets = @Composable {
+        StoryChoicesSheets(choosing, choices, allCards, onLeftOut = {
+            playback.position = null
+            playback.route = null
+        })
+    }
     // A position restored after a recreate (#451) settles once a live deck arrives.
     LaunchedEffect(playback, playback.restored, deck, currentGrantEpoch, currentCatalogRevision) {
         playback.settleRestored(deck, currentGrantEpoch, currentCatalogRevision)
@@ -443,9 +470,21 @@ internal fun AtlasStoriesScreen(
                 if (alone) onBack()
             },
             onOpenMedia = onOpenMedia,
+            onChoose = if (choices == null || opened.kind == StoryKind.MANUAL) null else ({ choosing.choose(opened, opened.items[index]) }),
             onVideoPlayerReleased = onVideoPlayerReleased,
             modifier = modifier
         )
+        sheets()
+        return
+    }
+    // TABLE-1 (#2413): the host says what of it may be seen now, so it needs no tokens of its own.
+    playback.table?.takeIf { !alone }?.let { open ->
+        val back = { playback.table = null }
+        val table = deck?.table?.takeIf { it.key == open.key }?.table
+        if (table != null) TableYearsPage(table, open, back, onOpenMedia, modifier) else {
+            CoverableBackHandler(onBack = back)
+            Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { StoriesPlanningPlaceholder() }
+        }
         return
     }
     // TRIP-ROUTE (#1786): a trip with a route opens on its route page; its days
@@ -480,7 +519,7 @@ internal fun AtlasStoriesScreen(
         playback.close()
         onBack()
     }
-    BackHandler(onBack = close)
+    CoverableBackHandler(onBack = close)
     val waiting = playback.awaitingDeck(deck, currentGrantEpoch, currentCatalogRevision)
     if (alone) {
         // Without tokens the photo list is still being read, as just after a turn of the phone.
@@ -488,8 +527,33 @@ internal fun AtlasStoriesScreen(
         // Its person no longer has this Story.
         if (!open || currentGrantEpoch != null && !waiting) LaunchedEffect(Unit) { close() }
     }
+    // #792: today's story and the rows by subject; another order or a search is one list.
+    val arranged = searchText.isBlank() && order?.flat != true
+    val ready = page.ready(allCards, arranged)
+    val open = { match: StoryMatch ->
+        val story = match.story
+        if (currentGrantEpoch != null && currentCatalogRevision != null) {
+            val moment = match.momentIndex
+            if (story.table != null) {
+                playback.table = story.openTable(match.momentUri)
+            } else if (moment != null) {
+                // A described scene opens its story at that moment.
+                playback.position = StoryPlaybackPosition(currentGrantEpoch, currentCatalogRevision, story.key, moment)
+            } else if (story.route != null) {
+                playback.route = TripRoutePosition(currentGrantEpoch, currentCatalogRevision, story.key)
+            } else {
+                playback.position = story.positionAt(currentGrantEpoch, currentCatalogRevision, 0)
+            }
+        }
+    }
+    val pageChoices = choices?.let { now ->
+        StoriesPageChoices(now.leftOut?.size ?: 0, onList = { choosing.list = true }, onChoose = { choosing.choose(it) })
+    }
+    sheets()
+    UnderTheBar(modifier.fillMaxSize()) { full ->
+    Box(full) {
     Surface(
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground
     ) {
@@ -532,7 +596,7 @@ internal fun AtlasStoriesScreen(
             }
         )
         }
-        if (scenes?.awaited == true || cards.isEmpty() && waiting) {
+        if (scenes?.awaited == true || cards.isEmpty() && (waiting || deck == null && currentGrantEpoch != null) || !ready) {
             // #457: a restored slideshow waits for the re-planned deck, and a search for its scenes.
             StoriesPlanningPlaceholder()
         } else if (cards.isEmpty() && searchText.isNotBlank()) {
@@ -550,36 +614,16 @@ internal fun AtlasStoriesScreen(
         } else if (order == null) {
             StoriesPlanningPlaceholder()
         } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                state = gridState,
-                modifier = Modifier.fillMaxSize().testTag("atlas-stories-grid"),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
-            ) {
-                items(order.items, key = { it.story.key }) { match ->
-                    val story = match.story
-                    StoryTile(story, match.momentUri, onClick = {
-                        if (currentGrantEpoch != null && currentCatalogRevision != null) {
-                            val moment = match.momentIndex
-                            if (moment != null) {
-                                // A described scene opens its story at that moment.
-                                playback.position = StoryPlaybackPosition(
-                                    currentGrantEpoch, currentCatalogRevision, story.key, moment)
-                            } else if (story.route != null) {
-                                playback.route = TripRoutePosition(
-                                    currentGrantEpoch, currentCatalogRevision, story.key)
-                            } else {
-                                playback.position =
-                                    story.positionAt(currentGrantEpoch, currentCatalogRevision, 0)
-                            }
-                        }
-                    })
-                }
-            }
+            if (arranged) SuggestedStories(order.items.map { it.story }, page, gridState, pageChoices) { open(StoryMatch(it)) }
+            else StoriesInColumns(order.items, gridState, pageChoices, open)
         }
       }
+    }
+    if (cards.isEmpty() && searchText.isBlank() && pageChoices != null && pageChoices.leftOut > 0)
+        LeftOutLine(pageChoices.leftOut, Modifier.align(Alignment.BottomCenter)
+            .padding(bottom = 16.dp + LocalAtlasBottomChrome.current).padding(horizontal = AtlasSpace.Gutter), pageChoices.onList)
+    SelectionResultSnackbarHost(choosing.messages, Modifier.align(Alignment.BottomCenter).padding(bottom = LocalAtlasBottomChrome.current))
+    }
     }
 }
 
@@ -596,35 +640,6 @@ internal fun storiesFound(stories: Int, bestFirst: Boolean): String =
 private fun StoriesPlanningPlaceholder() {
     AtlasGalleryLoading("Getting your stories ready…",
         modifier = Modifier.testTag("atlas-stories-planning"))
-}
-
-@Composable
-private fun StoryTile(story: StoryCard, momentUri: String?, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick)
-        .testTag("atlas-story-" + story.kind.name.lowercase())) {
-        Box(Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(18.dp))) {
-            AsyncImage(
-                model = Uri.parse(momentUri ?: story.cover.uri), contentDescription = null,
-                contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
-            )
-            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                .background(Color.Black.copy(alpha = 0.57f))
-                .padding(horizontal = 12.dp, vertical = 10.dp)) {
-                Text(story.items.size.toString() + " moments", color = Color.White,
-                    style = MaterialTheme.typography.labelMedium)
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(story.title, style = MaterialTheme.typography.titleMedium,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(story.caption, style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (story.missingCount > 0) {
-            Text(story.missingCount.toString() + " items unavailable", style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.error)
-        }
-    }
 }
 
 /**
@@ -659,6 +674,8 @@ private fun StoryPlayback(
     onPositionChange: (index: Int, playing: Boolean) -> Unit,
     onClose: () -> Unit,
     onOpenMedia: (String) -> Unit,
+    /** STORY-4 (#2555): asks what to leave out; null for a story that cannot be. */
+    onChoose: (() -> Unit)?,
     onVideoPlayerReleased: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -689,7 +706,7 @@ private fun StoryPlayback(
         completionObserver?.invoke(complete)
         onDispose { }
     }
-    BackHandler(onBack = close)
+    CoverableBackHandler(onBack = close)
     // TRIP-ROUTE (#1786): a trip's progress is grouped per day, a day line sits
     // under the title, and stepping forward into a new day first shows the
     // route travelling there (frame 04; a stopless day shows its lede only, N4).
@@ -720,6 +737,13 @@ private fun StoryPlayback(
             complete()
         }
     }
+    // The story stands still under the sheet, as it does under an opened photo.
+    val choose: (() -> Unit)? = onChoose?.let { ask ->
+        {
+            val open = { latestPositionChange(index, false); ask() }
+            if (playing) generation.commit(open) else generation.whileCurrent(open)
+        }
+    }
     if (story.years != null) {
         // YEARS-1 (#586): the same position, timer and steps, on the person's own page.
         PlaybackKeepScreenOn(LocalView.current, playing)
@@ -730,7 +754,7 @@ private fun StoryPlayback(
                 val open = { latestPositionChange(index, false); latestOpenMedia(item.uri) }
                 if (playing) generation.commit(open) else generation.whileCurrent(open)
             },
-            onClose = close, modifier = modifier.testTag("atlas-story-player"))
+            onChoose = choose, onClose = close, modifier = modifier.testTag("atlas-story-player"))
         return
     }
     var topBarHeight by remember { mutableStateOf(0) }
@@ -821,6 +845,9 @@ private fun StoryPlayback(
                                 if (playing) "Pause video" else "Resume video"
                             } else if (playing) "Pause slideshow" else "Resume slideshow",
                             tint = Color.White)
+                    }
+                    if (choose != null) IconButton(onClick = choose, modifier = Modifier.testTag("atlas-story-more")) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "Leave out of Stories", tint = Color.White)
                     }
                     IconButton(onClick = close,
                         modifier = Modifier.testTag("atlas-story-close")) {

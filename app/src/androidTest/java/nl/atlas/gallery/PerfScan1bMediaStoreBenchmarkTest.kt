@@ -1,12 +1,17 @@
 package nl.atlas.gallery
 
+import android.content.ContentValues
+import android.database.ContentObserver
 import android.os.Build
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -66,8 +71,33 @@ class PerfScan1bMediaStoreBenchmarkTest {
     }
 
     /**
-     * Rounds of the three ways the app reads the whole library: a full scan, a
-     * full scan that reuses the shown rows, and the cold-start check (#602).
+     * The provider writes once more by itself soon after a write of ours, and a check that meets
+     * that write half-way ends. Waits until Android's generation has stood still for a while.
+     */
+    private fun awaitQuietProvider() {
+        val writes = LinkedBlockingQueue<Unit>()
+        val observer = object : ContentObserver(null) {
+            override fun onChange(selfChange: Boolean) { writes.offer(Unit) }
+        }
+        context.contentResolver.registerContentObserver(MediaStore.Files.getContentUri("external"), true, observer)
+        try {
+            fun generation() = MediaStore.getGeneration(context, MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val until = SystemClock.elapsedRealtime() + 120_000
+            do {
+                assertTrue("The provider kept writing for two minutes", SystemClock.elapsedRealtime() < until)
+                val before = generation()
+                // Not every write is announced, so the generation has the last word.
+                val announced = writes.poll(5, TimeUnit.SECONDS) != null
+            } while (announced || generation() != before)
+        } finally {
+            context.contentResolver.unregisterContentObserver(observer)
+        }
+    }
+
+    /**
+     * Rounds of the ways the app reads the whole library: a full scan, a full scan
+     * that reuses the shown rows, and the check from a checkpoint (#602, #2575),
+     * after a write and with nothing written.
      * `digest` covers every field of every record in list order, so two builds
      * measured on the same emulator can be compared row for row.
      */
@@ -90,6 +120,17 @@ class PerfScan1bMediaStoreBenchmarkTest {
             val (again, reusedMs) = timed { repo.load(previous = items) }
             assertEquals(items, again)
             val reused = repo.lastReusedCount
+            val (same, sameMs) = timed { repo.loadSinceCheckpoint(items, full.checkpoint) }
+            assertSame("Nothing was written since: the list itself", items, same.items)
+            // Any write moves Android's generation; then the photos that are there are listed.
+            val extra = requireNotNull(context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, "atlas-scan1b-extra-$round.png")
+                    put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }))
+            assertEquals(1, context.contentResolver.delete(extra, null, null))
+            awaitQuietProvider()
             val (resumed, resumeMs) = timed { repo.loadSinceCheckpoint(items, full.checkpoint) }
             assertEquals("The cold-start check must list what the full scan lists", items, resumed.items)
             // An enum's own hash differs per process, and every step here is a new process:
@@ -101,7 +142,7 @@ class PerfScan1bMediaStoreBenchmarkTest {
                 digest = ((digest * 31 + fields) * 31 + item.dateSource.ordinal) * 31 + item.uri.hashCode()
             }
             Log.i("ATLAS_SCAN1B", "event=measure arm=$arm round=${round + 1} rows=$fixtures " +
-                "full_ms=$fullMs previous_media_ms=$reusedMs reused=$reused resume_ms=$resumeMs " +
+                "full_ms=$fullMs previous_media_ms=$reusedMs reused=$reused resume_ms=$resumeMs same_ms=$sameMs " +
                 "capture_dated=${items.count { it.dateSource == MediaDateSource.TAKEN }} digest=$digest")
         }
     }

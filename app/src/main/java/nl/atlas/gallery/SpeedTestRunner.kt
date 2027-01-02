@@ -61,8 +61,11 @@ internal class SpeedTestRunner(
         onProgress: (Int, Int, String) -> Unit,
         /** Cancel is cooperative: the run stops between rounds and still returns the partial report. */
         stopRequested: () -> Boolean = { false }
-    ): String = withContext(Dispatchers.IO) {
-        this@SpeedTestRunner.stopRequested = stopRequested
+    ): String = AtlasInUse.during { withContext(Dispatchers.IO) { timed(onProgress, stopRequested) } }
+
+    /** Each step is something the user would be waiting for, so background work gives way as it does then. */
+    private suspend fun timed(onProgress: (Int, Int, String) -> Unit, stopRequested: () -> Boolean): String {
+        this.stopRequested = stopRequested
         val started = SystemClock.elapsedRealtimeNanos()
         val conditionsAtStart = conditions()
         val steps = SpeedTestSteps.labels.entries.toList()
@@ -70,6 +73,7 @@ internal class SpeedTestRunner(
         val smoothness = if (stopRequested()) null else feel(steps, onProgress, results)
         val photos = media.filter { !it.isVideo }
         val sample = spread(photos, 30)
+        val looks = LongStepLooks()
         PerformanceSession.sampleHeap(recordAction = false)
         samplePeak(smoothness?.let { "smoothness journeys" } ?: "start")
         for ((i, entry) in steps.withIndex()) {
@@ -78,7 +82,7 @@ internal class SpeedTestRunner(
             withContext(Dispatchers.Main) { onProgress(i + 1, steps.size, entry.value) }
             val before = background()
             // The step runs first; background() after it is read when it ends.
-            results += step(entry.key, entry.value, photos, sample).withBackground(before, background())
+            results += looks.during(entry.value) { step(entry.key, entry.value, photos, sample) }.withBackground(before, background())
             PerformanceSession.sampleHeap(recordAction = false)
             samplePeak(entry.key)
         }
@@ -94,22 +98,24 @@ internal class SpeedTestRunner(
             PerformanceReport.overview(p).map { row ->
                 if (row.hasData || !row.tag.endsWith("cold_start_ms")) row
                 else row.copy(value = COLD_START_HOW)
-            } + listOfNotNull(appRefreshRow()) + PerformanceReport.actions(p).filter { it.hasData } +
+            } + PerformanceReport.start(p).filter { it.hasData } + listOfNotNull(appRefreshRow()) + PerformanceReport.actions(p).filter { it.hasData } +
                 PerformanceReport.swap(p).filter { it.hasData } +
                 PerformanceReport.scene(p).filter { it.hasData } +
                 PerformanceReport.gridScroll(p).filter { it.hasData } +
-                listOf(heapPeakRow())
+                listOfNotNull(heapPeakRow(), WaitsInUse.log(context)?.summary()?.let {
+                    PerformanceReport.Row("atlas-perf-waits", "Waiting in normal use", it, true)
+                })
         }.onFailure { android.util.Log.w("ATLAS_PERF", "Performance rows unavailable", it) }
             .getOrDefault(emptyList())
-        SpeedTestReport.format(contextLines(photos.size, media.size - photos.size, results) +
+        return SpeedTestReport.format(contextLines(photos.size, media.size - photos.size, results) +
             listOf("Conditions at start" to conditionsAtStart, "Conditions at end" to conditions()) +
             listOfNotNull(smoothness?.let { "Smoothness run" to it.note }), results, cancelled, total, passive,
             diagnostics = listOfNotNull(
-                smoothness?.noteFailure?.let { "Smoothness run record (reopening Settings stopped):\n$it" }, heap
+                smoothness?.noteFailure?.let { "Smoothness run record (reopening Settings stopped):\n$it" }, looks.text(), heap
             ).joinToString("\n\n").ifEmpty { null })
     }
 
-    /** The five FEEL-1 journeys, one row each; returns how the run left the screen. */
+    /** The smoothness journeys, one row each; returns how the run left the screen. */
     private suspend fun feel(
         steps: List<Map.Entry<String, String>>,
         onProgress: (Int, Int, String) -> Unit,
@@ -141,7 +147,7 @@ internal class SpeedTestRunner(
         for (id in ids) {
             val o = run.outcomes[id] ?: continue
             results += SpeedTestReport.Result(id, label.getValue(id), emptyList(),
-                skipped = o.skipped, failed = o.failed, frames = o.stats, note = o.note)
+                skipped = o.skipped, failed = o.failed, frames = o.stats, note = o.note, answers = o.answers)
         }
         return run
     }
@@ -268,6 +274,7 @@ internal class SpeedTestRunner(
         val times = ArrayList<Double>()
         val contexts = ArrayList<String>()
         var items: Int? = null
+        val copies = nl.atlas.gallery.featurevisual.store.VisualCodeSnapshots.stats
         repeat(if (cold) 1 else rounds) {
             if (stopRequested() || grant != galleryGrant) return@repeat
             if (cold) OfflineSceneTextEncoder.releaseWarm()
@@ -289,7 +296,9 @@ internal class SpeedTestRunner(
             }
         }
         session.clear()
-        return SpeedTestReport.Result(id, label, times, items, roundContexts = contexts)
+        // In 0.65.0 that copy took 44.6 s of the first search, and the numbers did not say where it came from.
+        return SpeedTestReport.Result(id, label, times, items, roundContexts = contexts,
+            note = nl.atlas.gallery.featurevisual.store.VisualCodeSnapshots.stats.since(copies).takeIf { cold })
     }
 
     private var sceneSession: SceneSearchSession? = null
@@ -485,6 +494,7 @@ internal class SpeedTestRunner(
             SpeedTestReport.HeapPart("visual store", null,
                 "not on the Java heap: resident copy of ${visual.rows} rows mapped from a file " +
                     "(${visual.mappedBytes} bytes, built ${visual.builds}x, last build ${visual.lastBuildMs ?: "none"} ms, " +
+                    "opened again ${visual.reopened}x, renewed ${visual.renewals}x, last renewal ${visual.lastRenewalMs ?: "none"} ms, " +
                     "${visual.lastChangedKeys} changed keys read again" +
                     (visual.lastFailure?.let { ", last failure: $it" } ?: "") + ")")
         }

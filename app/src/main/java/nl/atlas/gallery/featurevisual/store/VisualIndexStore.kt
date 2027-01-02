@@ -57,8 +57,17 @@ data class VisualIndexedVector(
     val vector: FloatArray, val cursor: VisualVectorCursor
 )
 
-/** #2322: a point in the store's processed-row history ([VisualIndexStore.rowStamp]). */
+/**
+ * #2322: a point in the store's processed-row history ([VisualIndexStore.rowStamp]). [seq] is the last
+ * line of the change list in the database; [generation] starts again with every process.
+ */
 data class VisualRowStamp(val generation: Long, val seq: Long)
+
+/** #2322: the resident copy on disk that the database vouches for, and the rows it was made from. */
+internal data class KeptVisualCopy(
+    val name: String, val modelVersion: String, val dimension: Int,
+    val rows: Int, val namesBytes: Long, val stamp: VisualRowStamp
+)
 
 /**
  * #2322: what changed after a [VisualRowStamp]: every media key a write
@@ -168,7 +177,7 @@ class VisualIndexStore(context: Context) :
         /** One walk over `catalog_queue`, which holds nothing but the state and the key. */
         internal const val STATE_COUNT_SQL = "SELECT state,COUNT(*) FROM catalog GROUP BY state"
 
-        /** Journaled keys kept; an older stamp than the oldest kept one rebuilds. */
+        /** Changed keys listed; a copy from before the oldest one is built again. */
         internal const val MAX_JOURNAL = 16_384
         private const val KEY_CHUNK = 400
         private const val SNAPSHOT_EPOCH = "resident"
@@ -282,10 +291,26 @@ class VisualIndexStore(context: Context) :
         if (!exists) db.execSQL("ALTER TABLE control ADD COLUMN dormant_epoch TEXT")
     }
 
+    /**
+     * #2322: `scan_changes` lists the media keys whose processed rows a write may have changed, newest
+     * last; `scan_copy` names the resident copy that holds every row as it was after line [seq]. Both
+     * are written in the transaction of the rows themselves, so a copy that outlives the process is
+     * never older than its line says. No copy named means that one has to be built.
+     */
+    private fun ensureScanCopy(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS scan_changes(
+            seq INTEGER PRIMARY KEY, media_key TEXT NOT NULL)""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS scan_copy(
+            singleton INTEGER PRIMARY KEY CHECK(singleton=1), name TEXT NOT NULL,
+            model_version TEXT NOT NULL, dimension INTEGER NOT NULL, rows INTEGER NOT NULL,
+            names_bytes INTEGER NOT NULL, seq INTEGER NOT NULL)""")
+    }
+
     override fun onOpen(db: SQLiteDatabase) {
         super.onOpen(db)
         forgetCounts()
         ensureDormantColumn(db)
+        ensureScanCopy(db)
         db.beginTransaction()
         try {
             // Neither an in-flight job nor a previous process proves a grant.
@@ -316,7 +341,7 @@ class VisualIndexStore(context: Context) :
     internal enum class RowEffect {
         /** Touches only control, stage, leases, failures or queued/running state. */
         NONE,
-        /** Changes the processed rows of the media keys it journals. */
+        /** Changes the processed rows of the media keys it lists in `scan_changes`. */
         KEYS,
         /** May change any processed row. */
         ALL
@@ -324,9 +349,6 @@ class VisualIndexStore(context: Context) :
 
     // #2322: guarded by this store's monitor, like every public method.
     private var rowGeneration = 0L
-    private var journalSeq = 0L
-    private var journalFloor = 0L
-    private val journal = ArrayDeque<Pair<Long, String>>()
 
     /** #1218: how many source items one write moved into (or out of) each state. */
     private class Moved(val queued: Int = 0, val running: Int = 0, val indexed: Int = 0, val skipped: Int = 0)
@@ -368,6 +390,11 @@ class VisualIndexStore(context: Context) :
         synchronized(countsLock) { countsTurn++; if (moved == null) keptCounts = null }
         try {
             val result = block(db)
+            when (effect) {
+                RowEffect.NONE -> Unit
+                RowEffect.ALL -> forgetCopies(db)
+                RowEffect.KEYS -> listChanged(db, keys())
+            }
             db.setTransactionSuccessful()
             change = moved?.invoke(result)
             return result
@@ -382,31 +409,68 @@ class VisualIndexStore(context: Context) :
                     keptCounts = change?.takeIf { ended }?.let { keptCounts?.after(it) }
                     countsTurn++
                 }
-                // Counted whether the transaction committed or rolled back: a
-                // key named here is only read again, never trusted from before.
-                when (effect) {
-                    RowEffect.NONE -> Unit
-                    RowEffect.ALL -> rowGeneration++
-                    RowEffect.KEYS -> journalKeys(keys())
-                }
             }
         }
     }
 
-    private fun journalKeys(keys: Collection<String>) {
-        val seq = ++journalSeq
-        for (key in keys) journal.addLast(seq to key)
-        while (journal.size > MAX_JOURNAL) journalFloor = journal.removeFirst().first
+    /** Every copy made so far is out of date, also when the write is rolled back after all. */
+    private fun forgetCopies(db: SQLiteDatabase) {
+        rowGeneration++
+        db.delete("scan_copy", null, null)
+        db.delete("scan_changes", null, null)
     }
 
+    private fun listChanged(db: SQLiteDatabase, keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        if (keys.size > MAX_JOURNAL) return forgetCopies(db)
+        db.compileStatement("INSERT INTO scan_changes(media_key) VALUES(?)").use { insert ->
+            for (key in keys) {
+                insert.bindString(1, key)
+                check(insert.executeInsert() != -1L) { "Changed visual row was not listed" }
+            }
+        }
+        db.execSQL("DELETE FROM scan_changes WHERE seq<=(SELECT MAX(seq) FROM scan_changes)-$MAX_JOURNAL")
+    }
+
+    /** The first and the last line of the change list; (1, 0) when it is empty. */
+    private fun listedChanges(db: SQLiteDatabase): LongRange =
+        db.rawQuery("SELECT COALESCE(MIN(seq),1),COALESCE(MAX(seq),0) FROM scan_changes", null).use { c ->
+            check(c.moveToFirst())
+            c.getLong(0)..c.getLong(1)
+        }
+
     /** #2322: where the processed rows stand now, for [changedSince]. */
-    @Synchronized internal fun rowStamp(): VisualRowStamp = VisualRowStamp(rowGeneration, journalSeq)
+    @Synchronized internal fun rowStamp(): VisualRowStamp =
+        VisualRowStamp(rowGeneration, listedChanges(readableDatabase).last)
+
+    /** #2322: the copy a process may use again, this one or a later one; null when there is none. */
+    @Synchronized internal fun keptCopy(): KeptVisualCopy? =
+        readableDatabase.rawQuery("""SELECT name,model_version,dimension,rows,names_bytes,seq
+            FROM scan_copy WHERE singleton=1""", null).use { c ->
+            if (!c.moveToFirst()) null else KeptVisualCopy(c.getString(0), c.getString(1), c.getInt(2),
+                c.getInt(3), c.getLong(4), VisualRowStamp(rowGeneration, c.getLong(5)))
+        }
+
+    /**
+     * #2322: names [copy], whose files are safely on disk, as the one to use again. False when a write
+     * since its stamp may have changed any row. The line is written after the changes it counts, so a
+     * phone that loses its last writes with its power loses this line before any of them.
+     */
+    @Synchronized internal fun keepCopy(copy: KeptVisualCopy): Boolean =
+        write(RowEffect.NONE, moved = { _: Boolean -> Moved() }) { db ->
+            if (copy.stamp.generation != rowGeneration) return@write false
+            db.insertWithOnConflict("scan_copy", null, ContentValues().apply {
+                put("singleton", 1); put("name", copy.name)
+                put("model_version", copy.modelVersion); put("dimension", copy.dimension)
+                put("rows", copy.rows); put("names_bytes", copy.namesBytes); put("seq", copy.stamp.seq)
+            }, SQLiteDatabase.CONFLICT_REPLACE) != -1L
+        }
 
     /**
      * #2322: the media keys whose processed rows may have changed since
      * [stamp], with their current rows, read in one step under this store's
      * monitor. Null when any row may have changed (a whole-catalogue write,
-     * a deleted index, a journal that no longer reaches back to [stamp]), when
+     * a deleted index, a list that no longer reaches back to [stamp]), when
      * more than [maxKeys] changed, or when [epoch] is not the active epoch of
      * [modelVersion].
      */
@@ -414,13 +478,13 @@ class VisualIndexStore(context: Context) :
         stamp: VisualRowStamp, epoch: String, modelVersion: String, maxKeys: Int
     ): VisualRowDelta? {
         validToken(epoch); validToken(modelVersion)
-        if (stamp.generation != rowGeneration || stamp.seq < journalFloor) return null
-        val keys = HashSet<String>()
-        for ((seq, key) in journal) if (seq > stamp.seq) {
-            keys += key
-            if (keys.size > maxKeys) return null
-        }
         val db = readableDatabase
+        val listed = listedChanges(db)
+        if (stamp.generation != rowGeneration || stamp.seq < listed.first - 1 || stamp.seq > listed.last) return null
+        val keys = HashSet<String>()
+        db.rawQuery("SELECT DISTINCT media_key FROM scan_changes WHERE seq>? LIMIT ${maxKeys + 1}",
+            arrayOf(stamp.seq.toString())).use { c -> while (c.moveToNext()) keys += c.getString(0) }
+        if (keys.size > maxKeys) return null
         val active = activeModel(db, epoch)
         if (active == null || active.first != modelVersion) return null
         val rows = ArrayList<VisualVectorCode>()
@@ -433,7 +497,7 @@ class VisualIndexStore(context: Context) :
             rows += moments
         }
         rows.sortWith(compareBy(ORDER) { it.cursor })
-        return VisualRowDelta(keys, rows, VisualRowStamp(rowGeneration, journalSeq))
+        return VisualRowDelta(keys, rows, VisualRowStamp(rowGeneration, listed.last))
     }
 
     /** #2322: the model and dimension [epoch] is active for, or null. */
@@ -447,7 +511,7 @@ class VisualIndexStore(context: Context) :
      * (key, frame) order, whichever epoch is active, for building a resident
      * copy. It is never served on its own: [changedSince] answers only for
      * the active epoch, and a row that changes while the copy is built is
-     * journaled and read again.
+     * listed as changed and read again.
      */
     @Synchronized internal fun processedCodePage(
         modelVersion: String, dimension: Int, after: VisualVectorCursor?, limit: Int
@@ -1149,6 +1213,9 @@ class VisualIndexStore(context: Context) :
         val counted = countNow(epoch) ?: return null
         countsMade++
         synchronized(countsLock) {
+            // Another reader kept its count meanwhile. This one can already hold a write that has not
+            // moved the kept counts yet: with it the same reader would go back a step at its next read.
+            keptCounts?.let { if (it.epoch == epoch) return it.counts }
             if (turn % 2 == 0L && countsTurn == turn) keptCounts = KeptCounts(epoch, counted)
         }
         return counted
@@ -1180,15 +1247,19 @@ class VisualIndexStore(context: Context) :
      * catalogue row, vector and skip goes, and no epoch stays active. Used
      * epochs stay consumed, so an old worker can never revive a scope.
      */
-    @Synchronized fun deleteIndex() {
-        write(RowEffect.ALL) { db ->
-            clearScope(db)
-            db.delete("skips", null, null)
-            db.delete("failures", null, null)
-            db.delete("moments", null, null)
-            db.delete("vectors", null, null)
-            db.delete("catalog", null, null)
-            db.execSQL("UPDATE control SET model_version=NULL, dimension=NULL WHERE singleton=1")
+    fun deleteIndex() {
+        synchronized(this) {
+            write(RowEffect.ALL) { db ->
+                clearScope(db)
+                db.delete("skips", null, null)
+                db.delete("failures", null, null)
+                db.delete("moments", null, null)
+                db.delete("vectors", null, null)
+                db.delete("catalog", null, null)
+                db.execSQL("UPDATE control SET model_version=NULL, dimension=NULL WHERE singleton=1")
+            }
         }
+        // Not under this store's monitor: a copy being built holds its own lock and asks this store.
+        codeSnapshots.drop()
     }
 }

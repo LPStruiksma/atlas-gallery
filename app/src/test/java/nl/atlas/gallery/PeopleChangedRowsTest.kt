@@ -94,10 +94,13 @@ class PeopleChangedRowsTest {
         return next
     }
 
-    /** Every row of every table, without rowids and in a fixed order. */
+    /**
+     * Every row of every table, without rowids and in a fixed order. Not the scene search's own list
+     * of what changed (#2322): that is about the way the rows were written, not about the rows.
+     */
     private fun dump(db: SQLiteDatabase): Map<String, List<String>> {
         val tables = db.rawQuery("""SELECT name FROM sqlite_master WHERE type='table'
-            AND name NOT LIKE 'sqlite_%' AND name!='android_metadata' ORDER BY name""", null).use { c ->
+            AND name NOT LIKE 'sqlite_%' AND name NOT IN ('android_metadata','scan_changes','scan_copy') ORDER BY name""", null).use { c ->
             buildList { while (c.moveToNext()) add(c.getString(0)) }
         }
         return tables.associateWith { table ->

@@ -2,11 +2,13 @@ package nl.atlas.gallery
 
 import android.content.Context
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
@@ -25,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import nl.atlas.gallery.featurecollections.AlbumActions
 import nl.atlas.gallery.featureorganization.SelectionResultMessages
+import nl.atlas.gallery.featurepersistence.PeopleBackupRow
 import nl.atlas.gallery.featuresearch.SearchHistoryState
 import nl.atlas.gallery.featuresearch.SearchMediaKind
 import nl.atlas.gallery.featuresearch.searchHistoryStoreFor
@@ -33,6 +36,7 @@ import nl.atlas.gallery.testkit.FakePeople
 import nl.atlas.gallery.testkit.FakePicture
 import nl.atlas.gallery.testkit.FakeVideo
 import nl.atlas.gallery.testkit.FakeVideos
+import nl.atlas.gallery.testkit.keepPeople
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -51,12 +55,13 @@ internal abstract class SortedPagesDriver(pictures: List<FakePicture> = SIXTY, v
     protected val library = FakeMediaLibrary(pictures, startStop)
     protected val people = FakePeople()
 
-    /** Vera comes from an imported list, on the first twelve pictures. */
+    /** Vera was kept from an earlier list, on the first twelve pictures. */
     private val importedList = object : ExternalResource() {
         override fun before() {
             PeopleRepository(RuntimeEnvironment.getApplication()).use { store ->
-                store.replaceFromV4Export("person_id,person_name,image_path,face_id,confidence\n" +
-                    VERA.joinToString("\n") { "77,Vera,/storage/emulated/0/Pictures/$HARBOUR/${name(it)},$it,0.9" })
+                store.keepPeople(VERA.map {
+                    PeopleBackupRow(it.toLong(), 77, "Vera", "/storage/emulated/0/Pictures/$HARBOUR/${name(it)}")
+                })
             }
         }
     }
@@ -107,9 +112,11 @@ internal abstract class SortedPagesDriver(pictures: List<FakePicture> = SIXTY, v
         waitFor(category) { exists(landed) }
     }
 
-    protected fun openAlbum(folder: String) {
+    /** A folder of the phone, or with [made] an album made in Atlas. */
+    protected fun openAlbum(folder: String, made: Boolean = false) {
         openCollection("albums", hasTestTag("atlas-album-grid"))
-        val card = hasTestTag("atlas-album-card") and hasText(folder, substring = true)
+        val card = if (made) hasTestTag("atlas-list-album-card") and hasContentDescription(folder, substring = true)
+            else hasTestTag("atlas-album-card") and hasText(folder, substring = true)
         waitFor("the card of $folder") {
             runCatching { compose.onNodeWithTag("atlas-album-grid").performScrollToNode(card) }.isSuccess
         }
@@ -129,6 +136,10 @@ internal abstract class SortedPagesDriver(pictures: List<FakePicture> = SIXTY, v
         // A photo opens above its details (#142); the button is there only for a photo that fills the screen.
         if (!opened && !exists(hasTestTag(link))) compose.onNodeWithTag("atlas-viewer-details-open").performClick()
         waitFor("Details with $link") { exists(hasTestTag(link)) }
+        // The people line comes last and moves the rows under it: a tap aimed before it lands beside the link.
+        waitFor("the people line") {
+            exists(hasTestTag("atlas-details-people")) || exists(hasTestTag("atlas-details-people-not-checked"))
+        }
         compose.onNodeWithTag(link).performScrollTo().performClick()
         waitFor(page) { exists(hasTestTag(page)) }
     }
@@ -169,9 +180,9 @@ internal abstract class SortedPagesDriver(pictures: List<FakePicture> = SIXTY, v
         }
     }
 
-    /** The photos in the grid on screen, in reading order. */
-    protected fun ids(page: SemanticsMatcher? = null): List<Int> =
-        compose.onAllNodes(TILE.on(page), useUnmergedTree = true).fetchSemanticsNodes()
+    /** The photos in the grid on screen, in reading order; [which] of them, all from one look at the screen. */
+    protected fun ids(page: SemanticsMatcher? = null, which: (SemanticsNode) -> Boolean = { true }): List<Int> =
+        compose.onAllNodes(TILE.on(page), useUnmergedTree = true).fetchSemanticsNodes().filter(which)
             .sortedWith(compareBy({ it.positionInRoot.y }, { it.positionInRoot.x }))
             .map { TAG.matchEntire(it.config[SemanticsProperties.TestTag])!!.groupValues[1].toInt() }
 

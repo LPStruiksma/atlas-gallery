@@ -31,6 +31,12 @@ open class ScopedSearchState(query: String = "", scope: AtlasSearchScope = Atlas
     var scope: AtlasSearchScope by scopeState
     var facets: LocalSearchFacets by facetsState
 
+    /**
+     * PEOPLE-FILTER-1 (#2528): the faces and the kind chosen on the page itself. They stand beside the
+     * search: they show on the page, never open the field, and stay when the search is closed.
+     */
+    var filter: PageFilter by mutableStateOf(PageFilter())
+
     /** True while words or chips narrow the page. */
     val active: Boolean get() = query.isNotBlank() || facets.hasScopedChips()
 
@@ -90,7 +96,14 @@ open class ScopedSearchState(query: String = "", scope: AtlasSearchScope = Atlas
     internal val asked: Int get() = if (query.isNotBlank() && query.trim() == submitted?.words) submits else 0
 
     /** The Search key: the described scenes are looked for as well. The same words again are the same search. */
-    internal fun submit() {
+    internal fun submit(people: SearchPeople = SearchPeople.None) {
+        // #2519: "my family at the beach" is the family's chip and the beach.
+        // A page has no chip for videos alone, so words that ask for them stay as they are.
+        people.read(query, facets.nativePersonKeys + facets.groupIds)?.takeIf { !it.videos }?.let { read ->
+            read.people.forEach { key -> people.named.firstOrNull { it.key == key }?.let { personNames = personNames + (key to it.name) } }
+            facets = facets.withPeople(read).copy(text = "")
+            query = read.text
+        }
         val words = query.trim()
         if (submitted?.words != words) submitted = SubmittedSearch(words)
         submits++

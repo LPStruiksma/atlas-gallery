@@ -7,7 +7,7 @@ source_reference is the opaque ID of a face detection that geometrically
 belongs to the stored person observation on the SAME media asset.
 
 A geographic/visual rectangle never proves biometric identity. No photo,
-model, V4/native database, People assignment or network is used.
+model, native database, People assignment or network is used.
 """
 from __future__ import annotations
 

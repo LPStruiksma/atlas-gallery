@@ -16,13 +16,17 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.featuredesign.AtlasDestination
@@ -108,11 +112,7 @@ class One6aPeopleHelpEvidenceTest {
                             onOpenProfile = {},
                             currentPermissionEpoch = "synthetic-grant",
                             onStartDiscovery = { turnedOn++ },
-                            onScanNow = {},
                             onOpenReview = { opened = "new-faces" },
-                            menuItems = listOf(AtlasHeaderMenuItem("Hidden",
-                                "atlas-people-hidden-open", onClick = {})),
-                            onOpenLibraryStatus = {},
                             helpQueues = if (queues) PeopleHelpQueues(
                                 samePersonCount = 6, onSamePerson = { opened = "same" },
                                 newFaces = 38, mixedUpGroups = 2,
@@ -136,24 +136,20 @@ class One6aPeopleHelpEvidenceTest {
                 }
                 compose.onNodeWithText("Finding faces, 7,140 of 12,305").assertIsDisplayed()
                 compose.onNodeWithText("Help Atlas get people right").assertIsDisplayed()
-                compose.onNodeWithTag("atlas-people-same-open").assertIsDisplayed()
-                compose.onNodeWithTag("atlas-people-review").assertIsDisplayed()
-                compose.onNodeWithTag("atlas-people-needs-splitting-open").assertExists()
+                // Large text leaves no room for every question on the first screen.
+                listOf("atlas-people-same-open", "atlas-people-review", "atlas-people-needs-splitting-open")
+                    .forEach { question(it).assertIsDisplayed() }
+                compose.onNodeWithTag("atlas-people-home").performScrollToIndex(0)
                 compose.waitForIdle()
                 saveUiEvidence("people-1806-scanning-queues-$suffix.png")
 
-                compose.onNodeWithTag("atlas-header-more").performClick()
-                compose.onNodeWithTag("atlas-people-hidden-open").assertIsDisplayed()
-                compose.onNodeWithTag("atlas-people-scan-now").assertIsDisplayed()
-                // More holds actions only: the queues stay on the card (one node each).
+                // #1221: no menu, and every question once.
+                compose.onNodeWithTag("atlas-header-more").assertDoesNotExist()
                 listOf("Show skipped", "Review unknown faces", "Discover faces").forEach {
-                    assertEquals("$it left More", 0, compose.onAllNodesWithText(it)
+                    assertEquals("$it is not on People", 0, compose.onAllNodesWithText(it)
                         .fetchSemanticsNodes().size)
                 }
                 assertEquals(1, compose.onAllNodesWithText("Same person?").fetchSemanticsNodes().size)
-                compose.waitForIdle()
-                saveUiEvidence("people-1806-more-menu-$suffix.png")
-                compose.onNodeWithTag("atlas-header-more").performClick()
 
                 compose.runOnIdle { scene = Scene.UP_TO_DATE_NO_QUEUES }
                 compose.onNodeWithText("Up to date").assertIsDisplayed()
@@ -177,10 +173,15 @@ class One6aPeopleHelpEvidenceTest {
         compose.runOnIdle { dark = false; fontScale = 1f; scene = Scene.GROUPING_OFF; loadingStrips = false }
         compose.onNodeWithTag("atlas-people-start").performClick()
         compose.runOnIdle { scene = Scene.SCANNING_ALL_QUEUES }
-        compose.onNodeWithTag("atlas-people-same-open").performClick()
+        question("atlas-people-same-open").performClick()
         compose.runOnIdle { assertEquals(1, turnedOn); assertEquals("same", opened) }
-        compose.onNodeWithTag("atlas-people-review").performClick()
+        question("atlas-people-review").performClick()
         compose.runOnIdle { assertEquals("new-faces", opened) }
+    }
+
+    private fun question(tag: String): SemanticsNodeInteraction {
+        compose.onNodeWithTag("atlas-people-home").performScrollToNode(hasTestTag(tag))
+        return compose.onNodeWithTag(tag)
     }
 
     @Test fun newFacesToNameLoadsWithTheSharedStateAndNoExplainer() {

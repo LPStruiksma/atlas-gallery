@@ -18,7 +18,6 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -707,13 +706,42 @@ class PeopleVisualResumeRetentionTest {
         else compose.awaitThat(label, 30_000L, condition)
     }
 
-    private val fixturePreview = hasContentDescription("IMG_RESUME620_", substring = true)
+    /** The large photo of the person who opens the People page (#1221). */
+    private val heroPhoto = hasTestTag("atlas-page-hero-photo") and
+        hasAnyAncestor(hasTestTag("atlas-native-person-album"))
 
-    /** The named person's recent-photo strip shows at least one drawn fixture. */
+    private fun hasHeroPhoto() = compose.onAllNodes(heroPhoto, useUnmergedTree = true)
+        .fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+
+    /**
+     * Whether that photo is drawn. The invented portrait stands on blue and a tile that waits is
+     * neutral; its upper edge lies clear of the words on it and of the dark under them. Read from
+     * the page as it stands: nothing is scrolled while a page is timed.
+     */
+    private fun heroDrawn(): Boolean = try {
+        val node = compose.onAllNodes(heroPhoto, useUnmergedTree = true)
+            .fetchSemanticsNodes(atLeastOneRootRequired = false).firstOrNull()
+        val seen = node?.boundsInRoot
+        val below = (node?.size?.height ?: 0) * 0.04f
+        if (node == null || seen == null || seen.top > node.positionInRoot.y + 1f || seen.height <= below) false
+        else {
+            val page = compose.onRoot().captureWhole().asAndroidBitmap()
+            val pixel = page.getPixel((seen.left + seen.width * 0.3f).toInt(), (seen.top + below).toInt())
+            captureFailures.remove("hero photo")
+            Color.blue(pixel) - Color.red(pixel) > 25
+        }
+    } catch (failure: Throwable) {
+        val trace = android.util.Log.getStackTraceString(failure)
+        if (captureFailures["hero photo"] != trace) android.util.Log.w(TAG, "hero photo capture failed: $trace")
+        captureFailures["hero photo"] = trace
+        false
+    }
+
+    /** The named person's large photo is drawn. */
     private fun assertPeoplePreviews(label: String, busy: BusyLibrary?) {
         try {
             awaitPreview(busy, "$label: named person with a drawn preview") {
-                has("atlas-native-person-album") && anyDrawn(fixturePreview)
+                has("atlas-native-person-album") && heroDrawn()
             }
         } catch (timeout: AssertionError) {
             throw AssertionError("${timeout.message}; ${captureFailureReport()}", timeout)
@@ -831,19 +859,88 @@ class PeopleVisualResumeRetentionTest {
         // Only a decoded face has the crop node; its placeholder does not. The
         // crop bleeds 3 dp past its tile on every side to hide its own corners,
         // so it always counts as cut off: check and capture the tile instead.
-        if (unknown && !compose.exists(hasTestTag("atlas-face-crop") and
+        if (!unknown) return heroDrawn()
+        if (!compose.exists(hasTestTag("atlas-face-crop") and
                 hasAnyAncestor(hasTestTag("atlas-group-face-1")) and
                 hasAnyAncestor(hasTestTag("atlas-unknown-faces-page")), useUnmergedTree = true)) return false
-        val matcher = if (unknown) hasTestTag("atlas-group-face-1") and
-            hasAnyAncestor(hasTestTag("atlas-unknown-faces-page"))
-        else fixturePreview and hasAnyAncestor(hasTestTag("atlas-native-person-album"))
+        val matcher = hasTestTag("atlas-group-face-1") and hasAnyAncestor(hasTestTag("atlas-unknown-faces-page"))
         val tiles = compose.onAllNodes(matcher, useUnmergedTree = true)
         val first = tiles.fetchSemanticsNodes(atLeastOneRootRequired = false).firstOrNull() ?: return false
         // Do not let captureWhole scroll a clipped tile into view during timing.
         if (first.visibilityProblem() != null) return false
+        firstPortraitAt = first.boundsInWindow.center
         val bitmap = tiles.onFirst().captureWhole().asAndroidBitmap()
         val pixel = bitmap.getPixel(bitmap.width / 2, bitmap.height / 2)
-        return Color.red(pixel) - Color.blue(pixel) > 40 && Color.blue(pixel) > 80
+        return isPortrait(pixel)
+    }
+
+    private var firstPortraitAt = androidx.compose.ui.geometry.Offset.Unspecified
+
+    private fun isPortrait(pixel: Int) = Color.red(pixel) - Color.blue(pixel) > 40 && Color.blue(pixel) > 80
+
+    /**
+     * #2486: what the window really shows, copied small and over and over by a thread of its own. A look
+     * through Compose first waits until Compose is idle, then has the screen drawn again and reads it
+     * back; that is the test's time and not the app's.
+     */
+    private class WindowWatch(private val window: android.view.Window) {
+        private class Copy(val doneAt: Long, val picture: Bitmap)
+
+        private val thread = android.os.HandlerThread("atlas-window-watch").apply { start() }
+        private val handler = android.os.Handler(thread.looper)
+        private val copies = ArrayList<Copy>()
+        @Volatile private var watching = true
+
+        fun start() { handler.post(::copy) }
+
+        private fun copy() {
+            if (!watching || copies.size >= 100) return
+            val view = window.decorView
+            val picture = Bitmap.createBitmap(view.width / SMALLER, view.height / SMALLER, Bitmap.Config.ARGB_8888)
+            android.view.PixelCopy.request(window, picture, { result ->
+                if (result == android.view.PixelCopy.SUCCESS) copies += Copy(SystemClock.elapsedRealtime(), picture)
+                handler.postDelayed(::copy, 4)
+            }, handler)
+        }
+
+        /** When the first copy was there that shows [shown] at [at], a place in the window; and how many there were. */
+        fun end(at: androidx.compose.ui.geometry.Offset, shown: (Int) -> Boolean): Pair<Long?, Int> {
+            watching = false
+            thread.quitSafely()
+            thread.join(5_000)
+            val first = copies.firstOrNull {
+                shown(it.picture.getPixel((at.x / SMALLER).toInt(), (at.y / SMALLER).toInt()))
+            }
+            return first?.doneAt to copies.size
+        }
+
+        private companion object { const val SMALLER = 8 }
+    }
+
+    /** What the main thread did in one go for 4 ms or more, from a tap on. */
+    private class MainWork {
+        private val done = java.util.Collections.synchronizedList(ArrayList<String>())
+        private var from = 0L
+        private var since = 0L
+        private var what = ""
+
+        /** On the main thread. */
+        fun begin(start: Long) {
+            from = start
+            since = start
+            what = "the tap"
+            android.os.Looper.getMainLooper().setMessageLogging { line ->
+                val now = SystemClock.elapsedRealtime()
+                if (line.startsWith(">")) { since = now; what = line.substringAfter("Dispatching to ").take(160) }
+                else if (now - since >= 4) done += "${since - from}+${now - since} $what"
+            }
+        }
+
+        fun end() = InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            android.os.Looper.getMainLooper().setMessageLogging(null)
+        }
+
+        fun lines(): List<String> = synchronized(done) { done.take(40) }
     }
 
     // Saved as declared evidence files, not logcat lines: logd dropped the end
@@ -879,17 +976,37 @@ class PeopleVisualResumeRetentionTest {
             val budget = if (visit == "first") 1_000L else 100L
             // Time the navigation callback itself, excluding entry lookup and scrolling.
             var start = 0L
+            val looks = ArrayList<String>()
+            val work = MainWork()
+            val watch = WindowWatch(compose.activity.window).apply { start() }
             compose.onNode(entry).performSemanticsAction(SemanticsActions.OnClick) { click ->
                 start = SystemClock.elapsedRealtime()
+                work.begin(start)
                 check(click())
             }
             // Wall-clock upper bound including Compose synchronization and
             // pixel readback. A page tag or a loading arc cannot end the wait.
-            compose.awaitThat("$label first drawn portrait", 60_000L) { firstPortrait(unknown) }
+            compose.awaitThat("$label first drawn portrait", 60_000L) {
+                val began = SystemClock.elapsedRealtime()
+                firstPortrait(unknown).also { found ->
+                    looks += "${began - start}+${SystemClock.elapsedRealtime() - began}${if (found) ":found" else ""}"
+                }
+            }
             val elapsed = SystemClock.elapsedRealtime() - start
+            work.end()
+            val (drawnAt, copies) = watch.end(firstPortraitAt, ::isPortrait)
             times[label] = elapsed
             Log.i(TAG, "event=first_photo step=$label elapsedMs=$elapsed budgetMs=$budget " +
                 "withinBudget=${elapsed <= budget}")
+            // #2486: where that time went, as "began+took" in ms after the tap: each look at the screen
+            // (waiting for Compose and reading the pixels back), and what kept the main thread busy.
+            Log.i(TAG, "event=looks step=$label count=${looks.size} ${looks.takeLast(12).joinToString(" ")}")
+            work.lines().forEach { Log.i(TAG, "event=main step=$label $it") }
+            // The same look at the same screen once more: what looking costs when nothing is left to draw.
+            val again = SystemClock.elapsedRealtime()
+            assertTrue("$label lost its portrait at once", firstPortrait(unknown))
+            Log.i(TAG, "event=drawn step=$label elapsedMs=${drawnAt?.minus(start)} copies=$copies " +
+                "lookAgainMs=${SystemClock.elapsedRealtime() - again}")
             if (visit == "scanning") {
                 val version = scanner.changes.value
                 val before = batches.get()
@@ -956,10 +1073,6 @@ class PeopleVisualResumeRetentionTest {
         assumeTrue(phase == null)
         seedNamedPeopleAndVisual()
         awaitGalleryQuiet()
-        val preview = hasContentDescription("IMG_RESUME620_", substring = true) and
-            hasAnyAncestor(hasTestTag("atlas-native-person-album"))
-        fun hasPreview() = compose.onAllNodes(preview, useUnmergedTree = true)
-            .fetchSemanticsNodes().isNotEmpty()
         // Raw state for a failure: aggregates, epochs and screen tags only.
         fun state(): String {
             val held = ViewModelProvider(compose.activity)[PeopleDisplayModel::class.java].frame
@@ -973,27 +1086,23 @@ class PeopleVisualResumeRetentionTest {
         }
         fun checkFrame() {
             if (!has("atlas-native-person-album")) fail("named person disappeared: ${state()}")
-            if (!hasPreview()) fail("named person's strip disappeared: ${state()}")
+            if (!hasHeroPhoto()) fail("named person's photo disappeared: ${state()}")
             if (compose.onAllNodesWithText("No photo previews").fetchSemanticsNodes().isNotEmpty())
                 fail("No photo previews shown: ${state()}")
         }
         fun awaitDrawnPreview() {
-            compose.awaitThat("synthetic face drawn in the named strip") {
+            compose.awaitThat("synthetic photo drawn for the named person") {
                 checkFrame()
-                val bitmap = compose.onAllNodes(preview, useUnmergedTree = true)
-                    .onFirst().captureWhole().asAndroidBitmap()
-                // The invented portrait has a warm centre. A neutral loading
-                // tile has the same semantics, but cannot satisfy this check.
-                val pixel = bitmap.getPixel(bitmap.width / 2, bitmap.height / 2)
-                Color.red(pixel) - Color.blue(pixel) > 40
+                heroDrawn()
             }
         }
-        compose.awaitThat("seeded People strip") { hasPreview() }
+        compose.awaitThat("seeded People photo") { hasHeroPhoto() }
         awaitDrawnPreview()
         val baseline = vm.publishedInventory.value.epoch
         compose.tap(hasTestTag("atlas-nav-photos")) { has("atlas-timeline-grid") }
         runBlocking {
             val returning = CompletableDeferred<Unit>()
+            val churned = java.util.concurrent.atomic.AtomicInteger()
             val writes = launch(Dispatchers.IO) {
                 val rows = ArrayDeque<Uri>()
                 repeat(120) { i ->
@@ -1001,11 +1110,12 @@ class PeopleVisualResumeRetentionTest {
                     if (i % 20 == 19) delay(250)
                 }
                 returning.await()
-                repeat(20) { i ->
+                repeat(40) { i ->
                     val old = rows.removeFirst()
                     assertEquals(1, target.contentResolver.delete(old, null, null))
                     disposable.remove(old)
                     rows.addLast(insertPlain("CHURN_$i.png", System.currentTimeMillis()))
+                    churned.incrementAndGet()
                     delay(250)
                 }
             }
@@ -1028,6 +1138,15 @@ class PeopleVisualResumeRetentionTest {
             check(compose.onRoot().captureWhole().asAndroidBitmap()
                 .compress(Bitmap.CompressFormat.PNG, 100, png))
             writeUiEvidenceFile(uiEvidenceDisplayName("people-busy-return.png"), png.toByteArray())
+            // #2676: the card above the rows of people stays while photos come and go and are scanned. When it
+            // went away for a moment, everything below it jumped. The other half is for the new activity.
+            var looks = 0
+            while (churned.get() < 20) {
+                looks++
+                if (!has("atlas-people-help")) fail("the help card went away at look $looks, " +
+                    "after ${churned.get()} changes: ${state()}")
+            }
+            Log.i(TAG, "event=help_card_stayed looks=$looks")
             compose.activityRule.scenario.recreate()
             compose.awaitThat("People after recreation") { has("atlas-people-screen") }
             awaitDrawnPreview()

@@ -30,6 +30,12 @@ Even a newly stable key is probably different from the key used for the APK alre
 
 If adb pull is blocked, use a supported extraction process or the original downloaded installed APK. Do not uninstall the installed app just to obtain its certificate. The offline preflight now **blocks** a signer mismatch, wrong package ID, unrecognized multiple signers, or versionCode downgrade; it requires both `apksigner` and `aapt`. The signer comparison deliberately fails closed on valid signing-key rotations because no rotation lineage is verified. Passing this preflight is still not a guarantee of installation or private-data preservation.
 
+## Libraries are checked before anything is signed (#1240)
+
+A signature only says who signed the APK. It says nothing about the libraries inside it. So Gradle compares every library, plugin and build tool it downloads with the SHA-256 digests in [`gradle/verification-metadata.xml`](../gradle/verification-metadata.xml), and stops the build when one is missing or different. The unsigned release build runs under this check, in a job without the key. Signing never starts after a failure.
+
+**A PR that changes a dependency, a plugin or the Android Gradle plugin refreshes that list in the same PR:** run `bash scripts/refresh_dependency_verification.sh`, review the diff, commit both together. The script never replaces the digest of a file that is already listed. It accepts a new file only when its own repository has the same digest. Only a plugin marker POM (a plugin pointer) may get a second digest. The script fetches the Gradle Plugin Portal’s copy directly and adds its digest as `also-trust` only after verifying that both POMs point to the same single library and do nothing else. Never accept an unexplained digest change. `verify-metadata` stays `true` and `verify-signatures` stays `false`. Ordinary builds never refresh the list. The steps, the review and what to do when a release stops on it are in [RELEASE_PHONE_UPDATES.md](RELEASE_PHONE_UPDATES.md#dependency-verification).
+
 ## Completion gates for issue #2
 1. Owner creates and safeguards one permanent development keystore outside GitHub source.
 2. Owner adds all four secrets to GitHub Actions.

@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -95,10 +96,10 @@ class MediaManagementJvmScreenshotTest {
     private fun settings(name: String, state: MediaManagement, dark: Boolean = false, font: Float = 1f) {
         show(state, dark, font) {
             AtlasSettingsScreen(
-                scanPhase = null, onPauseScan = null, onResumeScan = null,
-                visualIndexOn = null, showPhotoDetails = false, versionName = "0.0.0-jvm",
-                onVisualIndex = {}, onPeopleNumbers = {}, onPhotoDetails = {},
-                onImportV4 = {}, onLinkV4 = {}, onDiagnostics = {}, changelog = null, onLibraryInsights = {})
+                scan = null, onPauseScan = null, onResumeScan = null,
+                visualIndexOn = null, versionName = "0.0.0-jvm",
+                onVisualIndex = {},
+                onDiagnostics = {}, changelog = null)
         }
         compose.onNodeWithTag("atlas-settings-media-management").performScrollTo()
         shot("settings-$name")
@@ -134,8 +135,8 @@ class MediaManagementJvmScreenshotTest {
         }
         compose.onNodeWithTag("atlas-trash-empty-action").performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag("atlas-trash-forever-cancel").performScrollTo()
-        compose.onNodeWithTag("atlas-trash-forever-confirm").performScrollTo()
+        compose.onNodeWithTag("atlas-trash-forever-cancel").assertIsDisplayed()
+        compose.onNodeWithTag("atlas-trash-forever-confirm").assertIsDisplayed()
         shot("question-$name")
     }
 

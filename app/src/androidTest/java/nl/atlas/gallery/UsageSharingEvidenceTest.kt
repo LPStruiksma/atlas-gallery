@@ -80,6 +80,8 @@ class UsageSharingEvidenceTest {
         stopTrace = { trace.value = OwnTraceState.Finishing },
         shareTrace = { _, _ -> shares++; null })
 
+    private val place = AtlasSettingsState(SettingsPlace.HELP)
+
     private fun show() {
         compose.setContent {
             val base = LocalDensity.current
@@ -89,11 +91,11 @@ class UsageSharingEvidenceTest {
                         contentColor = MaterialTheme.colorScheme.onBackground) {
                         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                             AtlasSettingsScreen(
-                                scanPhase = null, onPauseScan = null, onResumeScan = null,
-                                visualIndexOn = null, showPhotoDetails = false,
+                                state = place,
+                                scan = null, onPauseScan = null, onResumeScan = null,
+                                visualIndexOn = null,
                                 versionName = "0.0.0-test", onVisualIndex = {},
-                                onPeopleNumbers = {}, onPhotoDetails = {}, onImportV4 = {},
-                                onLinkV4 = {}, onDiagnostics = {},
+                                onDiagnostics = {},
                                 usageEnabled = recordingUsage, usageHasData = true,
                                 onUsageEnabled = { recordingUsage = it }, usageSharing = sharing)
                         }
@@ -101,8 +103,6 @@ class UsageSharingEvidenceTest {
                 }
             }
         }
-        compose.waitForNode(hasTestTag("atlas-settings-advanced"))
-        compose.tap(hasTestTag("atlas-settings-advanced"))
         compose.waitForNode(hasTestTag("atlas-settings-usage-upload"))
     }
 
@@ -110,7 +110,7 @@ class UsageSharingEvidenceTest {
         compose.onNodeWithTag("atlas-settings-usage-upload").performScrollTo()
         compose.onNodeWithTag(last).performScrollTo().assertIsDisplayed()
         compose.waitForIdle()
-        val root = compose.onNodeWithTag("atlas-settings-screen").fetchSemanticsNode().boundsInRoot
+        val root = compose.onNodeWithTag("atlas-settings-help-screen").fetchSemanticsNode().boundsInRoot
         for (tag in listOf("atlas-settings-usage-upload", "atlas-settings-trace")) {
             val b = compose.onNodeWithTag(tag).fetchSemanticsNode().size
             assertTrue("$tag under 48 dp: $b", b.height >= 48f * compose.density.density - 1f)
@@ -126,20 +126,20 @@ class UsageSharingEvidenceTest {
 
         // On without a key asks for it first; Cancel leaves the upload off.
         compose.tap(hasTestTag("atlas-settings-usage-upload"))
-        compose.awaitThat("the key dialog") { compose.exists(hasTestTag("atlas-usage-key-field")) }
+        compose.awaitThat("the key page") { compose.exists(hasTestTag("atlas-usage-key-field")) }
         compose.typeText(hasTestTag("atlas-usage-key-field"), "not a key", KeyboardAfter.Shown)
         compose.assertAboveKeyboard(hasTestTag("atlas-usage-key-save"))
         saveUiEvidence("usage-2-key-dialog-keyboard-light.png")
         compose.tap(hasTestTag("atlas-usage-key-save"))
         compose.waitForNode(hasText("Not a GitHub key. Copy it again: letters, digits and _ only."))
         compose.tap(hasTestTag("atlas-usage-key-cancel"))
-        compose.awaitThat("the key dialog to close") { !compose.exists(hasTestTag("atlas-usage-key-field")) }
+        compose.awaitThat("the key page to close") { !compose.exists(hasTestTag("atlas-usage-key-field")) }
         compose.onNodeWithTag("atlas-settings-usage-upload").assertIsOff()
         assertTrue(savedKeys.isEmpty())
 
         // A saved key turns the upload on, and usage recording with it.
         compose.tap(hasTestTag("atlas-settings-usage-upload"))
-        compose.awaitThat("the key dialog again") { compose.exists(hasTestTag("atlas-usage-key-field")) }
+        compose.awaitThat("the key page again") { compose.exists(hasTestTag("atlas-usage-key-field")) }
         compose.typeText(hasTestTag("atlas-usage-key-field"), "github_pat_SYNTHETIC0000000000")
         compose.tap(hasTestTag("atlas-usage-key-save"))
         compose.awaitThat("the upload to be on") { upload.value.on && !compose.exists(hasTestTag("atlas-usage-key-field")) }

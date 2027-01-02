@@ -17,7 +17,6 @@ import java.util.Locale
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -49,6 +48,9 @@ import org.junit.runner.RunWith
  * follow the five; each runs or says why not (a fresh emulator has no named
  * person). One synthetic video lets `video_first_frame` measure; the other v4
  * rows (refresh, Find similar, heap peak) must each be a number or a reason.
+ *
+ * Version 5 (#2689): Back from a photo, quick swipes and Backs, zoom, a video, the editor, the date
+ * scrubber, Search, albums and the pages of Collections, each with how long the screen took to answer.
  *
  * The whole report is written to the UI-evidence folder
  * (`feel1-phone-speed-test.txt`) and logged on `ATLAS_SCALE`.
@@ -98,9 +100,9 @@ class SpeedTestSmoothnessJourneyTest {
         compose.awaitThat("overflow menu open") { compose.exists(hasTestTag("atlas-library-status")) }
         compose.tap(hasTestTag("atlas-library-status"))
         compose.awaitThat("Settings open") { compose.exists(hasTestTag("atlas-settings-screen")) }
-        compose.onNodeWithTag("atlas-settings-speed-test").performScrollTo().performClick()
+        compose.openSettingsPages("atlas-settings-help", "atlas-settings-speed", "atlas-settings-speed-test")
 
-        compose.awaitThat("speed test finished", 600_000L) {
+        compose.awaitThat("speed test finished", 900_000L) {
             SpeedTestSession.state.value.let { it.report != null || it.failed != null }
         }
         val state = SpeedTestSession.state.value
@@ -136,6 +138,14 @@ class SpeedTestSmoothnessJourneyTest {
                 measured(r) || Regex("skipped \\(no named people on the People page; People shown after \\d+ ms\\)")
                     .containsMatchIn(r))
         }
+        // #2689: every step that uses the screen says how long the finger waited for it.
+        for (id in SpeedTestSteps.feelSteps.drop(9)) {
+            val r = row(id)
+            assertTrue("$id did not run: $r\n$report", measured(r))
+            assertTrue("$id has no answers: $r", "answer on screen: " in r)
+        }
+        assertTrue("no answers over all steps:\n$report", lines.any {
+            it.startsWith("Waiting for the screen, all smoothness steps: ") && " moves: " in it && "slowest: " in it })
         // #2580: the run's last look is at its own memory, and the dump it takes for that is gone.
         val memory = report.substringAfter("What fills the Java heap after the run: ", "")
         assertTrue("the heap was not read:\n$report",
@@ -154,7 +164,7 @@ class SpeedTestSmoothnessJourneyTest {
         assertTrue("report header: $report", report.startsWith(SpeedTestReport.HEADER))
         assertTrue("Settings not reopened:\n$report", "Smoothness run: Settings reopened" in report)
         // The run hands the screen back on Settings, where the report and Copy are.
-        compose.awaitThat("Settings shown again") { compose.exists(hasTestTag("atlas-settings-screen")) }
+        compose.awaitThat("the Speed page again") { compose.exists(hasTestTag("atlas-settings-speed-screen")) }
         compose.onNodeWithTag("atlas-settings-speed-test-copy").performScrollTo()
         compose.waitForIdle()
         saveUiEvidence("feel1-phone-speed-test-done.png")

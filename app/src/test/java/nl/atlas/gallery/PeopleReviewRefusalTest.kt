@@ -3,6 +3,7 @@ package nl.atlas.gallery
 import android.database.sqlite.SQLiteException
 import android.graphics.Bitmap
 import android.os.Looper
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -45,6 +46,7 @@ import nl.atlas.gallery.featurepersistence.IndexedFacePageCursor
 import nl.atlas.gallery.testkit.awaitStoreReaders
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
@@ -123,6 +125,7 @@ class PeopleReviewRefusalTest {
     private var gallery by mutableStateOf("gallery-1")
 
     private var shown by mutableStateOf(true)
+    private val lastVisit = ReviewDisplay()
 
     @After fun cleanup() {
         reading.get().countDown()
@@ -165,7 +168,11 @@ class PeopleReviewRefusalTest {
         }
         feedback.attach(messages)
         compose.setContent {
-            AtlasGalleryTheme(dark = true) { if (shown) PeopleReviewRoute(host, gallery, onClose = {}) }
+            AtlasGalleryTheme(dark = true) {
+                CompositionLocalProvider(LocalReviewDisplay provides lastVisit) {
+                    if (shown) PeopleReviewRoute(host, gallery, onClose = {})
+                }
+            }
         }
         wait("the group can be named") { ready() }
         ShadowLog.clear()
@@ -268,7 +275,11 @@ class PeopleReviewRefusalTest {
             wait(what) { !open() || ready() }
         }
         compose.onNode(hasText("See all faces")).performSemanticsAction(SemanticsActions.OnClick)
-        compose.waitForIdle()
+        // A tap on another face takes back a picture that was not asked for yet: first the first one.
+        wait("the large picture of the first face is asked for") { synchronized(large) { large.size } == 1 }
+        wait("the faces are there") {
+            compose.onAllNodes(hasTestTag("atlas-all-faces-tile-1")).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNode(hasTestTag("atlas-all-faces-tile-1")).performSemanticsAction(SemanticsActions.OnClick)
         wait("the large picture of both faces is asked for") { synchronized(large) { large.size } == 2 }
         reload("a change elsewhere") { host.setHiddenMedia(setOf("synthetic/1")) }
@@ -557,6 +568,66 @@ class PeopleReviewRefusalTest {
         token = null
         assertStartsWithNothing { publish("gallery-2", photos = 4) {} }
     }
+
+    // The page opened again (#2486).
+
+    private fun faces(tag: String = "atlas-face-crop") =
+        compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().size
+    private var drawn = 0
+
+    /** As [publish], with the page closed. */
+    private fun publishUnseen(to: String) {
+        compose.runOnIdle { gallery = to }
+        host.onGalleryPublication(to) { (1L..4L).map(::photo) }
+        wait("People follows $to") { host.publishedAvatarEpoch(to) != null }
+    }
+
+    /** Closes the page with its faces drawn, and opens it again while nothing can be read from disk. */
+    private fun openAgain(between: () -> Unit = {}) {
+        openPage()
+        wait("the faces are drawn") { faces() >= 3 && faces("atlas-face-crop-unavailable") == 0 }
+        drawn = faces()
+        compose.runOnIdle { shown = false }
+        compose.waitForIdle()
+        assertEquals(0, faces())
+        between()
+        reading.set(CountDownLatch(1))
+        compose.runOnIdle { shown = true }
+        compose.waitForIdle()
+    }
+
+    @Test fun thePageOpensAgainWithItsFacesDrawn() {
+        openAgain()
+        assertEquals("faces before anything was read", drawn, faces())
+        reading.get().countDown()
+        wait("it can be used") { ready() }
+        assertEquals(drawn, faces())
+    }
+
+    @Test fun aNewPhotoMeanwhileDoesNotTakeTheFacesAway() {
+        openAgain { publishUnseen("gallery-2") }
+        assertEquals("faces before anything was read", drawn, faces())
+        assertFalse("only to look at until it was read again", ready())
+        reading.get().countDown()
+        wait("it can be used") { ready() }
+        assertEquals(drawn, faces())
+    }
+
+    private fun assertOpensWithout(change: () -> Unit) {
+        openAgain(change)
+        assertEquals("faces of the old photo access", 0, faces())
+        assertEquals("groups of the old photo access", 0,
+            compose.onAllNodesWithTag("atlas-group-name").fetchSemanticsNodes().size)
+    }
+
+    @Test fun anotherPhotoAccessMeanwhileTakesThemAway() = assertOpensWithout {
+        token = "synthetic-narrower-grant"
+        publishUnseen("gallery-2")
+    }
+
+    @Test fun lostPhotoAccessTakesThemAway() = assertOpensWithout { granted = false }
+
+    @Test fun peopleTurnedOffTakesThemAway() = assertOpensWithout { host.revoke() }
 
     @Test fun aRefusedFaceDecisionSaysWhy() {
         val epoch = openPage()

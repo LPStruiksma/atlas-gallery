@@ -8,6 +8,7 @@ import nl.atlas.gallery.MediaRecord
 import java.io.File
 import java.io.FileNotFoundException
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.coroutineContext
 
@@ -21,7 +22,7 @@ import kotlin.coroutines.coroutineContext
  * - 256 subfolders keep directories small for a 250k-photo library.
  * - Writes go to a temp file and are renamed, so a reader never sees half a
  *   thumbnail.
- * - A size budget: [bytesUsed] tracks the folder size once [scan] has run.
+ * - A size budget ([room]): [bytesUsed] tracks the folder size once [scan] has run.
  *   What to delete at the budget is the warmer's call: first the copies of
  *   photos that are gone ([retainOnly]), then by capture age ([fillMicroStore]).
  * - A thumbnail made for the screen is kept a little past the budget
@@ -29,11 +30,16 @@ import kotlin.coroutines.coroutineContext
  *
  * The folder is app-private (no other app can read it). Keys are not
  * permission: callers only ask for photos in the current authorized
- * inventory, and the whole folder is deleted when full access ends
- * ([MicroThumbnails.applyGrant]).
+ * inventory, and the whole folder is deleted when access to photos or to
+ * videos narrows ([MicroThumbnails.applyGrant]): [bar] at once, then [clear].
+ *
+ * The sharp copies (#1229) lie in a second folder of this kind
+ * ([SharpThumbnailStore]). Every file ends in `.jpg`, whatever is in it.
  */
 internal class MicroThumbnailStore(
-    val root: File, budgetBytes: Long, budgetPending: Boolean = false
+    val root: File, budgetBytes: Long, budgetPending: Boolean = false,
+    /** What the phone has free; null where the budget alone counts. */
+    private val freeBytes: (() -> Long)? = null
 ) {
     @Volatile var budgetBytes: Long = budgetBytes
         private set
@@ -52,10 +58,40 @@ internal class MicroThumbnailStore(
     }
 
     private val used = AtomicLong(-1L)
-    private var clearEpoch = 0L
+    @Volatile private var clearEpoch = 0L
+
+    /** How often [bar] was called, and how many of those calls [clear] has carried out. */
+    private val barsAsked = AtomicInteger()
+    @Volatile private var barsDone = 0
+
+    /**
+     * Taken before a photo is read for a copy and given back to [write]: a copy made from a read
+     * that began before a [clear] is refused, also when full access is back by then.
+     */
+    val epoch: Long get() = clearEpoch
+
+    /** From now until the next [clear] nothing is read or stored. Never waits, so Main may call it. */
+    fun bar() { barsAsked.incrementAndGet() }
+
+    val barred: Boolean get() = barsAsked.get() != barsDone
 
     /** Folder size in bytes, or -1 until [scan] has run. */
     val bytesUsed: Long get() = used.get()
+
+    /** How many copies there are; null while only their size is known, or not even that. */
+    val copies: Int? get() = synchronized(this) {
+        if (catalogued && used.get() >= 0L) shards.sumOf { it.copies.count } else null
+    }
+
+    /**
+     * What the folder may hold now. The first 768 MB of [budgetBytes] always; the rest only while
+     * the phone keeps [MICRO_FREE_FLOOR_BYTES] free, so a phone that runs short gets it back (#2649).
+     */
+    fun room(): Long {
+        val bytes = used.get()
+        if (freeBytes == null || bytes < 0L || budgetBytes <= MICRO_SURE_BYTES) return budgetBytes
+        return (bytes + freeBytes() - MICRO_FREE_FLOOR_BYTES).coerceIn(MICRO_SURE_BYTES, budgetBytes)
+    }
 
     /** Optional JVM fixture counters, at the operations rather than the call sites. */
     internal data class Costs(
@@ -98,11 +134,10 @@ internal class MicroThumbnailStore(
         return files
     }
 
+    /** Null when there is no such file. A copy is never empty, so one question to the disk is enough. */
     private fun File.storedLength(): Long? {
         costs?.apply { probes++ }
-        if (!isFile) return null
-        costs?.apply { probes++ }
-        return length()
+        return length().takeIf { it > 0L }
     }
 
     private fun shard(folder: String) = shards[folder.toInt(16)]
@@ -196,20 +231,22 @@ internal class MicroThumbnailStore(
         return File(File(root, hash.substring(0, 2)), hash.substring(2) + ".jpg")
     }
 
-    fun contains(diskKey: String): Boolean = fileFor(diskKey).isFile.also { costs?.apply { probes++ } }
+    fun contains(diskKey: String): Boolean =
+        !barred && fileFor(diskKey).isFile.also { costs?.apply { probes++ } }
 
     /** Bytes of the stored copy, 0 when there is none. */
     fun sizeOf(diskKey: String): Long = fileFor(diskKey).length().also { costs?.apply { probes++ } }
 
-    /** The stored bytes, or null. */
-    fun read(diskKey: String): ByteArray? = try {
-        fileFor(diskKey).readBytes()
+    /** The stored bytes, or null. Looked at the bar again after reading: [bar] may come in between. */
+    fun read(diskKey: String): ByteArray? = if (barred) null else try {
+        fileFor(diskKey).readBytes().takeIf { !barred }
     } catch (e: FileNotFoundException) {
         null
     }
 
-    @Synchronized fun write(diskKey: String, bytes: ByteArray): Boolean {
-        if (bytes.isEmpty()) return false
+    /** [since]: the [epoch] the photo was read under. The lock makes a copy stored before a [clear] go with it. */
+    @Synchronized fun write(diskKey: String, bytes: ByteArray, since: Long = clearEpoch): Boolean {
+        if (bytes.isEmpty() || barred || since != clearEpoch) return false
         val target = fileFor(diskKey)
         val folder = target.parentFile ?: return false
         val part = shard(folder.name)
@@ -262,21 +299,22 @@ internal class MicroThumbnailStore(
         used.getAndUpdate { if (it < 0L) it else (it - bytes).coerceAtLeast(0L) }
     }
 
-    /** True once the folder is known to be at or over the budget. */
+    /** True once the folder is known to hold all it may. */
     fun full(): Boolean {
         val bytes = used.get()
-        return bytes >= 0L && bytes >= budgetBytes
+        return bytes >= 0L && bytes >= room()
     }
 
     /**
      * Whether a thumbnail made while the user looks at the photo may still be stored:
-     * up to a sixteenth past the budget (#2323). A full store used to drop it, so every
+     * up to a sixteenth past [room] (#2323). A full store used to drop it, so every
      * fling through the same photos made them all again. The warmer leaves that reserve
      * alone and brings the folder back to the budget once it is used ([fillMicroStore]).
      */
     fun keepsBrowsed(): Boolean {
         val bytes = used.get()
-        return bytes < 0L || bytes < budgetBytes + budgetBytes / 16
+        val room = room()
+        return bytes < 0L || bytes < room + room / 16
     }
 
     @Volatile private var lastSweepNs = 0L
@@ -416,17 +454,35 @@ internal class MicroThumbnailStore(
         return deleted
     }
 
-    @Synchronized fun clear() {
-        clearEpoch++
-        catalogued = false
-        names.clear()
-        shards.forEach { it.copies = StoredCopies(0); it.bytes = 0L; it.stamp = -1L }
-        root.deleteRecursively()
-        used.set(0L)
+    /**
+     * Empties the store. The folder is renamed away in one step, so no copy can be read or added in
+     * what is being deleted, and a process that dies meanwhile leaves only [deleteLeftovers].
+     */
+    fun clear() {
+        val gone = File(root.parentFile, "${root.name}$GONE${System.nanoTime()}")
+        val moved = synchronized(this) {
+            val asked = barsAsked.get()
+            clearEpoch++
+            catalogued = false
+            names.clear()
+            shards.forEach { it.copies = StoredCopies(0); it.bytes = 0L; it.stamp = -1L }
+            val moved = root.renameTo(gone)
+            if (!moved) root.deleteRecursively()
+            used.set(0L)
+            barsDone = asked
+            moved
+        }
+        if (moved) gone.deleteRecursively()
+    }
+
+    /** What a [clear] had renamed when the process ended. */
+    fun deleteLeftovers() {
+        root.parentFile?.listFiles { file -> file.name.startsWith(root.name + GONE) }?.forEach { it.deleteRecursively() }
     }
 
     private companion object {
         const val VERIFIED_TIME = 1_000L
+        const val GONE = ".gone-"
         const val SWEEP_EVERY_NS = 24L * 3_600L * 1_000_000_000L
         const val TEMP_LIFE_MS = 3_600_000L
 
@@ -459,11 +515,18 @@ internal class MicroThumbnailStore(
     }
 }
 
+/** What the micro copies may use without asking how much the phone has free. */
+internal const val MICRO_SURE_BYTES = 768L * 1024L * 1024L
+
+/** The phone keeps this much free of them: less than of the sharp copies, which so give way first. */
+internal const val MICRO_FREE_FLOOR_BYTES = SHARP_FREE_FLOOR_BYTES / 2
+
 /** Name prefix to size of the copies in one folder: sorted, 12 bytes each. */
 private class StoredCopies(capacity: Int) {
     private var names = LongArray(capacity)
     private var sizes = IntArray(capacity)
-    private var count = 0
+    var count = 0
+        private set
 
     private fun find(name: Long) = java.util.Arrays.binarySearch(names, 0, count, name)
 
@@ -560,7 +623,7 @@ private class RevisionNames {
 }
 
 /** 64 bits over every part of [microThumbnailDiskKey], without building it; never 0. */
-private fun revisionPrint(media: MediaRecord): Long {
+internal fun revisionPrint(media: MediaRecord): Long {
     var h = mix(media.id)
     h = mix(h xor media.uriHashCodeWithoutAllocation().toLong())
     h = mix(h xor media.volumeName.hashCode().toLong())

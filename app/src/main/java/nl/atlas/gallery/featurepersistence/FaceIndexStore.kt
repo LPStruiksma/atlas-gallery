@@ -34,6 +34,7 @@ import nl.atlas.gallery.featurepeople.identity.ReviewTally
 import nl.atlas.gallery.featurepeople.identity.ReviewTap
 import nl.atlas.gallery.featurepeople.identity.TapCount
 import nl.atlas.gallery.featurepeople.showcase.FaceShot
+import nl.atlas.gallery.featurepeople.social.SharedMedia
 import nl.atlas.gallery.featureface.onnx.SFaceModel
 import nl.atlas.gallery.featureface.search.FaceSearchCorpus
 import nl.atlas.gallery.featureface.search.PersonMatchInputs
@@ -63,7 +64,7 @@ data class IndexedFaceLease(
     val token: String
 )
 /**
- * Native detector observation IDs are NOT V4 face IDs or person identifiers.
+ * Native detector observation IDs are NOT imported face IDs or person identifiers.
  * [frameMs] (VS-V1b) is the keyframe time of a face in a video, null for a photo.
  */
 data class IndexedFaceObservation(
@@ -186,7 +187,7 @@ object FaceEmbeddingVectorCodec {
 }
 
 /**
- * Schema v1 remains separate from the V4 confirmed-identity People DB.
+ * Schema v1 remains separate from the imported confirmed-identity People DB.
  * Only app-private vectors and unknown-cluster memberships are added, never images,
  * absolute paths, inferred person IDs or media permissions. A unique full MediaStore key + revision is required.
  *
@@ -214,7 +215,9 @@ class FaceIndexStore(
     /** Faces grouping takes; a library above it keeps its groups (#2360). Injected low in tests only. */
     private val faceLimit: Int = FaceClusterState.MAX_FACES,
     /** Rows in a part of [ReviewCopy], when not as many as it says itself. Injected low in tests only. */
-    copyPartRows: Int? = null
+    copyPartRows: Int? = null,
+    /** The memory [FaceShelves] takes, for every single face too, when not what it takes itself. In tests only. */
+    shelfMemory: ((Int) -> java.nio.ByteBuffer?)? = null
 ) : SQLiteOpenHelper(context, "atlas_face_discovery.db", null, SCHEMA_VERSION) {
     companion object {
         /**
@@ -249,6 +252,28 @@ class FaceIndexStore(
         const val MAX_CATALOG_MEDIA = 500_000
         const val CO_OCCURRENCE_MAX_MOMENTS = 260_000
         const val CO_OCCURRENCE_MAX_MEMBERSHIP_ROWS = 1_000_000
+        private const val CO_OCCURRENCE_PAGE = 2_000
+
+        /**
+         * The next faces of named, visible people in [table], in the order of its rows. What says that a face is
+         * somebody is only what is present, processed and current, and not rejected by the owner.
+         */
+        internal fun coOccurrencePage(table: String) = """SELECT p.rowid,p.person_key,f.media_key,c.revision,f.frame_ms
+            FROM $table p
+            CROSS JOIN people_names n ON n.person_key=p.person_key
+            CROSS JOIN embeddings e ON e.face_uid=p.face_uid AND e.model_version=?
+            CROSS JOIN faces f ON f.face_uid=e.face_uid
+            CROSS JOIN catalog c ON c.media_key=f.media_key
+                AND c.state='processed' AND c.revision=e.source_revision
+            WHERE p.rowid>?
+              AND NOT EXISTS (SELECT 1 FROM people_hidden h WHERE h.person_key=p.person_key)
+              AND NOT EXISTS (SELECT 1 FROM people_ignored i WHERE i.person_key=p.person_key)
+              ${if (table == "people_confirmed") "" else "AND NOT EXISTS (SELECT 1 FROM people_confirmed pc WHERE pc.face_uid=p.face_uid)"}
+              AND NOT EXISTS (SELECT 1 FROM face_reviews r WHERE r.media_key=f.media_key AND r.ordinal=f.ordinal
+                    AND r.decision='NOT_A_FACE')
+              AND NOT EXISTS (SELECT 1 FROM people_rejected pr
+                    WHERE pr.face_uid=p.face_uid AND pr.person_key=p.person_key)
+            ORDER BY p.rowid LIMIT ?"""
         /** Unchanged by VS-V1b's video columns on purpose; see the class comment. */
         const val SCHEMA_VERSION = 3
         /** Bound variables per [faceMedia] statement (SQLite's old limit is 999). */
@@ -389,6 +414,8 @@ class FaceIndexStore(
         db.rawQuery("SELECT total_changes()", null).use { c ->
             check(c.moveToFirst()); c.getLong(0)
         }
+    /** [totalChanges] without the row of [FaceCounts], which moves with every photo, also one without a face. */
+    private fun changesBesidesCounts(db: SQLiteDatabase): Long = totalChanges(db) - faceCounts.moves(db)
     /** Rows the last statement itself changed, without what it cascaded to. */
     private fun lastChanges(db: SQLiteDatabase): Long =
         db.rawQuery("SELECT changes()", null).use { c ->
@@ -426,6 +453,7 @@ class FaceIndexStore(
         createPeopleHomeTables(db)
         createPeopleFaceTable(db)
         peopleCounts.create(db)
+        faceCounts.create(db)
         createPeopleCoverTable(db)
         createAutoCoverTable(db)
         createClusterPolicyTable(db)
@@ -1751,7 +1779,7 @@ class FaceIndexStore(
             // #543, #1211: rows the pruning statements below change in any
             // table but the catalogue itself. SQLite counts cascaded rows too,
             // so zero means no face went and membership is exactly as published.
-            val beforePrune = totalChanges(db)
+            val beforePrune = changesBesidesCounts(db)
             var catalogueChanges = 0L
             val modelChanged = FaceEmbeddingVersionFence.changed(priorModel, embedderVersion)
             if (modelChanged) {
@@ -1801,7 +1829,7 @@ class FaceIndexStore(
             db.execSQL("""DELETE FROM people_cover_override WHERE NOT EXISTS
                 (SELECT 1 FROM catalog c WHERE c.media_key=people_cover_override.media_key
                     AND c.revision=people_cover_override.source_revision)""")
-            val pruned = modelChanged || totalChanges(db) - beforePrune != catalogueChanges
+            val pruned = modelChanged || changesBesidesCounts(db) - beforePrune != catalogueChanges
             // Even identical media may have an in-flight old-epoch lease.
             db.execSQL("""UPDATE catalog SET state='queued',
                 attempts=MAX(0, attempts-1),
@@ -1897,7 +1925,7 @@ class FaceIndexStore(
             write { db ->
                 changeRefusal(db, previousEpoch, epoch, detectorVersion, embedderVersion,
                     changed, catalogueRows)?.let { throw ChangesRefused(it) }
-                val beforePrune = totalChanges(db)
+                val beforePrune = changesBesidesCounts(db)
                 var catalogueChanges = 0L
                 // One statement per row, so a trigger that swallows a change is seen here.
                 fun one(sql: String, vararg args: Any?) {
@@ -1955,7 +1983,7 @@ class FaceIndexStore(
                     }
                     if (stored.takenMs != takenAtMillis[index]) redated += index
                 }
-                val pruned = totalChanges(db) - beforePrune != catalogueChanges
+                val pruned = changesBesidesCounts(db) - beforePrune != catalogueChanges
                 // Even identical media may have an in-flight old-epoch lease.
                 db.execSQL("""UPDATE catalog SET state='queued', attempts=MAX(0, attempts-1),
                     lease=NULL, lease_epoch=NULL, lease_deadline=NULL WHERE state='running'""")
@@ -2195,7 +2223,7 @@ class FaceIndexStore(
             boxes.forEachIndexed { index, b ->
                 db.insertOrThrow("faces",null,ContentValues().apply {
                     put("media_key",lease.media.key);put("ordinal",index)
-                    // Generated independently; cannot collide with V4 numeric face_id.
+                    // Generated independently; cannot collide with imported numeric face_id.
                     put("face_uid", UUID.randomUUID().toString().replace("-", ""))
                     put("l",b.left.toDouble());put("t",b.top.toDouble())
                     put("r",b.right.toDouble());put("b",b.bottom.toDouble())
@@ -2509,7 +2537,8 @@ class FaceIndexStore(
     private var pendingPlacement: PlacementLog.Step? = null
 
     private val reviewCopy = ReviewCopy({ meteredStatements++ }, copyPartRows)
-    private val libraryRead = LibraryRead({ meteredStatements++ }, { meteredRowsRead++ }, copy = reviewCopy)
+    private val libraryRead = LibraryRead({ meteredStatements++ }, { meteredRowsRead++ }, copy = reviewCopy,
+        shelves = if (shelfMemory == null) FaceShelves() else FaceShelves(1, shelfMemory))
 
     /** #2389: whether the last whole read of the library had its faces from [fillReviewCopy]. For diagnostics. */
     val libraryReadCopied: Boolean get() = libraryRead.copied
@@ -2532,6 +2561,7 @@ class FaceIndexStore(
     private val sharedFaces = SharedClusterFaces()
     private val faceSums = PeopleFaceSums({ meteredStatements++ }, { meteredRowsRead++ })
     private val peopleCounts = PeopleCounts({ meteredStatements++ }, { meteredRowsRead++ })
+    private val faceCounts = FaceCounts({ meteredStatements++ }, { meteredRowsRead++ })
 
     /**
      * #1576: strong only while this helper is actively publishing a split
@@ -3990,6 +4020,17 @@ class FaceIndexStore(
             else PeopleReviewRecords.generation(reviewRevision(db))
         }
 
+    private val together = PeopleTogether({ meteredStatements++ }, { meteredRowsRead++ })
+
+    /**
+     * #2548: every photo and video with two or more of the people the owner named, see [PeopleTogether]. Null while
+     * People cannot say: [epoch] is not served, or `people_face` is still to be written ([peopleFacesPending]).
+     * Blocking; IO only.
+     */
+    internal fun peopleTogether(epoch: String): List<SharedMedia>? = authorizedEmbeddingRead(epoch, null) { db, _ ->
+        if (servable(db) && peopleFacesCurrent(db)) together.read(db) else null
+    }
+
     /**
      * PEOPLE-CO-2: a bounded metadata-only projection of named published membership.
      * The epoch, model, servable publication, review generation and membership cursor
@@ -4046,84 +4087,52 @@ class FaceIndexStore(
                         var previousFrame: Long? = null
                         var previousSet = false
                         var limitFailure: CoOccurrenceStoreFailure? = null
-                        meteredStatements++
-                        db.rawQuery("""SELECT person_key,media_key,revision,frame_ms,provenance
-                            FROM (
-                                SELECT p.person_key,f.media_key,c.revision,f.frame_ms,
-                                    'CONFIRMED' AS provenance
-                                FROM people_confirmed p
-                                JOIN people_names n ON n.person_key=p.person_key
-                                JOIN embeddings e ON e.face_uid=p.face_uid AND e.model_version=?
-                                JOIN faces f ON f.face_uid=e.face_uid
-                                JOIN catalog c ON c.media_key=f.media_key
-                                    AND c.state='processed' AND c.revision=e.source_revision
-                                WHERE NOT EXISTS (SELECT 1 FROM people_hidden h
-                                        WHERE h.person_key=p.person_key)
-                                  AND NOT EXISTS (SELECT 1 FROM people_ignored i
-                                        WHERE i.person_key=p.person_key)
-                                  AND NOT EXISTS (SELECT 1 FROM face_reviews r
-                                        WHERE r.media_key=f.media_key AND r.ordinal=f.ordinal
-                                            AND r.decision='NOT_A_FACE')
-                                  AND NOT EXISTS (SELECT 1 FROM people_rejected pr
-                                        WHERE pr.face_uid=p.face_uid AND pr.person_key=p.person_key)
-                                UNION ALL
-                                SELECT pm.person_key,f.media_key,c.revision,f.frame_ms,
-                                    'MATCHED' AS provenance
-                                FROM people_matched pm
-                                JOIN people_names n ON n.person_key=pm.person_key
-                                JOIN embeddings e ON e.face_uid=pm.face_uid AND e.model_version=?
-                                JOIN faces f ON f.face_uid=e.face_uid
-                                JOIN catalog c ON c.media_key=f.media_key
-                                    AND c.state='processed' AND c.revision=e.source_revision
-                                WHERE NOT EXISTS (SELECT 1 FROM people_hidden h
-                                        WHERE h.person_key=pm.person_key)
-                                  AND NOT EXISTS (SELECT 1 FROM people_ignored i
-                                        WHERE i.person_key=pm.person_key)
-                                  AND NOT EXISTS (SELECT 1 FROM people_confirmed pc
-                                        WHERE pc.face_uid=pm.face_uid)
-                                  AND NOT EXISTS (SELECT 1 FROM face_reviews r
-                                        WHERE r.media_key=f.media_key AND r.ordinal=f.ordinal
-                                            AND r.decision='NOT_A_FACE')
-                                  AND NOT EXISTS (SELECT 1 FROM people_rejected pr
-                                        WHERE pr.face_uid=pm.face_uid AND pr.person_key=pm.person_key)
-                            )
-                            ORDER BY media_key,frame_ms,person_key""", arrayOf(version, version)
-                        ).use { cursor ->
-                            while (cursor.moveToNext()) {
-                                memberCount++
-                                diagnosticRows = memberCount
-                                if (memberCount > maxMembershipRows) {
+                        // Page after page in the order of the rows, and sorted here: Android reads an answer in
+                        // pieces of 2 MB, and runs a query that sorts the library again for each of them.
+                        for ((table, provenance) in listOf("people_confirmed" to "CONFIRMED", "people_matched" to "MATCHED")) {
+                            var after = 0L
+                            do {
+                                var seen = 0
+                                meteredStatements++
+                                db.rawQuery(coOccurrencePage(table), arrayOf(version, "$after", "$CO_OCCURRENCE_PAGE")).use { c ->
+                                    while (c.moveToNext()) {
+                                        seen++
+                                        meteredRowsRead++
+                                        after = c.getLong(0)
+                                        rows += CoOccurrenceStoreMember(c.getString(1), c.getString(2), c.getString(3),
+                                            if (c.isNull(4)) null else c.getLong(4), provenance)
+                                    }
+                                }
+                            } while (seen == CO_OCCURRENCE_PAGE && rows.size <= maxMembershipRows)
+                        }
+                        rows.sortWith(compareBy({ it.mediaKey }, { it.frameMs }, { it.personKey }))
+                        for (member in rows) {
+                            memberCount++
+                            diagnosticRows = memberCount
+                            if (memberCount > maxMembershipRows) {
+                                limitFailure = CoOccurrenceStoreFailure(
+                                    "MEMBERSHIP_ROW_CAP", "store-projection-cursor",
+                                    "Published membership projection exceeded " +
+                                        "$maxMembershipRows rows; no rows were truncated.",
+                                    memberCount, momentCount
+                                )
+                                break
+                            }
+                            if (!previousSet || member.mediaKey != previousMedia || member.frameMs != previousFrame) {
+                                momentCount++
+                                diagnosticMoments = momentCount
+                                previousMedia = member.mediaKey
+                                previousFrame = member.frameMs
+                                previousSet = true
+                                if (momentCount > maxMoments) {
                                     limitFailure = CoOccurrenceStoreFailure(
-                                        "MEMBERSHIP_ROW_CAP", "store-projection-cursor",
+                                        "MOMENT_CAP", "store-projection-cursor",
                                         "Published membership projection exceeded " +
-                                            "$maxMembershipRows rows; no rows were truncated.",
+                                            "$maxMoments distinct media/frame moments; no rows were truncated.",
                                         memberCount, momentCount
                                     )
                                     break
                                 }
-                                val mediaKey = cursor.getString(1)
-                                val frame = if (cursor.isNull(3)) null else cursor.getLong(3)
-                                if (!previousSet || mediaKey != previousMedia || frame != previousFrame) {
-                                    momentCount++
-                                    diagnosticMoments = momentCount
-                                    previousMedia = mediaKey
-                                    previousFrame = frame
-                                    previousSet = true
-                                    if (momentCount > maxMoments) {
-                                        limitFailure = CoOccurrenceStoreFailure(
-                                            "MOMENT_CAP", "store-projection-cursor",
-                                            "Published membership projection exceeded " +
-                                                "$maxMoments distinct media/frame moments; no rows were truncated.",
-                                            memberCount, momentCount
-                                        )
-                                        break
-                                    }
-                                }
-                                meteredRowsRead++
-                                rows += CoOccurrenceStoreMember(
-                                    cursor.getString(0), mediaKey, cursor.getString(2), frame,
-                                    cursor.getString(4)
-                                )
                             }
                         }
                         val refused = limitFailure
@@ -4200,6 +4209,43 @@ class FaceIndexStore(
             }
         }
     }
+
+    /**
+     * PEOPLE-FILTER-1 (#2528): which named people have a face in each processed photo or video,
+     * by the same published faces as [servedPersonMedia]; hidden and ignored people are left out.
+     * With [on], only the media that hold a face of that person are read. Null while [epoch] is
+     * not the served one. Keys only: the host resolves each one against its current grant.
+     */
+    internal fun servedNamedPeople(epoch: String, on: PersonKey? = null): Map<IndexedMedia, Set<String>>? =
+        authorizedEmbeddingRead<Map<IndexedMedia, Set<String>>?>(epoch, null) { db, version ->
+            meteredStatements++
+            // The join order is fixed: one person's page starts at their own few photos.
+            fun members(table: String) = "SELECT q.person_key,c.media_key,c.revision FROM " +
+                (if (on == null) "$table q CROSS JOIN faces f ON f.face_uid=q.face_uid"
+                else "(SELECT own.media_key FROM people_confirmed p JOIN faces own ON own.face_uid=p.face_uid " +
+                    "WHERE p.person_key=?2 UNION SELECT own.media_key FROM people_matched p " +
+                    "JOIN faces own ON own.face_uid=p.face_uid WHERE p.person_key=?2) m " +
+                    "CROSS JOIN faces f ON f.media_key=m.media_key CROSS JOIN $table q ON q.face_uid=f.face_uid") +
+                """ JOIN people_names n ON n.person_key=q.person_key
+                    JOIN embeddings e ON e.face_uid=f.face_uid AND e.model_version=?1
+                    JOIN catalog c ON c.media_key=f.media_key AND c.state='processed'
+                        AND c.revision=e.source_revision
+                    WHERE NOT EXISTS (SELECT 1 FROM people_hidden h WHERE h.person_key=q.person_key)
+                        AND NOT EXISTS (SELECT 1 FROM people_ignored i WHERE i.person_key=q.person_key)"""
+            val out = HashMap<IndexedMedia, MutableSet<String>>()
+            // One text per person, however many photos they are on.
+            val keys = HashMap<String, String>()
+            db.rawQuery(members("people_confirmed") + " UNION ALL " + members("people_matched"),
+                listOfNotNull(version, on?.value).toTypedArray()).use { c ->
+                while (c.moveToNext()) {
+                    meteredRowsRead++
+                    val person = c.getString(0)
+                    out.getOrPut(IndexedMedia(c.getString(1), c.getString(2))) { HashSet(4) }
+                        .add(keys.getOrPut(person) { person })
+                }
+            }
+            out
+        }
 
     /**
      * YEARS-1 (#586): the faces of [person] in photos, with what picks and lines up the photos of
@@ -4353,6 +4399,35 @@ class FaceIndexStore(
             out
         }
     }
+
+    /**
+     * #2028: the faces on each of [photos] that is still at that revision, with where they are and how good
+     * their picture is. Null while [epoch] is not the served one. Blocking; IO only.
+     */
+    internal fun servedPhotoFaces(epoch: String, photos: Collection<IndexedMedia>): Map<IndexedMedia, List<StoredPhotoFace>>? =
+        authorizedEmbeddingRead<Map<IndexedMedia, List<StoredPhotoFace>>?>(epoch, null) { db, version ->
+            val wanted = photos.associateBy { it.key }
+            val out = HashMap<IndexedMedia, MutableList<StoredPhotoFace>>()
+            for (chunk in wanted.keys.chunked(FACE_MEDIA_CHUNK)) {
+                meteredStatements++
+                db.rawQuery("""SELECT c.media_key,c.revision,f.l,f.t,f.r,f.b,f.quality_score FROM catalog c
+                    CROSS JOIN faces f ON f.media_key=c.media_key AND f.frame_ms IS NULL
+                    CROSS JOIN embeddings e ON e.face_uid=f.face_uid AND e.model_version=?
+                        AND e.source_revision=c.revision
+                    WHERE c.state='processed' AND c.media_key IN (${chunk.joinToString(",") { "?" }})""",
+                    (listOf(version) + chunk).toTypedArray()).use { c ->
+                    while (c.moveToNext()) {
+                        meteredRowsRead++
+                        val photo = wanted.getValue(c.getString(0))
+                        if (photo.revision != c.getString(1)) continue
+                        out.getOrPut(photo) { ArrayList() }.add(StoredPhotoFace(
+                            IndexedFaceBox(c.getFloat(2), c.getFloat(3), c.getFloat(4), c.getFloat(5)),
+                            if (c.isNull(6)) null else c.getFloat(6)))
+                    }
+                }
+            }
+            out
+        }
 
     /** Search needs only a count. Keep the epoch, revision and model check in one read. */
     internal fun embeddingCount(epoch: String, key: String, revision: String): Int {
@@ -4542,51 +4617,19 @@ class FaceIndexStore(
     /** Scope gate and aggregate counts execute as ONE SQLite read statement. */
     fun progress(epoch: String): IndexedFaceProgress? {
         validEpoch(epoch)
-        return readableDatabase.rawQuery("""SELECT
-            (SELECT COUNT(*) FROM catalog WHERE state='queued'),
-            (SELECT COUNT(*) FROM catalog WHERE state='running'),
-            (SELECT COUNT(*) FROM catalog WHERE state='processed'),
-            (SELECT COUNT(*) FROM catalog WHERE state='failed'),
-            (SELECT COUNT(*) FROM faces)
-            FROM control WHERE singleton=1 AND active_epoch=?""", arrayOf(epoch)).use { c ->
-                if (!c.moveToFirst()) null else IndexedFaceProgress(
-                    c.getInt(0),c.getInt(1),c.getInt(2),c.getInt(3),c.getInt(4))
+        return faceCounts.read(readableDatabase, epoch)?.run {
+            IndexedFaceProgress(queued, running, processed, failed, faces)
         }
     }
 
     /**
-     * Accurate current Unknown inbox count without conflating observations
-     * with already-dismissed reviews. All counters derive from the SAME
-     * SQLite read statement and the SAME active permission epoch. An old
-     * epoch returns null, never a cached or stale person's count.
-     *
-     * Run on I's IO worker, not the UI thread, especially for 150k media.
-     * The existing IndexedFaceProgress.observations remains the raw total.
+     * How many faces wait in Unknown, without those that were answered already. An old epoch returns null,
+     * never a cached or stale person's count. [IndexedFaceProgress.observations] remains the raw total.
      */
     fun reviewCounts(epoch: String): IndexedFaceReviewCounts? {
         validEpoch(epoch)
-        // SQLite can count the faces index directly. Probe the usually much smaller
-        // non-processed queue and review table instead of joining every processed face.
-        // Reviews have a cascading FK to (media_key, ordinal), one decision per face.
-        return readableDatabase.rawQuery(
-            """SELECT (SELECT COUNT(*) FROM faces) - (
-                    SELECT COUNT(*) FROM catalog m JOIN faces f ON f.media_key=m.media_key
-                    WHERE m.state IN ('queued','running','failed')),
-                decisions.later, decisions.rejected
-                FROM control c CROSS JOIN (
-                    SELECT COUNT(CASE WHEN r.decision='LATER' THEN 1 END) AS later,
-                        COUNT(CASE WHEN r.decision='NOT_A_FACE' THEN 1 END) AS rejected
-                    FROM face_reviews r CROSS JOIN catalog m
-                    ON m.media_key=r.media_key AND m.state='processed'
-                ) decisions
-                WHERE c.singleton=1 AND c.active_epoch=?""",
-            arrayOf(epoch)
-        ).use { c ->
-            if (!c.moveToFirst()) return null
-            val total = c.getInt(0)
-            val later = c.getInt(1)
-            val rejected = c.getInt(2)
-            IndexedFaceReviewCounts(total, total - later - rejected, later, rejected)
+        return faceCounts.read(readableDatabase, epoch)?.run {
+            IndexedFaceReviewCounts(shown, shown - later - rejected, later, rejected)
         }
     }
 
@@ -4598,7 +4641,7 @@ class FaceIndexStore(
      *
      * Ordinal is solely a stable keyset page position. Save LATER/NOT_A_FACE
      * against the opaque nativeFaceUid with reviewObservation(), never against
-     * a possibly reused ordinal or a confirmed V4 identity.
+     * a possibly reused ordinal or a confirmed imported identity.
      *
      * A new snapshot owns a fresh one-time epoch. A cursor from a prior epoch
      * cannot silently skip records in the newly authorized review inbox.
@@ -4695,6 +4738,28 @@ class FaceIndexStore(
                     IndexedFaceBox(c.getFloat(2), c.getFloat(3), c.getFloat(4), c.getFloat(5)),
                     if (c.isNull(6)) null else c.getLong(6))
         }
+    }
+
+    /** [faceLocation] of each of [faces] that is on a photo and that the owner did not call "not a face", in few reads. */
+    internal fun photoFaceLocations(epoch: String, faces: List<String>): Map<String, IndexedFaceLocation> {
+        validEpoch(epoch)
+        val at = HashMap<String, IndexedFaceLocation>(faces.size * 2)
+        for (part in faces.filter { it.matches(FACE_UID) }.chunked(FACE_MEDIA_CHUNK)) {
+            meteredStatements++
+            readableDatabase.rawQuery("""SELECT f.face_uid,f.media_key,m.revision,f.l,f.t,f.r,f.b FROM faces f
+                JOIN catalog m ON m.media_key=f.media_key AND m.state='processed'
+                JOIN control c ON c.singleton=1 AND c.active_epoch=?
+                WHERE f.face_uid IN (${part.joinToString(",") { "?" }}) AND f.frame_ms IS NULL AND NOT EXISTS(
+                    SELECT 1 FROM face_reviews r WHERE r.media_key=f.media_key AND r.ordinal=f.ordinal
+                        AND r.decision='NOT_A_FACE')""", arrayOf(epoch, *part.toTypedArray())).use { c ->
+                while (c.moveToNext()) {
+                    meteredRowsRead++
+                    at[c.getString(0)] = IndexedFaceLocation(IndexedMedia(c.getString(1), c.getString(2)),
+                        IndexedFaceBox(c.getFloat(3), c.getFloat(4), c.getFloat(5), c.getFloat(6)))
+                }
+            }
+        }
+        return at
     }
 
     /**

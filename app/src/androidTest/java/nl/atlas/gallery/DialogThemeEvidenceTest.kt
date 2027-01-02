@@ -26,6 +26,7 @@ import nl.atlas.gallery.featuredesign.darkGalleryColors
 import nl.atlas.gallery.featuredesign.lightGalleryColors
 import nl.atlas.gallery.featurepeopleui.NativePersonAlbum
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.testkit.captureWhole
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -63,7 +64,7 @@ class DialogThemeEvidenceTest {
         rule.setContent {
             Backdrop(true) {
                 PersonNameDialog(initial = "Ada", suggestions = { emptyList() },
-                    suggestionPortrait = {}, onDismiss = {}, onSave = {})
+                    suggestionPortrait = {}, onDismiss = {}, onSave = {}, sourcePreview = {})
             }
         }
         check("dialog-657-edit-name.png", darkGalleryColors)
@@ -72,27 +73,24 @@ class DialogThemeEvidenceTest {
     @Test fun mergeConfirmFollowsAppTheme() {
         rule.setContent {
             Backdrop(true) { PersonMergeConfirm(currentName = null, into = ada,
-                onDismiss = {}, onMerge = {}) }
+                onDismiss = {}, onMerge = {}, portraits = {}) }
         }
         check("dialog-657-merge-confirm.png", darkGalleryColors)
     }
 
     @Test fun peopleNumbersFollowsAppTheme() {
         rule.setContent {
-            Backdrop(true) { PeopleNumbersDialog(numbers = null, loaded = false, onClose = {}) }
+            Backdrop(true) { PeopleNumbersPage(numbers = null, loaded = false, onBack = {}) }
         }
-        check("dialog-657-people-numbers.png", darkGalleryColors)
-    }
-
-    @Test fun peopleCsvApprovalFollowsAppTheme() {
-        rule.setContent {
-            Backdrop(true) {
-                PeopleCsvApprovalDialog(
-                    PendingPeopleCsv("content://synthetic/people.csv", PeopleCsvMode.IMPORT_ONCE),
-                    existingProfiles = 2, onCancel = {}, onApprove = {})
-            }
-        }
-        check("dialog-657-csv-approval.png", darkGalleryColors)
+        // ONE-4 (#1213): a page of Settings now, so it lies on the app's own ground.
+        rule.waitForIdle()
+        rule.onNode(isDialog()).assertDoesNotExist()
+        val pixels = rule.onNodeWithTag("atlas-people-numbers").captureWhole().toPixelMap()
+        // In the margin halfway down: the lowest pixels lie under the phone's own navigation bar.
+        val sample = pixels[4, pixels.height / 2]
+        assertTrue("people numbers ground $sample, theme ground ${darkGalleryColors.background}",
+            close(sample, darkGalleryColors.background))
+        saveUiEvidence("dialog-657-people-numbers.png")
     }
 
     @Test fun declutterDiscardConfirmFollowsAppTheme() {

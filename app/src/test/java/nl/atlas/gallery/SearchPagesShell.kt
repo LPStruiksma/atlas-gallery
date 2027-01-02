@@ -84,6 +84,8 @@ internal class SearchPagesShell {
     var keyboardDp by mutableStateOf(0)
     /** The searches kept on the phone; null keeps none. */
     var history by mutableStateOf<SearchHistoryController?>(null)
+    /** The words of every search the photo pages were asked to run, in order. */
+    val submitted = mutableListOf<String>()
     val routes = RotationRoutes()
     lateinit var bar: AtlasBottomSearchState
         private set
@@ -163,7 +165,7 @@ internal class SearchPagesShell {
                     historyScope = SearchHistoryScope.PHOTOS,
                     barNoMatchText = steadyNoMatchText(if (nothing) "No pictures match ${search.described}" else null,
                         pending = search.active && matches == null, page = search),
-                    kept = search, onClosed = { search.clear() },
+                    kept = search, onClosed = { search.clear() }, onSubmitted = { submitted += search.query },
                     scopeChip = rememberOverviewScopeChip(shown.title, base.first().takeIf { shown == Page.ALBUM }, Tile),
                     suggestionsTool = {
                         OverviewFacetPanel(search, shown.title, base, imported, named,

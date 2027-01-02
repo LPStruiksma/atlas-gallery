@@ -2,6 +2,7 @@ package nl.atlas.gallery
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +26,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.net.URLEncoder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -52,7 +54,7 @@ import nl.atlas.gallery.featuresearch.scene.mergeSceneResults
 /** Days share one choice: a day is looked at once, and nobody arranges it apart from the others. */
 internal const val DAY_PAGE = "day"
 
-/** So do the grids that Library insights opens; every visit starts over ([PageSorts.openInsights]). */
+/** So do the grids that Clean up and its Storage open; every visit starts over ([PageSorts.openInsights]). */
 internal const val INSIGHTS_PAGE = "insights"
 
 /**
@@ -116,7 +118,7 @@ internal class PageSorts(private val prefs: SharedPreferences, seed: MutableLong
         }
 
     /**
-     * A row of Library insights shows its photos largest first, until another order is picked
+     * A row of Storage shows its photos largest first, until another order is picked
      * there or the next row is opened. The album itself and Pictures keep their own order.
      */
     fun openInsights() = of(INSIGHTS_PAGE).choose(
@@ -129,6 +131,23 @@ internal class PageSorts(private val prefs: SharedPreferences, seed: MutableLong
     fun search(id: String): GridSortState =
         searching?.takeIf { it.first == id }?.second
             ?: GridSortState(librarySearchSort, prefs, id).also { searching = id to it }
+}
+
+/** The shuffle that Pictures starts with in every new process. */
+private const val PICTURES_SEED = 12345L
+
+/** #603: the first lists of Pictures as [PageSorts] is going to ask for them; off the main thread. */
+internal fun Context.openingPictures(
+    library: List<MediaRecord>, hidden: Set<String>, checkActive: () -> Unit
+): OpeningLists? = try {
+    openingLists(library, hidden, getSharedPreferences(MEDIA_SORT_PREFS, Context.MODE_PRIVATE)
+        .readMediaSort("pictures"), PICTURES_SEED, checkActive)
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (failure: Exception) {
+    // The library itself is there: each step works its list out itself then.
+    Log.w("ATLAS_SCAN", "event=lists_not_ahead items=${library.size}", failure)
+    null
 }
 
 /** What Recently added opens on: Android's date added, the last one first. It has no direction. */
@@ -157,7 +176,7 @@ internal fun rememberSearchOrder(search: ScopedSearchState, sort: GridSort): Gri
 @Composable
 internal fun rememberPageSorts(): PageSorts {
     val context = LocalContext.current
-    val seed = rememberSaveable { mutableLongStateOf(12345L) }
+    val seed = rememberSaveable { mutableLongStateOf(PICTURES_SEED) }
     return remember(context, seed) {
         PageSorts(context.applicationContext.getSharedPreferences(MEDIA_SORT_PREFS, Context.MODE_PRIVATE), seed)
     }
@@ -271,7 +290,7 @@ internal fun GridSortState.orderSearch(
  * itself, so the two are kept and forgotten together.
  */
 @Composable
-internal fun RotationRoutes.TopOfEachPlace(name: String, grid: LazyGridState, place: Any) {
+internal fun RotationRoutes.TopOfEachPlace(name: String, grid: LazyGridState, place: Any?) {
     LaunchedEffect(place) { if (gridPlaces.put(name, place) != place) grid.scrollToItem(0) }
 }
 

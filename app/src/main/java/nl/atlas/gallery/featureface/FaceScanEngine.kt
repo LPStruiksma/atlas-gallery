@@ -6,7 +6,7 @@ import java.util.concurrent.CancellationException
 
 /** Pure orchestration only. Every method is BLOCKING and must run on a dedicated IO worker,
  * never Compose/main. Platform decoder, bundled on-device detector and private DB are injected.
- * Nothing in this file has permission to infer a person identity or modify the V4 People DB.
+ * Nothing in this file has permission to infer a person identity or modify the imported People DB.
  */
 data class FaceScanLease(
     val media: FaceMediaKey,
@@ -208,7 +208,9 @@ object FaceGeometry {
 enum class FaceScanStep {
     HELD, NO_PENDING, INDEXED, RELEASED_STALE, RETRYABLE_FAILURE, DEFERRED, MODEL_UNAVAILABLE,
     /** VS-V1b: a typed, terminal skip (corrupt/DRM video), recorded by the index. */
-    SKIPPED
+    SKIPPED,
+    /** Nothing was read: the user is using Atlas, and the scan gives way. */
+    IN_USE
 }
 
 /** [frames]: frames decoded for this step (a video's keyframes), for the batch budget. */

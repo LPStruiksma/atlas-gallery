@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
@@ -158,7 +159,12 @@ abstract class LapisSlabJourney(private val dark: Boolean) {
         val tileMatcher = SemanticsMatcher("timeline tile") {
             it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("atlas-timeline-media-") == true
         }
+        // Three that lie clear of the bars: the grid also holds rows that are ready but not on screen, and
+        // a tap on a tile under the selection bar is a tap on its cross.
+        val below = compose.onNodeWithTag("atlas-scrolling-header").fetchSemanticsNode().boundsInRoot.bottom
+        val above = compose.onNodeWithTag("atlas-nav-pill").fetchSemanticsNode().boundsInRoot.top
         val tiles = compose.onAllNodes(tileMatcher).fetchSemanticsNodes()
+            .filter { it.boundsInRoot.top >= below && it.boundsInRoot.bottom <= above }
             .sortedWith(compareBy({ it.boundsInRoot.top }, { it.boundsInRoot.left })).take(3)
             .map { it.config[SemanticsProperties.TestTag] }
         assertEquals(3, tiles.size)
@@ -210,9 +216,8 @@ abstract class LapisSlabJourney(private val dark: Boolean) {
         saveUiEvidence("l5-658-collections-$mode.png")
         compose.openCollectionsCategory("albums", hasTestTag("atlas-album-grid"))
         compose.onNodeWithTag("atlas-nav-albums").assertIsSelected()
-        compose.onNodeWithTag("atlas-collections-albums").assertIsSelected()
-        compose.onNodeWithTag("atlas-collections-people").assertIsNotSelected()
-        compose.onNodeWithTag("atlas-collections-stories").assertIsNotSelected()
+        // #1227: Albums is a page of Collections; its way back is the arrow, not a row of chips.
+        compose.onNodeWithTag("atlas-header-back").assertIsDisplayed()
         compose.awaitScreenStill("l4-657-collections-albums-$mode")
         saveUiEvidence("l4-657-collections-albums-$mode.png")
 
@@ -231,7 +236,8 @@ abstract class LapisSlabJourney(private val dark: Boolean) {
         compose.openCollectionsCategory("people", hasTestTag("atlas-people-home"))
         // People keeps Collections current in the slab.
         compose.onNodeWithTag("atlas-nav-albums").assertIsSelected()
-        compose.onNodeWithTag("atlas-collections-people").assertIsSelected()
+        // #1221: People is a page of Collections; its way back is the arrow, not a row of chips.
+        compose.onNodeWithTag("atlas-header-back").assertIsDisplayed()
         compose.awaitScreenStill("l4-657-collections-people-$mode")
         saveUiEvidence("l4-657-collections-people-$mode.png")
         // The category returns to its landing, then Back returns to Pictures.

@@ -77,7 +77,9 @@ internal data class FrameSample(
     val totalMs: Double,
     val deadlineMs: Double,
     /** SPEED-TEST-4 (#2156): FrameMetrics stage times in [FrameAttribution.STAGES] order; empty when unknown. */
-    val stagesMs: DoubleArray = DoubleArray(0)
+    val stagesMs: DoubleArray = DoubleArray(0),
+    /** The window stood in HDR, as it does for a photo with a gain map. */
+    val hdr: Boolean = false
 ) {
     companion object {
         /**
@@ -120,6 +122,45 @@ internal object FrameAttribution {
     }
 
     /**
+     * #2689: what the frame in the middle spends, whether it was late or not, e.g. `a normal frame: commands 12.9 ms,
+     * animation 2.1 ms`. A step can be late because every frame is heavy, and the late ones alone do not say so.
+     */
+    fun normal(samples: List<FrameSample>): String? {
+        val known = samples.filter { it.stagesMs.size == STAGES.size }
+        if (known.isEmpty()) return null
+        return STAGES.indices.map { i ->
+            STAGES[i] to FrameStats.percentile(DoubleArray(known.size) { known[it].stagesMs[i] }.sortedArray(), 50.0)
+        }.filter { it.second >= 0.5 }.sortedByDescending { it.second }.take(3).ifEmpty { return null }
+            .joinToString(", ", "a normal frame: ") { (name, ms) -> String.format(Locale.US, "%s %.1f ms", name, ms) }
+    }
+
+    /** #2689: e.g. `412 of 1043 frames in HDR: p50 21.0 ms, the others 9.0 ms`. Null when none was. */
+    fun hdr(samples: List<FrameSample>): String? {
+        val (bright, others) = samples.partition { it.hdr }
+        if (bright.isEmpty()) return null
+        fun p50(of: List<FrameSample>) = String.format(Locale.US, "%.1f ms",
+            FrameStats.percentile(DoubleArray(of.size) { of[it].totalMs }.sortedArray(), 50.0))
+        return "${bright.size} of ${samples.size} frames in HDR: p50 ${p50(bright)}" +
+            if (others.isEmpty()) "" else ", the others ${p50(others)}"
+    }
+
+    /** A frame this long is a stop of the screen, and the report says when it came (#2606). */
+    const val LONG_MS = 100.0
+
+    /**
+     * e.g. `slowest frame 946 ms, 0.3 s into the step: animation 612 ms, delay 320 ms`, its two largest stages.
+     * Null when no frame took [LONG_MS].
+     */
+    fun slowest(samples: List<FrameSample>, beginNs: Long): String? {
+        val frame = samples.maxByOrNull { it.totalMs }?.takeIf { it.totalMs >= LONG_MS } ?: return null
+        val stages = STAGES.zip(frame.stagesMs.toList()).filter { it.second >= 1.0 }
+            .sortedByDescending { it.second }.take(2)
+            .joinToString(", ") { (name, ms) -> String.format(Locale.US, "%s %.0f ms", name, ms) }
+        return String.format(Locale.US, "slowest frame %.0f ms, %.1f s into the step", frame.totalMs,
+            (frame.vsyncNs - beginNs) / 1e9) + if (stages.isEmpty()) "" else ": $stages"
+    }
+
+    /**
      * e.g. `display 120 Hz reported, frames every 16.7 ms (60 Hz) · janky frames: layout 54 %, draw 21 %, gpu 12 %`.
      * Null when there is nothing to say.
      */
@@ -143,6 +184,8 @@ internal object FrameAttribution {
         if (stages.isNotEmpty()) parts += "janky frames: " + stages.joinToString(", ") { (name, pct) ->
             name + " " + Math.round(pct) + " %"
         }
+        normal(samples)?.let(parts::add)
+        hdr(samples)?.let(parts::add)
         return parts.joinToString(" · ").ifEmpty { null }
     }
 }

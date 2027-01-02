@@ -7,6 +7,8 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.performClick
@@ -14,8 +16,16 @@ import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
 import nl.atlas.gallery.testkit.awaitScreenStill
+import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
+
+/**
+ * The count under the headline: the photos are there. "6 photos & videos" over the squares; over the
+ * day rows the count of the month on screen, "6 photos" (#2028).
+ */
+internal val headlineCount: SemanticsMatcher =
+    hasTestTag("atlas-header-subtitle") and hasText(" photo", substring = true)
 
 /**
  * Shared self-diagnosing wait for journey tests (#641 follow-up of #653):
@@ -38,6 +48,12 @@ fun ComposeTestRule.waitForNode(
     }
 }
 
+/** Brings a row of a lazy list on screen that may still have to be read: a row below the fold is not composed. */
+fun ComposeTestRule.awaitInList(listTag: String, matcher: SemanticsMatcher, timeoutMillis: Long = 60_000L) =
+    awaitThat("${matcher.description} in $listTag", timeoutMillis) {
+        runCatching { onNodeWithTag(listTag).performScrollToNode(matcher) }.isSuccess
+    }
+
 /**
  * Every root's unmerged tree, logged in full. Returned on one line as a
  * compact list of the nodes that name the screen (test tags, texts, state,
@@ -49,6 +65,7 @@ fun SemanticsNodeInteractionsProvider.screenDump(what: String): String {
         onAllNodes(isRoot(), useUnmergedTree = true).printToString(maxDepth = 40)
     }.getOrElse { "tree unavailable: $it" }
     Log.e("AtlasUiWait", "timed out waiting for $what\n$tree")
+    logThreads()
     val compact = runCatching {
         onAllNodes(SemanticsMatcher("any") { true }, useUnmergedTree = true)
             .fetchSemanticsNodes(atLeastOneRootRequired = false)
@@ -56,6 +73,12 @@ fun SemanticsNodeInteractionsProvider.screenDump(what: String): String {
             .joinToString(" | ")
     }.getOrElse { "compact dump unavailable: $it" }
     return compact.take(6000)
+}
+
+/** A list that never comes is mostly one thread waiting for another: what each was doing (#2621). */
+private fun logThreads() = Thread.getAllStackTraces().forEach { (thread, stack) ->
+    if (stack.isNotEmpty()) Log.e("AtlasUiWait", "thread ${thread.name} ${thread.state}\n" +
+        stack.take(30).joinToString("\n") { "  at $it" })
 }
 
 private fun SemanticsNode.summary(): String? {
@@ -141,6 +164,13 @@ fun ComposeTestRule.openGlobalSearch() {
     }
 }
 
+/** Settings is on screen: opens its pages one after the other, each by its row on the page before (#1213). */
+fun ComposeTestRule.openSettingsPages(vararg rows: String) = rows.forEach { row ->
+    waitForNode(androidx.compose.ui.test.hasTestTag(row))
+    tap(androidx.compose.ui.test.hasTestTag(row))
+    waitForIdle()
+}
+
 /** Open the real Albums category, not merely the Collections slab destination.
  * Paired capture tests also run against a baseline without the L5 landing.
  */
@@ -156,6 +186,67 @@ fun ComposeTestRule.openAlbumsSection(timeoutMillis: Long = 60_000L) {
     waitForNode(grid, timeoutMillis)
 }
 
+/** ONE-5 (#1219): opens a page from a row of Collections, from wherever the slab is on screen. */
+fun ComposeTestRule.openFromCollections(
+    row: String, destination: SemanticsMatcher, timeoutMillis: Long = 60_000L
+) {
+    val slab = androidx.compose.ui.test.hasTestTag("atlas-nav-albums")
+    val landing = androidx.compose.ui.test.hasTestTag("atlas-collections-landing")
+    waitForNode(slab, timeoutMillis)
+    if (!exists(landing)) tap(slab, timeoutMs = timeoutMillis) { exists(landing) }
+    val wanted = androidx.compose.ui.test.hasTestTag(row)
+    waitForNode(landing, timeoutMillis)
+    tapInList(wanted, "atlas-collections-list", timeoutMillis) { exists(destination) }
+}
+
+/** ONE-7 (#1222): Clean up, from its row in Collections. */
+fun ComposeTestRule.openCleanUp(timeoutMillis: Long = 60_000L) =
+    openFromCollections("atlas-collections-clean-up",
+        androidx.compose.ui.test.hasTestTag("atlas-clean-up"), timeoutMillis)
+
+/** A row of Clean up: `exact`, `similar`, `largest`, `one-by-one` or `storage`. */
+fun ComposeTestRule.openCleanUpRow(name: String, destination: SemanticsMatcher, timeoutMillis: Long = 60_000L) {
+    val row = androidx.compose.ui.test.hasTestTag("atlas-clean-up-$name")
+    tapInList(row, "atlas-clean-up-list", timeoutMillis) { exists(destination) }
+}
+
+/** Collections → Clean up → Exact copies, or with [similar] Similar photos. */
+fun ComposeTestRule.openPhotoDna(timeoutMillis: Long = 60_000L, similar: Boolean = false) {
+    openCleanUp(timeoutMillis)
+    openCleanUpRow(if (similar) "similar" else "exact",
+        androidx.compose.ui.test.hasTestTag("atlas-photo-dna"), timeoutMillis)
+}
+
+/** Settings from the gear of Collections, the way there from People and Albums (#1219, #1221). */
+fun ComposeTestRule.openSettingsFromCollections(timeoutMillis: Long = 60_000L) {
+    val landing = androidx.compose.ui.test.hasTestTag("atlas-collections-landing")
+    val settings = androidx.compose.ui.test.hasTestTag("atlas-settings-screen")
+    if (!exists(landing))
+        tap(androidx.compose.ui.test.hasTestTag("atlas-nav-albums"), timeoutMs = timeoutMillis) { exists(landing) }
+    tap(androidx.compose.ui.test.hasTestTag("atlas-collections-settings"), timeoutMs = timeoutMillis) { exists(settings) }
+}
+
+/** #1221: who is hidden or ignored is a row of Collections, Hidden, once there is somebody. */
+fun ComposeTestRule.openLeftOutPeople(ignored: Boolean = false, timeoutMillis: Long = 60_000L) {
+    openFromCollections("atlas-albums-hidden-row", androidx.compose.ui.test.hasTestTag("atlas-hidden"), timeoutMillis)
+    val list = androidx.compose.ui.test.hasTestTag(if (ignored) "atlas-people-ignored" else "atlas-people-hidden")
+    val row = androidx.compose.ui.test.hasTestTag(if (ignored) "atlas-ignored-people-open" else "atlas-hidden-people-open")
+    waitForNode(row, timeoutMillis)
+    tap(row, timeoutMs = timeoutMillis) { exists(list) }
+}
+
+/** #1227: which albums are hidden is chosen on a page of Hidden. */
+fun ComposeTestRule.openHideAlbums(timeoutMillis: Long = 60_000L) {
+    openFromCollections("atlas-albums-hidden-row", androidx.compose.ui.test.hasTestTag("atlas-hidden"), timeoutMillis)
+    val grid = androidx.compose.ui.test.hasTestTag("atlas-hide-albums-grid")
+    tap(androidx.compose.ui.test.hasTestTag("atlas-hide-albums-open"), timeoutMs = timeoutMillis) { exists(grid) }
+}
+
+/** Stories, from its row in Collections. */
+fun ComposeTestRule.openStories(timeoutMillis: Long = 60_000L) =
+    openFromCollections("atlas-collections-category-stories",
+        androidx.compose.ui.test.hasTestTag("atlas-stories-back"), timeoutMillis)
+
 /** The category can be below the fold after named rows or at large font scale. */
 fun ComposeTestRule.openCollectionsCategory(
     name: String,
@@ -164,11 +255,20 @@ fun ComposeTestRule.openCollectionsCategory(
 ) {
     waitForNode(androidx.compose.ui.test.hasTestTag("atlas-collections-landing"), timeoutMillis)
     val category = androidx.compose.ui.test.hasTestTag("atlas-collections-category-$name")
-    onNodeWithTag("atlas-collections-list").performScrollToNode(category)
-    liftAboveNavPill(category, "atlas-collections-list")
-    tap(category, timeoutMs = timeoutMillis) { exists(destination) }
+    tapInList(category, "atlas-collections-list", timeoutMillis) { exists(destination) }
     waitForNode(destination, timeoutMillis)
 }
+
+/**
+ * A tap on [row] of the list [listTag], clear of the floating bar. A page that is still filling in can
+ * move the row under the bar after it was lifted (#2697): then it is brought in and checked again.
+ */
+fun ComposeTestRule.tapInList(
+    row: SemanticsMatcher, listTag: String, timeoutMillis: Long = 60_000L, effect: () -> Boolean
+) = tap(row, timeoutMs = timeoutMillis, clearOf = hasTestTag("atlas-nav-pill"), bringIn = {
+    onNodeWithTag(listTag).performScrollToNode(row)
+    liftAboveNavPill(row, listTag)
+}, effect = effect)
 
 /**
  * The list runs under the floating nav pill (#652), so a row that

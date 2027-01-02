@@ -109,12 +109,24 @@ jobs:
         shell: bash
         env:
           MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          # The test merge commit's first parent is the current base, so its diff is exactly
-          # this PR's change. No merge commit (conflict) or a failed fetch runs the suite.
+          echo "Test merge=${MERGE_SHA:-missing} expected head=${HEAD_SHA:-missing}"
           if [[ -z "${MERGE_SHA}" ]] || ! git fetch --no-tags --depth=2 origin "${MERGE_SHA}"; then
             echo '::notice::No test merge commit to read; the emulator suite runs.'
+            echo 'ui=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # A synchronize event can still name the previous head's test merge.
+          if ! parent=$(git rev-parse --verify "${MERGE_SHA}^2^{commit}"); then
+            echo '::notice::Cannot resolve the second parent; the emulator suite runs.'
+            echo 'ui=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Test merge second parent=$parent"
+          if [[ "$parent" != "$HEAD_SHA" ]]; then
+            echo '::notice::Test merge does not match the event head; the emulator suite runs.'
             echo 'ui=true' >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -152,7 +164,8 @@ jobs:
           python3 scripts/ci_emulator_main_merge.py --repo "$GITHUB_REPOSITORY" --pr "$PR" --head "$HEAD_SHA" --main origin/main >> "$GITHUB_OUTPUT"
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # #986: 30 cancelled a build whose tests were all green (job 164225314489); most take 19 to 28.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         id: checkout
@@ -274,7 +287,7 @@ jobs:
     # an earlier full run's suite results. With no carry_from_run it picks the newest
     # earlier completed run of this branch; carry_from_run=<id> names one, carry_from_run=off
     # and the PR label emulator:full-suite turn it off. Never fails the workflow: any doubt
-    # prints carry=false with its reason and the four full shards run as usual.
+    # prints carry=false with its reason and the full suite runs as usual.
     needs: emulator-scope
     if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.emulator-scope.result == 'success' && needs.emulator-scope.outputs.ui != 'false')) }}
     runs-on: ubuntu-24.04
@@ -284,7 +297,7 @@ jobs:
       actions: read
     outputs:
       carry: ${{ steps.plan.outputs.carry }}
-      shards: ${{ steps.plan.outputs.carry == 'true' && '[0]' || '[0,1,2,3]' }}
+      shards: ${{ steps.plan.outputs.carry == 'true' && '[0]' || '[0,1,2,3,4]' }}
       prior_run: ${{ steps.plan.outputs.prior_run }}
       prior_head: ${{ steps.plan.outputs.prior_head }}
     steps:
@@ -496,20 +509,20 @@ jobs:
     # The cheap PR scope job does not wait for the Android build.
     # Job names stay static: a run cancelled before it starts must not leave checks under an
     # unevaluated expression name, which would block the merge join for that head.
-    # Four independent suite shards; upgrade and build run in parallel. A carry run (U6, #991)
+    # Five independent suite shards; upgrade and build run in parallel. A carry run (U6, #991)
     # has one shard that reruns only what the carry plan names. A clean merge of main into a
     # tested, reviewed head (U6c, #2271) skips them: the merge check reuses that head's result.
     needs: [emulator-scope, emulator-carry, emulator-build]
     if: ${{ !cancelled() && needs.emulator-build.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.emulator-scope.result == 'success' && needs.emulator-scope.outputs.ui != 'false' && needs.emulator-scope.outputs.main_merge != 'true')) }}
     name: emulator-ui shard ${{ matrix.shard }}
     runs-on: ubuntu-24.04
-    # #2005: balanced shards run ~38 min and slow hosted emulators add 15-20%;
-    # 45 cancelled finished suites. Costs nothing on green runs.
+    # #986: of 16 full runs on 2027-01-01 with four shards, two were cancelled here with every
+    # test green. Five shards should need about 37 min, and 45 on the slowest host seen.
     timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.emulator-carry.outputs.shards || '[0,1,2,3]') }}
+        shard: ${{ fromJSON(needs.emulator-carry.outputs.shards || '[0,1,2,3,4]') }}
     steps:
       - uses: actions/checkout@v4
         id: checkout
@@ -618,7 +631,10 @@ jobs:
           # whole suite on run 49052824256 its 15 s dumpsys snapshots made shard 0's tests
           # 12-19 % slower than two recent baselines and the job hit its 45 min timeout. The
           # timer's output and stop exit go to window-stop.log; the suite's exit is unchanged.
-          script: (sleep 60; bash scripts/ci_emulator_startup_observer.sh stop "$RUNNER_TEMP/atlas-startup-observer"; echo "startup window stop exit=$?") >> "$RUNNER_TEMP/atlas-startup-observer/window-stop.log" 2>&1 < /dev/null & env ATLAS_PHASES=suite ATLAS_SHARD_INDEX=${{ matrix.shard }} ATLAS_SHARD_COUNT=4 bash scripts/ci_android_upgrade_emulator.sh
+          # The number of parts comes from the checked-out head: a pull request runs main's newest
+          # workflow with its own scripts, so a head from before a change of that number still
+          # divides its suite as it did, and a part it does not have ends at once.
+          script: parts="$(sed -n 's/^SHARD_COUNT = //p' scripts/ci_suite_partition.py)"; if [ ${{ matrix.shard }} -ge "$parts" ]; then echo "::notice::This head divides the suite into $parts parts, so part ${{ matrix.shard }} has nothing to run"; exit 0; fi; (sleep 60; bash scripts/ci_emulator_startup_observer.sh stop "$RUNNER_TEMP/atlas-startup-observer"; echo "startup window stop exit=$?") >> "$RUNNER_TEMP/atlas-startup-observer/window-stop.log" 2>&1 < /dev/null & env ATLAS_PHASES=suite ATLAS_SHARD_INDEX=${{ matrix.shard }} ATLAS_SHARD_COUNT="$parts" bash scripts/ci_android_upgrade_emulator.sh
       - name: Stop the launcher startup observer (own status, never the suite's)
         # Always, also after a failed or cancelled suite and when the emulator never launched
         # (then there is no directory and nothing to stop). Usually the 60 s window timer has

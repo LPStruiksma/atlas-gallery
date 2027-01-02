@@ -19,13 +19,14 @@ assert.match(host, /optInMemory\.saveVisual\(true\)/);
 assert.match(host, /optInMemory\.saveVisual\(false\)/);
 assert.match(host, /fun scopeCurrent\(epoch: String\): Boolean =\s*liveEpoch == epoch && synchronized\(lock\) \{ optedIn \} && photoGrantCurrent\(\)/);
 
-const settings = read('app/src/main/java/nl/atlas/gallery/AtlasSettingsScreen.kt');
+const copy = read('app/src/main/java/nl/atlas/gallery/PeopleStatusCopy.kt');
 const activity = read('app/src/main/java/nl/atlas/gallery/MainActivity.kt');
 
 // While asynchronous publication is restoring the real host, Settings must
 // say so rather than showing the terminal "Unavailable" status.
 assert.match(activity, /scanLoading = access && discovery\.status == null/);
-assert.match(settings, /if \(scanLoading\) "Restoring…" else/);
+assert.match(copy, /if \(loading\) return RESTORING/);
+assert.match(copy, /RESTORING = "Restoring…"/);
 
 // Not cacheDir: Android is allowed to purge cacheDir under storage pressure,
 // which makes every gallery relaunch regenerate all micro thumbnails.
@@ -37,7 +38,11 @@ assert.match(micro, /microStore\.updateBudget\(microThumbnailDiskBudgetBytes\(to
 assert.match(micro, /if \(store\.budgetReady && store\.keepsBrowsed\(\)\)/);
 const warmer = read('app/src/main/java/nl/atlas/gallery/featuremedia/MicroThumbnailWarmer.kt');
 assert.equal((warmer.match(/store\.awaitBudget\(\)/g) || []).length, 2);
-assert.match(micro, /if \(!now && \(wasAllowed \|\| first\)\)/);
+// A relaunch with the access of before keeps the copies; narrower access empties them, also when it
+// narrowed while Atlas was not running. SharpThumbnailStoreTest runs KeptCopiesAccess itself (#1229).
+// What charging made is forgotten before the access is noted as handled, so it is made again (#2630).
+assert.match(micro, /val lost = access\?\.observe\(kinds\) \?: 0/);
+assert.match(micro, /if \(lost != 0\) Thread\(\{\s*for \(kept in stores\) kept\.clear\(\)\s*SharpThumbnails\.filled\?\.forget\(\)\s*access\?\.emptied\(lost\)/);
 // connectedDebugAndroidTest can uninstall/reinstall both test and target APKs;
 // the separate-process phase must reinstall them before granting photo access.
 const ciScript = read('scripts/ci_android_upgrade_emulator.sh');

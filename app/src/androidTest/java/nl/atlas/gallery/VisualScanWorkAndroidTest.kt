@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import androidx.compose.runtime.Composable
 import android.content.Context
 import android.content.ContextWrapper
 import android.database.DatabaseErrorHandler
@@ -516,23 +517,20 @@ class VisualScanWorkAndroidTest {
         host.setVisualIndex(false)
     }
 
-    @Test fun panelIsOffByDefaultAndShowsAProgressCount() {
+    @Test fun theSwitchIsOffByDefaultAndItsRowSaysWhatWasDone() {
         val host = host()
         host.start("gallery-7", inventory)
         compose.setContent {
-            val discovery = rememberPeopleDiscoveryOf(host, "gallery-7", inventory) { it }
-            VisualSearchIndexPanel(discovery.status?.visual, discovery.onVisualIndex,
-                discovery.onDeleteVisualIndex)
+            SettingsWithTheIndex(rememberPeopleDiscoveryOf(host, "gallery-7", inventory) { it })
         }
-        waitFor("panel") { exists("Visual search index") }
-        compose.onNodeWithTag("atlas-visual-index-switch").assertIsOff()
+        waitFor("the switch") { exists("Search by what is in a photo") }
+        compose.onNodeWithTag("atlas-people-visual-index").assertIsOff()
         assertEquals(0, opens.get())
-        compose.onNodeWithTag("atlas-visual-index-switch").performClick()
-        waitFor("count") { exists("0 of 10 photos done") }
-        compose.onNodeWithTag("atlas-visual-index-switch").assertIsOn()
+        compose.onNodeWithTag("atlas-people-visual-index").performClick()
+        waitFor("on") { host.visualStatus(faceEpoch(host))?.total == 10 && isOn() }
         drain(host)
-        waitFor("final count") { exists("10 of 10 photos done · 1 unreadable, skipped") }
-        compose.onNodeWithTag("atlas-visual-index-switch").performClick()
+        waitFor("final count") { exists("1 unreadable, skipped") }
+        compose.onNodeWithTag("atlas-people-visual-index").performClick()
         waitFor("delete offered") { exists("Delete visual index") }
         compose.onNodeWithTag("atlas-visual-index-delete").performClick()
         waitFor("delete done") { !exists("Delete visual index") }
@@ -550,11 +548,9 @@ class VisualScanWorkAndroidTest {
         val host = host()
         host.start("gallery-7", withOdd)
         compose.setContent {
-            val discovery = rememberPeopleDiscoveryOf(host, "gallery-7", withOdd) { it }
-            VisualSearchIndexPanel(discovery.status?.visual, discovery.onVisualIndex,
-                discovery.onDeleteVisualIndex)
+            SettingsWithTheIndex(rememberPeopleDiscoveryOf(host, "gallery-7", withOdd) { it })
         }
-        waitFor("panel") { exists("Visual search index") }
+        waitFor("the switch") { exists("Search by what is in a photo") }
         assertTrue(host.setVisualIndex(true))
         val on = host.visualStatus(faceEpoch(host))!!
         assertTrue("one odd photo no longer switches the index off", on.enabled)
@@ -564,12 +560,22 @@ class VisualScanWorkAndroidTest {
         drain(host)
         assertEquals(9, visualProgress(host).indexed)
         waitFor("left-out count") {
-            exists("10 of 10 photos done · 1 unreadable, skipped. 1 photo left out: " +
+            exists("1 unreadable, skipped. 1 photo left out: " +
                 "Android gives it no fixed ID, so ATLAS can't find it again")
         }
-        compose.onNodeWithTag("atlas-visual-index-switch").assertIsOn()
+        compose.onNodeWithTag("atlas-people-visual-index").assertIsOn()
         assertFalse(exists("provenance"))
     }
+
+    private fun isOn() = runCatching { compose.onNodeWithTag("atlas-people-visual-index").assertIsOn() }.isSuccess
+
+    /** The rows of the real Settings screen (#1213) on the host's own state. */
+    @Composable
+    private fun SettingsWithTheIndex(discovery: PeopleDiscoveryBinding) = AtlasSettingsScreen(
+        scan = discovery.status?.ui, onPauseScan = discovery.onPause, onResumeScan = discovery.onResume,
+        visualIndexOn = discovery.status?.visual?.enabled, versionName = "synthetic",
+        onVisualIndex = discovery.onVisualIndex, onDiagnostics = {},
+        visualStatus = discovery.status?.visual, onDeleteVisualIndex = discovery.onDeleteVisualIndex)
 
     private fun exists(text: String) =
         compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()

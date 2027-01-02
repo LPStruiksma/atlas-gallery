@@ -104,12 +104,12 @@ class FavouritesPageJvmTest {
                 buildFavouritesProjection(source, at, check)
             }
             CollectionsLanding(
-                members = listOf(CollectionLandingMember("Synthetic album", "Album", "3 photos", null,
+                members = listOf(CollectionLandingMember("Synthetic album", "3 photos", null,
                     emptyList(), onOpen = {})),
                 access = CollectionAccess.FULL, load = CollectionLoad.READY,
                 listState = rememberLazyListState(),
-                onCategory = {}, onSettings = {}, onPhotoDna = {}, onHideAlbums = {}, onRetry = { retry++ },
-                favourites = favouritesLandingMember(favourites.projection, { null }) { opened++ },
+                onCategory = {}, onSettings = {}, onCleanUp = {}, onRetry = { retry++ },
+                favourites = favouritesLandingMember(favourites.projection) { opened++ },
                 favouritesState = favourites.state, favouritesFailure = favourites.failure
             ) { _, modifier -> Box(modifier) }
         }

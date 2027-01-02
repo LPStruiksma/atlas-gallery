@@ -15,9 +15,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import nl.atlas.gallery.featureorganization.AtlasBatchSelectionBar
-import nl.atlas.gallery.featureorganization.BatchSelectionMode
-import nl.atlas.gallery.featureorganization.BatchSelectionUiState
 import nl.atlas.gallery.featureorganization.SELECTION_ADD_TO_ALBUM_TAG
 import nl.atlas.gallery.featureorganization.SELECTION_REMOVE_FROM_ALBUM_TAG
 import nl.atlas.gallery.featureorganization.SELECTION_REMOVE_FROM_PERSON_TAG
@@ -30,8 +27,8 @@ import org.junit.runner.RunWith
 
 /**
  * QUICK-1 (#1799): the per-context action matrix, rendered from the real selection
- * pill, Trash bar and viewer slab with invented media. Contexts: Pictures
- * (Search and Hidden hosts offer the same set), album, person page, Trash, viewer
+ * bar and viewer slab with invented media. Contexts: Pictures
+ * (Search and Hidden hosts offer the same set), album, person page, viewer
  * photo and viewer video; one and many selected where it differs; light, dark
  * and 200% font; foreground and More.
  */
@@ -106,35 +103,10 @@ class MediaActionMatrixEvidenceTest {
                         compose.waitForNode(hasTestTag("atlas-selection-more-menu"))
                         compose.waitForIdle()
                         saveUiEvidence("quick-1-${ctx.first}-more-$theme.png")
-                        compose.onNodeWithTag("atlas-selection-more").performClick()
-                        compose.waitForIdle()
+                        dismissWithBack(compose, hasTestTag("atlas-selection-more-menu"))
                     }
                 }
             }
-        }
-    }
-
-    @Test fun trashContextInBothThemesAndLargeFont() {
-        var dark by mutableStateOf(false)
-        var fontScale by mutableStateOf(1f)
-        compose.setContent {
-            val base = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale)) {
-                AtlasEvidenceHarness(dark = dark) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                        AtlasBatchSelectionBar(
-                            state = BatchSelectionUiState(3, 12, sourceCurrent = true,
-                                mode = BatchSelectionMode.TRASH),
-                            onExit = {}, onSelectAll = {}, onTrash = {}, onRestore = {})
-                    }
-                }
-            }
-        }
-        for ((theme, scale) in listOf("light" to 1f, "dark" to 1f, "light-font200" to 2f,
-                "dark-font200" to 2f)) {
-            compose.runOnIdle { dark = theme.startsWith("dark"); fontScale = scale }
-            compose.waitForIdle()
-            saveUiEvidence("quick-1-trash-3-$theme.png")
         }
     }
 

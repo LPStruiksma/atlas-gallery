@@ -31,6 +31,7 @@ import androidx.lifecycle.ViewModelProvider
 import java.io.File
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import org.junit.rules.ExternalResource
@@ -50,7 +51,9 @@ data class FakePicture(val name: String, val folder: String, val takenAtMillis: 
     /** What MediaStore says the file takes; by default another size for each picture. */
     val sizeBytes: Long? = null,
     /** The file itself ([CameraFile]), asked for each time the app opens it; by default a PNG in [color]. */
-    val file: (() -> ByteArray)? = null)
+    val file: (() -> ByteArray)? = null,
+    /** What MediaStore says of its shape. */
+    val width: Int = 120, val height: Int = 90)
 
 /** What the app asked Android to do in Android's own dialog: MediaStore's method and exactly which photos. */
 data class FakeChangeRequest(val method: String, val ids: List<Long>)
@@ -155,6 +158,10 @@ class FakeMediaLibrary(
         androidAllowsChanges(on == true)
     }
 
+    /** Android takes its time: every question about photos waits from now on, until [answer]. */
+    fun holdAnswers() { library.held = CountDownLatch(1) }
+    fun answer() { library.held?.countDown(); library.held = null }
+
     /** What Android lets the app read from now on, as after a visit to Settings; Android tells nobody. */
     fun access(images: Boolean, videos: Boolean, selected: Boolean) {
         val app = shadowOf(RuntimeEnvironment.getApplication())
@@ -187,6 +194,7 @@ class FakeMediaLibrary(
         /** Another library is another MediaStore: the app may not know its rows from the last test. */
         val version = "atlas-test:${libraries.incrementAndGet()}"
         val questions = CopyOnWriteArrayList<String>()
+        @Volatile var held: CountDownLatch? = null
         @Volatile var generation = 1L
             private set
         @Volatile var rows: List<Row> = pictures.mapIndexed { index, picture -> Row(index + 1L, picture, 1L) }
@@ -256,6 +264,7 @@ class FakeMediaLibrary(
     }
 
     override fun after() {
+        answer()
         clock?.interrupt()
         clock?.join()
         clock = null
@@ -328,6 +337,7 @@ class FakeMediaLibrary(
         private fun rows(uri: Uri, projection: Array<String>?, selection: String?,
             selectionArgs: Array<String>?, trash: Int): Cursor {
             selection?.let { library.questions += it }
+            library.held?.await()
             val columns = projection ?: arrayOf(MediaStore.MediaColumns._ID)
             val cursor = MatrixCursor(columns)
             // Changes since a generation: only what was added or changed after it. Or the files of one folder.
@@ -360,8 +370,8 @@ class FakeMediaLibrary(
             MediaStore.MediaColumns.DATE_MODIFIED -> row.picture.takenAtMillis / 1000L + row.edits
             "datetaken" -> row.picture.takenAtMillis
             MediaStore.MediaColumns.VOLUME_NAME -> MediaStore.VOLUME_EXTERNAL_PRIMARY
-            MediaStore.MediaColumns.WIDTH -> WIDTH
-            MediaStore.MediaColumns.HEIGHT -> HEIGHT
+            MediaStore.MediaColumns.WIDTH -> row.picture.width
+            MediaStore.MediaColumns.HEIGHT -> row.picture.height
             MediaStore.MediaColumns.ORIENTATION -> 0
             MediaStore.MediaColumns.GENERATION_ADDED -> row.added
             MediaStore.MediaColumns.GENERATION_MODIFIED -> row.modified
@@ -383,7 +393,7 @@ class FakeMediaLibrary(
          */
         private fun file(row: Row): File = synchronized(this) {
             File(app.cacheDir, "fake-media-${row.id}.png").also { file ->
-                if (!file.exists() && !row.pending) Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888).run {
+                if (!file.exists() && !row.pending) Bitmap.createBitmap(row.picture.width, row.picture.height, Bitmap.Config.ARGB_8888).run {
                     eraseColor(row.picture.color)
                     val png = java.io.ByteArrayOutputStream().also { compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
                     file.writeBytes(png.copyOf(maxOf(png.size, 1_000 + row.id.toInt())))
@@ -434,8 +444,6 @@ class FakeMediaLibrary(
         private const val WRITE = "create_write_request"
         private const val DELETE = "create_delete_request"
         private val libraries = AtomicInteger()
-        private const val WIDTH = 120
-        private const val HEIGHT = 90
         private const val Intent_EXTRA_TEXT = "android.intent.extra.TEXT"
         private const val Intent_EXTRA_INDEX = "android.intent.extra.INDEX"
 

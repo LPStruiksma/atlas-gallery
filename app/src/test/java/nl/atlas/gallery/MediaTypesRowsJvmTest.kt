@@ -138,12 +138,12 @@ class MediaTypesRowsJvmTest {
                     types = rememberMediaTypes(library, epoch, retry, day, enabled, scope, onScreen, viewerOpen, marks,
                         republishMillis = 0L) { resolver, now, check -> ask(resolver, now, check) }
                     CollectionsLanding(
-                        members = listOf(CollectionLandingMember("Synthetic album", "Album", "3 photos", null,
+                        members = listOf(CollectionLandingMember("Synthetic album", "3 photos", null,
                             emptyList(), onOpen = {})),
                         access = CollectionAccess.FULL, load = CollectionLoad.READY,
                         listState = rememberLazyListState(),
-                        onCategory = {}, onSettings = {}, onPhotoDna = {}, onHideAlbums = {}, onRetry = { retry++ },
-                        onOpenTrash = {}, types = types.band({ null }) { opened += it }
+                        onCategory = {}, onSettings = {}, onCleanUp = {}, onRetry = { retry++ },
+                        onOpenTrash = {}, types = types.band { opened += it }
                     ) { _, modifier -> Box(modifier) }
                 }
             }

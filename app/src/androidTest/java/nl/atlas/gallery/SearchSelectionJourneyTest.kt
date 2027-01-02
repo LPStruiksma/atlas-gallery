@@ -34,6 +34,7 @@ import nl.atlas.gallery.testkit.backChain
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.keyboardInsetPx
 import nl.atlas.gallery.testkit.tap
+import nl.atlas.gallery.testkit.tapFavouriteOfSelection
 import nl.atlas.gallery.testkit.typeText
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
@@ -221,9 +222,7 @@ class SearchSelectionJourneyTest : SearchSelectionJourney(dark = false, fontScal
         assumeTrue("Android asks per photo from API 30", Build.VERSION.SDK_INT >= 30)
         val ids = search(KeyboardAfter.Hidden)
         val three = chooseThree(ids)
-        compose.tap(hasTestTag("atlas-selection-more"))
-        compose.waitForNode(hasTestTag("atlas-selection-more-favourite"), WAIT_MS, useUnmergedTree = true)
-        compose.tap(hasTestTag("atlas-selection-more-favourite"), useUnmergedTree = true)
+        compose.tapFavouriteOfSelection()
         allowUntil("three favourites") { favourites(ids).size == three.size }
         assertEquals("favourites", three, favourites(ids))
     }

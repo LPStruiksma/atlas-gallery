@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.ExifInterface
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.MediaStore
 import android.util.Log
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.videoPlace
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -73,6 +75,31 @@ class ExifPhotoLocationReader(private val context: Context) : PhotoLocationReade
     }
 }
 
+/** PLACE-SEARCH (#2553): the same for a video, which keeps its position elsewhere. Call off the main thread. */
+class VideoLocationReader(private val context: Context) : PhotoLocationReader {
+    override fun read(record: MediaRecord): PhotoLocationRead {
+        if (!hasMediaLocationAccess(context))
+            return PhotoLocationRead.Unavailable("ACCESS_MEDIA_LOCATION not granted")
+        val uri = Uri.parse(record.uri)
+        if (uri.scheme != "content") return PhotoLocationRead.Unavailable("not a content uri: ${uri.scheme}")
+        val retriever = MediaMetadataRetriever()
+        return try {
+            context.contentResolver.openFileDescriptor(MediaStore.setRequireOriginal(uri), "r")?.use {
+                retriever.setDataSource(it.fileDescriptor)
+                videoPlace(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION))
+                    ?.let(PhotoLocationRead::Located) ?: PhotoLocationRead.NoLocation
+            } ?: PhotoLocationRead.Unavailable("openFileDescriptor returned null")
+        } catch (failure: IOException) {
+            PhotoLocationRead.Unavailable("${failure.javaClass.name}: ${failure.message}")
+        } catch (failure: RuntimeException) {
+            // SecurityException without access, IllegalArgumentException for a file that is no video.
+            PhotoLocationRead.Unavailable("${failure.javaClass.name}: ${failure.message}")
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+}
+
 fun hasMediaLocationAccess(context: Context): Boolean =
     context.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) ==
         PackageManager.PERMISSION_GRANTED
@@ -84,7 +111,8 @@ fun hasMediaLocationAccess(context: Context): Boolean =
  */
 class PhotoLocationIndex(private val file: File?) {
     private val entries = PhotoPlaceTable()
-    private var dirty = false
+    /** How many positions were stored since the file was written. */
+    private var unsaved = 0
     private var loaded = false
 
     @Synchronized fun load() {
@@ -108,6 +136,10 @@ class PhotoLocationIndex(private val file: File?) {
         }
     }
 
+    /** Whether this exact file revision was read before: [lookup] without an answer, so without an object. */
+    @Synchronized fun knows(record: MediaRecord): Boolean =
+        entries.find(record.id).let { it >= 0 && entries.revision(it) == revisionOf(record) }
+
     /** Known answer for this exact file revision: a position, NoLocation, or null when not read yet. */
     @Synchronized fun lookup(record: MediaRecord): PhotoLocationRead? {
         val slot = entries.find(record.id)
@@ -117,6 +149,18 @@ class PhotoLocationIndex(private val file: File?) {
             ?.let { PhotoLocationRead.Located(it) } ?: PhotoLocationRead.NoLocation
     }
 
+    /** The ids, in order, of the photos that were at [here] when they were last read, whatever became of them. */
+    @Synchronized fun near(here: SameSpotCoordinate): LongArray {
+        val ids = ArrayList<Long>()
+        entries.forEachSlot { slot ->
+            // A place without a position is NaN and near nothing.
+            val latitude = entries.latitude(slot)
+            if (SameSpotFinder.sameLatitude(here.latitude, latitude) && SameSpotCoordinate.of(latitude, entries.longitude(slot))
+                    ?.let { SameSpotFinder.near(here, it) } == true) ids += entries.id(slot)
+        }
+        return ids.toLongArray().apply { sort() }
+    }
+
     @Synchronized fun store(record: MediaRecord, read: PhotoLocationRead) {
         when (read) {
             is PhotoLocationRead.Located ->
@@ -124,19 +168,27 @@ class PhotoLocationIndex(private val file: File?) {
             PhotoLocationRead.NoLocation -> entries.put(record.id, revisionOf(record), Double.NaN, Double.NaN)
             is PhotoLocationRead.Unavailable -> return
         }
-        dirty = true
+        unsaved++
     }
 
     @Synchronized fun clear() {
         if (entries.count == 0 && file?.exists() != true) return
         entries.clear()
-        dirty = false
+        unsaved = 0
         file?.delete()
+    }
+
+    /**
+     * [save] once the file is a sixteenth behind. Every save writes the whole file: saved for every 400 photos read,
+     * a first fill of 270,000 photos wrote 2.5 GB to the phone for a file of 8 MB.
+     */
+    @Synchronized fun saveWhenBehind() {
+        if (unsaved > entries.count / 16) save()
     }
 
     @Synchronized fun save() {
         val target = file ?: return
-        if (!dirty) return
+        if (unsaved == 0) return
         try {
             target.parentFile?.mkdirs()
             val temp = File(target.parentFile, target.name + ".tmp")
@@ -149,7 +201,7 @@ class PhotoLocationIndex(private val file: File?) {
                 }
             }
             if (!temp.renameTo(target)) throw IOException("rename ${temp.name} -> ${target.name} failed")
-            dirty = false
+            unsaved = 0
         } catch (failure: IOException) {
             Log.w(TAG, "Same-spot location cache not saved", failure)
         }
@@ -172,6 +224,9 @@ class SameSpotResult(
     val shown: List<MediaRecord>
 )
 
+/** [read] of the [total] photos and videos have been looked at. */
+data class LocationReading(val read: Int, val total: Int)
+
 /**
  * Fills [PhotoLocationIndex] for the library in the background and answers
  * the viewer from what is known. An answer only ever contains confirmed
@@ -182,11 +237,16 @@ class SameSpotService(
     private val index: PhotoLocationIndex,
     private val hasAccess: () -> Boolean,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-    private val zone: () -> ZoneId = { ZoneId.systemDefault() }
+    private val zone: () -> ZoneId = { ZoneId.systemDefault() },
+    /** PLACE-SEARCH (#2553): the positions of videos, read after all photos; null leaves videos out. */
+    private val videos: PhotoLocationReader? = null
 ) {
     private val _revision = MutableStateFlow(0L)
     /** Bumps whenever more positions are known, so an open viewer can ask again. */
     val revision: StateFlow<Long> = _revision
+    private val _reading = MutableStateFlow<LocationReading?>(null)
+    /** How far a running fill is; null when there is nothing (more) to read. */
+    val reading: StateFlow<LocationReading?> = _reading
     private var fill: Job? = null
     private var filledFor: List<MediaRecord>? = null
     /** The newest library asked for by [prepareIfIdle] while a fill was running. */
@@ -200,27 +260,33 @@ class SameSpotService(
         fill?.cancel()
         filledFor = library
         if (queued === library) queued = null
+        _reading.value = null
         fill = scope.launch {
             index.load()
             var sinceBump = 0
-            for (record in library) {
+            val first = library.filter { !it.isVideo }
+            val order = if (videos == null) first else first + library.filter { it.isVideo }
+            order.forEachIndexed { at, record ->
                 coroutineContext.ensureActive()
-                if (record.isVideo || index.lookup(record) != null) continue
+                if (index.knows(record)) return@forEachIndexed
                 if (!hasAccess()) { forget(); return@launch }
-                val read = reader.read(record)
+                if (_reading.value == null) _reading.value = LocationReading(at, order.size)
+                val read = if (record.isVideo) videos!!.read(record) else reader.read(record)
                 if (read is PhotoLocationRead.Unavailable) {
                     // Raw reason kept for diagnostics; the photo is tried again next time.
                     Log.w(TAG, "Same-spot position not read for id ${record.id}: ${read.reason}")
-                    continue
+                    return@forEachIndexed
                 }
                 index.store(record, read)
                 if (++sinceBump >= FILL_BATCH) {
                     sinceBump = 0
-                    index.save()
+                    index.saveWhenBehind()
+                    _reading.value = LocationReading(at + 1, order.size)
                     _revision.value = _revision.value + 1
                 }
             }
             index.save()
+            _reading.value = null
             _revision.value = _revision.value + 1
             startQueued()
         }
@@ -247,6 +313,12 @@ class SameSpotService(
         prepare(library)
     }
 
+    /** [knownLocation], of a video too. */
+    fun knownPlace(record: MediaRecord): SameSpotCoordinate? {
+        index.load()
+        return (index.lookup(record) as? PhotoLocationRead.Located)?.coordinate
+    }
+
     /** The known position of [record], or null when unknown, not read yet or access is lost. Any thread. */
     fun knownLocation(record: MediaRecord): SameSpotCoordinate? {
         if (record.isVideo) return null
@@ -268,11 +340,14 @@ class SameSpotService(
                 }
                 PhotoLocationRead.NoLocation -> return@withContext null
             }
-            val byId = HashMap<Long, MediaRecord>(library.size)
+            // #2592: asked after every swipe, so the photos taken elsewhere are left out first, without an object
+            // for each of them: in a library of 270,000 photos that was 50 MB a time.
+            val near = index.near(here)
+            val byId = HashMap<Long, MediaRecord>()
             val candidates = ArrayList<SameSpotCandidate>()
-            for (record in library) {
+            if (near.isNotEmpty()) for (record in library) {
                 coroutineContext.ensureActive()
-                if (record.isVideo) continue
+                if (record.isVideo || near.binarySearch(record.id) < 0) continue
                 val read = index.lookup(record) as? PhotoLocationRead.Located ?: continue
                 byId[record.id] = record
                 candidates += SameSpotCandidate(record.id, record.takenAtMillis, read.coordinate,
@@ -291,6 +366,7 @@ class SameSpotService(
         fill = null
         filledFor = null
         queued = null
+        _reading.value = null
         index.clear()
     }
 
@@ -310,7 +386,8 @@ class SameSpotService(
                 SameSpotService(
                     ExifPhotoLocationReader(app),
                     PhotoLocationIndex(File(app.noBackupFilesDir, "same-spot/locations.bin")),
-                    hasAccess = { hasMediaLocationAccess(app) })
+                    hasAccess = { hasMediaLocationAccess(app) },
+                    videos = VideoLocationReader(app))
             }.also { shared = it }
         }
     }

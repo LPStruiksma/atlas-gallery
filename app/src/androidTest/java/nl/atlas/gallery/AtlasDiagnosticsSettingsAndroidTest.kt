@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -48,18 +49,16 @@ class AtlasDiagnosticsSettingsAndroidTest {
         compose.setContent {
             AtlasEvidenceHarness {
                 AtlasSettingsScreen(
-                    scanPhase = null, onPauseScan = null, onResumeScan = null,
-                    visualIndexOn = true, showPhotoDetails = false,
-                    versionName = "0.40.2", onVisualIndex = {}, onPeopleNumbers = {},
-                    onPhotoDetails = {}, onImportV4 = {}, onLinkV4 = {},
+                    scan = null, onPauseScan = null, onResumeScan = null,
+                    visualIndexOn = true,
+                    versionName = "0.40.2", onVisualIndex = {},
                     onDiagnostics = {}, onReadDiagnostics = { report },
                     onCopyDiagnostics = { copied = it }, onShareDiagnostics = { shared = it }
                 )
             }
         }
-        compose.onNodeWithTag("atlas-settings-advanced").performScrollTo().performClick()
-        compose.onNodeWithTag("atlas-settings-export-diagnostics").performScrollTo().performClick()
-        compose.waitForIdle()
+        compose.openSettingsPages("atlas-settings-help", "atlas-settings-report")
+        compose.waitForNode(hasTestTag("atlas-settings-export-diagnostics-text"))
         compose.onNodeWithTag("atlas-settings-export-diagnostics-text").assertExists()
         // The capture must show the prepared preview and its actions, not just the row.
         compose.onNodeWithTag("atlas-settings-export-diagnostics-share").performScrollTo()

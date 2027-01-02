@@ -31,7 +31,7 @@ test('every gesture has a Gestures-page row and one tip sentence', () => {
 });
 
 test('a gesture without a button twin is reference-only, never a contextual tip', () => {
-  const candidates = main.slice(main.indexOf('fun scaffoldTipCandidates()'), main.indexOf('Box(Modifier.fillMaxSize()) {\n    if (currentUri == null || returnAuthorized)')) +
+  const candidates = main.slice(main.indexOf('fun scaffoldTipCandidates()'), main.indexOf('Box(Modifier.fillMaxSize()) {\n    if (currentUri == null) pageUnder.stays = true')) +
     main.slice(main.indexOf('fun viewerTipCandidates()'), main.indexOf('val renderViewer')) +
     catalog.slice(catalog.indexOf('fun viewerTipKinds'));
   assert.doesNotMatch(candidates, /GestureTips\.Kind\.ALBUM_REORDER\)/);
@@ -56,7 +56,7 @@ test('a video-only tip is offered only while the focused item is a video, and zo
 });
 
 test('viewer tips are mounted above the viewer and only while its slab shows; the scaffold never offers them', () => {
-  const scaffold = main.slice(main.indexOf('fun scaffoldTipCandidates()'), main.indexOf('Box(Modifier.fillMaxSize()) {\n    if (currentUri == null || returnAuthorized)'));
+  const scaffold = main.slice(main.indexOf('fun scaffoldTipCandidates()'), main.indexOf('Box(Modifier.fillMaxSize()) {\n    if (currentUri == null) pageUnder.stays = true'));
   assert.match(scaffold, /tipCurrentUri != null \|\| viewerUri != null \|\| declutterFolder != null -> emptyList\(\)/);
   assert.doesNotMatch(scaffold, /VIEWER_/);
   assert.match(main, /tipOverlay = \{ slotModifier ->\s*GestureTipHost\(/);
@@ -153,9 +153,9 @@ test('clean-up completes on a card swipe past the threshold, not on the buttons'
   assert.match(main, /onSwipePerformed = \{ completeGesture\(GestureTips\.Kind\.CLEAN_UP\) \}/);
 });
 
-test('the Gestures page is reachable from Settings About and never advertises a missing control', () => {
-  assert.match(settings, /SettingsActionRow\("Gestures", "atlas-settings-gestures", onClick = onShowGestureHelp\)/);
-  assert.match(main, /settingsOpen && gesturesOpen -> \{\s*AtlasGesturesScreen\(/);
+test('the Gestures page is reachable from Settings and never advertises a missing control', () => {
+  assert.match(settings, /SettingsPageRow\("Gestures", "atlas-settings-gestures",\s*\{ state\.open\(SettingsPlace\.GESTURES\) \}\)/);
+  assert.match(settings, /SettingsPlace\.GESTURES -> AtlasGesturesScreen\(/);
   // Every named control exists in code.
   assert.match(catalog, /Larger tiles/); assert.match(read(`${dir}featuregrid/AtlasTimelineGallery.kt`), /LARGER_TILES_ACTION = "Larger tiles"/);
   assert.match(catalog, /Zoom in/); assert.match(viewer, /CustomAccessibilityAction\("Zoom in"\)/);
@@ -174,7 +174,7 @@ test('a first touch dismisses a visible tip without consuming it; the Pictures e
 });
 
 test('tip candidates read live state, never a plain value frozen at the first composition', () => {
-  const scaffold = main.slice(main.indexOf('fun scaffoldTipCandidates()'), main.indexOf('Box(Modifier.fillMaxSize()) {\n    if (currentUri == null || returnAuthorized)'));
+  const scaffold = main.slice(main.indexOf('fun scaffoldTipCandidates()'), main.indexOf('Box(Modifier.fillMaxSize()) {\n    if (currentUri == null) pageUnder.stays = true'));
   const viewerFn = main.slice(main.indexOf('fun viewerTipCandidates()'), main.indexOf('val renderViewer'));
   for (const body of [scaffold, viewerFn]) {
     assert.doesNotMatch(body, /\bvisible\.isNotEmpty\(\)|!access\b|\bcurrentUri != null/);

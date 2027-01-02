@@ -62,6 +62,7 @@ import androidx.compose.ui.test.pinch
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.time.ZonedDateTime
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import nl.atlas.gallery.featureface.AndroidBitmapFaceFrame
@@ -163,12 +164,14 @@ class PersonPageJourneyTest {
     @Before fun insertSyntheticFaces() {
         listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
             .forEach { instrumentation.uiAutomation.grantRuntimePermission(target.packageName, it) }
-        val now = System.currentTimeMillis()
+        // Six days of one month, so that they share one heading. "The last six days" had two headings when
+        // a month began among them, and then the second photo lay under the bar or out of view.
+        val newest = ZonedDateTime.now().minusMonths(1).withDayOfMonth(28).withHour(12)
         val media = mutableListOf<FaceVisibleMedia>()
         val rows = mutableListOf<MediaRecord>()
         for (i in 1..6) {
             val spec = SyntheticFace.Spec(480, 480, 0.4f + 0.02f * i, 0.5f, 0.8f + 0.01f * i)
-            val taken = now - i * 86_400_000L
+            val taken = newest.minusDays(i - 1L).toInstant().toEpochMilli()
             val uri = requireNotNull(target.contentResolver.insert(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, "IMG_PERSON_PAGE_FIXTURE_$i.png")
@@ -1198,7 +1201,7 @@ class PersonPageJourneyTest {
      * write says what it did on the app's one message line, and its Undo
      * reverts exactly that write. Name an unnamed group, Undo (the page goes
      * back to the group); name it again; remove two photos, Undo (count
-     * restored); the face opens Change profile picture; rename with the
+     * restored); the picture opens Cover photo; rename with the
      * keyboard open, Undo; Hide (the page closes, the line stays), Undo.
      * The line is the app's SelectionResultSnackbarHost, owned here as
      * MainActivity owns it. The test's accessibility manager asks for a very
@@ -1289,6 +1292,9 @@ class PersonPageJourneyTest {
         assertTrue("no name left in the store", store.peopleReview(epoch)!!.names.isEmpty())
         capture("person-feedback-1649-named-undone-dark")
 
+        // This standalone page has no Scaffold that makes room for the line: it lies on Save.
+        messages.current?.let { messages.dismiss(it.generation) }
+        compose.waitForIdle()
         compose.tap(hasTestTag("atlas-person-name"))
         compose.typeText(hasTestTag("atlas-person-name-field"), "Synthetic Ada")
         compose.tap(hasTestTag("atlas-person-name-save"))
@@ -1328,10 +1334,10 @@ class PersonPageJourneyTest {
         assertEquals(count, store.peopleReview(epoch)!!.clusters.reviews.confirmed.count { it.value == ada })
         capture("person-feedback-1649-removed-undone-light")
 
-        // 3. The face opens Change profile picture; its pencil marks it.
+        // 3. The picture's pencil opens Cover photo.
         compose.onNodeWithTag("atlas-person-portrait-edit", useUnmergedTree = true).assertExists()
         capture("person-feedback-1649-face-edit-light")
-        compose.onNodeWithContentDescription("Change profile picture").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithContentDescription("Cover photo").assertHeightIsAtLeast(48.dp)
         compose.tap(hasTestTag("atlas-person-portrait-target"))
         compose.waitForNode(hasTestTag("atlas-person-cover-grid"), WAIT_MS, useUnmergedTree = true)
         capture("person-feedback-1649-face-chooser-light")

@@ -148,13 +148,14 @@ class DescribedSearchJvmTest {
     private fun notNowHoldsThroughARotation(open: () -> String) {
         scenes.languageFile = false
         ask(open(), "IMG_2266")
+        // Short, over the photo the words did find (#2643).
         app.waitFor("the offer") { app.exists(OFFER) }
         compose.onNode(hasText("Not now")).performClick()
-        app.waitFor("the offer is gone") { !app.exists(OFFER) }
+        app.waitFor("the offer is gone") { !app.exists(OFFER) && !app.exists(WHOLE_OFFER) }
         app.recreate()
         app.waitFor("the results") { app.photos().isNotEmpty() }
         app.frames(60)
-        assertFalse("it was said once", app.exists(OFFER))
+        assertFalse("it was said once", app.exists(OFFER) || app.exists(WHOLE_OFFER))
     }
 
     @Test fun notNowHoldsOnTheSearchTab() = notNowHoldsThroughARotation(::openSearchTab)
@@ -258,7 +259,8 @@ class DescribedSearchJvmTest {
         const val HARBOUR = "ATLAS-Harbour"
         const val PAGE_FIELD = "atlas-scoped-search-field"
         const val LIBRARY_FIELD = "atlas-search-field"
-        const val OFFER = "atlas-scene-language-file"
+        const val OFFER = "atlas-scene-language-offer"
+        const val WHOLE_OFFER = "atlas-scene-language-file"
         /** What the whole library looks like the description, best first. */
         val RANKING = listOf(4L, 9L, 2L, 1L, 7L, 12L, 5L)
         val HARBOUR_IDS = listOf(1L, 3L, 5L, 7L, 9L, 11L)

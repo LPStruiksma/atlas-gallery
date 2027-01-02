@@ -9,7 +9,8 @@ import sys
 import xml.etree.ElementTree as ET
 
 CLASS = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+")
-SHARD_COUNT = 4
+# The workflow and the emulator script read this line; keep it a plain number.
+SHARD_COUNT = 5
 PREFIX = "ATLAS-android-UI-evidence-shard-"
 WEIGHTS = Path(__file__).with_name("ci_suite_weights.json")
 # Classes that grow the shared instrumentation process by hundreds of MB.
@@ -27,6 +28,9 @@ ISOLATED_1040 = frozenset({
     "nl.atlas.gallery.benchmark.ExecutionProviderBenchmarkTest",
     "nl.atlas.gallery.benchmark.VisualSearchModelBenchmarkTest",
 })
+# Installing and starting that second run, on top of its tests' own time: the whole pass took
+# 145 s for 86 s of tests on run 53099688578 (#986).
+ISOLATED_START_MS = 60_000
 MEMORY_HEAVY = frozenset({
     "nl.atlas.gallery.FaceIndexStoreScaleAndroidTest",
     "nl.atlas.gallery.FaceSearchCorpusAndroidTest",
@@ -107,9 +111,9 @@ def load_weights(path=WEIGHTS):
 def partition(tests, weights=None):
     classes = defaultdict(set)
     for cls, method in tests:
-        if cls not in ISOLATED_1040:
-            classes[cls].add(method)
-    require(len(classes) >= SHARD_COUNT, "Too few runnable classes")
+        classes[cls].add(method)
+    isolated = classes.keys() & ISOLATED_1040
+    require(len(classes) - len(isolated) >= SHARD_COUNT, "Too few runnable classes")
     per_method, measured = weights if weights is not None else load_weights()
 
     def cost(cls):
@@ -121,6 +125,11 @@ def partition(tests, weights=None):
     bins = [set() for _ in range(SHARD_COUNT)]
     loads = [0] * SHARD_COUNT
     heavy = [0] * SHARD_COUNT
+    # The last shard also runs the isolated classes, so it starts with their time.
+    if isolated:
+        loads[-1] = ISOLATED_START_MS + sum(cost(cls) for cls in isolated)
+        for cls in isolated:
+            del classes[cls]
     # Memory-heavy classes first, each onto the shard holding the fewest of
     # them, then the least-loaded one.
     for cls in sorted(classes.keys() & MEMORY_HEAVY, key=lambda c: (-cost(c), c)):
@@ -129,9 +138,10 @@ def partition(tests, weights=None):
         loads[index] += cost(cls)
         heavy[index] += 1
     # Then greedy longest class first onto the least-loaded shard; class name
-    # and shard index break ties. Integer milliseconds keep it reproducible.
+    # and shard index break ties. Integer milliseconds keep it reproducible. A shard without any
+    # class comes first: its selector may not be empty.
     for cls in sorted(classes.keys() - MEMORY_HEAVY, key=lambda c: (-cost(c), c)):
-        index = min(range(SHARD_COUNT), key=lambda i: (loads[i], i))
+        index = min(range(SHARD_COUNT), key=lambda i: (bool(bins[i]), loads[i], i))
         bins[index].add(cls)
         loads[index] += cost(cls)
     require(all(bins) and set.union(*bins) == set(classes) and

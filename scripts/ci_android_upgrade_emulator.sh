@@ -8,6 +8,7 @@ BASE=upgrade-baseline/app/build/outputs/apk/debug/app-debug.apk
 NEW=app/build/outputs/apk/debug/app-debug.apk
 TEST=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 RUNNER=nl.atlas.gallery.test/androidx.test.runner.AndroidJUnitRunner
+LISTENER=nl.atlas.gallery.testkit.AtlasRunListener
 
 # #377: emulator shards resolve dependencies the build job never caches (the
 # connected-test configurations), so they hit Maven Central on every run. Gradle
@@ -29,32 +30,119 @@ gradle() {
     "$@"
 }
 
+# #2585: am instrument can exit zero on a crash. Require one complete run of
+# the requested method. Only the PAUSED close timeout may earn a second try.
+upgrade_verdict() {
+  python3 - "$@" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+capture, target = sys.argv[1:]
+out = Path(capture).read_text(errors="replace").rstrip()
+cls, method = target.split("#")
+lines = out.splitlines()
+
+def fields(prefix):
+    return [line[len(prefix):] for line in lines if line.startswith(prefix)]
+
+def verdict():
+    codes = fields("INSTRUMENTATION_STATUS_CODE: ")
+    if (fields("INSTRUMENTATION_STATUS: class=") != [cls, cls] or
+            fields("INSTRUMENTATION_STATUS: test=") != [method, method] or
+            fields("INSTRUMENTATION_RESULT: ") != ["stream="] or
+            fields("INSTRUMENTATION_CODE: ") != ["-1"] or
+            not out.endswith("\nINSTRUMENTATION_CODE: -1") or
+            re.search(r"INSTRUMENTATION_(FAILED|ABORTED)|shortMsg=|Process crashed|FATAL EXCEPTION|"
+                      r"Suppressed:|MultipleFailuresError", out)):
+        return "fail"
+    stacks = fields("INSTRUMENTATION_STATUS: stack=")
+    if codes == ["1", "0"] and lines.count("OK (1 test)") == 1:
+        return "fail" if stacks or re.search(r"FAILURES!!!|Tests run:|\w+(Error|Exception)\b", out) else "pass"
+
+    # AndroidJUnitRunner repeats the same assertion in stack, stream and summary.
+    paused = ('java.lang.AssertionError: Activity never becomes requested state "[DESTROYED]" '
+              '(last lifecycle transition = "PAUSED")')
+    wrapper = "java.lang.AssertionError: S24 display / ActivityScenario teardown diagnostics:"
+    if (codes != ["1", "-2"] or lines.count("FAILURES!!!") != 1 or
+            [line.split() for line in fields("Tests run: ")] != [["1,", "Failures:", "1"]] or "OK (" in out or
+            stacks not in ([paused], [wrapper]) or
+            (stacks == [wrapper] and "Original failure: " + paused not in lines) or
+            "at androidx.test.core.app.ActivityScenario.close(" not in out):
+        return "fail"
+    other = out.replace(paused, "").replace(wrapper, "")
+    if re.search(r"\w+(?:Error|Exception)\b|Caused by: *\S|Original failure: *\S", other):
+        return "fail"
+    return "paused"
+
+print(verdict())
+PY
+}
+
+run_upgrade_method() {
+  local label="$1" target="$2" font="$3" attempt capture diag verdict status
+  shift 3
+  mkdir -p ui-evidence || return 1
+  for attempt in first replay; do
+    capture="ui-evidence/$label-$attempt.txt"
+    if [[ -n "$font" ]]; then
+      adb shell settings put system font_scale "$font" || return 1
+      adb shell am force-stop nl.atlas.gallery || return 1
+    fi
+    status=0
+    adb shell am instrument -w -r -e listener "$LISTENER" "$@" -e class "$target" "$RUNNER" \
+      > "$capture" 2>&1 || status=$?
+    cat "$capture" || return 1
+    verdict=fail
+    if (( status == 0 )); then
+      verdict="$(upgrade_verdict "$capture" "$target")" || return 1
+    fi
+    if [[ "$verdict" == pass ]]; then
+      echo "$label $target $attempt pass" | tee -a "ui-evidence/$label-verdict.txt" || return 1
+      return 0
+    fi
+    echo "$label $target $attempt fail ($verdict, adb exit=$status)" | tee -a "ui-evidence/$label-verdict.txt" || return 1
+    diag="ui-evidence/$label-$attempt-device.txt"
+    diag_full_1110 "$diag" logcat adb logcat -d -b main -b system -b events -b crash
+    diag_full_1110 "$diag" activities adb shell dumpsys activity activities
+    diag_full_1110 "$diag" windows adb shell dumpsys window windows
+    echo "Full instrumentation and device diagnostics: $capture $diag"
+    [[ "$attempt" == first && "$verdict" == paused ]] || return 1
+    case "$target" in
+      nl.atlas.gallery.PerformanceProcessRelaunchTest#seedBeforeForceStop)
+        # The seed commits its process marker before close. Only this disposable
+        # fixture (inside the #31 emulator guard) can be reset before replay.
+        adb shell pm clear nl.atlas.gallery || return 1
+        grant_perf_media || return 1 ;;
+      nl.atlas.gallery.SystemLightThemeJourneyTest#brandL2PairedEvidence|\
+      nl.atlas.gallery.SystemDarkThemeJourneyTest#brandL2PairedEvidence) ;;
+      *) return 1 ;;
+    esac
+    echo "::warning::$label $target paused on close. Replaying once."
+  done
+}
+
 # BRAND-L2 #655: test the real installed old/new APKs with identical
 # instrumentation and synthetic fixtures. Captures are genuine S24+ renders.
 capture_brand_l2() {
-  local revision="$1" mode="$2" scale="$3" capture class_name before_scale font_scale
+  local revision="$1" mode="$2" scale="$3" status=0 class_name before_scale font_scale
   [[ "$revision" == "before" || "$revision" == "after" ]] || return 2
   [[ "$mode" == "light" || "$mode" == "dark" ]] || return 2
   [[ "$scale" == "100" || "$scale" == "200" ]] || return 2
   before_scale="$(adb shell settings get system font_scale | tr -d '\r')"
   font_scale=1.0
   [[ "$scale" == "200" ]] && font_scale=2.0
-  adb shell settings put system font_scale "$font_scale"
-  adb shell am force-stop nl.atlas.gallery || true
   class_name="nl.atlas.gallery.SystemLightThemeJourneyTest"
   [[ "$mode" == "dark" ]] && class_name="nl.atlas.gallery.SystemDarkThemeJourneyTest"
-  capture="/tmp/atlas-brand-l2-$revision-$mode-$scale.txt"
-  adb shell am instrument -w -r -e atlasBrandRevision "$revision" \
-    -e atlasBrandScale "$scale" \
-    -e class "$class_name#brandL2PairedEvidence" "$RUNNER" > "$capture" 2>&1 || true
-  cat "$capture"
+  run_upgrade_method "brand-l2-$revision-$mode-$scale" "$class_name#brandL2PairedEvidence" "$font_scale" \
+    -e atlasBrandRevision "$revision" -e atlasBrandScale "$scale" || status=$?
   if [[ "$before_scale" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
     adb shell settings put system font_scale "$before_scale"
   else
     adb shell settings delete system font_scale
   fi
   adb shell am force-stop nl.atlas.gallery || true
-  if ! grep -Fq 'OK (1 test)' "$capture"; then
+  if (( status != 0 )); then
     echo "::error::BRAND-L2 $revision $mode $scale controlled capture failed"
     timeout 30 adb logcat -d -b crash -t 300 || true
     return 1
@@ -553,9 +641,6 @@ if [[ -f scripts/ci-opt-in/thumbnail-fling && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !
   exit 0
 fi
 
-# The suite's own listener: it guards every test the script runs, also in a second try and a stress run.
-LISTENER=nl.atlas.gallery.testkit.AtlasRunListener
-
 # Opt-in stress run (docs/testing/EMULATOR_TESTS.md, "Stress a test"). A
 # head that commits scripts/ci-opt-in/stress-classes runs ONLY the tests it
 # lists, each as its own instrumentation run, on every shard: each shard is
@@ -643,7 +728,7 @@ connected_status=0
 # process, so each test still runs exactly once per workflow run. (A shard filter
 # here could leave a shard with zero tests.) Tests, fixtures, assertions and
 # timeouts are unchanged. Under the U4 class partition (#989) these classes are
-# left out of every shard's selector and belong to shard 3, which runs this
+# left out of every shard's selector and belong to the last shard, which runs this
 # fresh-process pass; ci_suite_partition.py ISOLATED_1040 must name the same set.
 isolated_1040_classes="nl.atlas.gallery.featureaiedit.provider.local.LocalEraseInstrumentedTest,nl.atlas.gallery.benchmark.ExecutionProviderBenchmarkTest,nl.atlas.gallery.benchmark.VisualSearchModelBenchmarkTest"
 isolated_1040_status=0
@@ -654,8 +739,9 @@ adb logcat -G 16M || true
 adb logcat -c || true
 shard_args=()
 if [[ "$PHASES" == "suite" ]]; then
-  [[ "$SHARD_COUNT" == "4" && "${GITHUB_ACTIONS:-}" == "true" ]] || {
-    echo "::error::Class partition requires the four hosted suite shards"; exit 1;
+  partition_count="$(sed -n 's/^SHARD_COUNT = //p' scripts/ci_suite_partition.py)"
+  [[ "$SHARD_COUNT" == "$partition_count" && "${GITHUB_ACTIONS:-}" == "true" ]] || {
+    echo "::error::Class partition requires the ${partition_count:-?} hosted suite shards, not $SHARD_COUNT"; exit 1;
   }
   [[ "$(adb devices | awk '$2 == "device" {n++} END {print n+0}')" == "1" &&
      "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == "1" ]] || {
@@ -1584,13 +1670,17 @@ try:
 
     for chain in (
         'origin app thumbnails grant granted installed exit activity content registered draw',
-        'content compose vm enqueue commit check checked published draw accepted complete',
-        'enqueue io read check',
+        'content compose vm enqueue check checked published draw accepted complete',
+        'compose commit draw',
+        'app io read check',
         'published refresh',
     ):
         keys = chain.split()
         for a, b in zip(keys, keys[1:]):
             span(a, b)
+    # #603: the kept library may be read before the screen asks for it, and be there before
+    # its first pass is done. These two are below zero then.
+    queue, commit_to_publish = t['io'] - t['enqueue'], t['published'] - t['commit']
     boundaries = ['published', *stages, 'draw']
     splits = [f"{a}_to_{b}_ns={span(a,b)}" for a, b in zip(boundaries, boundaries[1:])]
     overlap = max(0, min(scan['scanned'], t['applied']) - max(scan['scan'], t['witness']))
@@ -1602,9 +1692,9 @@ try:
           f"to_activity_ns={span('exit','activity')}", f"activity_to_content_ns={span('activity','content')}",
           f"registration_ns={span('content','registered')}", f"content_to_compose_ns={span('content','compose')}",
           f"compose_ns={span('compose','commit')}", f"vm_to_enqueue_ns={span('vm','enqueue')}",
-          f"queue_ns={span('enqueue','io')}", f"io_ns={span('io','read')}",
+          f"queue_ns={queue}", f"io_ns={span('io','read')}",
           f"resume_ns={span('read','check')}", f"live_grant_ns={span('check','checked')}",
-          f"publish_ns={span('checked','published')}", f"commit_to_publish_ns={span('commit','published')}",
+          f"publish_ns={span('checked','published')}", f"commit_to_publish_ns={commit_to_publish}",
           f"publish_to_draw_ns={span('published','draw')}", f"renderer_ns={span('accepted','complete')}",
           f"draw_to_accepted_ns={span('draw','accepted')}", *splits,
           f"first_ticket={first} accepted_ticket={accepted}",
@@ -2217,7 +2307,30 @@ CONFIG
           done
         done" || echo "wait exit=$?" >> "$trace_prefix.status"
     fi
-    timeout 30 adb pull "$trace_remote" "$trace_prefix.pftrace" || echo "pull exit=$?" >> "$trace_prefix.status"
+    # Publish only a complete pull. A recovered disconnect belongs in the log
+    # only, since the analyzer requires an exact ok and earlier errors stand.
+    local attempt wait_rc
+    for attempt in pull "pull retry"; do
+      rc=0
+      timeout 30 adb pull "$trace_remote" "$trace_prefix.pftrace.part" || rc=$?
+      echo "$attempt exit=$rc"
+      if (( rc == 0 )); then
+        mv "$trace_prefix.pftrace.part" "$trace_prefix.pftrace" || echo "publish exit=$?" >> "$trace_prefix.status"
+        break
+      fi
+      rm -f "$trace_prefix.pftrace.part" || echo "discard partial exit=$?" >> "$trace_prefix.status"
+      if [[ "$attempt" == "pull retry" ]]; then
+        echo "$attempt exit=$rc" >> "$trace_prefix.status"
+        break
+      fi
+      wait_rc=0
+      timeout 60 adb wait-for-device || wait_rc=$?
+      echo "pull wait-for-device exit=$wait_rc"
+      if (( wait_rc )); then
+        echo "pull wait-for-device exit=$wait_rc" >> "$trace_prefix.status"
+        break
+      fi
+    done
     timeout 10 adb shell rm -f "$trace_remote" || echo "rm exit=$?" >> "$trace_prefix.status"
     echo "stop_host_ns=$(date +%s%N)"
     cat "$trace_prefix.status"
@@ -2275,11 +2388,20 @@ CONFIG
       cat "$capture"
       echo "::error::PERF-A1A $phase instrumentation did not pass, or its test was skipped"
       timeout 30 adb logcat -d -b crash -t 200 || true
+      # A process that Android killed leaves nothing in the crash log; this says who ended it and why.
+      timeout 30 adb shell dumpsys activity exit-info "$pkg" 2>&1 | tee "${phase_record%.txt}-exit-info.txt" || true
       return 1
     fi
   }
+  a1_cleanup() {
+    local wait_rc=0
+    timeout 60 adb wait-for-device || wait_rc=$?
+    if (( wait_rc )); then echo "PERF-A1A cleanup wait-for-device exit=$wait_rc" >&2; fi
+    a1_phase cleanup cleanupOnlyPerfA1Fixture || return 1
+    return "$wait_rc"
+  }
   a1_finish() {
-    local status="$?"
+    local status="$?" cleanup_status=0
     trap - EXIT
     if [[ -n "$trace_prefix" ]]; then
       timeout 15 adb logcat -d -v threadtime -s ATLAS_PERF_A1:I > "$trace_prefix.incomplete" 2>&1 || echo "logcat exit=$?" >> "$trace_prefix.incomplete"
@@ -2288,11 +2410,12 @@ CONFIG
     fi
     # The scale library is not Atlas's to delete, and the next size builds on it; the emulator ends with the job.
     if [[ "$seeded" == "1" && "$scale" == "0" ]]; then
-      a1_phase cleanup cleanupOnlyPerfA1Fixture || status=1
+      a1_cleanup || cleanup_status=1
     fi
     # The fixture marker/cache and grant are disposable; never leave them for
     # the following #31 / #43 test lanes, even on a failing benchmark.
-    adb shell pm clear "$pkg" >/dev/null || status=1
+    adb shell pm clear "$pkg" >/dev/null || cleanup_status=1
+    if (( status == 0 )); then status=$cleanup_status; fi
     if [[ "$status" == "0" ]]; then
       echo "PASS: PERF-A1A completed-frame witness, synthetic cached Pictures, five distinct cold PIDs, five same-PID warm returns, refresh and cleanup"
     fi
@@ -2819,7 +2942,7 @@ CONFIG
   a1_capture_startup_variants failure
   # Clean only our invented MediaStore rows before the actual empty/denied
   # captures. Set the outer trap's ownership flag only after cleanup succeeds.
-  a1_phase cleanup cleanupOnlyPerfA1Fixture
+  a1_cleanup
   seeded=0
   a1_capture_startup_variants quiet
 )
@@ -2892,19 +3015,17 @@ if [[ "$run_upgrade" == "1" ]]; then
   # force-stop; the verify phase runs in a newly launched target process.
   run_perf_persistence_phase() {
     local phase="$1" method="$2"
-    local capture="/tmp/atlas-perf-persistence-$phase.txt"
-    adb shell am instrument -w -r -e atlasPerfPersistencePhase "$phase" \
-      -e class "nl.atlas.gallery.PerformanceProcessRelaunchTest#$method" "$RUNNER" \
-      > "$capture" 2>&1 || true
-    cat "$capture"
-    if ! grep -Fq 'OK (1 test)' "$capture"; then
+    run_upgrade_method "perf-persistence-$phase" "nl.atlas.gallery.PerformanceProcessRelaunchTest#$method" "" \
+      -e atlasPerfPersistencePhase "$phase" || {
       echo "::error::#1021 $phase performance process persistence failed"
-      timeout 30 adb logcat -d -b crash -t 500 || true
       return 1
-    fi
+    }
   }
-  adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_IMAGES
-  adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_VIDEO
+  grant_perf_media() {
+    adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_IMAGES || return 1
+    adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_VIDEO
+  }
+  grant_perf_media
   run_perf_persistence_phase seed seedBeforeForceStop
   adb shell am force-stop nl.atlas.gallery
   run_perf_persistence_phase verify verifyAfterForceStop

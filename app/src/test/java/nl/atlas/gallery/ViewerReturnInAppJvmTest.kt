@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.yield
 import nl.atlas.gallery.featuregrid.LARGER_TILES_ACTION
+import nl.atlas.gallery.featureperf.GridFramePath
 import nl.atlas.gallery.testkit.ChangingMediaLibrary
 import nl.atlas.gallery.testkit.ChangingPicture
 import org.junit.Assert.assertEquals
@@ -94,11 +95,7 @@ class ViewerReturnInAppJvmTest {
     }
 
     @Test fun dayRowsStandUnderTheOpenPhotoAgain() {
-        waitFor("Pictures in squares") { exists("atlas-timeline-grid") && shown().isNotEmpty() }
-        val larger = compose.onNodeWithTag("atlas-timeline-grid").fetchSemanticsNode()
-            .config[SemanticsActions.CustomActions].first { it.label == LARGER_TILES_ACTION }
-        compose.runOnUiThread { assertTrue("larger", larger.action()) }
-        waitFor("the day rows alone") { GRIDS.filter(::exists) == listOf("atlas-ratio-gallery") && shown().isNotEmpty() }
+        larger()
         staysInPlace(scroll = DAY_ROW)
         travelsAfter(0 to listOf(::photoArrives, ::heart), FAR to listOf(::heart, ::photoArrives))
     }
@@ -107,6 +104,68 @@ class ViewerReturnInAppJvmTest {
         choose("atlas-view-original", "atlas-ratio-gallery")
         staysInPlace()
         travelsAfter(0 to listOf(::photoArrives, ::heart), FAR to listOf(::heart, ::photoArrives))
+    }
+
+    /**
+     * #2592: a swipe to the next photo moves the way back from one tile to another. The other tiles of the grid
+     * out of sight under the photo have nothing to do with it: they used to run again three times per swipe,
+     * and so did the whole app around them.
+     */
+    @Test fun aSwipeComposesNoTileOfTheGridUnderThePhoto() {
+        swipesInPeace("squares")
+        larger()
+        swipesInPeace("day rows")
+    }
+
+    @Test fun aSwipeComposesNoTileOfThePlainGridUnderThePhoto() {
+        choose("atlas-timeline-toggle", "atlas-feature-grid")
+        swipesInPeace("plain grid")
+    }
+
+    /** #2592: the app does not run for a swipe, and still knows which photo is open when the screen turns. */
+    @Test fun aScreenTurnedAfterASwipeShowsThePhotoSwipedTo() {
+        animations(1f)
+        open(0)
+        page(1)
+        frames(60)
+        waitFor("the grid under the second photo") { gridUnderPhoto() }
+        val second = focused()
+        assertEquals(paged[1].id, second)
+        compose.activityRule.scenario.recreate()
+        waitFor("the viewer after the turn") { exists("atlas-photo-counter") }
+        assertEquals(second, focused())
+    }
+
+    private fun swipesInPeace(grid: String) {
+        animations(1f)
+        open(0)
+        waitFor("the grid under the first photo of the $grid") { gridUnderPhoto() }
+        var tiles = 0
+        var app = 0
+        AtlasRecompositionProbe.onAppBody = { app++ }
+        // What the app still does after its start runs it too: count from when that is over.
+        var runs = -1
+        var since = System.nanoTime()
+        waitFor("the app at rest") {
+            frames(10)
+            if (app != runs) { runs = app; since = System.nanoTime() }
+            System.nanoTime() - since >= 1_600_000_000L
+        }
+        app = 0
+        GridFramePath.sink = { part, _ -> if (part == GridFramePath.TILE) tiles++ }
+        try {
+            for (next in 1..3) {
+                page(next)
+                frames(60)
+                waitFor("the grid under photo ${next + 1} of the $grid") { gridUnderPhoto() }
+            }
+        } finally {
+            GridFramePath.sink = null
+            AtlasRecompositionProbe.onAppBody = null
+        }
+        assertEquals("tiles of the $grid composed by three swipes", 0, tiles)
+        assertEquals("runs of the app over the $grid in three swipes", 0, app)
+        travelsBack(paged[3].id)
     }
 
     /** The viewer still pages the library it was opened on: the next photo has its way back too. */
@@ -287,8 +346,10 @@ class ViewerReturnInAppJvmTest {
     /** Opens the first photo of the grid, goes on to the one at [index] and returns its row id. */
     private fun open(index: Int): Long {
         waitFor("Pictures") { !exists("atlas-viewer") && GRIDS.any(::exists) }
-        scrollTo(0)
-        waitFor("the top") { library.pictures[0].id in shown() }
+        // The return of the round before may still be on its way: it puts the grid at its own photo after this.
+        waitFor("the top") {
+            (library.pictures[0].id in shown()).also { if (!it && GRIDS.any(::exists)) scrollTo(0) }
+        }
         val before = shown()
         tap(library.pictures[0].id)
         if (index > 0) {
@@ -342,6 +403,15 @@ class ViewerReturnInAppJvmTest {
         val number = library.pictures.size + 1L
         library.pictures = listOf(ChangingPicture(number, "IMG_2301_$number.png", FOLDER,
             NEWEST + number * 1_000L)) + library.pictures
+    }
+
+    /** From the squares to the day rows. */
+    private fun larger() {
+        waitFor("Pictures in squares") { exists("atlas-timeline-grid") && shown().isNotEmpty() }
+        val larger = compose.onNodeWithTag("atlas-timeline-grid").fetchSemanticsNode()
+            .config[SemanticsActions.CustomActions].first { it.label == LARGER_TILES_ACTION }
+        compose.runOnUiThread { assertTrue("larger", larger.action()) }
+        waitFor("the day rows alone") { GRIDS.filter(::exists) == listOf("atlas-ratio-gallery") && shown().isNotEmpty() }
     }
 
     /** Another layout of Pictures, from its View sheet. */
@@ -415,7 +485,7 @@ class ViewerReturnInAppJvmTest {
         const val FAR = 90
         const val HALFWAY = 70
         /** The day rows hold several photos each: this one has photo [HALFWAY] on its screen. */
-        const val DAY_ROW = 16
+        const val DAY_ROW = 18
         const val FOLDER = "Pictures/ATLAS-Return-2301/"
         const val NEWEST = 1_790_000_000_000L
         const val FRAME_MS = 16L

@@ -1,0 +1,2 @@
+# ONE-7 #1222: Clean up after a real look for copies, in the real app.
+clean-up-1222-checked

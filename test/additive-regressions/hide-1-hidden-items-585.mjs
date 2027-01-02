@@ -31,18 +31,22 @@ test("Hide is a stored key set only: no MediaStore, file or consent operation", 
   assert.match(store, /catch \(_: SQLiteException\) \{ null \}/);
 });
 
-test("Hide and Unhide are reachable from selection More, viewer More and the Albums menu", () => {
+test("Hide and Unhide are reachable from selection More, viewer More and the Hidden row of Collections", () => {
   assert.match(main, /SelectionMoreAction\("Hide", "atlas-selection-hide"\)/);
   assert.match(main, /onHideToggle = \{ photo ->/);
   assert.match(main, /onOpenHidden = \{ hiddenOpen = true \}/);
   assert.match(viewer, /atlas-viewer-unhide/);
   assert.match(viewer, /atlas-viewer-hide/);
-  assert.match(read("featurealbums/AtlasAlbumsScreen.kt"), /atlas-albums-hidden-row/);
+  assert.match(read("featuredesign/CollectionsLanding.kt"), /atlas-albums-hidden-row/);
 });
 
-test("the Hidden screen has the specified empty copy, direct Unhide and no auth or warning", () => {
+test("the Hidden screen has the specified empty copy, Unhide in the one selection bar and no auth or warning", () => {
   assert.match(screen, /No hidden photos or videos\./);
-  assert.match(screen, /atlas-hidden-unhide/);
+  // ONE-9 (#1226): no bar of its own; the app's selection, whose bar has Unhide in Hidden.
+  assert.doesNotMatch(screen, /TextButton\([\s\S]{0,200}Unhide/);
+  assert.match(main, /HiddenMediaScreen\([\s\S]{0,900}selection = resultsSelection\(ResultsPlace\.HIDDEN\)/);
+  assert.match(main, /SelectionMoreAction\("Unhide", SELECTION_UNHIDE_TAG\) \{ hideBatch\(hide = false\) \}/);
+  assert.match(read("featureorganization/SamsungSelectionChrome.kt"), /SELECTION_UNHIDE_TAG = "atlas-hidden-unhide"/);
   assert.doesNotMatch(screen + main.slice(main.indexOf("hiddenOpen ->")), /BiometricPrompt|KeyguardManager/);
 });
 
@@ -82,9 +86,9 @@ test("People home counts and covers skip hidden media while the face index stays
   assert.match(read("featurepersistence/PeopleHomeHidden.kt"), /object PeopleHomeHidden/);
 });
 
-test("Hidden is a row on Albums and the viewer shows the Hide result with Undo", () => {
+test("Hidden is a row of Collections alone and the viewer shows the Hide result with Undo", () => {
   const albums = read("featurealbums/AtlasAlbumsScreen.kt");
-  assert.match(albums, /HiddenUtilityRow\(/);
+  assert.doesNotMatch(albums, /HiddenUtilityRow\(|atlas-albums-hidden-row/);
   assert.doesNotMatch(albums, /atlas-albums-menu-hidden/);
   const viewerBranch = main.slice(main.indexOf("if (contextItems != null && currentUri != null)"));
   assert.match(viewerBranch.slice(0, viewerBranch.indexOf("return\n")), /HiddenUndoSnackbarHost\(hiddenResults/);

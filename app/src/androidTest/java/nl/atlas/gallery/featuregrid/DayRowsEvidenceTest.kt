@@ -43,12 +43,14 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.AtlasEvidenceHarness
@@ -103,9 +105,9 @@ class DayRowsEvidenceTest {
 
     /**
      * Each image is a hue with a 4 px white frame and a diagonal: a crop would
-     * cut the frame, a letterbox would show bars beside it. Nine a day.
+     * cut the frame, a letterbox would show bars beside it. Nine a day, too few for a large photo.
      */
-    private fun fixtures(count: Int, distinct: Int = minOf(count, ratios.size * 4)): List<MediaRecord> {
+    private fun fixtures(count: Int, distinct: Int = minOf(count, ratios.size * 4), perDay: Int = 9): List<MediaRecord> {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val dir = File(context.cacheDir, "atlas-l8-661").apply { mkdirs() }
         val frame = Paint().apply { color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 8f }
@@ -130,7 +132,7 @@ class DayRowsEvidenceTest {
             val uri = if (sizes.size == count) Uri.fromFile(file).toString()
                 else Uri.fromFile(file).buildUpon().fragment("$i").build().toString()
             MediaRecord(i.toLong(), uri, "Day $i", "DCIM/ATLAS-TEST/", 1_000L + i,
-                1_700_000_000_000L - (i / 9) * 86_400_000L, isVideo = i % 9 == 6,
+                1_700_000_000_000L - (i / perDay) * 86_400_000L, isVideo = i % 9 == 6,
                 providerVersion = SYNTHETIC_PROVIDER_VERSION, generationModified = 1L,
                 widthPixels = w, heightPixels = h)
         }
@@ -263,8 +265,30 @@ class DayRowsEvidenceTest {
         awaitStop(GalleryZoomStop.LARGE)
         gallery.performScrollToNodeTagged("atlas-ratio-media-3-photo")
         val pano = compose.onNodeWithTag("atlas-ratio-media-3-photo").fetchSemanticsNode().boundsInRoot
-        assertEquals("panorama takes one full row", root.width, pano.width, 3f)
+        val margins = with(compose.density) { (2 * DAY_INSET_DP).dp.toPx() }
+        assertEquals("panorama takes one full row between the page's margins", root.width - margins, pano.width, 3f)
         captureWhenTilesDrawn("brand-l8-large-panorama.png")
+    }
+
+    /** #2028: 24 photos and 3 videos a day; the first landscape photo opens it, as wide as the page. */
+    @Test fun aBigDayOpensWithOneLargePhoto() {
+        show(fixtures(81, perDay = 27))
+        for (each in listOf(GalleryZoomStop.LARGE, GalleryZoomStop.MEDIUM)) for (theme in listOf(false, true)) {
+            dark = theme
+            stop = each
+            awaitStop(each)
+            val root = compose.onNodeWithTag("atlas-ratio-gallery").fetchSemanticsNode().boundsInRoot
+            val hero = compose.onNodeWithTag("atlas-ratio-media-0-photo").fetchSemanticsNode().boundsInRoot
+            val dp = compose.density.density
+            assertEquals("$each hero width", root.width - 2 * DAY_INSET_DP * dp, hero.width, 3f)
+            assertEquals("$each hero height", (if (each == GalleryZoomStop.LARGE) 228f else 180f) * dp, hero.height, 3f)
+            captureWhenTilesDrawn("day-2028-${each.name.lowercase()}-${if (theme) "dark" else "light"}.png")
+        }
+        dark = false
+        selected = setOf("not here")
+        compose.onNodeWithTag("atlas-ratio-media-0-photo").performClick()
+        compose.waitUntil(10_000L) { selected?.size == 2 }
+        captureWhenTilesDrawn("day-2028-hero-selected.png")
     }
 
     @Test fun headingsSelectionAndSphereAtLargeFontAndBothThemes() {

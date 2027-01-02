@@ -6,7 +6,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import nl.atlas.gallery.testkit.AppDriver
 import nl.atlas.gallery.testkit.FakeMediaLibrary
 import nl.atlas.gallery.testkit.FakePicture
@@ -60,7 +59,7 @@ class MediaManagementRoundsJvmTest {
         app.waitFor("the others") { app.photos().firstOrNull() == IN_TRASH + 1L }
         app.tap("atlas-nav-albums")
         app.waitFor("Collections") { app.exists("atlas-collections-landing") }
-        app.node("atlas-collections-trash-row").performScrollTo().performClick()
+        app.openTrashFromCollections()
         app.waitFor("the Trash") { app.exists("atlas-trash-empty-action") }
     }
 

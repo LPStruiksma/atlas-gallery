@@ -22,7 +22,9 @@ import androidx.compose.ui.window.Dialog
 @Composable
 fun AtlasConfirm(question: String, consequence: String, actionLabel: String,
     onConfirm: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier,
-    confirmTag: String? = null, cancelTag: String? = null) {
+    confirmTag: String? = null, cancelTag: String? = null, cancelLabel: String = "Cancel",
+    /** A way to read more, between the words and the buttons. */
+    more: (@Composable () -> Unit)? = null) {
     // The dialog window provides its own density and direction; keep the caller's (font scale, RTL).
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
@@ -30,17 +32,21 @@ fun AtlasConfirm(question: String, consequence: String, actionLabel: String,
       CompositionLocalProvider(LocalDensity provides density, LocalLayoutDirection provides direction) {
         Surface(modifier = modifier, shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = MaterialTheme.colorScheme.onSurface) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(question, style = MaterialTheme.typography.headlineSmall)
-                Text(consequence, style = MaterialTheme.typography.bodyLarge)
+            Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Long words scroll; the two answers stay in view, also with the phone on its side.
+                Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(question, style = MaterialTheme.typography.headlineSmall)
+                    Text(consequence, style = MaterialTheme.typography.bodyLarge)
+                    more?.invoke()
+                }
                 Button(onClick = onConfirm, modifier = Modifier.fillMaxWidth().heightIn(min = AtlasSpace.MinimumTarget)
                     .then(if (confirmTag != null) Modifier.testTag(confirmTag) else Modifier)) {
                     Text(actionLabel)
                 }
                 TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = AtlasSpace.MinimumTarget)
                     .then(if (cancelTag != null) Modifier.testTag(cancelTag) else Modifier)) {
-                    Text("Cancel")
+                    Text(cancelLabel)
                 }
             }
         }

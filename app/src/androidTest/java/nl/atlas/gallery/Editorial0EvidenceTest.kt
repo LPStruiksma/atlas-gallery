@@ -9,9 +9,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.testkit.ConfigurationRule
-import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.awaitWindowSettled
-import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -74,26 +72,17 @@ abstract class Editorial0Evidence(private val dark: Boolean) {
         await(hasTestTag("atlas-header-rule"))
         capture("albums")
 
-        // Sub-screen with the 32 sp title: Albums ⋮ → Hide albums.
-        compose.tap(hasTestTag("atlas-header-more"))
-        compose.awaitThat("Hide albums in the Albums menu") {
-            compose.exists(hasTestTag("atlas-albums-menu-hide"))
-        }
-        compose.tap(hasTestTag("atlas-albums-menu-hide"))
-        await(hasTestTag("atlas-hide-albums-grid"))
-        // #2044 follow-up: "Hide albums" is also a label on the Albums page, so
+        // Sub-screen with the 32 sp title: Collections → Hidden → Hide albums.
+        compose.openHideAlbums()
+        // #2044 follow-up: "Hide albums" is also the row that leads here, so
         // wait for the headline only the Hide albums screen draws.
         await(hasTestTag("atlas-header-headline") and hasAnyDescendant(hasText("Hide albums")))
         capture("sub-hide-albums")
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        await(hasTestTag("atlas-album-grid"))
+        await(hasTestTag("atlas-hide-albums-open"))
 
-        // Settings, from the Albums overflow.
-        compose.tap(hasTestTag("atlas-header-more"))
-        compose.awaitThat("Settings in the Albums menu") {
-            compose.exists(hasTestTag("atlas-library-status"))
-        }
-        compose.tap(hasTestTag("atlas-library-status"))
+        // Settings, from the gear of Collections.
+        compose.openSettingsFromCollections()
         await(hasTestTag("atlas-header-title") and hasText("Settings"))
         await(hasTestTag("atlas-settings-screen"))
         capture("settings")

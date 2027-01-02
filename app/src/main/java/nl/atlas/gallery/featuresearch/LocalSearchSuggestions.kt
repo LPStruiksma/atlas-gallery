@@ -1,14 +1,26 @@
 package nl.atlas.gallery.featuresearch
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import nl.atlas.gallery.CatalogSourceKey
 import nl.atlas.gallery.MediaRecord
 import java.text.Normalizer
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 /**
  * Suggestions are navigation/filter choices, NEVER face identity predictions.
  * [DATE] and [FILE_NAME] (#2364) come only from the page a search stays in ([ScopedMonthsAndNames]).
  */
-enum class SearchSuggestionKind { CONFIRMED_PERSON, ALBUM, DATE, FILE_NAME }
+enum class SearchSuggestionKind { CONFIRMED_PERSON, ALBUM, DATE, FILE_NAME, PEOPLE_GROUP, PLACE }
 
 /** Only caller-supplied reviewed people and ALREADY-INDEXED album metadata. */
 data class SearchSuggestionSource(
@@ -20,7 +32,11 @@ data class SearchSuggestionSource(
     /** #1920: a person named in Atlas itself (opaque key), instead of an imported [personId]. */
     val personKey: String? = null,
     /** #2364: the month or year a [SearchSuggestionKind.DATE] adds; its title says the same. */
-    val dateWindow: SearchDateWindow? = null
+    val dateWindow: SearchDateWindow? = null,
+    /** #2519: the word for several people a [SearchSuggestionKind.PEOPLE_GROUP] adds ([PeopleGroup.id]). */
+    val groupId: String? = null,
+    /** #2553: the place a [SearchSuggestionKind.PLACE] adds ([LibraryPlace.id]). */
+    val placeId: String? = null
 ) {
     init {
         require(title.isNotBlank())
@@ -32,7 +48,10 @@ data class SearchSuggestionSource(
             SearchSuggestionKind.DATE, SearchSuggestionKind.FILE_NAME ->
                 require(personId == null && personKey == null && albumRelativePath == null &&
                     (dateWindow != null) == (kind == SearchSuggestionKind.DATE))
+            SearchSuggestionKind.PEOPLE_GROUP, SearchSuggestionKind.PLACE -> require(personId == null && personKey == null && albumRelativePath == null)
         }
+        require((groupId != null) == (kind == SearchSuggestionKind.PEOPLE_GROUP))
+        require((placeId != null) == (kind == SearchSuggestionKind.PLACE))
     }
 }
 
@@ -68,6 +87,26 @@ internal fun plainSearchText(value: String): String {
     if (trimmed.all { it.code < 128 }) return trimmed.lowercase(Locale.ROOT)
     return Normalizer.normalize(trimmed, Normalizer.Form.NFKD)
         .replace(searchCombiningMarks, "").lowercase(Locale.ROOT)
+}
+
+/**
+ * Whether [plainSearchText] of [value] holds [word], which is folded already. Asked for every photo of
+ * the library while somebody types, so a plain ASCII [value] is compared where it stands.
+ */
+internal fun plainSearchTextContains(value: String, word: String): Boolean {
+    for (i in value.indices) if (value[i].code >= 128) return plainSearchText(value).contains(word)
+    var start = 0
+    while (start <= value.length - word.length) {
+        var same = 0
+        while (same < word.length) {
+            val c = value[start + same]
+            if ((if (c in 'A'..'Z') c + 32 else c) != word[same]) break
+            same++
+        }
+        if (same == word.length) return true
+        start++
+    }
+    return false
 }
 
 /**
@@ -212,4 +251,36 @@ fun planLocalSearchSuggestions(
                 item.albumRelativePath!!.trimEnd('/').ifEmpty { "Root album" } +
                     (item.albumVolume?.let { " · $it" } ?: ""))
         }.toList()
+}
+
+/** #182 (FIND-3): the months, years and file names of [photos], read off the main thread; leaving stops it. */
+internal suspend fun readMonthsAndNames(photos: List<MediaRecord>): ScopedMonthsAndNames {
+    val worker = currentCoroutineContext()
+    return withContext(Dispatchers.Default) {
+        ScopedMonthsAndNames(photos, cancellationCheckpoint = { worker.ensureActive() })
+    }
+}
+
+/**
+ * #182: the month, year and file name rows of the Search tab for [typed]. [photos] are what the tab may
+ * show under [access]; they are read once, after the first letter, and again only for a changed library.
+ * The next letter drops the unfinished answer to the last one, whose rows stand until it is there.
+ */
+@Composable
+internal fun rememberSearchTabMonthsAndNames(
+    photos: List<MediaRecord>, access: String?, typed: String,
+    /** The period the Date suggestion already offers for these words. */
+    offeredDate: SearchDateWindow?
+): List<SearchSuggestion> {
+    var asked by remember { mutableStateOf(false) }
+    LaunchedEffect(typed.isNotBlank()) { if (typed.isNotBlank()) asked = true }
+    val read by produceState<Pair<String, ScopedMonthsAndNames>?>(null, CatalogSourceKey(photos), access, asked) {
+        value = if (!asked || access.isNullOrBlank()) null else access to readMonthsAndNames(photos)
+    }
+    val answer by produceState<Pair<String, List<SearchSuggestion>>?>(null, read, typed, offeredDate) {
+        value = read?.takeIf { typed.isNotBlank() }?.let { (grant, library) ->
+            grant to withContext(Dispatchers.Default) { library.matching(typed, offeredDate) }
+        }
+    }
+    return answer?.takeIf { it.first == access && typed.isNotBlank() }?.second.orEmpty()
 }
