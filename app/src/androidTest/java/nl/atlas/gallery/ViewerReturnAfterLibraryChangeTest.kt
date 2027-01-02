@@ -424,9 +424,9 @@ class ViewerReturnAfterLibraryChangeTest {
                 .map { it.id }.toSet()
         }
         return nodes
-            // Composed is not shown: a prefetched or partly offscreen tile
-            // only counts when its bounds intersect the window.
-            .filter { it.size.width > 0 && it.size.height > 0 && it.boundsInRoot.bottom > 0f &&
+            // Composed is not shown: a tile counts when it is placed (one that the grid
+            // only prepares reports the grid's corner, #2648) and lies in the window.
+            .filter { it.layoutInfo.isPlaced && it.size.width > 0 && it.size.height > 0 && it.boundsInRoot.bottom > 0f &&
                 it.boundsInRoot.top < compose.activity.window.decorView.height &&
                 it.boundsInRoot.right > 0f && it.boundsInRoot.left < compose.activity.window.decorView.width }
             .sortedWith(compareBy({ it.boundsInRoot.top }, { it.boundsInRoot.left }))

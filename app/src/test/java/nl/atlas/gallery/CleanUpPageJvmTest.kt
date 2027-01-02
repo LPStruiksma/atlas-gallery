@@ -263,7 +263,7 @@ class CleanUpPageJvmTest {
                 part = part, pairsLook = look, moreCopies = more)
         }
         fun count(part: PhotoDnaPart, look: PairsLook, more: Boolean = false) =
-            said(part, look, more).filter { it.startsWith("1 ") }
+            said(part, look, more).filter { it.startsWith("1 ") && "extra copy" !in it }
         assertEquals(listOf("1 group so far"), count(PhotoDnaPart.EXACT, PairsLook.DONE, more = true))
         assertEquals("one group is its own count", emptyList<String>(), count(PhotoDnaPart.EXACT, PairsLook.DONE))
         assertEquals(listOf("1 pair so far"), count(PhotoDnaPart.SIMILAR, PairsLook.PARTIAL))

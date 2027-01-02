@@ -10,6 +10,7 @@ import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterState
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterer
 import nl.atlas.gallery.featurepeople.cluster.FacePair
+import nl.atlas.gallery.featurepeople.cluster.IgnoredGroupMarks
 import nl.atlas.gallery.featurepeople.cluster.MixedGroup
 import nl.atlas.gallery.featurepeople.cluster.MixedGroupMarks
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
@@ -54,7 +55,13 @@ data class PeopleClusterReviewState(
      */
     val ignored: Set<PersonKey> = emptySet(),
     /** YEARS-1 (#586): the birth dates the owner typed. Never guessed, not from a face either. */
-    val birthDates: Map<PersonKey, LocalDate> = emptyMap()
+    val birthDates: Map<PersonKey, LocalDate> = emptyMap(),
+    /**
+     * #2343: the faces that were ignored with their group, which had no name. Beside the review as
+     * [ignored] is, but for one thing: a face that goes to somebody with a name leaves it, and the
+     * Undo of that answer brings it back. [ignoredGroups] are the groups that they make ignored ones.
+     */
+    val ignoredFaces: Set<NativeFaceObservationId> = emptySet()
 ) {
     init {
         require(permissionEpoch.isNotBlank() && sourceGeneration.isNotBlank())
@@ -64,6 +71,15 @@ data class PeopleClusterReviewState(
 
     /** The "Same person?" list of this review. It took long to make, and goes when the review goes (#2349). */
     @Volatile internal var questions: SamePersonQueueCursor? = null
+
+    /** The groups without a name that are ignored. Goes past every group, once. */
+    val ignoredGroups: Set<FaceClusterId> by lazy { IgnoredGroupMarks.of(clusters.unknownClusters, ignoredFaces) }
+
+    /** The groups without a name that People shows and asks about, in the order of [FaceClusterState.unknownClusters]. */
+    val shownGroups: List<UnknownFaceCluster> by lazy {
+        if (ignoredGroups.isEmpty()) clusters.unknownClusters
+        else clusters.unknownClusters.filterNot { it.id in ignoredGroups }
+    }
 
     /** Atlas asks questions about, and suggests, only named people who are not hidden or ignored. */
     fun asksAbout(person: PersonKey): Boolean =
@@ -148,7 +164,9 @@ data class PeopleReviewCheckpoint(
     val names: Map<PersonKey, String>,
     val hidden: Set<PersonKey> = emptySet(),
     /** #580: what the tap that left this checkpoint counted as, for Undo to take back. */
-    val tally: ReviewTally? = null
+    val tally: ReviewTally? = null,
+    /** #2343: the ignored faces that this answer gave to somebody with a name. */
+    val ignoredFaces: Set<NativeFaceObservationId> = emptySet()
 )
 
 sealed interface PeopleReviewAction {
@@ -355,7 +373,8 @@ fun reviewPeopleCluster(
     if (action == PeopleReviewAction.Undo) {
         val previous = state.undoHistory.lastOrNull() ?: return null
         return state.copy(clusters = previous.clusters, names = previous.names,
-            hidden = previous.hidden, undoHistory = state.undoHistory.dropLast(1))
+            hidden = previous.hidden, undoHistory = state.undoHistory.dropLast(1),
+            ignoredFaces = state.ignoredFaces + previous.ignoredFaces)
     }
 
     val prior = state.clusters.reviews
@@ -577,11 +596,14 @@ fun reviewPeopleCluster(
     }
     // #586: a new name is somebody new, also under a key that a merge has freed. The store does the same.
     val new = names.keys - state.names.keys
+    // #2343: a face of somebody with a name is ignored no longer.
+    val known = state.ignoredFaces.filterTo(HashSet()) { it in confirmed || it in updated.matched }
     return state.copy(clusters = updated, names = names.toMap(), hidden = hidden.toSet(),
         ignored = state.ignored - new, birthDates = state.birthDates - new,
+        ignoredFaces = if (known.isEmpty()) state.ignoredFaces else state.ignoredFaces - known,
         undoHistory = state.undoHistory.takeLast(MAX_UNDO_STEPS - 1) +
             PeopleReviewCheckpoint(state.clusters, state.names, state.hidden,
-                reviewTally(state, action)))
+                reviewTally(state, action), known))
 }
 
 /** Metadata only: host must resolve observation IDs against its CURRENT grant. */

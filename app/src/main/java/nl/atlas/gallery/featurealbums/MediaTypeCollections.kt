@@ -39,6 +39,7 @@ import nl.atlas.gallery.MediaSort
 import nl.atlas.gallery.MediaSortKey
 import nl.atlas.gallery.NavPageState
 import nl.atlas.gallery.SortDirection
+import nl.atlas.gallery.featurecollections.UnsortedRoute
 import nl.atlas.gallery.featurecollections.albumCountWords
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
@@ -76,9 +77,12 @@ internal val UtilityType.album: AlbumRoute
 internal fun mediaTypeOf(route: AlbumRoute?): UtilityType? = if (route?.volumeName != TYPE_ROUTE) null
     else UtilityType.entries.firstOrNull { it.album.relativePath == route.relativePath }
 
-/** The title of a page that Atlas fills by itself, Favourites or a type; null for every other page. */
-internal fun filledPageTitle(route: AlbumRoute?): String? =
-    if (route == FavouritesRoute.album) "Favourites" else mediaTypeOf(route)?.label
+/** The title of a page that Atlas fills by itself: Favourites, Unsorted or a type; null for every other page. */
+internal fun filledPageTitle(route: AlbumRoute?): String? = when (route) {
+    FavouritesRoute.album -> "Favourites"
+    UnsortedRoute.album -> UnsortedRoute.TITLE
+    else -> mediaTypeOf(route)?.label
+}
 
 /** These two come from the photos' own files, so there can be more of them later. */
 private val UtilityType.fromFiles get() = this == UtilityType.SELFIE || this == UtilityType.PANORAMA

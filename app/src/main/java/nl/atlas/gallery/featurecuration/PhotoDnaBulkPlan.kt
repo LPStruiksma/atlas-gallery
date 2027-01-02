@@ -19,7 +19,9 @@ class PhotoDnaBulkPlan private constructor(
     enum class StopCause {
         SCOPE_CHANGED, INVALID_CONFIRMATION, DUPLICATE_LIVE_URI,
         KEEPER_MISSING, KEEPER_CHANGED, MEMBER_MISSING, REVISION_CHANGED,
-        SIZE_CHANGED, DIGEST_CHANGED, COPY_PROTECTED
+        SIZE_CHANGED, DIGEST_CHANGED, COPY_PROTECTED,
+        /** The host could not read the file's bytes, so nothing is known about them. */
+        UNREADABLE
     }
 
     sealed interface Round {
@@ -55,10 +57,11 @@ class PhotoDnaBulkPlan private constructor(
                 val cause = when {
                     live == null -> if (keeper) StopCause.KEEPER_MISSING else StopCause.MEMBER_MISSING
                     keeper && live != member -> StopCause.KEEPER_CHANGED
+                    // Before the revision: a new heart also changes MediaStore's own revision of the row.
+                    live.protected && uri in eligibleUris -> StopCause.COPY_PROTECTED
                     live.revision != member.revision -> StopCause.REVISION_CHANGED
                     live.bytes != member.bytes -> StopCause.SIZE_CHANGED
                     live.sha256 != group.digest || live.sha256AtRevision != live.revision -> StopCause.DIGEST_CHANGED
-                    live.protected && uri in eligibleUris -> StopCause.COPY_PROTECTED
                     else -> continue
                 }
                 return Round.Stop(cause, uri)
@@ -71,9 +74,14 @@ class PhotoDnaBulkPlan private constructor(
     companion object {
         private const val ROUND_LIMIT = 200
 
+        /**
+         * [leftOutUris] were tapped off in the review: they are never in a round, and they stay in
+         * their group's members, so the checks before each round cover them too.
+         */
         fun freeze(
             review: CurationReviewPlan,
-            keeperByDigest: Map<String, String> = emptyMap()
+            keeperByDigest: Map<String, String> = emptyMap(),
+            leftOutUris: Set<String> = emptySet()
         ): PhotoDnaBulkPlan {
             val choices = keeperByDigest.toMutableMap()
             // Preserve the review's group order and the URI order within each group.
@@ -87,7 +95,7 @@ class PhotoDnaBulkPlan private constructor(
                     }
                     val copies = buildList {
                         for (member in group.members) {
-                            if (member.uri == keeper || member.protected) continue
+                            if (member.uri == keeper || member.protected || member.uri in leftOutUris) continue
                             if (eligible.add(member.uri)) {
                                 add(member.uri)
                                 bytes = Math.addExact(bytes, member.bytes)

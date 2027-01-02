@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
@@ -87,6 +88,8 @@ internal fun CollectionPageRow(
     countTag: String? = null,
     /** False for the first row under the rule of a headline. */
     ruled: Boolean = true,
+    /** What TalkBack reads in place of the name and the count, where those say too little. */
+    spoken: String? = null,
     preview: @Composable (MediaRecord, Modifier) -> Unit
 ) {
     val shown = photos.take(COLLECTION_ROW_PHOTOS)
@@ -103,7 +106,8 @@ internal fun CollectionPageRow(
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .clearAndSetSemantics { testTag = "atlas-row-portrait" },
                 contentAlignment = Alignment.Center) { portrait() }
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).then(if (spoken == null) Modifier
+                else Modifier.clearAndSetSemantics { contentDescription = spoken })) {
                 Text(name, style = atlasGroupTitleStyle(), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (!countLabel.isNullOrBlank()) Text(countLabel,
                     Modifier.padding(top = 2.dp).then(if (countTag == null) Modifier else Modifier.testTag(countTag)),

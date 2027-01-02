@@ -33,7 +33,9 @@ data class StoredPeopleReview(
     /** YEARS-1 (#586): birth dates the owner typed, with the same freedom as [ignored]. */
     val birthDates: Map<PersonKey, LocalDate> = emptyMap(),
     /** #2389: made from the review before it and the faces that came since, without reading the library. */
-    val followed: Boolean = false
+    val followed: Boolean = false,
+    /** #2343: the faces that were ignored with their group without a name. */
+    val ignoredFaces: Set<NativeFaceObservationId> = emptySet()
 )
 
 /** #2389: a review that was read before, to make the next one of. */
@@ -41,6 +43,9 @@ class EarlierPeopleReview(val generation: String, val clusters: FaceClusterState
 
 /** YEARS-1 (#586): one edit beside the review facts, with the generation it replaced. */
 data class StoredPersonEdit(val previous: String, val generation: String)
+
+/** #2343: a group without a name was ignored, or no longer is: [faces] are those of it that changed. */
+data class StoredFacesEdit(val edit: StoredPersonEdit, val faces: Set<NativeFaceObservationId>)
 
 /** YEARS-1 (#586): what [FaceIndexStore.servedPersonYears] reads for "Through the years". */
 data class StoredPersonYears(val born: LocalDate?, val faces: List<StoredYearsFace>)

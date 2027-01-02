@@ -39,6 +39,7 @@ import nl.atlas.gallery.featurecollections.LivingRulePerson
 import nl.atlas.gallery.featurecollections.LivingRuleSheetContent
 import nl.atlas.gallery.featurecollections.NewAlbumKind
 import nl.atlas.gallery.featurecollections.NewAlbumSheetContent
+import nl.atlas.gallery.featurecollections.UnsortedCollection
 import nl.atlas.gallery.featurecollections.albumsHomeLeadingItems
 import nl.atlas.gallery.featurecollections.livingAlbumSubtitle
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
@@ -254,7 +255,10 @@ class LivingAlbumsJvmScreenshotTest {
                     LazyVerticalGrid(GridCells.Adaptive(if (scale >= 1.5f) 140.dp else 96.dp),
                         Modifier.fillMaxSize().padding(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        albumsHomeLeadingItems(listOf(living, plain), {}, {}) { record, modifier -> Photo(record, modifier) }
+                        albumsHomeLeadingItems(listOf(living, plain), {}, {}, unsorted = {
+                            UnsortedCollection(null, "1,204 photos not in any album", records.take(4), failed = false)
+                                .Row({}) { record, modifier -> Photo(record, modifier) }
+                        }) { record, modifier -> Photo(record, modifier) }
                     }
                 }
             }

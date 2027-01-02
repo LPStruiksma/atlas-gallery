@@ -64,8 +64,13 @@ abstract class HeadlineLeavesJourney(dark: Boolean, fontScale: Float) {
 
         compose.openAlbumsSection()
         val card = hasTestTag("atlas-album-card")
-        compose.awaitThat("the albums", timeoutMs = 60_000L) { compose.exists(card) }
-        compose.headlineLeaves("albums", look, "atlas-album-grid", card)
+        val unsorted = hasTestTag("atlas-albums-unsorted")
+        compose.awaitThat("the albums", timeoutMs = 60_000L) {
+            compose.exists(unsorted and hasText("not in any album", substring = true))
+        }
+        // At 200 per cent the folders start below the first screen: your own albums and Unsorted come first.
+        compose.headlineLeaves("albums", look, "atlas-album-grid", card or unsorted or
+            hasTestTag("atlas-list-album-card") or hasTestTag("atlas-albums-new-album-card"))
 
         val album = card and hasText(ALBUM, substring = true)
         // At 200 per cent the card stands lower than the first screen.

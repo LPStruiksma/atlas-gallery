@@ -21,7 +21,7 @@ data class NeedsSplittingGroup(
 }
 
 /**
- * Every unnamed group of [state] that a "not one person" fact still names,
+ * Every unnamed group of [state] that a "not one person" fact still names and that is not ignored,
  * largest first, then by anchor, so the list keeps its order between reads.
  * Empty without a state. Pure; no vectors are read.
  */
@@ -29,7 +29,7 @@ fun needsSplitting(state: PeopleClusterReviewState?): List<NeedsSplittingGroup> 
     if (state == null) return emptyList()
     val marked = MixedGroupMarks.marked(state.clusters)
     if (marked.isEmpty()) return emptyList()
-    return state.clusters.unknownClusters.asSequence().filter { it.id in marked }
+    return state.shownGroups.asSequence().filter { it.id in marked }
         .map { NeedsSplittingGroup(it.id, it.members.size, it.id.anchor) }
         .sortedWith(compareByDescending<NeedsSplittingGroup> { it.faces }
             .thenBy { it.cluster.anchor.localHex })
