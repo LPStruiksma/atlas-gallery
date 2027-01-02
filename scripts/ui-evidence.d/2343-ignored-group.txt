@@ -1,0 +1,16 @@
+# PEOPLE-IGNORE-GROUP (#2343): a group without a name ignored from its page, with Undo, on the list of ignored people alone and under who has a name, no longer ignored, and nobody left; light and dark, the menu and the list also with large text; invented people.
+2343-ignored-group-menu-light
+2343-ignored-group-menu-dark
+2343-ignored-group-undo-light
+2343-ignored-group-undo-dark
+2343-ignored-group-only-groups-light
+2343-ignored-group-only-groups-dark
+2343-ignored-group-list-light
+2343-ignored-group-list-dark
+2343-ignored-group-menu-ignored-light
+2343-ignored-group-menu-ignored-dark
+2343-ignored-group-nobody-light
+2343-ignored-group-nobody-dark
+2343-ignored-group-menu-font200
+2343-ignored-group-only-groups-font200
+2343-ignored-group-list-font200

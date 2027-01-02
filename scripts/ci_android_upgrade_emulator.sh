@@ -213,6 +213,18 @@ if [[ "$PHASES" == "upgrade" && ( -f scripts/ci-opt-in/thumbnail-fling || -f scr
   exit 0
 fi
 
+# #2740: whether Android recorded a crash of Atlas, the app or its tests. Another app of the emulator can
+# crash on a busy machine, its launcher for one; only the line with the process says whose crash it was.
+# Prints everything in the crash buffer, so that a crash of something else can be read too.
+atlas_crashed() {
+  local recorded
+  recorded="$(timeout 30 adb logcat -d -b crash || true)"
+  echo "::group::Android's crash buffer"
+  printf '%s\n' "$recorded"
+  echo "::endgroup::"
+  grep -E 'Process:? nl[.]atlas[.]gallery' <<<"$recorded"
+}
+
 # #1110: a "Launcher3 isn't responding" dialog can already be on screen when
 # this script starts (first seen 2.6 s into the first test of run 46181709309,
 # before any ATLAS code ran). Pressing Wait kept the launcher's stuck input
@@ -3017,8 +3029,7 @@ if [[ "$run_upgrade" == "1" ]]; then
     grep -E '^people_ms=[0-9]+ settings_ms=[0-9]+$' | tail -1 || true)"
   [[ -n "$readiness" ]] || { echo "::error::Missing People/Settings readable-state timing"; exit 1; }
   echo "ATLAS_READINESS1045 $readiness (synthetic emulator, one readable-state observation each)"
-  if timeout 30 adb logcat -d -b crash -t 500 |
-    grep -E 'FATAL EXCEPTION|Process nl[.]atlas[.]gallery.*crashed'; then
+  if atlas_crashed; then
     echo "::error::#31 visual index relaunch emitted a process crash"; exit 1
   fi
   run_relaunch_phase cleanup cleanupAfterForceStop
@@ -3376,8 +3387,7 @@ if [[ "$run_upgrade" == "1" ]]; then
   if timeout 30 adb logcat -d | grep -E 'START u0 .*cmp=nl[.]atlas[.]gallery/'; then
     echo "::error::#43 an Activity was started; the resume must not need one"; exit 1
   fi
-  if timeout 30 adb logcat -d -b crash -t 500 |
-    grep -E 'FATAL EXCEPTION|Process nl[.]atlas[.]gallery.*crashed'; then
+  if atlas_crashed; then
     echo "::error::#43 the worker process crashed"; exit 1
   fi
   run_kill_phase verify verifyAfterKill

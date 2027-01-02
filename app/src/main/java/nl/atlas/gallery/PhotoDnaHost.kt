@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.os.CancellationSignal
 import android.provider.MediaStore
 import android.util.Size
@@ -57,6 +58,10 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import nl.atlas.gallery.featurecuration.PhotoDnaClearChecking
+import nl.atlas.gallery.featurecuration.PhotoDnaClearOutcomePage
+import nl.atlas.gallery.featurecuration.PhotoDnaClearReview
+import nl.atlas.gallery.featurecuration.PhotoDnaClearStep
 import nl.atlas.gallery.featurecuration.PhotoDnaCopy
 import nl.atlas.gallery.featurecuration.CurationAsset
 import nl.atlas.gallery.featurecuration.CurationByteDigest
@@ -889,14 +894,30 @@ internal fun withKeepReceipts(
     resolve: (List<VerifiedKeepFamily>) -> List<KeepReceipt>
 ): CurationReviewPlan {
     if (plan.exactGroups.isEmpty()) return plan
-    val families = plan.exactGroups.map { it to photoDnaKeepFamily(it) }
+    val kept = photoDnaStoredKeepers(plan.exactGroups) {
+        try { resolve(it) } catch (_: RuntimeException) { emptyList() }
+    }
+    if (kept.isEmpty()) return plan
+    val assets = plan.exactGroups.flatMap { group ->
+        val keeper = kept[group.key]
+        group.members.map { if (keeper != null) it.copy(userKept = it.uri == keeper) else it }
+    }
+    return CurationReviewPlan.build(plan.scopeEpoch, assets, emptyList())
+}
+
+/** The keeper of each group, by digest, whose saved receipt matches exactly this family. */
+internal fun photoDnaStoredKeepers(
+    groups: List<CurationExactGroup>,
+    resolve: (List<VerifiedKeepFamily>) -> List<KeepReceipt>
+): Map<String, String> {
+    val families = groups.map { it to photoDnaKeepFamily(it) }
     val kept = HashMap<String, String>()
     var batch = ArrayList<Pair<CurationExactGroup, VerifiedKeepFamily>>()
     var batchMembers = 0L
     fun flush() {
         if (batch.isEmpty()) return
         val byKey = batch.associateBy { it.second.familyKey }
-        val receipts = try { resolve(batch.map { it.second }) } catch (_: RuntimeException) { emptyList() }
+        val receipts = resolve(batch.map { it.second })
         receipts.forEach { receipt ->
             val (group, family) = byKey[receipt.familyKey] ?: return@forEach
             // Re-check here too: a receipt counts only for the family it names.
@@ -913,12 +934,7 @@ internal fun withKeepReceipts(
         batchMembers += size
     }
     flush()
-    if (kept.isEmpty()) return plan
-    val assets = plan.exactGroups.flatMap { group ->
-        val keeper = kept[group.key]
-        group.members.map { if (keeper != null) it.copy(userKept = it.uri == keeper) else it }
-    }
-    return CurationReviewPlan.build(plan.scopeEpoch, assets, emptyList())
+    return kept
 }
 
 /** One cancellable, bounded planning pass. [hash] returns null for anything unreadable. */
@@ -1051,6 +1067,8 @@ private object PhotoDnaKeepStore {
     }
 }
 
+internal fun photoDnaKeepStore(context: Context): CurationKeepStore = PhotoDnaKeepStore.get(context)
+
 /**
  * Full-byte digest of one already-authorized item. No new permission, no
  * write access; a provider error, a revoked grant or a size change yields null.
@@ -1112,6 +1130,9 @@ internal class PhotoDnaPlanning {
     var checkedBefore: Boolean? by mutableStateOf(null)
         internal set
 
+    /** DNA-B1 (#1198): the pages behind "Clear all duplicates". */
+    val clear = PhotoDnaClear()
+
     /** Somebody asked for a look since the app started. */
     var asked: Boolean by mutableStateOf(false)
         private set
@@ -1159,10 +1180,16 @@ internal fun rememberPhotoDna(
 ): PhotoDnaPlanning {
     val context = LocalContext.current.applicationContext
     val state = remember { PhotoDnaPlanning() }
-    val active = enabled || onCleanUp && (state.asked || state.checkedBefore == true)
+    // While duplicates go to Trash their files are being read already: the next look waits for the end.
+    val active = !state.clear.working && (enabled || onCleanUp && (state.asked || state.checkedBefore == true))
     // Opening a review is asking too: Back to Clean up in the middle of the first look goes on with it.
     // Left with Back or for another place in the app: nothing stays selected for Trash.
-    LaunchedEffect(enabled) { if (enabled) state.start() else state.result?.choices?.unselect() }
+    LaunchedEffect(enabled) {
+        if (enabled) state.start() else {
+            state.result?.choices?.unselect()
+            state.clear.left()
+        }
+    }
     LaunchedEffect(tokens, CatalogSourceKey(source), active, freshScan, state.attempt) {
         // A lightweight grant-header check only; no ordinary startup reads hashes.
         state.checkedBefore = withContext(Dispatchers.IO) {
@@ -1364,11 +1391,32 @@ internal fun PhotoDnaRoute(
     onComparePhotos: (String, String) -> Unit = { _, _ -> },
     listState: LazyListState = rememberLazyListState(),
     /** ONE-7 (#1222): the row of Clean up that opened it; null shows both parts (Albums ⋮). */
-    part: PhotoDnaPart? = null
+    part: PhotoDnaPart? = null,
+    /** DNA-B1 (#1198): the review of all exact copies, and what follows it. */
+    clear: PhotoDnaClear = remember { PhotoDnaClear() },
+    /** Atlas sees only the photos somebody picked for it. */
+    limited: Boolean = false,
+    onOpenTrash: () -> Unit = {}
 ) {
     val shown = result?.takeIf { accessible }
+    if (clear.open && (accessible || clear.step != PhotoDnaClearStep.Review)) {
+        LaunchedEffect(shown) { if (shown != null) clear.follow(shown) }
+        CoverableBackHandler(onBack = clear::close)
+        Box(modifier.fillMaxSize().statusBarsPadding().testTag("atlas-photo-dna")) {
+            PhotoDnaClearRoute(clear, current = shown != null && clear.held === shown, onOpenPhoto, onOpenTrash)
+        }
+        return
+    }
     // System Back closes Photo DNA and lands on the page that opened it.
     CoverableBackHandler(onBack = onBack)
+    // Back from there: the page stands where it stood, once the files that are left are known.
+    LaunchedEffect(shown) {
+        val place = clear.returnTo
+        if (shown != null && place != null) {
+            clear.returnTo = null
+            listState.requestScrollToItem(place.first, place.second)
+        }
+    }
     val context = LocalContext.current
     var provenance by remember { mutableStateOf(emptyList<AiEditProvenanceGroup>()) }
     LaunchedEffect(shown, accessible) {
@@ -1488,9 +1536,43 @@ internal fun PhotoDnaRoute(
                         "atlas-photo-dna-progress")
                 }),
                 pairsLook = look(shown),
-                moreCopies = shown.deferredFiles > 0
+                moreCopies = shown.deferredFiles > 0,
+                limited = limited,
+                onClearAll = if (Build.VERSION.SDK_INT < 30) null else ({
+                    if (!verifying) clear.review(shown,
+                        listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset)
+                }),
+                clearEnabled = !verifying && !clear.busy
             )
         }
+    }
+}
+
+/** The pages behind "Clear all duplicates", with the app's own pictures. */
+@Composable
+private fun PhotoDnaClearRoute(
+    clear: PhotoDnaClear, current: Boolean, onOpenPhoto: (String) -> Unit, onOpenTrash: () -> Unit
+) {
+    val held = clear.held ?: return
+    val step = clear.step ?: return
+    val soFar = held.deferredFiles > 0
+    @Composable fun Picture(asset: CurationAsset, modifier: Modifier) {
+        val record = held.records[asset.uri]
+        if (record != null) MediaPreview(record, modifier.clip(RoundedCornerShape(AtlasTokens.Radii.PhotoTile)),
+            ContentScale.Crop, 512)
+    }
+    when (step) {
+        PhotoDnaClearStep.Review -> PhotoDnaClearReview(held.plan, clear.choice, soFar, current,
+            asks = !currentMediaManagement().silent(),
+            photo = { asset, tile -> Picture(asset, tile) },
+            tile = { asset, tile ->
+                Picture(asset, tile.clip(RoundedCornerShape(AtlasTokens.Radii.PhotoTile))
+                    .clickable(role = Role.Image) { onOpenPhoto(asset.uri) }.testTag("atlas-photo-dna-thumb"))
+            }, onCancel = clear::close, onMove = clear::move)
+        is PhotoDnaClearStep.Checking -> PhotoDnaClearChecking(step, clear.checkedFiles,
+            photo = { asset, tile -> Picture(asset, tile) }, onStop = clear::stop)
+        is PhotoDnaClearStep.Outcome -> PhotoDnaClearOutcomePage(step,
+            photo = { asset, tile -> Picture(asset, tile) }, onDone = clear::close, onOpenTrash = onOpenTrash)
     }
 }
 

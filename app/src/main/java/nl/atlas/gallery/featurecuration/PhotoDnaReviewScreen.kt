@@ -41,6 +41,8 @@ import nl.atlas.gallery.featuredesign.AtlasToolGroup
 import nl.atlas.gallery.featuredesign.AtlasToolNote
 import nl.atlas.gallery.featuredesign.AtlasToolPage
 import nl.atlas.gallery.featuredesign.AtlasToolPrimary
+import nl.atlas.gallery.featuredesign.AtlasToolRule
+import nl.atlas.gallery.featuredesign.atlasFigureStyle
 import nl.atlas.gallery.featuredesign.atlasShortWindow
 import nl.atlas.gallery.featuredesign.atlasToolNameStyle
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
@@ -103,7 +105,12 @@ internal fun PhotoDnaReviewScreen(
     notice: (@Composable () -> Unit)? = null,
     pairsLook: PairsLook = PairsLook.DONE,
     /** More files wait for another time, so there can be more exact copies. */
-    moreCopies: Boolean = false
+    moreCopies: Boolean = false,
+    /** DNA-B1 (#1198): Atlas sees only the photos somebody picked for it. */
+    limited: Boolean = false,
+    /** Opens the review of all exact copies; null where Android has no Trash for it. It stages nothing. */
+    onClearAll: (() -> Unit)? = null,
+    clearEnabled: Boolean = true
 ) {
     val keepers = choices.keepers
     val picks = choices.picks
@@ -111,6 +118,11 @@ internal fun PhotoDnaReviewScreen(
     val pairs = plan.visualPairs
     val copiesSoFar = if (moreCopies) PhotoDnaCopy.SO_FAR else ""
     PhotoDnaPage(part, onBack, listState, modifier, notice) {
+        if (limited && part != PhotoDnaPart.SIMILAR) item(key = "limited") {
+            Text(PhotoDnaClearCopy.LIMITED, Modifier.padding(horizontal = AtlasSpace.Gutter).padding(bottom = 4.dp)
+                .testTag("photo-dna-limited"), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (part != PhotoDnaPart.SIMILAR) {
             if (part == null) item(key = "exact-heading") {
                 AtlasToolGroup(PhotoDnaCopy.duplicatesHeader(groups.size) + copiesSoFar, "photo-dna-exact-heading")
@@ -119,6 +131,12 @@ internal fun PhotoDnaReviewScreen(
             } else if (groups.size > 1 || moreCopies) item(key = "exact-count") {
                 Count(countOf(groups.size, "group", "groups") + copiesSoFar)
             }
+            if (groups.isNotEmpty()) item(key = "exact-clear") {
+                // A Keep that is being saved counts already, as in the groups below.
+                val all = PhotoDnaBulkPlan.freeze(plan, groups.mapNotNull { group ->
+                    keepers[group.key]?.let { group.key to it } }.toMap())
+                ClearAll(all.totalCount, all.totalBytes, moreCopies, onClearAll, clearEnabled)
+            }
             items(groups, key = { "exact:" + it.key }) { group ->
                 val keeperUri = keepers[group.key] ?: group.suggestedKeeperUri
                 val picked = picks[group.key].orEmpty()
@@ -126,8 +144,8 @@ internal fun PhotoDnaReviewScreen(
                 val selected = picked - keeperUri
                 Column(Modifier.testTag("photo-dna-exact-group")) {
                     Line(PhotoDnaCopy.groupHeader(group.members.size, group.potentialBytes))
-                    Photos(group.members) { photo, width ->
-                        Copy(photo, width, kept = photo.uri == keeperUri, selected = photo.uri in selected,
+                    PhotoDnaTiles(group.members) { photo, width ->
+                        PhotoDnaTile(photo, width, kept = photo.uri == keeperUri, selected = photo.uri in selected,
                             onSelect = { picks[group.key] = if (it) picked + photo.uri else picked - photo.uri },
                             onKeep = {
                                 keepers[group.key] = photo.uri
@@ -166,7 +184,7 @@ internal fun PhotoDnaReviewScreen(
             itemsIndexed(pairs, key = { _, it -> "pair:" + it.left.uri + ":" + it.right.uri }) { index, pair ->
                 Column(Modifier.testTag("photo-dna-visual-pair")) {
                     Line(PhotoDnaCopy.pairHeader(index + 1, pairs.size))
-                    Photos(listOf(pair.left, pair.right)) { photo, width ->
+                    PhotoDnaTiles(listOf(pair.left, pair.right)) { photo, width ->
                         Column(width) {
                             thumbnail(photo, Modifier.fillMaxWidth().height(tileHeight()))
                             Name(photo.title, Modifier.padding(top = 8.dp))
@@ -230,6 +248,24 @@ private fun LazyListScope.aiEdits(
     }
 }
 
+/** DNA-B1 (#1198): how much all groups together have to spare, and the one way to go through them at once. */
+@Composable
+private fun ClearAll(copies: Int, bytes: Long, soFar: Boolean, onClearAll: (() -> Unit)?, enabled: Boolean) =
+    Column(Modifier.testTag("photo-dna-clear-lead")) {
+        Text(if (copies > 0) PhotoDnaClearCopy.extra(copies, bytes, soFar) else PhotoDnaClearCopy.NOTHING,
+            Modifier.padding(horizontal = AtlasSpace.Gutter).padding(top = 10.dp).semantics { heading() }
+                .testTag("photo-dna-clear-size"), style = atlasFigureStyle())
+        if (copies == 0) ClearNote(PhotoDnaClearCopy.NOTHING_WHY)
+        else if (onClearAll == null) ClearNote(PhotoDnaClearCopy.TOO_OLD)
+        else AtlasToolPrimary(PhotoDnaClearCopy.ACTION, "photo-dna-clear-all", onClearAll, enabled)
+        AtlasToolRule()
+    }
+
+@Composable
+private fun ClearNote(text: String) = Text(text,
+    Modifier.padding(horizontal = AtlasSpace.Gutter).padding(top = 4.dp, bottom = 12.dp).testTag("photo-dna-clear-note"),
+    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
 /** How many there are, at the top of a page of one part. */
 @Composable
 private fun Count(text: String) = Text(text,
@@ -249,7 +285,7 @@ private fun Name(title: String, modifier: Modifier = Modifier) = Text(title, mod
 
 /** Two photos share the width; of more the third one shows its edge, so the row asks to be moved. */
 @Composable
-private fun Photos(photos: List<CurationAsset>, tile: @Composable (CurationAsset, Modifier) -> Unit) {
+internal fun PhotoDnaTiles(photos: List<CurationAsset>, tile: @Composable (CurationAsset, Modifier) -> Unit) {
     if (photos.size <= 2) Row(Modifier.fillMaxWidth().padding(horizontal = AtlasSpace.Gutter),
         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         photos.forEach { tile(it, Modifier.weight(1f, fill = false).widthIn(max = WIDEST_TILE).fillMaxWidth()) }
@@ -273,10 +309,12 @@ private fun tileHeight(): Dp = if (atlasShortWindow(LocalConfiguration.current.s
  * protected copy has no mark to tap: under its name stands why.
  */
 @Composable
-private fun Copy(
+internal fun PhotoDnaTile(
     photo: CurationAsset, width: Modifier, kept: Boolean, selected: Boolean,
     onSelect: (Boolean) -> Unit, onKeep: () -> Unit,
-    thumbnail: @Composable (CurationAsset, Modifier) -> Unit
+    thumbnail: @Composable (CurationAsset, Modifier) -> Unit,
+    /** #1198: where every other copy carries the sphere, those that stay carry a mark as well. */
+    marked: Boolean = false
 ) = Column(width) {
     Box(Modifier.fillMaxWidth().height(tileHeight())) {
         thumbnail(photo, Modifier.fillMaxSize())
@@ -289,6 +327,7 @@ private fun Copy(
                     if (!free) disabled()
                     stateDescription = if (selected) "Selected" else "Not selected"
                     contentDescription = when {
+                        marked && kept -> "${photo.title}, kept"
                         photo.protected -> "${photo.title}, protected"
                         kept -> "${photo.title}, kept"
                         else -> "Select ${photo.title}"
@@ -296,7 +335,10 @@ private fun Copy(
                 }
                 .testTag("photo-dna-stage"),
             contentAlignment = Alignment.Center
-        ) { if (free) SelectionCheckCircle(selected, size = 24) }
+        ) {
+            if (free) SelectionCheckCircle(selected, size = 24)
+            else if (marked) PhotoDnaMark(kept)
+        }
     }
     Column(Modifier.fillMaxWidth().heightIn(min = AtlasSpace.MinimumTarget)
         .clickable(onClickLabel = "Keep ${photo.title}", onClick = onKeep)
