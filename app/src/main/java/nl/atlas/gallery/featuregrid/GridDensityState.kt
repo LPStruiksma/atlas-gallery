@@ -82,10 +82,15 @@ data class GridViewportGeometry(
      * Used by out-of-layout controls (such as timeline "View as") to refuse
      * focal coordinates from an obsolete layout after rotate/split resize.
      * This is an O(1) guard, not an attempt to infer a new layout size.
+     * #2722: another height alone, as the keyboard makes it, moves no photo.
      */
     fun matchesMeasuredViewport(measuredWidthPx: Int, measuredHeightPx: Int): Boolean =
-        measuredWidthPx > 0 && measuredHeightPx > 0 &&
-            widthPx == measuredWidthPx && heightPx == measuredHeightPx
+        measuredHeightPx > 0 && widthPx == measuredWidthPx
+
+    /** Whether what stands in [other] stands in the same place here: everything but the height is the same. */
+    fun sameRowsAs(other: GridViewportGeometry): Boolean =
+        widthPx == other.widthPx && horizontalInsetPx == other.horizontalInsetPx &&
+            gapPx == other.gapPx && itemCount == other.itemCount
 
     /**
      * Compose GridCells.Fixed distributes remainder pixels across the first columns.

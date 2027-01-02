@@ -188,7 +188,11 @@ internal class AppDriver(private val compose: AndroidComposeTestRule<ActivitySce
                 if (under > 0) list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, under) }
                 compose.waitForIdle()
                 if (!exists(card)) return@waitFor false
-                compose.onNode(card).performClick()
+                // A touch waits for idle first, and cards that come in just then push this one out of the list.
+                try { compose.onNode(card).performClick() } catch (gone: AssertionError) {
+                    if (exists(card)) throw gone
+                    return@waitFor false
+                }
             }
             exists(landed)
         }

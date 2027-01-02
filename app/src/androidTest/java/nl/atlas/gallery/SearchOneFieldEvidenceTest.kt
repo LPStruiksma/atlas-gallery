@@ -256,7 +256,7 @@ class SearchOneFieldEvidenceTest {
         saveUiEvidence("search-644-results.png")
 
         // A query without results hides it again.
-        compose.tap(hasTestTag("atlas-search-person-chip"))
+        compose.tap(hasTestTag("atlas-search-person-chip-remove"))
         compose.onNodeWithTag("atlas-search-field").performTextClearance()
         compose.typeText(hasTestTag("atlas-search-field"), "zzzz", KeyboardAfter.Hidden)
         compose.waitUntil(10_000L) {

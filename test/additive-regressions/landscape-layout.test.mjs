@@ -17,7 +17,11 @@ test("LAND-1: landscape square-grid columns derive from measured safe viewport",
   assert.match(feature, /landscapeGridColumns\(/);
   assert.doesNotMatch(feature, /screenWidthDp|screenHeightDp/);
   assert.match(feature, /columnsFor\(level: GridDensity, widthPx: Int, heightPx: Int\)/);
-  assert.match(timeline, /landscapeGridColumns\(/);
+  // #2722: the window decides, never the box the keyboard or a tray leaves; one rule for every square stop.
+  const ratio = source("app/src/main/java/nl/atlas/gallery/featuregrid/AtlasRatioGallery.kt");
+  assert.match(helper, /val wide = wideWindow\(\)/);
+  assert.match(helper, /if \(wide\) landscapeGridColumns\(/);
+  for (const text of [timeline, ratio]) assert.match(text, /squareStopColumns\(widthPx, heightPx, \w+\)/);
 });
 
 test("LAND-1: landscape viewer has one measured bottom control band, no elevated video row", () => {

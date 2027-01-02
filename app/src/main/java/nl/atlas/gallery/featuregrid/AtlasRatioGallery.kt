@@ -409,14 +409,16 @@ fun AtlasRatioGallery(
         // screen does it (same planner, bounds and heading height).
         val squareGapPx = with(density) { SQUARE_GAP_DP.dp.roundToPx() }
         val squareHeadingPx = with(density) { SQUARE_HEADING_DP.dp.roundToPx() }
-        val squareBounds = remember(catalogEpoch, widthPx, heightPx, squareGapPx) {
+        val ladderColumns = squareStopColumns(widthPx, heightPx, squareGapPx)
+        fun squareColumns(level: GridDensity) = ladderColumns[level.ordinal]
+        // #2722: as in the squares' own screen, another height alone moves no photo.
+        val squareBounds = remember(catalogEpoch, widthPx, squareGapPx, ladderColumns) {
             GridViewportGeometry(widthPx, heightPx, squareGapPx, squareGapPx, items.size)
         }
-        fun squareColumns(level: GridDensity) = landscapeGridColumns(widthPx, heightPx, level.columns, squareGapPx)
         val locale = java.util.Locale.getDefault()
         val inputs = constraints?.step(PathStage.INPUTS)
         val slot = if (surface != null) remember(catalogEpoch, widthPx, density.density) { StartupPlanSlot() } else null
-        val squarePlans = remember(catalogEpoch, squareStopSort, squareBounds, squareHeadingPx, locale, planZone,
+        val squarePlans = remember(catalogEpoch, squareStopSort, squareBounds, ladderColumns, squareHeadingPx, locale, planZone,
             java.time.LocalDate.now(planZone)) { RecentGridDensityPlans<TimelineGridGeometry>(capacity = 3) }
         // Bumped when a square stop's plan lands in the cache.
         var squarePlanned by remember(squarePlans) { mutableIntStateOf(0) }
@@ -703,12 +705,12 @@ fun AtlasRatioGallery(
                 val stop = GalleryZoomStop.entries.getOrNull(level) ?: return null
                 if (items.getOrNull(c.anchorIndex)?.uri != c.anchorKey) return null
                 return if (stop.isDayStop()) c.plans[stop]?.ladderGhost(c.anchorIndex, c.fractionY, focusY, shellHeaderPx, endPaddingPx)
-                    else squarePlan(stop)?.ladderGhost(c.anchorIndex, c.fractionY, focusY, shellHeaderPx, endPaddingPx)
+                    else squarePlan(stop)?.ladderGhost(c.anchorIndex, c.fractionY, focusY, shellHeaderPx, endPaddingPx, heightPx)
             }
             // Day plans come from the map the pinch started with (review on #1914): a
             // re-plan elsewhere can never swap a layer's geometry mid-pinch.
             val dayGhosts: Map<Int, LadderGhost> = remember(crossNow, crossPair, shellHeaderPx,
-                crossNow?.plans?.size, squarePlanned) {
+                crossNow?.plans?.size, squarePlanned, heightPx) {
                 val c = crossNow
                 val pair = crossPair
                 PinchCrossTiming.measure("geometry") { if (c == null || pair == null) emptyMap() else buildMap {
@@ -953,7 +955,7 @@ fun AtlasRatioGallery(
                     val targets = LinkedHashMap<Int, Int>()
                     for (stop in neighbourStops) for ((index, centreY) in anchors) {
                         (if (stop.isDayStop()) dayPlans[stop]?.ladderGhost(index, .5f, centreY, shellHeaderPx, endPaddingPx)
-                            else squarePlan(stop)?.ladderGhost(index, .5f, centreY, shellHeaderPx, endPaddingPx))
+                            else squarePlan(stop)?.ladderGhost(index, .5f, centreY, shellHeaderPx, endPaddingPx, heightPx))
                             ?.warmTargets(targets)
                     }
                     warmMediaTiles(crossContext, items, imageScope, targets, livePixels, "#1912 day")
@@ -1034,7 +1036,7 @@ fun AtlasRatioGallery(
                 if (photo.scope == imageScope && planDrawLogged.compareAndSet(false, true)) logPlanDrawn()
             } else parentPhotoDraw
             // A tile still decoding its own size shows the copy a square stop decoded.
-            val tileFallback = remember(squareBounds, landing) {
+            val tileFallback = remember(squareBounds, ladderColumns, landing) {
                 ((landing?.tilePixels?.toList().orEmpty()) + GridDensity.entries.map { level ->
                     squareBounds.cellSidePx(squareColumns(level)).let { gridPreviewRequestPixels(it, it) }
                 }).distinct().toIntArray()

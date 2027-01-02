@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -70,6 +71,7 @@ import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasViewSheet
 import nl.atlas.gallery.featuredesign.TileDensityControl
+import nl.atlas.gallery.featuredesign.TileDensitySkip
 import nl.atlas.gallery.featuredesign.rememberTileDensity
 import nl.atlas.gallery.featuredesign.rememberTileDensityMotion
 import nl.atlas.gallery.featuredesign.tileDensitySection
@@ -422,13 +424,13 @@ fun AtlasAlbumsScreen(
     /** The list's own search when the host keeps it across Back and rotation (#1920, #181). */
     search: ScopedSearchState? = null,
     /** #181: the albums shown now and the words, as a place to search in by face or with a picture. */
-    inside: ((List<AlbumSummary>, String) -> SearchInside?)? = null
+    inside: ((List<AlbumSummary>, String) -> SearchInside?)? = null,
+    /** One grid state for every size, so the View sheet can anchor on the top album. The host's keeps its place on Back. */
+    gridState: LazyGridState = rememberLazyGridState()
 ) {
     val ownSearch = remember { ScopedSearchState() }
     var searchText by (search ?: ownSearch).queryState
     var viewOpen by remember { mutableStateOf(false) }
-    // One grid state for every size, so the View sheet can anchor on the top album. Reordering comes back to its place.
-    val gridState = rememberLazyGridState()
     var reordering by rememberSaveable { mutableStateOf(false) }
     var held by remember { mutableStateOf<AlbumSummary?>(null) }
     val movable = remember(AlbumPresentationListKey(albums)) { albums.count { albumPinRank(it.title) == UNPINNED_RANK } }
@@ -494,7 +496,7 @@ fun AtlasAlbumsScreen(
         onDismiss = { viewOpen = false })
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         // The grid draws the header itself so it can scroll away (#506).
-        if (isLoading || loadIssue != null || albums.isEmpty()) header()
+        if (isLoading || loadIssue != null || albums.isEmpty() && leadingItems == null) header()
         // An in-progress permission/source refresh must not expose old covers.
         if (isLoading) {
             AtlasGalleryLoading("Loading albums…")
@@ -516,7 +518,7 @@ fun AtlasAlbumsScreen(
             )
             return@Column
         }
-        if (albums.isEmpty()) {
+        if (albums.isEmpty() && leadingItems == null) {
             AtlasEmptyState(
                 title = when (mediaFilter) {
                     AlbumMediaFilter.ALL -> if (onOpenHidden == null) "No albums yet" else "Every album is hidden"
@@ -543,6 +545,17 @@ fun AtlasAlbumsScreen(
             onReorderAlbums = onReorderAlbums,
             leadingCount = if (leadingItems == null) 0 else leadingCount,
             leadingItems = leadingItems,
+            // #2401: your own albums and Unsorted do not need a folder; only the folders' place says there is none.
+            noFolders = if (albums.isNotEmpty()) null else ({
+                AtlasEmptyState(
+                    title = if (onOpenHidden == null) "No folders yet" else "Every folder is hidden",
+                    actionLabel = if (onOpenHidden != null) "Hidden" else null,
+                    onAction = onOpenHidden,
+                    bottomInset = 0.dp,
+                    compact = true,
+                    modifier = Modifier.padding(vertical = AtlasSpace.Section).testTag("atlas-albums-no-folders")
+                )
+            }),
             columnsMinSize = albumColumnsMinSize(columnsMinSize, tileDensity?.stop ?: ALBUMS_MEDIUM),
             gridState = gridState,
             densityModifier = motion.modifier,
@@ -592,6 +605,7 @@ private fun AlbumGrid(
     onReorderAlbums: ((List<AlbumSummary>) -> Unit)?,
     leadingCount: Int = 0,
     leadingItems: (LazyGridScope.() -> Unit)? = null,
+    noFolders: (@Composable () -> Unit)? = null,
     columnsMinSize: Dp = 96.dp,
     // Scroll position survives a reorder (a new list) but holds no album data.
     gridState: LazyGridState = rememberLazyGridState(),
@@ -712,6 +726,7 @@ private fun AlbumGrid(
             .testTag("atlas-album-grid")
     ) {
         leadingItems?.invoke(this)
+        if (noFolders != null) item(key = TileDensitySkip("albums-no-folders"), span = { GridItemSpan(maxLineSpan) }) { noFolders() }
         itemsIndexed(shown, key = { index, album -> originalIndex[album] ?: (-1 - index) }) {
                 index, album ->
             val lifted = album === dragged

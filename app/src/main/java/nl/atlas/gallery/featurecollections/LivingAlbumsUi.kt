@@ -369,8 +369,10 @@ fun LivingRuleSheetContent(
                             RuleChipsRow(rule, nameOf, combinePeople = false, onRemove = { chip ->
                                 change(when (chip.kind) {
                                     LivingRuleChip.Kind.DATE -> rule.copy(dateWindow = null)
-                                    LivingRuleChip.Kind.PERSON -> rule.withoutPerson(chip.key!!)
-                                    LivingRuleChip.Kind.FOLDER -> rule.withoutFolder(chip.folder!!)
+                                    LivingRuleChip.Kind.PERSON -> if (chip.leftOut == null) rule.withoutPerson(chip.key!!)
+                                        else rule.copy(excludedPeople = rule.excludedPeople.filterNot { it.key == chip.key })
+                                    LivingRuleChip.Kind.FOLDER -> if (chip.leftOut == null) rule.withoutFolder(chip.folder!!)
+                                        else rule.copy(excludedFolders = rule.excludedFolders - chip.folder!!)
                                     LivingRuleChip.Kind.CATEGORY -> rule.copy(category = null)
                                     LivingRuleChip.Kind.MEDIA -> rule.copy(mediaKind = SearchMediaKind.ALL)
                                     else -> rule
@@ -557,7 +559,7 @@ fun RuleChipsRow(
         modifier = Modifier.testTag("atlas-living-rule-chips")) {
         chips.forEach { chip ->
             val unavailable = chip.kind == LivingRuleChip.Kind.UNSUPPORTED ||
-                (chip.kind == LivingRuleChip.Kind.PERSON && chip.label in missingPeople) ||
+                (chip.kind == LivingRuleChip.Kind.PERSON && (chip.leftOut ?: chip.label) in missingPeople) ||
                 (chip.kind == LivingRuleChip.Kind.PEOPLE && missingPeople.isNotEmpty())
             InputChip(
                 selected = false,

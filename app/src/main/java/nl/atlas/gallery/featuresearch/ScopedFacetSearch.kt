@@ -105,6 +105,7 @@ internal fun scopedFacetSuggestionSources(
         val key = item.volumeName to item.relativePath
         if (item.volumeName.isBlank() || item.relativePath.isBlank() || !seenAlbums.add(key)) return@forEachIndexed
         if (chosen.albumLocations.any { it.volumeName == key.first && it.relativePath == key.second }) return@forEachIndexed
+        if (chosen.excludedAlbumLocations.any { it.volumeName == key.first && it.relativePath == key.second }) return@forEachIndexed
         if (own.isAlbum(item)) return@forEachIndexed
         out.add(SearchSuggestionSource(
             kind = SearchSuggestionKind.ALBUM,
@@ -167,6 +168,8 @@ internal fun scopedLeft(
 internal enum class NamedRoster {
     /** Everybody named now: whoever is missing was merged, forgotten or is no longer visible. */
     COMPLETE,
+    /** People is off: nobody has a name here now, and that says nothing about who was merged or forgotten. */
+    OFF,
     /** The names cannot be read yet; that is not "nobody". */
     PENDING,
     /** People cannot say, and will not by itself (a stopped scan). */
@@ -198,7 +201,12 @@ internal class ScopedNamedPeople(
     suspend fun awaitPhotos(facets: LocalSearchFacets): Map<String, Set<String>> {
         // Another list of people comes with the roles and associations once they are read.
         if (!groups.knows(facets)) awaitCancellation()
-        val photos = groups.needed(facets).associateWith { awaitPhotoUris(it).orEmpty() }
+        // Somebody left out (#578) has no entry then: without knowing their photos none may be shown.
+        val photos = HashMap<String, Set<String>>()
+        groups.needed(facets).forEach { key ->
+            val theirs = awaitPhotoUris(key)
+            if (theirs != null || key !in facets.excludedNativePersonKeys) photos[key] = theirs.orEmpty()
+        }
         return groups.withPlacePhotos(
             facets.groupIds.associateWith { emptySet<String>() } + groups.withGroupPhotos(photos, facets.groupIds), facets)
     }
@@ -207,7 +215,7 @@ internal class ScopedNamedPeople(
     fun matching(typed: String, chosen: LocalSearchFacets, limit: Int = Int.MAX_VALUE): List<SearchPerson> {
         val words = admittedSearchQueryWordsOrNull(typed)?.takeIf { it.isNotEmpty() } ?: return emptyList()
         val query = plainSearchText(typed)
-        return named.asSequence().filter { it.key !in chosen.nativePersonKeys }
+        return named.asSequence().filter { it.key !in chosen.nativePersonKeys && it.key !in chosen.excludedNativePersonKeys }
             .map { it to plainSearchText(it.name) }
             .filter { (_, name) -> words.all(name::contains) }
             .sortedWith(compareBy<Pair<SearchPerson, String>> { !it.second.startsWith(query) }
@@ -312,9 +320,9 @@ private fun countInside(
 internal fun LocalSearchFacets.withSuggestion(source: SearchSuggestionSource): LocalSearchFacets =
     when (source.kind) {
         SearchSuggestionKind.ALBUM -> copy(albumLocations = albumLocations +
-            SearchAlbumLocation(source.albumVolume!!, source.albumRelativePath!!))
+            SearchAlbumLocation(source.albumVolume!!, source.albumRelativePath!!)).chosenNotLeftOut()
         SearchSuggestionKind.CONFIRMED_PERSON ->
-            if (source.personKey != null) copy(nativePersonKeys = nativePersonKeys + source.personKey)
+            if (source.personKey != null) copy(nativePersonKeys = nativePersonKeys + source.personKey).chosenNotLeftOut()
             else copy(confirmedPersonIds = confirmedPersonIds + source.personId!!)
         SearchSuggestionKind.DATE -> copy(dateWindow = source.dateWindow)
         SearchSuggestionKind.PEOPLE_GROUP -> copy(groupIds = groupIds + source.groupId!!)
@@ -388,9 +396,14 @@ internal class ScopedMonthsAndNames(
         }
 }
 
-/** One removable chip as shown to the user; [spoken] is its name for TalkBack where that says more. */
+/**
+ * One removable chip as shown to the user; [spoken] is its name for TalkBack where that says more.
+ * #578: [turn] makes an album or a person named in Atlas left out, or asked for again; null for any other chip.
+ */
 internal data class ScopedFacetChip(
     val label: String, val kindLabel: String, val spoken: String = label,
+    val leftOut: Boolean = false,
+    val turn: ((LocalSearchFacets) -> LocalSearchFacets)? = null,
     val remove: (LocalSearchFacets) -> LocalSearchFacets
 )
 
@@ -413,27 +426,26 @@ internal fun scopedFacetChips(
     groups: SearchPeople = SearchPeople.None
 ): List<ScopedFacetChip> {
     val chips = ArrayList<ScopedFacetChip>()
-    val twins = albumTwins(facets.albumLocations)
-    facets.albumLocations.sortedWith(compareBy({ it.relativePath }, { it.volumeName })).forEach { loc ->
+    val albums = facets.albumLocations + facets.excludedAlbumLocations
+    val twins = albumTwins(albums)
+    albums.sortedWith(compareBy({ it.relativePath }, { it.volumeName })).forEach { loc ->
         val name = albumDisplayName(loc.relativePath)
         val same = twins[loc].orEmpty()
         // A chip is short: it shows only what differs. TalkBack says both.
         val differs = listOfNotNull(loc.folder().takeIf { same.any { it.relativePath != loc.relativePath } },
             loc.storage().takeIf { same.any { it.relativePath == loc.relativePath } })
         chips.add(ScopedFacetChip((listOf(name) + differs).joinToString(" · "), "Album",
-            if (same.isEmpty()) name else "$name, ${loc.folder()}, ${loc.storage()}") {
-            it.copy(albumLocations = it.albumLocations - loc)
-        })
+            if (same.isEmpty()) name else "$name, ${loc.folder()}, ${loc.storage()}",
+            leftOut = loc in facets.excludedAlbumLocations, turn = { it.turned(loc) }) { it.without(loc) })
     }
     facets.confirmedPersonIds.sorted().forEach { id ->
         chips.add(ScopedFacetChip(people.firstOrNull { it.id == id }?.name ?: "Person", "Person") {
             it.copy(confirmedPersonIds = it.confirmedPersonIds - id).normalizedPeopleMode()
         })
     }
-    facets.nativePersonKeys.sorted().forEach { key ->
-        chips.add(ScopedFacetChip(named.firstOrNull { it.key == key }?.name ?: "Person", "Person") {
-            it.copy(nativePersonKeys = it.nativePersonKeys - key).normalizedPeopleMode()
-        })
+    (facets.nativePersonKeys + facets.excludedNativePersonKeys).sorted().forEach { key ->
+        chips.add(ScopedFacetChip(named.firstOrNull { it.key == key }?.name ?: "Person", "Person",
+            leftOut = key in facets.excludedNativePersonKeys, turn = { it.turnedPerson(key) }) { it.withoutPerson(key) })
     }
     facets.groupIds.sorted().forEach { id ->
         val group = groups.group(id)
@@ -456,7 +468,8 @@ internal fun scopedFacetChips(
 /** The screen's own facets, with the typed text left to the search field. */
 internal fun LocalSearchFacets.hasScopedChips(): Boolean =
     albumLocations.isNotEmpty() || confirmedPersonIds.isNotEmpty() ||
-        nativePersonKeys.isNotEmpty() || groupIds.isNotEmpty() || placeIds.isNotEmpty() || dateWindow != null
+        nativePersonKeys.isNotEmpty() || groupIds.isNotEmpty() || placeIds.isNotEmpty() || dateWindow != null ||
+        excludedAlbumLocations.isNotEmpty() || excludedNativePersonKeys.isNotEmpty()
 
 /**
  * #1919: pick the offered Date: one date chip (a new date replaces the old
@@ -517,7 +530,11 @@ internal fun ScopedFacetPanel(
         if (chips.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 chips.forEach { chip ->
-                    InputChip(
+                    val turn = chip.turn
+                    if (turn != null) LeaveOutChip(chip.label, "${chip.kindLabel} ${chip.spoken}", chip.leftOut,
+                        onTurn = { change(turn(facets)) }, onRemove = { change(chip.remove(facets)) },
+                        tag = "atlas-scoped-chip")
+                    else InputChip(
                         selected = true,
                         onClick = { change(chip.remove(facets)) },
                         label = { Text(chip.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -567,8 +584,8 @@ internal fun ScopedFacetPanel(
         }
         // While the last letter is read its rows still stand: a month never shows twice.
         val rows = suggestions.filter { it.source.dateWindow == null || it.source.dateWindow != dateSuggestion?.window }
-        val twins = remember(suggestions, facets.albumLocations) {
-            albumTwins(facets.albumLocations + suggestions.mapNotNull { it.source.albumLocation() })
+        val twins = remember(suggestions, facets.albumLocations, facets.excludedAlbumLocations) {
+            albumTwins(facets.albumLocations + facets.excludedAlbumLocations + suggestions.mapNotNull { it.source.albumLocation() })
         }
         rows.forEach { suggestion ->
             val source = suggestion.source

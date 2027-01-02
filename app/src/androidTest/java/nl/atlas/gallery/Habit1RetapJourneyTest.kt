@@ -148,7 +148,7 @@ abstract class Habit1RetapJourney(private val dark: Boolean, fontScale: Float) {
             compose.exists(hasTestTag("atlas-album-grid"))
         }
         val card = hasTestTag("atlas-album-card") and hasText(folder, substring = true)
-        compose.waitForNode(card)
+        compose.bringAlbumCard(card)
         // At 200% the card can sit under the floating nav pill (run 50738202477: the
         // pointer at 284,1910 hit "Pictures"). Open it through its click action; the
         // re-tap behaviour below is what this journey proves.

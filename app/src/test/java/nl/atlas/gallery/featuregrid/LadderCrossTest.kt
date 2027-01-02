@@ -122,6 +122,21 @@ class LadderCrossTest {
         assertNull(plan.ladderGhost(1, .5f, Float.NaN, header, bar))
     }
 
+    /** #2722: a plan serves every height of the page: its layer is the one a plan for that height would draw. */
+    @Test fun oneLayoutForEveryHeight() {
+        for (level in listOf(GridDensity.SMALL, GridDensity.YEAR)) for (now in listOf(900, height, 2_600)) {
+            val kept = squares(level)
+            val own = planTimelineVisualRows(kept.timeline, kept.columns, bounds.copy(heightPx = now), (SQUARE_HEADING_DP * density).toInt())
+            for (index in listOf(3, 6_400, items.lastIndex)) {
+                val expected = own.ladderGhost(index, .5f, now / 2f, header, bar)!!
+                val drawn = kept.ladderGhost(index, .5f, now / 2f, header, bar, now)!!
+                assertEquals("$level photo $index at $now", (expected.plan as StopPlan.Squares).target, (drawn.plan as StopPlan.Squares).target)
+                assertEquals("$level photo $index at $now", expected.cells, drawn.cells)
+                assertEquals(expected.anchor, drawn.anchor)
+            }
+        }
+    }
+
     @Test fun bothEndsClampLikeTheLists() {
         assertEquals("the first row rests under the header", header, ghost(2, 0, 2000f).cells.first().top)
         assertEquals("so do the squares", header, ghost(3, 0, 2000f).cells.first().top)

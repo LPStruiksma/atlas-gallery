@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -96,6 +97,10 @@ class SwapChoosePhotosWholeLibraryTest {
         return SwapSourceFiles.root(context.cacheDir).walkTopDown().count { it.isFile && it.parentFile?.name == "pick" }
     }
 
+    /** How many photos the page puts side by side, by its own words, and how wide the photo [id] is. */
+    private fun columnsAndWidth(id: Long): Pair<String, Int> = compose.onNode(inChooser(hasTestTag("atlas-timeline-grid")))
+        .fetchSemanticsNode().config[SemanticsProperties.StateDescription] to compose.onNode(chooserTile(id)).fetchSemanticsNode().size.width
+
     private fun choose(uri: Uri, count: Int) =
         compose.tap(chooserTile(ContentUris.parseId(uri)), timeoutMs = 30_000L) { compose.exists(chosen(count)) }
 
@@ -125,6 +130,7 @@ class SwapChoosePhotosWholeLibraryTest {
             .performScrollToNode(hasTestTag("atlas-timeline-media-${ContentUris.parseId(fixtures.reference)}"))
         choose(fixtures.reference, 1)
         shot("deep-scroll")
+        val (columns, width) = columnsAndWidth(ContentUris.parseId(fixtures.reference))
 
         // Two: by a word.
         compose.tap(inChooser(hasTestTag("atlas-search-expand")))
@@ -134,6 +140,12 @@ class SwapChoosePhotosWholeLibraryTest {
             compose.exists(lantern) && !compose.exists(chooserTile(ContentUris.parseId(fixtures.reference)))
         }
         shot("search-keyboard")
+        // #2722: the keyboard takes rows, never the size of a photo.
+        val (columnsThen, widthThen) = columnsAndWidth(ContentUris.parseId(fixtures.olderUris[0]))
+        val page = compose.onNode(inChooser(hasTestTag("swap-choose-grid"))).fetchSemanticsNode().size
+        println("ATLAS_2722 keyboard shown, page $page: $columnsThen of $widthThen px; before: $columns of $width px")
+        assertEquals(columns, columnsThen)
+        assertEquals(width.toFloat(), widthThen.toFloat(), 1f) // What is left of the width goes to the first columns.
         compose.hideKeyboard()
         choose(fixtures.olderUris[0], 2)
 
