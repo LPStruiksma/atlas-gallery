@@ -5,6 +5,7 @@ import java.util.Locale
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeople.identity.ReviewTally
 import nl.atlas.gallery.featurepeople.cluster.ClusterReviewFacts
+import nl.atlas.gallery.featurepeople.cluster.ConfirmedFaces
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterState
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterer
@@ -343,6 +344,9 @@ fun prepareSplit(
 ): SplitCommitResult = SplitCommit.prepare(state.clusters, state.names.keys,
     state.sourceGeneration, action.subject, action.approval)
 
+/** #2736: what an answer left as it was is the same object after it, so Undo holds no copy of it. */
+private fun <T> T.orAsIn(before: T): T = if (this == before) before else this
+
 /** No partial write: invalid, ambiguous, stale or contradictory actions return null. */
 fun reviewPeopleCluster(
     state: PeopleClusterReviewState,
@@ -355,7 +359,7 @@ fun reviewPeopleCluster(
     }
 
     val prior = state.clusters.reviews
-    val confirmed = prior.confirmed.toMutableMap()
+    val confirmed = ConfirmedFaces.copyOf(prior.confirmed)
     val cannotLink = prior.cannotLink.toMutableSet()
     val rejected = prior.rejectedPeople.toMutableSet()
     val same = prior.sameUnknown.toMutableSet()
@@ -389,7 +393,7 @@ fun reviewPeopleCluster(
      * contradict each other.
      */
     fun joinPerson(moved: Set<NativeFaceObservationId>, target: PersonKey): Boolean {
-        val theirs = confirmed.filterValues { it == target }.keys + state.clusters.leftWith(target)
+        val theirs = confirmed.of(target) + state.clusters.leftWith(target)
         fun between(pair: FacePair) = pair.first in moved && pair.second in theirs ||
             pair.second in moved && pair.first in theirs
         val takenBack = splitApart.filter(::between)
@@ -419,11 +423,9 @@ fun reviewPeopleCluster(
         is PeopleReviewAction.MergePeople -> {
             if (action.source == action.target || action.source !in names ||
                 action.target !in names) return null
-            if (!joinPerson(confirmed.filterValues { it == action.source }.keys +
+            if (!joinPerson(confirmed.of(action.source) +
                     state.clusters.leftWith(action.source), action.target)) return null
-            for ((f, p) in confirmed.toMap()) {
-                if (p == action.source) confirmed[f] = action.target
-            }
+            for (f in confirmed.of(action.source)) confirmed[f] = action.target
             for ((f, p) in prior.placed) if (p == action.source) placed[f] = action.target
             names.remove(action.source)
             // The merged person keeps the target's visibility (#551).
@@ -438,7 +440,7 @@ fun reviewPeopleCluster(
         }
         is PeopleReviewAction.SplitPerson -> {
             if (action.person !in names) return null
-            val owned = confirmed.filterValues { it == action.person }.keys
+            val owned = confirmed.of(action.person)
             // #580: faces the engine added on its own are shown with the
             // person and can be taken out like any other; they hold no
             // confirmation to drop, only a "not this person" to store.
@@ -512,7 +514,7 @@ fun reviewPeopleCluster(
                         state.unknown(side.cluster)?.members ?: return null
                     is PersonPageTarget.Named -> {
                         if (!state.asksAbout(side.person)) return null
-                        confirmed.filterValues { it == side.person }.keys.toList()
+                        confirmed.of(side.person).toList()
                     }
                 }
                 if (members.size !in MixedGroup.MIN_MEMBERS..MixedGroup.MAX_MEMBERS)
@@ -554,10 +556,10 @@ fun reviewPeopleCluster(
         (person !in names || RejectedPerson(face, person) in rejected) }
     unsure.retainAll(placed.keys)
     val newFacts = ClusterReviewFacts(
-        confirmed = confirmed.toMap(), cannotLink = cannotLink.toSet(),
-        rejectedPeople = rejected.toSet(), sameUnknown = same.toSet(),
-        mixedGroups = mixed.toSet(), placed = placed.toMap(),
-        unsure = unsure.toSet(), splitApart = splitApart.toSet()
+        confirmed = confirmed.orAsIn(prior.confirmed), cannotLink = cannotLink.orAsIn(prior.cannotLink),
+        rejectedPeople = rejected.orAsIn(prior.rejectedPeople), sameUnknown = same.orAsIn(prior.sameUnknown),
+        mixedGroups = mixed.orAsIn(prior.mixedGroups), placed = placed.orAsIn(prior.placed),
+        unsure = unsure.orAsIn(prior.unsure), splitApart = splitApart.orAsIn(prior.splitApart)
     )
     if (newFacts == prior && names == state.names && hidden == state.hidden) return null
     val updated = when {

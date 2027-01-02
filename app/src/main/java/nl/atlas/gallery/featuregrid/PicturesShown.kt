@@ -229,7 +229,7 @@ internal class PicturesKeeper(private val restMaxMs: Long = REST_MAX_MS) {
     }
 }
 
-/** The keeper of the page these grids are on; null where nothing is kept (person page, search). */
+/** The keeper of the page these grids are on, Pictures or a person's (#2729); null where nothing is kept (search). */
 internal val LocalPicturesKeeper = compositionLocalOf<PicturesKeeper?> { null }
 
 /** Takes part in [LocalPicturesKeeper] while this screen is composed. */

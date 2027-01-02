@@ -6,6 +6,12 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import nl.atlas.gallery.testkit.AppDriver
 import nl.atlas.gallery.testkit.FakePicture
 import org.junit.Assert.assertEquals
@@ -127,6 +133,48 @@ internal class SortedSearchLibraryChangeJvmTest : SortedPagesDriver() {
         scrollTo("atlas-timeline-grid", 40, largest(all))
         assertTheRestStays("atlas-timeline-grid", "Size, largest first", ::largest, all)
         compose.onNodeWithTag(PAGE_FIELD).assertTextContains("png")
+    }
+
+    /** A page opened from People kept its photos only sometimes: each change emptied it until it was read again. */
+    @Test fun aPersonsPageIsNeverEmptyWhileTheLibraryChanges() {
+        waitFor("Pictures") { ids().isNotEmpty() }
+        waitFor("People follows the library") { people.ready }
+        people.name("Ada", (0 until 60).toSet())
+        openCollection("people", hasTestTag("atlas-people-home"))
+        val ada = hasTestTag("atlas-native-person-album")
+        waitFor("Ada") { exists(ada) }
+        compose.onNode(ada).performClick()
+        awaitGrid("Ada, newest first", newest(all))
+        pick("size")
+        awaitGrid("Ada, largest first", largest(all))
+        searchHere("png")
+        awaitGrid("largest first", largest(all))
+        var left = largest(all)
+        // Busy workers, as on a phone: what is sorted again takes a moment.
+        val busy = CoroutineScope(Dispatchers.Default)
+        repeat(Runtime.getRuntime().availableProcessors() * 4) {
+            busy.launch { while (isActive) { Thread.sleep(4); yield() } }
+        }
+        try {
+            repeat(4) { round ->
+                val before = model.publishedInventory.value.epoch
+                val gone = left.first()
+                left = left.drop(1)
+                library.trash(gone.toLong())
+                waitFor("change $round") {
+                    val shown = ids()
+                    assertTrue("empty while photo $gone goes, round $round", shown.isNotEmpty())
+                    model.publishedInventory.value.epoch > before && shown == left.take(shown.size)
+                }
+                // The change itself is a second reading of the library, a moment later.
+                repeat(40) {
+                    frames(1)
+                    assertTrue("empty after photo $gone went, round $round", ids().isNotEmpty())
+                }
+            }
+        } finally {
+            busy.cancel()
+        }
     }
 
     /** One finger over the first photo of the second row and on: what lies between them on screen. */

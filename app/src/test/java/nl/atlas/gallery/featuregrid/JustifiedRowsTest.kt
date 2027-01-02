@@ -198,8 +198,8 @@ class JustifiedRowsTest {
         val shapes = listOf(4f / 3f, 3f / 4f, 16f / 9f, 1f, 3f / 2f, 2f / 3f, 0.35f, 9f / 16f)
         val ratios = List(400) { shapes[(it * 5 + it / 8) % shapes.size] }
         val layout = planRatioRows(ratios.mapIndexed { i, r -> RatioMedia("m$i", r) }, s24)
-        for (row in layout.rows) {
-            val last = row === layout.rows.last()
+        for ((at, row) in layout.rows.withIndex()) {
+            val last = at == layout.rows.lastIndex
             if (!last) assertEquals(s24.contentWidthPx,
                 row.cellWidthsPx.sum() + s24.gapPx * (row.mediaCount - 1))
             if (row.heightPx >= s24.maxRowHeightPx) continue // capped: cropped, still no bar
