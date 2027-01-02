@@ -152,6 +152,9 @@ internal class PrecisionSelection {
     /** Set by the grid on screen; null while it cannot. */
     var enter: (() -> Unit)? = null
     var leave: (() -> Unit)? = null
+
+    /** Whether there are photos on screen for [enter]; none while a new list is laid out. */
+    var canEnter by mutableStateOf(false)
 }
 
 /** One [PrecisionSelection] per grid, and the visit of a page that the system is building again (a rotation). */
@@ -183,6 +186,7 @@ internal fun rememberPrecisionSelection(grid: LazyGridState, scope: Any): Precis
     DisposableEffect(precision) {
         onDispose {
             precision.enter = null
+            precision.canEnter = false
             precision.leave = null
             val visit = precision.visit ?: return@onDispose
             if (activity?.isChangingConfigurations == true) PrecisionSelections.keep(scopeNow, visit)
@@ -282,7 +286,7 @@ internal fun PrecisionPill(
                 .heightIn(min = AtlasTokens.Spacing.MinimumTarget)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.primaryContainer)
-                .clickable(role = Role.Button, onClick = onClick)
+                .clickable(enabled = visible, role = Role.Button, onClick = onClick)
                 .semantics {
                     if (returnColumns != null) contentDescription = "Back to $label"
                     traversalIndex = -1f

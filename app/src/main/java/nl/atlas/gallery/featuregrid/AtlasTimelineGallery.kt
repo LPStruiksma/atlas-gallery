@@ -621,7 +621,7 @@ fun AtlasTimelineGallery(
     }
     val visiting = precision.visit
     val precisionPill = precisionOffered && items.isNotEmpty() && precisionShown && !atlasShowing &&
-        (density.isOverview() || visiting != null)
+        (density.isOverview() && precision.canEnter || visiting != null)
     LaunchedEffect(selectedMediaUris == null) { if (selectedMediaUris == null) precision.pressed = null }
     val gridPlace = remember { arrayOfNulls<LayoutCoordinates>(1) }
     SpokenFocus(precisionPill && visiting == null) { action, read ->
@@ -864,7 +864,7 @@ fun AtlasTimelineGallery(
             // DESIGN-6 #136: an empty library plans an empty grid too; show the
             // quiet line there, centred in the same box, instead of nothing.
             if (ready == null || items.isEmpty()) {
-                SideEffect { precision.enter = null; if (items.isEmpty()) precision.leave = null }
+                SideEffect { precision.enter = null; precision.canEnter = false; if (items.isEmpty()) precision.leave = null }
                 // The shared quiet state centres itself above the nav pill;
                 // while busy the box stays empty (state 7: no spinner wall).
                 // It starts under the open header: at a large font a header with a
@@ -1128,7 +1128,8 @@ fun AtlasTimelineGallery(
                     // the library's ends clamp the scroll.
                     val shiftFrom = crossShift.value
                     var shiftTo = Offset.Zero
-                    c.commitFocusY = null
+                    // An asked height holds too when that level is not planned yet.
+                    c.commitFocusY = endY
                     if (target != c.baseLevel && (shiftFrom != Offset.Zero || endY != null)) {
                         val toY = endY ?: (c.focus.y + shiftFrom.y)
                         val at = ghostFor(c, target)
@@ -1226,6 +1227,7 @@ fun AtlasTimelineGallery(
                 }
                 SideEffect {
                     precision.enter = ::enterPrecisely
+                    precision.canEnter = true
                     precision.leave = ::leavePrecisely
                 }
                 // A committed level opens at its pinch layer's exact scroll before
