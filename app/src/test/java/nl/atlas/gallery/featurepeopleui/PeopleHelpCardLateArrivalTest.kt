@@ -87,17 +87,18 @@ class PeopleHelpCardLateArrivalTest {
 
     /**
      * #2571: the host's status while it groups the faces has no counts. Nobody was named in that moment,
-     * so the row "New faces to name" must stay, and the people below it must not move.
+     * so the row "New faces to name" must stay, and the people below it must not move. Nor when a photo
+     * was added in between (#2676): the scan then has a new epoch, and the page still has the old people.
      */
     @Test fun groupingBetweenTwoScanStepsMovesNothing() {
-        fun scanning(processed: Int) = PeopleDiscoveryStatus(
+        fun scanning(processed: Int, epoch: String) = PeopleDiscoveryStatus(
             FaceDiscoveryUiState(FaceDiscoveryPhase.SCANNING, processed = processed, eligible = 100,
-                unknownObservations = 6, observedPermissionEpoch = "synthetic-grant"),
-            "synthetic-grant", PeopleActionAvailability(mayPauseScan = true, mayOpenReview = true))
-        val grouping = PeopleDiscoveryStatus(
-            FaceDiscoveryUiState(FaceDiscoveryPhase.GROUPING, observedPermissionEpoch = "synthetic-grant"),
-            "synthetic-grant", PeopleActionAvailability())
-        var shown by mutableStateOf<PeopleDiscoveryStatus?>(scanning(10))
+                unknownObservations = 6, observedPermissionEpoch = epoch),
+            epoch, PeopleActionAvailability(mayPauseScan = true, mayOpenReview = true), photoAccess = "full")
+        fun uncounted(phase: FaceDiscoveryPhase, epoch: String) = PeopleDiscoveryStatus(
+            FaceDiscoveryUiState(phase, observedPermissionEpoch = epoch),
+            epoch, PeopleActionAvailability(), photoAccess = "full")
+        var shown by mutableStateOf<PeopleDiscoveryStatus?>(scanning(10, "one"))
         val profiles = twoPeople
         compose.setContent {
             AtlasGalleryTheme(dark = false) {
@@ -107,23 +108,30 @@ class PeopleHelpCardLateArrivalTest {
                     actions = status.actions,
                     onOpenProfile = {},
                     onOpenReview = {},
-                    currentPermissionEpoch = "synthetic-grant"
+                    currentPermissionEpoch = "one",
+                    scanPermissionEpoch = status.displayEpoch
                 )
             }
         }
         fun place() = placeBelowTheCard()
         compose.onNodeWithTag("atlas-people-review").assertIsDisplayed()
         val before = place()
+        val grouping = uncounted(FaceDiscoveryPhase.GROUPING, "one")
         // Twice: the second one follows a status that was itself held.
-        for (next in listOf(grouping, grouping, scanning(18), grouping)) {
+        for (next in listOf(grouping, grouping, scanning(18, "one"), grouping,
+            uncounted(FaceDiscoveryPhase.GROUPING, "two"), uncounted(FaceDiscoveryPhase.QUEUED, "three"),
+            scanning(20, "three"), uncounted(FaceDiscoveryPhase.QUEUED, "three"))) {
             compose.runOnIdle { shown = holdFacesToName(shown, next) }
             compose.onNodeWithTag("atlas-people-review").assertIsDisplayed()
-            assertEquals("the person below the card during ${next.ui.phase}", before, place(), 1f)
+            assertEquals("the person below the card during ${next.ui.phase} of ${next.displayEpoch}", before, place(), 1f)
         }
         // Another photo access never shows the count of the one before; a count that was read wins.
-        assertEquals(0, holdFacesToName(shown, grouping.copy(displayEpoch = "another-grant"))!!.ui.unknownObservations)
-        val read = grouping.copy(ui = grouping.ui.copy(eligible = 100))
-        assertEquals(0, holdFacesToName(shown, read)!!.ui.unknownObservations)
+        for (access in listOf("another", null)) assertEquals(0,
+            holdFacesToName(shown, grouping.copy(photoAccess = access))!!.ui.unknownObservations)
+        assertEquals(0, holdFacesToName(shown, grouping.copy(counted = true))!!.ui.unknownObservations)
+        // Without photo access, or switched off, nothing is kept.
+        for (phase in listOf(FaceDiscoveryPhase.PERMISSION_REQUIRED, FaceDiscoveryPhase.READY, FaceDiscoveryPhase.FAILED))
+            assertEquals(uncounted(phase, "three"), holdFacesToName(shown, uncounted(phase, "three")))
     }
 
     /**

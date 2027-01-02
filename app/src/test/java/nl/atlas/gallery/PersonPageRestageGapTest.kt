@@ -1,11 +1,15 @@
 package nl.atlas.gallery
 
 import android.app.Application
+import android.graphics.Bitmap
+import kotlinx.coroutines.runBlocking
+import nl.atlas.gallery.featureface.AndroidBitmapFaceFrame
 import nl.atlas.gallery.featureface.FaceFrameReader
 import nl.atlas.gallery.featureface.FaceVisibleMedia
 import nl.atlas.gallery.featureface.OnDeviceFaceLocator
 import nl.atlas.gallery.featureface.onnx.SFaceModel
 import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
+import nl.atlas.gallery.featureface.work.runPeopleScanBatch
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
@@ -49,6 +53,8 @@ class PersonPageRestageGapTest {
     private val store = FaceIndexStore(RuntimeEnvironment.getApplication())
     private var probe: (() -> Unit)? = null
     private var granted = true
+    /** Runs while a scan step groups the faces it found. */
+    private var whileGrouping: () -> Unit = {}
     private val host = PeopleDiscoveryHost(
         store = store,
         photoGrantCurrent = {
@@ -60,8 +66,11 @@ class PersonPageRestageGapTest {
         photoGrantToken = { "synthetic-full-grant" },
         optInMemory = memory,
         inferenceFactory = { OnDeviceFaceLocator { emptyList() } },
-        readerFor = { FaceFrameReader { _, _ -> error("no scan in this test") } },
+        readerFor = { FaceFrameReader { _, _ ->
+            AndroidBitmapFaceFrame(Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888))
+        } },
         power = { PeoplePowerState(true, batteryNotLow = true, storageNotLow = true) },
+        publishClusters = { epoch, drained -> whileGrouping(); store.publishClustersIfDue(epoch, drained) },
         scheduler = object : PeopleScanScheduling {
             override fun start() = Unit
             override fun next() = Unit
@@ -146,17 +155,39 @@ class PersonPageRestageGapTest {
      */
     @Test fun theFacesToNameStayWhileTheLibraryChanges() {
         seed()
-        var shown = shownPeopleStatus(host, null, host.status("gallery-1"))
+        var shown = shownPeopleStatus(host, null, host.status("gallery-1"), "gallery-1")
         val before = requireNotNull(shown).run { ui.unknownObservations to actions.mayOpenReview }
         assertEquals("three faces wait for a name", 3 to true, before)
         val seen = ArrayList<String>()
         val rows = ArrayList<Pair<Int, Boolean>>()
         inTheGap {
             val read = host.status("gallery-2")
-            shown = shownPeopleStatus(host, shown, read)
+            shown = shownPeopleStatus(host, shown, read, "gallery-2")
             rows += requireNotNull(shown).run { ui.unknownObservations to actions.mayOpenReview }
             seen += "${read.ui.phase} eligible=${read.ui.eligible} faces=${read.ui.unknownObservations}"
         }
+        assertEquals("faces to name, read as $seen", setOf(before), rows.toSet())
+    }
+
+    /** The new photo is scanned right after the change, before the page has read the new list once. */
+    @Test fun theFacesToNameStayWhenANewPhotoIsScannedAtOnce() {
+        seed()
+        var shown = shownPeopleStatus(host, null, host.status("gallery-1"), "gallery-1")
+        val before = requireNotNull(shown).run { ui.unknownObservations to actions.mayOpenReview }
+        assertEquals("three faces wait for a name", 3 to true, before)
+        host.onGalleryPublication("gallery-2") { ada + photo(9) }
+        val seen = ArrayList<String>()
+        val rows = ArrayList<Pair<Int, Boolean>>()
+        fun look() {
+            val read = host.status("gallery-2")
+            shown = shownPeopleStatus(host, shown, read, "gallery-2")
+            rows += requireNotNull(shown).run { ui.unknownObservations to actions.mayOpenReview }
+            seen += "${read.ui.phase} eligible=${read.ui.eligible} faces=${read.ui.unknownObservations}"
+        }
+        whileGrouping = ::look
+        runBlocking { runPeopleScanBatch(RuntimeEnvironment.getApplication()) { false } }
+        look()
+        assertEquals("the page read during the grouping: $seen", 2, seen.size)
         assertEquals("faces to name, read as $seen", setOf(before), rows.toSet())
     }
 

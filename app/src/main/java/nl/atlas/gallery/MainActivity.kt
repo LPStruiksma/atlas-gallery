@@ -8580,6 +8580,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 // The host's own single-use face epoch, never the gallery
                                 // refresh: a refresh is not face discovery.
                                 currentPermissionEpoch = shownRoster?.permissionEpoch ?: discoveryEpoch,
+                                scanPermissionEpoch = discoveryEpoch,
                                 onStartDiscovery = discovery.onStart,
                                 manualScanActive = discovery.status?.manualScanActive == true,
                                 manualScanStopping = discovery.status?.manualScanStopping == true,
