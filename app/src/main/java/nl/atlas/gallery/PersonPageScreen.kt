@@ -412,21 +412,23 @@ internal fun PersonPageScreen(
             val target = returnTarget
             LaunchedEffect(target) { if (target != null) onReturnApplied(target) }
         }
-        CompositionLocalProvider(LocalPicturesKeeper provides keeper) { if (items == null || drawn == null) {
-            Column(Modifier.fillMaxSize()) {
-                header()
-                Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(28.dp).testTag("atlas-person-loading"))
-                }
+        // #2749: the gallery holds the header from the first frame on, also while the photos are read. Drawn by
+        // another part of the page until then, it was a new header when they came, and a finger on it was lost.
+        val loading: (@Composable () -> Unit)? = if (items != null) null else ({
+            Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(28.dp).testTag("atlas-person-loading"))
             }
-        } else if (ratioRows) {
+        })
+        val photos = drawn?.items.orEmpty()
+        CompositionLocalProvider(LocalPicturesKeeper provides keeper) { if (ratioRows) {
             // #527 on the person page: pinching out past the largest square stop
             // enters the same bar-free real-ratio rows as Photos and albums, and
             // pinching in returns to the grid. The header leaves with the rows as it
             // does with the squares: with a large photo in it, it would hold most of the screen.
             ObserveGridScrollFrames(rows, UsageAction.A10)
             AtlasRatioGallery(
-                items = drawn.items,
+                items = photos,
+                loading = loading,
                 aspectRatioOf = { it.displayAspectRatioOrNull() },
                 onOpen = onOpen,
                 state = rows,
@@ -455,7 +457,7 @@ internal fun PersonPageScreen(
             var displayed by remember { mutableStateOf<TimelineDisplayedSlots?>(null) }
             val target = returnTarget
             LaunchedEffect(target, displayed, items, catalogueEpoch) {
-                if (target == null) return@LaunchedEffect
+                if (target == null || items == null) return@LaunchedEffect
                 // Wait for the grid's own plan of exactly this projection, not of the photos it still shows (#2729).
                 val slots = displayed?.takeIf {
                     it.source === items && it.catalogueEpoch == catalogueEpoch
@@ -469,17 +471,19 @@ internal fun PersonPageScreen(
             }
             val shownPlace = remember { arrayOfNulls<Any>(1) }
             val samePlace = place != null && shownPlace[0] == place
-            SideEffect { if (!searching) shownPlace[0] = place }
+            SideEffect { if (items != null && !searching) shownPlace[0] = place }
+            val order = if (drawn != null) drawn.order else sort.takeUnless { ranked }
             AtlasTimelineGallery(
-                items = drawn.items,
+                items = photos,
+                loading = loading,
                 // Best first is no date order: no date headers, and the scrub
                 // handle counts photos.
-                sort = drawn.order?.timelineSort() ?: TimelineSort.RANDOM,
-                mediaSort = drawn.order,
+                sort = order?.timelineSort() ?: TimelineSort.RANDOM,
+                mediaSort = order,
                 gridState = gridState,
                 onOpen = onOpen,
                 // Under a scene panel an empty list is still a search, never "No photos yet".
-                busy = searching || (items.isEmpty() && (scene != null || narrowed && atlasBarSaysNoMatch())),
+                busy = searching || (items.isNullOrEmpty() && (scene != null || narrowed && atlasBarSaysNoMatch())),
                 emptyTitle = when {
                     narrowed -> "No matching pictures"
                     ui.kind == SearchMediaKind.VIDEOS -> "No videos"

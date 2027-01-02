@@ -12,7 +12,10 @@ assert.match(screen, /PhotosOrderLine\(sort = sort, onSort = \{[\s\S]{0,600}?onS
 // FIND-1A (#2098): only a list with scene matches, which are best first, has no date order.
 // PERSON-KEEP (#2729): the photos on screen keep their own order until the newer ones are laid out.
 assert.match(screen, /keeper\.show\(newest, [^)]*order = if \(ranked\) null else sort\)/);
-assert.match(screen, /items = drawn\.items,[\s\S]{0,200}?sort = drawn\.order\?\.timelineSort\(\) \?: TimelineSort\.RANDOM,\s*mediaSort = drawn\.order,/);
+// PERSON-HEADER (#2749): the same grid is there before the first photos are, then in the sort that is chosen.
+assert.match(screen, /val photos = drawn\?\.items\.orEmpty\(\)/);
+assert.match(screen, /val order = if \(drawn != null\) drawn\.order else sort\.takeUnless \{ ranked \}/);
+assert.match(screen, /items = photos,[\s\S]{0,240}?sort = order\?\.timelineSort\(\) \?: TimelineSort\.RANDOM,\s*mediaSort = order,/);
 assert.match(screen, /val ranked = scene\?\.ranked == true/);
 // The choice is kept per person, in the same file as Pictures' sort.
 assert.match(sort, /internal const val MEDIA_SORT_PREFS = "atlas_media_sort"/);

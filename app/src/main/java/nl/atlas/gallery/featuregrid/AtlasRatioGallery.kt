@@ -192,7 +192,9 @@ fun AtlasRatioGallery(
     /** EDITORIAL-1 (#2028): [header] takes the month on screen as its headline ([LocalPicturesMonth]). */
     monthInHeadline: Boolean = false,
     /** #2569: everything Pictures shows when nothing is searched: its days say where they were. */
-    placesFrom: List<MediaRecord>? = null
+    placesFrom: List<MediaRecord>? = null,
+    /** #2749: as on the timeline: the photos are still being read, and this shows under the header meanwhile. */
+    loading: (@Composable () -> Unit)? = null
 ) {
     val dayMode = dayStop != null && dayStop.isDayStop()
     val appContext = LocalContext.current.applicationContext
@@ -1225,9 +1227,10 @@ fun AtlasRatioGallery(
             }
         }
         // Under the open header, as on the timeline.
-        if (items.isEmpty() && emptyTitle != null) Box(Modifier.fillMaxSize()
+        if (loading != null || items.isEmpty() && emptyTitle != null) Box(Modifier.fillMaxSize()
             .padding(top = with(density) { shellHeaderPx.toDp() })) {
-            AtlasEmptyState(title = emptyTitle, titleTag = "atlas-timeline-empty")
+            if (loading != null) loading()
+            else if (emptyTitle != null) AtlasEmptyState(title = emptyTitle, titleTag = "atlas-timeline-empty")
         }
         if (header != null) {
             // Above the pinch layers, which are raised while they cross.
