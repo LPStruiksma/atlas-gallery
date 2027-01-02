@@ -335,6 +335,26 @@ class VisualCodeSnapshotsTest {
         }
     }
 
+    @Test fun theStatsSayWhereTheCopyOfASearchCameFrom() {
+        var store = VisualIndexStore(app)
+        try {
+            fill(store, "e1", 200)
+            fun came(): String {
+                val before = VisualCodeSnapshots.stats
+                assertSame(store, "e1")
+                return VisualCodeSnapshots.stats.since(before).replace(Regex("\\d+"), "#")
+            }
+            assertEquals("resident copy of # rows built from the database in # ms", came())
+            assertEquals("resident copy of # rows was open", came())
+            store = store.restarted("e1")
+            assertEquals("resident copy of # rows opened again from its files", came())
+        } finally { store.close() }
+        assertEquals("resident copy of 0 rows not used", VisualCodeSnapshots.Stats().since(VisualCodeSnapshots.Stats()))
+        assertEquals("resident copy of 7 rows renewed in 12 ms, failure: keep: full",
+            VisualCodeSnapshots.Stats(rows = 7, renewals = 1, lastRenewalMs = 12, lastFailure = "keep: full")
+                .since(VisualCodeSnapshots.Stats()))
+    }
+
     @Test fun nothingOfADeletedIndexStaysOnThePhone() {
         VisualIndexStore(app).use { store ->
             fill(store, "e1", 200)
