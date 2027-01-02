@@ -235,7 +235,7 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion !in 1..3 || newVersion != 4) {
+        if (newVersion !in 3..4 || oldVersion !in 1 until newVersion) {
             throw SQLiteException("Unsupported collections schema $oldVersion -> $newVersion; saved albums are kept, not reset")
         }
         if (oldVersion < 3) {
@@ -245,7 +245,7 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
             // lets the first look with full access know which photos were in their albums until now.
             db.execSQL("UPDATE refs SET state='MISSING', reason='NO_CANDIDATE', live_before_update=1 WHERE state='LIVE'")
         }
-        createRefAliases(db)
+        if (newVersion == 4) createRefAliases(db)
     }
 
     override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
