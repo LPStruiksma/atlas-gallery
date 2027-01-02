@@ -5,8 +5,55 @@ Unit: [#2108](https://github.com/LPStruiksma/atlas-gallery/issues/2108), follow-
 ## Answer
 
 - **Natural Earth: NO-GO.** It is small and fast enough, but it gets 4 of the 15 test points wrong. Baarle-Hertog (a Belgian town inside the Netherlands) comes out as Dutch. The borders themselves are too coarse, so no index can repair it.
-- **geoBoundaries municipalities: right on all 15 points,** including Baarle-Hertog and the point at sea. This was checked on the plain source files only. An index of them, its speed, points close to a border and the rest of the world are **not measured**.
-- **Next step, before the place index of PLACES-0 follow-up 4 is built:** put the geoBoundaries municipalities through this same index and measure again.
+- **geoBoundaries municipalities** passed 15/15 country checks on plain files. [PLACES-1B](#places-1b--2494) adds an offline municipality index and parity tests. Public indexed measurements are still missing.
+
+## PLACES-1B · [#2494](https://github.com/LPStruiksma/atlas-gallery/issues/2494)
+
+**NO-GO for production naming.** The public index run is outstanding. The earlier raw rows below match the fixed country and municipality expectations on 7 Dutch and 6 Belgian hits plus 2 unknowns. That recheck uses the printed names from #2108. It cannot check shape IDs, the border band, rounding or reader parity. No new public accuracy, bytes or timings are claimed.
+
+| Scope | Country | Municipality | Province, town or translated label |
+| --- | --- | --- | --- |
+| Netherlands, 2022 | NO-GO pending indexed checks | ADM2 NO-GO pending indexed checks | NO-GO, no such layer |
+| Belgium, 2018 | NO-GO pending indexed checks | ADM4 NO-GO pending indexed checks | NO-GO, no such layer |
+| Elsewhere | NO-GO | NO-GO | NO-GO |
+
+**What counts as correct.** The [15 original probes](../../tools/places_geonames/places_queries_nl_be.json) supply the country and locality controls. The [municipality key](../../tools/places_boundaries/boundary_queries.json) is fixed separately from both readers. Compare Dutch municipalities with the [2022 CBS list](https://www.cbs.nl/-/media/_pdf/2022/02/kaart-40-coropgebieden-2022.pdf#page=2), including Vlieland for Oost-Vlieland and 's-Gravenhage for Den Haag. [Riemst lists Kanne among its villages](https://www.riemst.be/over-riemst). The Belgian enclave must be Baarle-Hertog. Use Antwerpen, Brugge and Liège, and require both names in the source spelling `Bruxelles | Brussel` for the Brussels municipality. The delimiter and order check source fidelity. The German and offshore controls must stay unknown. These landmark expectations are a diagnostic, not independent surveys of the boundary lines.
+
+**Index contract.** The new `municipal` scope uses only the two gbOpen snapshot files in the source table. Preparation verifies their SHA-256 values against the historical raw record below. Give credit for the converted, indexed and microdegree-rounded boundaries to [geoBoundaries](https://www.geoboundaries.org/), National Georegister (NLD 2022, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)) and Statistics Belgium via data.namur.be (BEL 2018, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Retain the source links, dates, licence links and change notice with any derivative.
+
+`PLS2` reuses the cell and edge layout below. Each component carries `shapeGroup/shapeType/shapeID/shapeName`. The first three fields identify an area within the pinned release. Rebuild and invalidate IDs on a source change. A unique municipality supplies its own country. No Natural Earth parent is consulted. Different IDs compete even with identical names or different ADM numbers. Any edge in the tolerance band or competing hit yields `ambiguous`. Uncovered holes, gaps, missing coordinates and unsupported locations yield `unknown`. The raw comparator uses unrounded segments and a northward ray with the same angular band. The old `raw` command still scores country alone.
+
+**Offline checks and host measurements.** The synthetic map tests an enclave at offsets ±0.001° and ±0.00005° from the same edge, the edge and vertex, a second empty hole, disjoint components, same-name and cross-country overlaps, outside coverage and either coordinate missing. All 13 cases pass in raw Python, indexed Python and Kotlin. As a negative control, running the public expectations against this unrelated synthetic map gave 15/15 reader agreement but failed all 13 named probes. Only the two unknowns passed.
+
+Linux x86_64, CPython 3.14.4 and standalone OpenJDK 17.0.2 with JUnit 4.13. Synthetic only, 20,000 cyclic lookups. Python build includes writing the tiny input fixture. Kotlin maps the Python file once. Memory is process high-water RSS including runtime and earlier tests. Neither Android nor Gradle was measured.
+
+```text
+synthetic municipal build ns 7827045
+bytes 131825 samples 20000 p50/p95/p99 ns 18379 62481 98638 max RSS KiB 25232
+host JVM map ns=273266
+synthetic municipal bytes=131825 samples=20000 p50/p95/p99 ns 1140 4205 11480 VmHWM:    58792 kB
+OK (3 tests)
+```
+
+**Replay.** Offline CI needs only the first three commands. The JVM suite also invokes Python regressions. For public proof, put the two unmodified linked files in `$TMPDIR` under their original filenames first. Run on the candidate commit and retain stdout, stderr, exit codes and test XML even on a mismatch. Preparation times hashing, parsing, indexing and closing the file. Separate processes keep the raw geometry out of lookup RSS.
+
+```sh
+python3 -m unittest discover -s tools/places_boundaries
+python3 tools/places_boundaries/test_places_boundaries.py --synthetic-bench "$TMPDIR/synthetic.bin"
+gradle :app:testDebugUnitTest --tests nl.atlas.gallery.featureplaces.BoundaryContainmentTest
+
+git rev-parse HEAD
+p=tools/places_boundaries/places_boundaries.py
+export PLACES_SCOPE=municipal PLACES_INDEX="$TMPDIR/municipal.bin"
+echo "PLACES_INDEX=$PLACES_INDEX PLACES_SCOPE=$PLACES_SCOPE"
+python3 "$p" prepare --country "$PLACES_SCOPE" --source "$TMPDIR" --output "$PLACES_INDEX" || exit 1
+python3 "$p" compare --source "$TMPDIR" --index "$PLACES_INDEX" || echo "compare exit $?"
+python3 "$p" bench --country "$PLACES_SCOPE" --index "$PLACES_INDEX" || echo "bench exit $?"
+gradle :app:testDebugUnitTest --tests nl.atlas.gallery.featureplaces.BoundaryContainmentTest --rerun || echo "gradle exit $?"
+cat app/build/test-results/testDebugUnitTest/TEST-nl.atlas.gallery.featureplaces.BoundaryContainmentTest.xml
+```
+
+The local stops were `curl: (6) Could not resolve host: www.geoboundaries.org` and `gradle: command not found`. The synthetic fixture cannot estimate the cost of 933 municipalities. Large cells still scan candidate block headers, and signed JVM buffer offsets limit a single file to under 2 GiB. Separate vintages can leave gaps or overlaps. A 15-point pass cannot establish global accuracy or current administrative coverage. For [#1293](https://github.com/LPStruiksma/atlas-gallery/issues/1293), first run the pinned replay and check cross-border seams against surveyed controls. If it passes, benchmark regional shards on Android before caching versioned, permission-aware results per media key.
 
 ## Naming rule for a Places page
 

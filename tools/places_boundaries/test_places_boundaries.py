@@ -1,5 +1,7 @@
 """Offline regression fixture, also built by the JVM test."""
+import json
 import sys
+import time
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -24,7 +26,74 @@ def fixture(path):
         writer.finish()
 
 
+MUNICIPAL_CASES = [
+    (1.5, .999, "NLD/ADM2/n/West"),
+    (1.5, .99995, "ambiguous"),
+    (1.5, 1, "ambiguous"),
+    (1.5, 1.00005, "ambiguous"),
+    (1.5, 1.001, "BEL/ADM4/b/Île | Eiland"),
+    (1, 1, "ambiguous"),
+    (2.5, 2.5, "unknown"),
+    (3.5, 3.5, "ambiguous"),
+    (3.25, 3.25, "ambiguous"),
+    (-3.5, -3.5, "NLD/ADM2/n/West"),
+    (4.001, 2, "unknown"),
+    (None, 1, "unknown"),
+    (1, None, "unknown"),
+]
+
+
+def municipal_fixture(path):
+    def feature(code, level, key, name, polygons):
+        return {"properties": {"shapeGroup": code, "shapeType": level,
+                               "shapeID": key, "shapeName": name},
+                "geometry": {"type": "MultiPolygon", "coordinates": polygons}}
+
+    island = square(1, 1, 1)
+    nl = [feature("NLD", "ADM2", "n", "West",
+                  [[square(0, 0, 4), island, square(2, 2, 1)], [square(-4, -4, 1)]]),
+          feature("NLD", "ADM2", "other", "West", [[square(3, 3, .4)]])]
+    other = nl[1]["geometry"]
+    other.update(type="Polygon", coordinates=other["coordinates"][0])
+    be = [feature("BEL", "ADM4", "b", "Île | Eiland", [[island], [square(3.4, 3.4, .2)]])]
+    with TemporaryDirectory() as d:
+        pins = {}
+        for code, level, features in [("NLD", "ADM2", nl), ("BEL", "ADM4", be)]:
+            source = Path(d) / f"geoBoundaries-{code}-{level}.geojson"
+            source.write_text(json.dumps({"features": features}))
+            pins[code] = (level, pb._sha256(source))
+        areas = list(pb.municipalities(Path(d), pins))
+        pb.build_municipal(path, areas)
+        return areas
+
+
 class BoundaryTest(unittest.TestCase):
+    def test_municipal(self):
+        with TemporaryDirectory() as d:
+            path = Path(d) / "municipal"
+            areas = municipal_fixture(path)
+            with pb.load(path) as data:
+                for lat, lon, expected in MUNICIPAL_CASES:
+                    with self.subTest(lat=lat, lon=lon):
+                        self.assertEqual(expected, pb.lookup(data, lat, lon))
+                        self.assertEqual(expected, pb.raw_municipal(areas, lat, lon))
+
+    def test_pin_mismatch(self):
+        with TemporaryDirectory() as d:
+            source = Path(d) / "geoBoundaries-NLD-ADM2.geojson"
+            source.write_text("{}")
+            with self.assertRaisesRegex(ValueError, pb._sha256(source)):
+                list(pb.municipalities(Path(d)))
+
+    def test_municipal_expectations(self):
+        cases = pb.queries(pb.DEFAULT, False, municipal=True)
+        self.assertEqual(15, len(cases))
+        expected = {q["id"]: q["expected"] for q in cases}
+        self.assertEqual("BEL/ADM4/Riemst", expected["border-kanne-be"])
+        self.assertTrue(pb.matches("BEL/ADM4/Riemst", "BEL/ADM4/id/Riemst"))
+        self.assertFalse(pb.matches("BEL/ADM4/Riemst", "BEL/ADM4/id/Kanne"))
+        self.assertFalse(pb.matches("BEL/ADM4/Riemst", "BEL/ADM2/id/Riemst"))
+
     def test_round_trip(self):
         with TemporaryDirectory() as d:
             path = Path(d) / "fixture"
@@ -76,9 +145,25 @@ class BoundaryTest(unittest.TestCase):
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--fixture":
         fixture(Path(sys.argv[2]))
+    elif len(sys.argv) == 3 and sys.argv[1] == "--synthetic-bench":
+        path = Path(sys.argv[2])
+        start = time.perf_counter_ns()
+        municipal_fixture(path)
+        print("synthetic municipal build ns", time.perf_counter_ns() - start)
+        with pb.load(path) as data:
+            cases = [dict(lat=lat, lon=lon) for lat, lon, _ in MUNICIPAL_CASES]
+            pb.benchmark(data, cases, 20000)
+    elif len(sys.argv) == 3 and sys.argv[1] == "--municipal":
+        municipal_fixture(Path(sys.argv[2]))
+        for lat, lon, expected in MUNICIPAL_CASES:
+            print(lat, lon, expected, sep="\t")
     elif len(sys.argv) == 4 and sys.argv[1] == "--parity":
         with pb.load(Path(sys.argv[2])) as data:
-            for q in pb.queries(pb.DEFAULT, sys.argv[3] == "global"):
-                print(q["lat"], q["lon"], pb.lookup(data, q["lat"], q["lon"]), sep="\t")
+            municipal = sys.argv[3] == pb.MUNICIPAL
+            if data[:4] != (b"PLS2" if municipal else b"PLS1"):
+                raise ValueError((sys.argv[3], data[:4]))
+            for q in pb.queries(pb.DEFAULT, sys.argv[3] == "global", municipal):
+                actual = pb.lookup(data, q["lat"], q["lon"])
+                print(q["lat"], q["lon"], actual, q["id"], q["expected"], sep="\t")
     else:
         unittest.main()

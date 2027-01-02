@@ -16,6 +16,21 @@
     "be-liege": "Liege",
     "label-en-nl-den-haag": "Zuid-Holland"
   },
+  "municipality": {
+    "town-utrecht": "Utrecht",
+    "town-groningen": "Groningen",
+    "town-maastricht": "Maastricht",
+    "town-small-vlieland": "Vlieland",
+    "town-vaals-nl": "Vaals",
+    "coast-den-helder": "Den Helder",
+    "border-kanne-be": "Riemst",
+    "border-baarle-hertog-exclave": "Baarle-Hertog",
+    "be-brussels": "Bruxelles | Brussel",
+    "be-antwerp": "Antwerpen",
+    "be-bruges": "Brugge",
+    "be-liege": "Liège",
+    "label-en-nl-den-haag": "'s-Gravenhage"
+  },
   "extra": [
     {"id":"us-seattle","kind":"admin2","lat":47.61,"lon":-122.33,"expected":"USA/Washington/King"},
     {"id":"us-portland","kind":"admin2","lat":45.52,"lon":-122.67,"expected":"USA/Oregon/Multnomah"}
