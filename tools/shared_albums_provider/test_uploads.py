@@ -599,13 +599,13 @@ class UploadTest(base.ProviderTest):
         self.provider = Provider(path, clock=lambda: self.now)
         self.start()
         with contextlib.closing(sqlite3.connect(path)) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 3)
         old = Client(self, "legacy-token")
         status, heads, body = self.raw(old, "GET", "albums/%s/%s/media/%s" % ("a"*32, "b"*32, "c"*32), headers={"Range": "bytes=0-7"})
         self.assertEqual((status, body), (206, png()[:8]))
         self.assertEqual(self.ok(old.request("albums/%s/%s" % ("a"*32, "b"*32)))["snapshot"]["providerTotal"], 1)
         with contextlib.closing(sqlite3.connect(path, isolation_level=None)) as db:
-            db.execute("PRAGMA user_version=3")
+            db.execute("PRAGMA user_version=4")
         with self.assertRaises(RuntimeError):
             Provider(path)
     def test_same_media_through_both_validators(self):
