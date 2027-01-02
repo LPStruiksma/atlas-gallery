@@ -156,6 +156,24 @@ class ExcludeChipJvmTest {
         frame("two-people-light")
     }
 
+    /** People turned off: nobody's photos are known, so leaving Ada out may not show hers. */
+    @Test fun somebodyWhosePhotosCannotBeReadIsNotShownWhenTurnedToLeaveOut() {
+        val people = shell.everybody
+        shell.named = ScopedNamedPeople(people.named, people.photoUris, awaitPhotoUris = { null })
+        page(Page.PICTURES)
+        compose.onNodeWithTag("atlas-search-expand").performClick()
+        pick("ad", "Person Ada")
+        await("none of Ada") { exists(hasText("No matching pictures")) }
+        choose("Person Ada", "Leave out")
+        repeat(30) { compose.mainClock.advanceTimeByFrame(); compose.waitForIdle() }
+        Thread.sleep(200)
+        await("nothing instead of everything") { exists(hasText("No matching pictures")) }
+        awaitPhotos(emptyList())
+        // And back to everything once she is no longer asked about.
+        choose("Person Ada, left out", "Remove")
+        awaitPhotos(shell.library)
+    }
+
     @Test fun aPersonFromAnImportOrADateHasNoChoice() {
         page(Page.PICTURES)
         compose.onNodeWithTag("atlas-search-expand").performClick()

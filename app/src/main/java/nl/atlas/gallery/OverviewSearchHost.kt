@@ -249,13 +249,17 @@ internal fun rememberPageSearch(
 private fun rememberNamedPersonPhotos(
     named: ScopedNamedPeople, chosen: LocalSearchFacets?, roster: Any?
 ): Map<String, Set<String>>? {
-    val keys = chosen?.let { it.nativePersonKeys + it.excludedNativePersonKeys + it.groupIds + it.placeIds }.orEmpty()
-    val read by produceState<Pair<Set<String>, Map<String, Set<String>>>?>(null, named, keys, Same(roster)) {
+    // Who is left out is asked by itself (#578): somebody whose photos cannot be read has none as a chosen person,
+    // and that answer, used for leaving them out, would show them.
+    val keys = chosen?.let { it.nativePersonKeys + it.groupIds + it.placeIds to it.excludedNativePersonKeys }
+        ?: (emptySet<String>() to emptySet())
+    val none = keys.first.isEmpty() && keys.second.isEmpty()
+    val read by produceState<Pair<Pair<Set<String>, Set<String>>, Map<String, Set<String>>>?>(null, named, keys, Same(roster)) {
         if (value?.first != keys) value = null
         // People turned off: nobody is known any more, so this person has no photos here.
-        if (chosen != null && keys.isNotEmpty()) value = keys to named.awaitPhotos(chosen)
+        if (chosen != null && !none) value = keys to named.awaitPhotos(chosen)
     }
-    return if (keys.isEmpty()) emptyMap() else read?.takeIf { it.first == keys }?.second
+    return if (none) emptyMap() else read?.takeIf { it.first == keys }?.second
 }
 
 /** The people named in Atlas as search candidates, their photos read under [galleryGrant] only when asked. */
