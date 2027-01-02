@@ -1,0 +1,6 @@
+# SAVED-1B (#578): the choice on a chip, an album left out on Pictures, a person left out on an album page, and the
+# living album saved from such a search (ExcludeChipEvidenceTest).
+exclude-578-menu
+exclude-578-pictures
+exclude-578-album
+exclude-578-living-rule

@@ -113,6 +113,13 @@ class CollectionsRuntime(
     private val _snapshot = MutableStateFlow<CollectionsSnapshot?>(null)
     val snapshot: StateFlow<CollectionsSnapshot?> = _snapshot.asStateFlow()
 
+    private val _noneFor = MutableStateFlow<Any?>(null)
+    /**
+     * The catalogue source for which it was found that no album was ever made. There is no snapshot then,
+     * as there is none while the albums are still to be read; this tells the two apart.
+     */
+    val noneFor: StateFlow<Any?> = _noneFor.asStateFlow()
+
     @Volatile private var diagnostics = CollectionsDiagnostics()
     fun diagnostics(): CollectionsDiagnostics = diagnostics
 
@@ -142,7 +149,10 @@ class CollectionsRuntime(
         // A newer catalogue arrived while this one waited for the lock.
         if (latest !== catalogue || closed) return
         background?.cancelAndJoinQuietly()
-        val ledger = ledgerOrNull() ?: return
+        val ledger = ledgerOrNull() ?: run {
+            if (!closed) _noneFor.value = catalogue.source
+            return
+        }
         val context = coroutineContext
         val started = environment.elapsedMillis()
         val stored = ledger.refs()

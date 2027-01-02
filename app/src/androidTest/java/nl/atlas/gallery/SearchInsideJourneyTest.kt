@@ -58,10 +58,8 @@ abstract class SearchInsideJourney(dark: Boolean, fontScale: Float) :
         scanAndNameOnePerson()
         compose.openAlbumsSection()
         val card = hasTestTag("atlas-album-card") and hasText(HARBOUR, substring = true)
-        compose.awaitThat("the folder's card") { compose.exists(card) }
         // At 200% the card's middle lies under the slab, which would take the tap.
-        compose.onNodeWithTag("atlas-album-grid").performScrollToNode(card)
-        compose.liftAboveNavPill(card, "atlas-album-grid")
+        compose.bringAlbumCard(card)
         compose.tap(card) { compose.exists(hasTestTag("atlas-header-back")) }
         // The page's own order, which on the emulator is not the order of the dates they were made with.
         compose.awaitThat("the folder's four photos") { onThePage().size == 4 }

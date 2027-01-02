@@ -163,7 +163,13 @@ class AlbumsInTheAppJvmTest {
             app.tap("atlas-folder-hide")
             app.waitFor("$name is gone") { name !in names() }
         }
-        app.waitFor("it says so") { app.exists(hasText("Every album is hidden")) }
+        app.waitFor("it says so") { app.exists(hasText("Every folder is hidden")) }
+        // #2401: your own albums and Unsorted need no folder.
+        app.waitFor("Unsorted stays") {
+            app.exists(hasTestTag("atlas-albums-unsorted") and hasContentDescription("0 photos not in any album", substring = true)) ||
+                app.exists(hasTestTag("atlas-albums-unsorted") and hasText("0 photos not in any album", substring = true))
+        }
+        assertTrue("and a new album can be made", app.exists("atlas-albums-section-albums"))
         frame("albums-1227-all-hidden")
         compose.onNode(hasText("Hidden") and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick)).performClick()
         app.waitFor("three rows, the rest on the page of Hide albums") {
@@ -253,7 +259,7 @@ class AlbumsInTheAppJvmTest {
         albums()
         // At 200 % the middle of the first card lies under the navigation pill.
         app.node("atlas-album-grid")
-            .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 500f) }
+            .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 1_000f) }
         albums()
         app.hold(card("Harbour"))
         app.waitFor("the sheet of the card") { app.exists("atlas-folder-hide") }
@@ -272,7 +278,12 @@ class AlbumsInTheAppJvmTest {
 
     private fun albums() {
         if (!app.exists("atlas-album-grid")) app.openCollection("albums", "atlas-album-grid")
-        app.waitFor("the folders") { names().isNotEmpty() }
+        // With large text they start below the first screen, where the grid has no card for them yet.
+        app.waitFor("the folders") {
+            names().isNotEmpty() || runCatching {
+                app.node("atlas-album-grid").performScrollToNode(hasTestTag("atlas-album-card"))
+            }.isSuccess && names().isNotEmpty()
+        }
         app.awaitStill("atlas-album-card".takeIf { names().size == 1 } ?: "atlas-album-grid")
     }
 

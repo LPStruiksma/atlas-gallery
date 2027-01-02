@@ -59,7 +59,7 @@ abstract class BrandV16AlbumDetailEvidence(private val dark: Boolean) {
         compose.openAlbumsSection()
         val fixtureAlbum = hasTestTag("atlas-album-card") and
             hasText("ATLAS-Theme-Fixture", substring = true)
-        compose.waitForNode(fixtureAlbum)
+        compose.bringAlbumCard(fixtureAlbum)
         // This is a detail-layout evidence test, not a hit-target test. At
         // 200% font the floating navigation pill can intercept a physical tap
         // on the card's centre and switch back to Pictures. Invoke the card's

@@ -35,6 +35,16 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import nl.atlas.gallery.featuregrid.PRECISION_FOCUS_TAG
+import nl.atlas.gallery.featuregrid.PRECISION_PILL_TAG
+import nl.atlas.gallery.testkit.DisplayPrefsRule
+import nl.atlas.gallery.testkit.awaitScreenStill
+import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.tap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -505,6 +515,115 @@ class SelectionModeJourneyTest {
 
     private fun waitFor(matcher: SemanticsMatcher) = compose.waitForNode(matcher)
 }
+
+/**
+ * #1441 "Select precisely" in the real Activity, on the same sixteen invented squares: from the overviews of
+ * 12 and 28 columns to seven columns with a photo pointed out and nothing selected, a tap that selects, and
+ * both ways back (the button, system Back) to the same places with the selection as it is then.
+ * PrecisionSelectionJvmTest holds the scrolled overviews, rotation and a library that changes meanwhile.
+ */
+abstract class PrecisionSelectionEvidence(dark: Boolean, fontScale: Float, private val look: String) {
+    private val fixtures = SelectionFixtures()
+    private val compose = createAndroidComposeRule<MainActivity>()
+
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(DisplayPrefsRule(dark, fontScale))
+        .around(S24DisplayRule()).around(fixtures).around(compose)
+
+    private val pill = hasTestTag(PRECISION_PILL_TAG)
+    private fun tile(i: Int) = hasTestTag("atlas-timeline-media-${fixtures.ids[i]}")
+    private fun count(n: Int) = hasTestTag("atlas-selection-count") and hasText("$n selected")
+
+    @Test fun bothOverviewsLeadToSevenColumnsAndBack() {
+        compose.waitForNode(tile(15))
+        compose.waitForIdle()
+        compose.onNode(pill).assertDoesNotExist()
+
+        smaller()
+        val month = enter("precision-1441-month")
+        // A tap selects, also the first; the photo that is pointed out was not selected by itself.
+        compose.onNode(tile(6)).performTouchInput { click() }
+        compose.waitForNode(count(1))
+        compose.onNode(tile(6)).assertIsSelected()
+        compose.onNode(tile(13)).performTouchInput { click() }
+        compose.waitForNode(count(2))
+        shoot("precision-1441-month-selected")
+        compose.onNode(pill and hasText("12 columns")).performClick()
+        returned(month)
+        compose.waitForNode(count(2))
+        compose.onNode(tile(13)).assertIsSelected()
+        shoot("precision-1441-month-back")
+
+        // Back takes the selection along too, with what changed in the seven columns.
+        enter("precision-1441-month-prior")
+        compose.waitForNode(count(2))
+        compose.onNode(tile(6)).performTouchInput { click() }
+        compose.waitForNode(count(1))
+        back()
+        returned(month)
+        compose.waitForNode(count(1))
+        compose.onNode(tile(6)).assertIsNotSelected()
+        back()
+        compose.waitForNode(hasTestTag("atlas-nav-photos"))
+
+        smaller()
+        val year = enter("precision-1441-year")
+        back()
+        returned(year)
+        compose.onNode(hasTestTag("atlas-selection-count")).assertDoesNotExist()
+    }
+
+    /** From an overview to the seven columns; where the photos of the overview were. */
+    private fun enter(name: String): List<Offset> {
+        compose.waitForNode(pill and hasText("Select precisely"))
+        shoot(name)
+        val before = places()
+        compose.onNode(pill).assertHeightIsAtLeast(48.dp).performClick()
+        compose.waitForNode(pill and hasText(" columns", substring = true))
+        compose.awaitThat("seven columns") { state().startsWith("7 ") }
+        compose.onNode(pill).assertHeightIsAtLeast(48.dp)
+        compose.onAllNodes(hasTestTag(PRECISION_FOCUS_TAG), useUnmergedTree = true).assertCountEquals(1)
+        shoot("$name-focus")
+        return before
+    }
+
+    private fun returned(before: List<Offset>) {
+        compose.waitForNode(pill and hasText("Select precisely"))
+        compose.awaitScreenStill("the overview again")
+        before.zip(places()).forEachIndexed { i, (was, now) ->
+            assertEquals("photo $i is back at its place", 0f, (now - was).getDistance(), 1.5f)
+        }
+    }
+
+    private fun places() = fixtures.ids.indices.map {
+        compose.onNode(tile(it)).fetchSemanticsNode().boundsInRoot.center
+    }
+
+    private fun state() = compose.onNodeWithTag("atlas-timeline-grid").fetchSemanticsNode().config
+        .getOrNull(SemanticsProperties.StateDescription).orEmpty()
+
+    private fun smaller() {
+        val action = compose.onNodeWithTag("atlas-timeline-grid").fetchSemanticsNode()
+            .config[SemanticsActions.CustomActions].first { it.label == SMALLER_TILES_ACTION }
+        compose.runOnIdle { action.action() }
+        compose.waitForIdle()
+    }
+
+    private fun back() {
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+    }
+
+    private fun shoot(name: String) {
+        compose.awaitScreenStill("$name-$look")
+        saveUiEvidence("$name-$look.png")
+    }
+}
+
+@RunWith(AndroidJUnit4::class)
+class PrecisionSelectionEvidenceTest : PrecisionSelectionEvidence(dark = false, fontScale = 1f, look = "light")
+
+@RunWith(AndroidJUnit4::class)
+class PrecisionSelectionDark200EvidenceTest : PrecisionSelectionEvidence(dark = true, fontScale = 2f, look = "dark-200")
 
 /** Sixteen invented, locally drawn squares: eight on [firstDay], eight the day before. Newest first. */
 private class SelectionFixtures : TestRule {
