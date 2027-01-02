@@ -52,7 +52,7 @@ test('day boundaries are independent of visible headings and fast-scroll month c
   const planner = read(grid + 'DayZoomRows.kt');
   const gallery = read(grid + 'AtlasRatioGallery.kt');
   assert.match(planner, /startsDayGroup = first \|\| day != previousDay/);
-  assert.match(planner, /!rows\[r\]\.startsDayGroup/);
+  assert.match(planner, /!rows\.startsDayGroup\(last \+ 1\)/);
   assert.match(gallery, /toggleDaySelection\(now, uris\)/);
   assert.match(gallery, /remember\(millis, zone, locale\)\s*\{\s*dayRowsMonthLabel\(millis, zone, locale\)/);
   assert.doesNotMatch(gallery, /remember\(millis \/ 86_400_000L/);
