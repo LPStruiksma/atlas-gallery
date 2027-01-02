@@ -384,8 +384,10 @@ pull_evidence_on_exit() {
   local pull_exit=0
   trap - EXIT
   if [[ -n "${machine_watch_pid:-}" ]]; then
-    # #2684: a dead emulator's crash is read in the background; let that end first.
+    # #2684: a dead emulator's crash is read in the background; let that end first. The recorder looks
+    # every 10 s, so a phone that is gone can still be missing from the record.
     local record="ui-evidence/machine-shard$SHARD_INDEX.txt"
+    if [[ "$(timeout 10 adb get-state 2>/dev/null)" != device ]]; then sleep 12; fi
     for _ in $(seq 66); do
       if ! grep -q "emulator's process .* ended" "$record" || grep -q 'end of the crash record' "$record"; then break; fi
       sleep 5
