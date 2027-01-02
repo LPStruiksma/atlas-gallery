@@ -4,11 +4,14 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -31,6 +34,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
@@ -210,6 +214,8 @@ class SwapPersonLookJvmTest {
     private var font by mutableStateOf(1f)
     private var shown = false
     private var search by mutableStateOf(SwapChooserSearch.None)
+    /** How much of the page's height something else has, in dp, as the keyboard takes it. */
+    private var taken by mutableStateOf(0)
 
     private fun show(next: Flow, drive: Flow.() -> Unit = {}): Flow {
         if (!shown) {
@@ -218,7 +224,11 @@ class SwapPersonLookJvmTest {
                 val density = LocalDensity.current
                 CompositionLocalProvider(LocalDensity provides Density(density.density, font)) {
                     AtlasGalleryTheme(dark = dark) {
-                        CompositionLocalProvider(LocalSwapChooserSearch provides search) { flow?.let { f -> key(f) { SwapPersonFlow(f.state, f.image, f.machine, onFinished = {}, onView = {}) } } }
+                        CompositionLocalProvider(LocalSwapChooserSearch provides search) {
+                            Box(Modifier.padding(bottom = taken.dp)) {
+                                flow?.let { f -> key(f) { SwapPersonFlow(f.state, f.image, f.machine, onFinished = {}, onView = {}) } }
+                            }
+                        }
                     }
                 }
             }
@@ -567,6 +577,33 @@ class SwapPersonLookJvmTest {
         assertTrue("as wide as before: $tile", tile.width > 250f)
         back()
         waitFor("the photos where they were") { !exists("atlas-scoped-search-field") && firstTiles(1) == there }
+    }
+
+    /** How many photos the page puts side by side, by its own words, and how wide photo [number] is. */
+    private fun columnsAndWidth(number: Int): Pair<String, Int> {
+        val grid = compose.onNode(hasTestTag("atlas-timeline-grid") and hasAnyAncestor(hasTestTag("swap-choose-grid"))).fetchSemanticsNode()
+        return grid.config[SemanticsProperties.StateDescription] to compose.onNode(mediaTile(number)).fetchSemanticsNode().size.width
+    }
+
+    /** #2722: the keyboard leaves a box that is wider than high. The window still stands, so the photos stay as they are. */
+    @Test fun theKeyboardLeavesThePhotosAsTheyAre() {
+        show(Flow(Host())) { machine.choosePhotos(); drain() }
+        tapOn(mediaTile(1))
+        type("IMG_796_1")
+        waitFor("what was found") { firstTiles(2) == listOf(2, 11) }
+        val before = columnsAndWidth(2)
+        assertEquals("4 columns", before.first)
+        val keyboard = 340
+        for (height in listOf(60, 180, 300, keyboard, 200, 0)) {
+            compose.runOnIdle { taken = height }
+            waitFor("the photos with $height dp taken") { exists(mediaTile(2)) }
+            assertEquals("with $height dp taken", before, columnsAndWidth(2))
+            if (height == keyboard) {
+                val page = compose.onNodeWithTag("swap-choose-grid").fetchSemanticsNode().size
+                assertTrue("not wider than high: $page", page.width > page.height)
+                everyLook("choose-keyboard")
+            }
+        }
     }
 
     /** #1202: a search in an open album stays in that album, and the album list and Pictures have their own. */

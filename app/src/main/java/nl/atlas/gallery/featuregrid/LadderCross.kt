@@ -115,16 +115,17 @@ internal fun RatioLayout.ladderGhost(
         ?.let { LadderGhost(StopPlan.Day(this, it.target), it.cells, it.anchor) }
 
 internal fun TimelineGridGeometry.ladderGhost(
-    mediaIndex: Int, fractionY: Float, focusY: Float, topPaddingPx: Int, bottomPaddingPx: Int
+    mediaIndex: Int, fractionY: Float, focusY: Float, topPaddingPx: Int, bottomPaddingPx: Int,
+    viewportHeightPx: Int = viewport.heightPx
 ): LadderGhost? {
     if (mediaIndex !in 0 until timeline.mediaCount || !fractionY.isFinite() || !focusY.isFinite()) return null
-    val target = targetMedia(mediaIndex, fractionY, focusY - topPaddingPx, topPaddingPx + bottomPaddingPx)
+    val target = targetMedia(mediaIndex, fractionY, focusY - topPaddingPx, topPaddingPx + bottomPaddingPx, viewportHeightPx)
     val scrollTop = scrollTopFor(target)
     val inset = viewport.horizontalInsetPx
     val width = viewport.widthPx - 2 * inset
     val slots = composeGridColumnSlots(width, viewport.gapPx, columns)
     return LadderGhost(StopPlan.Squares(this, target),
-        crossVisibleCells(this, slots, scrollTop, inset, topPaddingPx, width, viewport.heightPx),
+        crossVisibleCells(this, slots, scrollTop, inset, topPaddingPx, width, viewportHeightPx),
         crossAnchorRect(this, slots, mediaIndex, scrollTop, inset, topPaddingPx))
 }
 

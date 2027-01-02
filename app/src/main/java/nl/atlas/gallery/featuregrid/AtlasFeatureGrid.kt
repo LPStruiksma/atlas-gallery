@@ -5,7 +5,6 @@ import nl.atlas.gallery.featuredesign.LocalAtlasResultClearance
 import nl.atlas.gallery.featuredesign.aboveResultCards
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import android.content.Context
-import android.content.res.Configuration
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import nl.atlas.gallery.featuremedia.ThumbnailPipeline
@@ -67,7 +66,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -200,9 +198,7 @@ fun AtlasFeatureGrid(
     // distinguishes equal-looking catalogs published under different grants.
     val sourceEpoch = GridCatalogIdentity(items, catalogueEpoch)
     // The logical density survives rotation; only the measured physical grid changes.
-    // #2266: it is the window that is wide, never the box a tall header leaves: under the Search tab's
-    // fields and cards the photos got five or even 35 columns, and jumped whenever one came or left.
-    val wideWindow = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val wideWindow = wideWindow()
     // #177: a landscape tile takes its size from the height. What a page's controls leave over is
     // sometimes one row high; the photos in it stay photos then, and never shrink to dots.
     val leastHeightPx = with(LocalDensity.current) { 240.dp.roundToPx() }
