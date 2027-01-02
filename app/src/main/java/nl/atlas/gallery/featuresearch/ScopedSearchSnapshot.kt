@@ -14,7 +14,9 @@ class ScopedMediaSearchSnapshot(
     val permissionEpoch: String,
     val query: String,
     val scope: AtlasSearchScope,
-    val results: List<MediaRecord>
+    val results: List<MediaRecord>,
+    /** FIND-COMBO: the chip selection this result was computed for. */
+    val facets: LocalSearchFacets = LocalSearchFacets()
 )
 
 fun currentScopedMediaSearchOrNull(
@@ -24,12 +26,13 @@ fun currentScopedMediaSearchOrNull(
     peopleSource: List<PersonEntry>,
     permissionEpoch: String?,
     query: String,
-    scope: AtlasSearchScope
+    scope: AtlasSearchScope,
+    facets: LocalSearchFacets = LocalSearchFacets()
 ): List<MediaRecord>? = snapshot?.takeIf {
     !permissionEpoch.isNullOrBlank() &&
         it.screenSource === screenSource &&
         it.librarySource === librarySource &&
         it.peopleSource === peopleSource &&
         it.permissionEpoch == permissionEpoch &&
-        it.query == query && it.scope == scope
+        it.query == query && it.scope == scope && it.facets == facets
 }?.results

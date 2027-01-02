@@ -1,0 +1,29 @@
+{
+  "file": "perf-a2c-1112.png",
+  "size": [
+    3480,
+    6301
+  ],
+  "sha256": "26dda8a176b39e27f29ab8110e086a98b59b0b758034864193034f0d601dc9b5",
+  "device_frame_px": [
+    1080,
+    2340
+  ],
+  "panels": [
+    "H1",
+    "H2",
+    "S1",
+    "S2",
+    "S3",
+    "S4",
+    "E1",
+    "E2",
+    "E3",
+    "E4"
+  ],
+  "generator": "tools/design/perf_a2c_preflight.py",
+  "unit": "https://github.com/LPStruiksma/atlas-gallery/issues/1112",
+  "parent": "https://github.com/LPStruiksma/atlas-gallery/issues/119",
+  "source_pointers_main": "44ab85f",
+  "binary_status": "rendered with Funnel Display + Funnel Sans (OFL), variable weight; Pillow 13.0.0"
+}

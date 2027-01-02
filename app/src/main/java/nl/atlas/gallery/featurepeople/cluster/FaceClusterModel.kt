@@ -10,7 +10,7 @@ import kotlin.math.sqrt
  * Wave-2 unit D2-3 (#402): conservative, on-device face clustering.
  *
  * Everything in this package is pure Kotlin with no Android, storage, network
- * or model dependency. It never sees pixels, file paths or V4 face IDs: only a
+ * or model dependency. It never sees pixels, file paths or imported face IDs: only a
  * native observation ID plus the embedding vector D2-2 computed on the device.
  * The caller persists results; nothing here leaves the process.
  */
@@ -26,55 +26,92 @@ import kotlin.math.sqrt
  * and the model's own int8 noise). Every reader, the reference clusterer in
  * the tests included, sees the same decoded values, so clustering stays
  * deterministic.
+ *
+ * #599: those bytes are vector [at] of [vectors], which may hold many faces'.
  */
-class FaceEmbedding(
+class FaceEmbedding internal constructor(
     val observation: NativeFaceObservationId,
     val modelVersion: String,
-    vector: FloatArray,
+    internal val vectors: FaceVectors,
+    private val at: Int,
+    internal val scale: Float,
     /**
      * #580: how much more crowded this face's neighbourhood is than a typical
      * face's, 0 for a typical one (see FaceMetric). Only [ClusterLinkage.MEAN_PAIR]
      * reads it.
      */
-    val crowd: Float = 0f,
+    val crowd: Float,
     /**
      * #580: opaque key of the photo or video frame the face was found in, 0 if
      * unknown. Two faces with the same non-zero key are two people in one
      * picture; a policy with [ClusterPolicy.sameFrameVeto] never groups them.
      */
-    val frame: Long = 0L
+    val frame: Long
 ) {
-    private val quantized: ByteArray
-    private val scale: Float
+    constructor(
+        observation: NativeFaceObservationId, modelVersion: String, vector: FloatArray,
+        crowd: Float = 0f, frame: Long = 0L
+    ) : this(observation, modelVersion, Rounded(vector), crowd, frame)
+
+    internal constructor(
+        observation: NativeFaceObservationId, modelVersion: String, quantized: ByteArray, scale: Float,
+        crowd: Float, frame: Long
+    ) : this(observation, modelVersion, LoneVector(quantized), 0, scale, crowd, frame)
+
+    private constructor(
+        observation: NativeFaceObservationId, modelVersion: String, vector: Rounded, crowd: Float, frame: Long
+    ) : this(observation, modelVersion, vector.quantized, vector.scale, crowd, frame)
 
     init {
         require(modelVersion.isNotBlank() && modelVersion.length <= 256 &&
             '\u0000' !in modelVersion) { "Invalid embedding model version" }
-        require(vector.size in 1..MAX_DIMENSION) { "Embedding dimension out of range" }
         require(crowd.isFinite() && crowd >= 0f && crowd <= 2f) { "Invalid crowd value" }
-        var sumSquares = 0.0
-        for (v in vector) {
-            require(v.isFinite()) { "Embedding contains a non-finite value" }
-            sumSquares += v.toDouble() * v
-        }
-        val norm = sqrt(sumSquares)
-        require(norm > MIN_NORM) { "Embedding has no direction (zero vector)" }
-        val unit = FloatArray(vector.size) { (vector[it] / norm).toFloat() }
-        var max = 0f
-        for (u in unit) max = maxOf(max, abs(u))
-        scale = max / 127f
-        quantized = ByteArray(unit.size) { (unit[it] / scale).roundToInt().coerceIn(-127, 127).toByte() }
     }
+
+    /** The direction of [vector], as this class keeps it. */
+    private class Rounded(vector: FloatArray) {
+        val quantized: ByteArray
+        val scale: Float
+
+        init {
+            require(vector.size in 1..MAX_DIMENSION) { "Embedding dimension out of range" }
+            var sumSquares = 0.0
+            for (v in vector) {
+                require(v.isFinite()) { "Embedding contains a non-finite value" }
+                sumSquares += v.toDouble() * v
+            }
+            val norm = sqrt(sumSquares)
+            require(norm > MIN_NORM) { "Embedding has no direction (zero vector)" }
+            val unit = FloatArray(vector.size) { (vector[it] / norm).toFloat() }
+            var max = 0f
+            for (u in unit) max = maxOf(max, abs(u))
+            scale = max / 127f
+            quantized = ByteArray(unit.size) { (unit[it] / scale).roundToInt().coerceIn(-127, 127).toByte() }
+        }
+    }
+
+    /** The same face with its vector in place [at] of [shelf], which it is put in. */
+    internal fun on(shelf: VectorShelf, at: Int): FaceEmbedding {
+        shelf.put(at, quantized)
+        return FaceEmbedding(observation, modelVersion, shelf, at, scale, crowd, frame)
+    }
+
+    /** The same face with its vector by itself. */
+    internal fun alone(): FaceEmbedding =
+        if (vectors is LoneVector) this else FaceEmbedding(observation, modelVersion, quantized, scale, crowd, frame)
+
+    internal val quantized: ByteArray get() = vectors.steps(at)
 
     /** A fresh copy of the (decoded) unit vector. */
-    internal val unit: FloatArray get() = FloatArray(quantized.size).also(::unitInto)
+    internal val unit: FloatArray get() = FloatArray(dimension).also(::unitInto)
 
     /** Decodes the unit vector into [out] without allocating. */
-    internal fun unitInto(out: FloatArray) {
-        for (i in quantized.indices) out[i] = quantized[i] * scale
-    }
+    internal fun unitInto(out: FloatArray) = vectors.unitInto(at, scale, out)
 
-    val dimension: Int get() = quantized.size
+    /** The steps of the vector times [vector] from [from] on; times [scale] it is that of [unit]. */
+    internal fun dot(vector: FloatArray, from: Int = 0): Float = vectors.dot(at, vector, from)
+
+    val dimension: Int get() = vectors.dimension
 
     companion object {
         const val MAX_DIMENSION = 1024
@@ -194,18 +231,34 @@ data class MixedGroup(val anchor: NativeFaceObservationId, val fingerprint: Stri
  *   the same person" is never overridden, also not by another human answer.
  * - [mixedGroups] (HUB-1A, #210): "not one person" answers for exact unnamed
  *   group memberships. Stored and backed up only; clustering ignores them.
+ * - [placed] (SPLIT-2A, #233): where an accepted split left a face nobody
+ *   confirmed. A person: the face stays shown with that person, also when the
+ *   examples changed. Null: it is in an unnamed group of its own and is not
+ *   shown under any named person until a human names or adds it. It only
+ *   replaces the automatic [PersonMatch]; it is never a confirmation and never
+ *   an example, and a later answer about the face ends it.
+ * - [unsure] (SPLIT-2A, #233): the [placed] faces a split of an unnamed group
+ *   left behind because the owner could not say whose they are. Likeness alone
+ *   never puts one in a group with a face of a split's own groups; a later
+ *   human answer that does so ends it.
+ * - [splitApart] (SPLIT-2A, #233): the [cannotLink] pairs an accepted split
+ *   wrote itself. A later human answer that gives such faces to one person
+ *   takes exactly those pairs back; every other [cannotLink] pair stays final.
  */
 data class ClusterReviewFacts(
     val confirmed: Map<NativeFaceObservationId, PersonKey> = emptyMap(),
     val cannotLink: Set<FacePair> = emptySet(),
     val rejectedPeople: Set<RejectedPerson> = emptySet(),
     val sameUnknown: Set<FacePair> = emptySet(),
-    val mixedGroups: Set<MixedGroup> = emptySet()
+    val mixedGroups: Set<MixedGroup> = emptySet(),
+    val placed: Map<NativeFaceObservationId, PersonKey?> = emptyMap(),
+    val unsure: Set<NativeFaceObservationId> = emptySet(),
+    val splitApart: Set<FacePair> = emptySet()
 ) {
     init {
         require(confirmed.size <= MAX_FACTS && cannotLink.size <= MAX_FACTS &&
             rejectedPeople.size <= MAX_FACTS && sameUnknown.size <= MAX_FACTS &&
-            mixedGroups.size <= MAX_FACTS) {
+            mixedGroups.size <= MAX_FACTS && placed.size <= MAX_FACTS) {
             "Review fact limit exceeded"
         }
     }
@@ -320,6 +373,9 @@ data class ClusterPolicy(
                 (metric?.let { ";x=${it.version}" } ?: "") +
                 (if (personMatchFloor > 0f) ";p=$personMatchFloor" else "")
 
+    /** What [embedding] keeps of a picture's key. */
+    internal fun frameOf(frame: Long): Long = if (sameFrameVeto) frame else 0L
+
     /**
      * The embedding this policy groups, from a stored raw vector: through
      * [metric] when the policy has one, with [frame] kept only when
@@ -328,7 +384,7 @@ data class ClusterPolicy(
     fun embedding(
         observation: NativeFaceObservationId, modelVersion: String, raw: FloatArray, frame: Long = 0L
     ): FaceEmbedding {
-        val keptFrame = if (sameFrameVeto) frame else 0L
+        val keptFrame = frameOf(frame)
         val m = metric ?: return FaceEmbedding(observation, modelVersion, raw, frame = keptFrame)
         val face = m.apply(raw)
         return FaceEmbedding(observation, modelVersion, face.vector, face.crowd, keptFrame)
@@ -458,4 +514,7 @@ data class UnknownFaceCluster(
     val id: FaceClusterId,
     val members: List<NativeFaceObservationId>,
     val suggestion: PersonSuggestion?
-)
+) {
+    /** #2392: what its faces add up to, once somebody has worked it out; a face alone never needs it. */
+    @Volatile internal var sum: SmallSum? = null
+}

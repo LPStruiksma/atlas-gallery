@@ -1,0 +1,19 @@
+# #1650 TIPS-1 remaining work: gesture cue with its static glyph, S24+, invented PNGs and H.264.
+# GestureTipsJourneyTest (light + dark) and GestureTipsVideoTest.
+tips-1650-light-pictures
+tips-1650-light-selection
+tips-1650-light-viewer-photo
+tips-1650-light-gestures-first
+tips-1650-light-gestures-last
+tips-1650-light-viewer-after-reset
+tips-1650-light-selection-200-reduced-motion
+tips-1650-light-viewer-landscape
+tips-1650-dark-pictures
+tips-1650-dark-selection
+tips-1650-dark-viewer-photo
+tips-1650-dark-gestures-first
+tips-1650-dark-gestures-last
+tips-1650-dark-viewer-after-reset
+tips-1650-dark-selection-200-reduced-motion
+tips-1650-dark-viewer-landscape
+tips-1650-video

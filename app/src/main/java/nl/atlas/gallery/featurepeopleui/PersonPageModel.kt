@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featurepeopleui
 
+import java.time.LocalDate
 import java.util.Locale
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
@@ -32,7 +33,11 @@ data class PersonPageFacts(
      * #580: how many of [faces] (the last ones) the engine added on its own.
      * They can be removed like the others; at least one confirmed face stays.
      */
-    val addedFaces: Int = 0
+    val addedFaces: Int = 0,
+    /** #586: ignored, whether hidden or not. */
+    val ignored: Boolean = false,
+    /** #586: the birth date the owner typed. */
+    val birthDate: LocalDate? = null
 ) {
     /** The header portrait: the first face, as on the People grid. */
     val coverFace: NativeFaceObservationId? get() = faces.firstOrNull()
@@ -53,23 +58,37 @@ fun personPageFacts(state: PeopleClusterReviewState?, target: PersonPageTarget):
             val added = state.clusters.matched.entries.filter { it.value.person == target.person }
                 .map { it.key }.sortedBy { it.localHex }
             if (faces.isEmpty()) null
-            else PersonPageFacts(target, name, faces + added, target.person in state.hidden, added.size)
+            else PersonPageFacts(target, name, faces + added, target.person in state.hidden, added.size,
+                target.person in state.ignored, state.birthDates[target.person])
         }
         is PersonPageTarget.Unnamed -> {
             val cluster = state.clusters.unknownClusters.firstOrNull { it.id == target.cluster }
                 ?: return null
-            PersonPageFacts(target, null, cluster.members.sortedBy { it.localHex }, false)
+            PersonPageFacts(target, null, cluster.members.sortedBy { it.localHex }, false,
+                ignored = target.cluster in state.ignoredGroups)
         }
     }
 }
 
-/** Other named people the page may merge into, by name (hidden ones too). */
+/** Other named people the page may merge into, by name (hidden ones too, ignored ones never). */
 fun mergeCandidates(state: PeopleClusterReviewState?, target: PersonPageTarget): List<NativePersonAlbum> {
     if (state == null) return emptyList()
     val self = (target as? PersonPageTarget.Named)?.person
     return peopleAlbumsForGrant(state, state.permissionEpoch, state.sourceGeneration,
         includeHidden = true).filter { it.person != self }
 }
+
+/** #586: an ignored person whose name is exactly [name]. Nobody suggests them; typing the whole name does find them. */
+private fun ignoredNamed(state: PeopleClusterReviewState, target: PersonPageTarget, name: String) =
+    peopleAlbumsForGrant(state, state.permissionEpoch, state.sourceGeneration, ignoredOnly = true)
+        .firstOrNull { it.name.equals(name, ignoreCase = true) &&
+            it.person != (target as? PersonPageTarget.Named)?.person }
+
+/** [person] as they are now, when [target] can still be merged with them; null once they are gone. */
+fun mergeTarget(state: PeopleClusterReviewState, target: PersonPageTarget, person: PersonKey): NativePersonAlbum? =
+    if ((target as? PersonPageTarget.Named)?.person == person) null
+    else (mergeCandidates(state, target) + peopleAlbumsForGrant(state, state.permissionEpoch, state.sourceGeneration,
+        ignoredOnly = true)).firstOrNull { it.person == person }
 
 /**
  * Names to suggest while typing: other people whose name starts with, then
@@ -113,15 +132,23 @@ fun personNaming(
         return PersonNaming.Invalid
     val existing = mergeCandidates(state, target).firstOrNull {
         it.name.equals(name, ignoreCase = true)
-    }
+    } ?: ignoredNamed(state, target, name)
     if (existing != null) return PersonNaming.OfferMerge(existing)
+    return namingAction(state, target, name)?.let { PersonNaming.Apply(it) } ?: PersonNaming.Invalid
+}
+
+/**
+ * The write that gives [target] the name [typed], whoever else has it: what "Rename and keep both"
+ * asks for. Null when it has that name already.
+ */
+fun namingAction(state: PeopleClusterReviewState, target: PersonPageTarget, typed: String): PeopleReviewAction? {
+    val name = typed.trim()
     return when (target) {
         is PersonPageTarget.Named ->
-            if (state.names[target.person] == name) PersonNaming.Invalid
-            else PersonNaming.Apply(PeopleReviewAction.RenamePerson(target.person, name))
+            if (state.names[target.person] == name) null
+            else PeopleReviewAction.RenamePerson(target.person, name)
         is PersonPageTarget.Unnamed ->
-            PersonNaming.Apply(PeopleReviewAction.NameCluster(target.cluster,
-                newPersonKey(state, target.cluster), name))
+            PeopleReviewAction.NameCluster(target.cluster, newPersonKey(state, target.cluster), name)
     }
 }
 
@@ -197,7 +224,7 @@ data class SamePersonQuestion(
 
 /**
  * The strongest open question for [target], or null: no candidate, or every
- * candidate already answered. Reads every unnamed group's vectors (about
+ * candidate already answered or ignored. Reads every unnamed group's vectors (about
  * 0.2 s for 14,000 faces on a desktop); call it off the main thread.
  */
 fun samePersonQuestion(
@@ -205,14 +232,16 @@ fun samePersonQuestion(
 ): SamePersonQuestion? {
     if (state == null) return null
     if (target is PersonPageTarget.Named) {
-        if (target.person !in state.names) return null
-        val asked = SamePersonHypotheses.forPeople(state.clusters, setOf(target.person), limit = 1)
-            .firstOrNull() ?: return null
+        if (target.person !in state.names || target.person in state.ignored) return null
+        val asked = SamePersonHypotheses.forPeople(state.clusters, setOf(target.person),
+            limit = 1 + state.ignoredGroups.size).firstOrNull { it.group !in state.ignoredGroups } ?: return null
         return SamePersonQuestion(asked.group, asked.groupFaces, asked.group.anchor)
     }
     val own = (target as PersonPageTarget.Unnamed).cluster
+    if (own in state.ignoredGroups) return null
     val asked = SamePersonHypotheses.of(state.clusters, limit = SamePersonHypotheses.MAX_GROUPS)
-        .firstOrNull { it.first == own || it.second == own } ?: return null
+        .firstOrNull { it.first == own && it.second !in state.ignoredGroups ||
+            it.second == own && it.first !in state.ignoredGroups } ?: return null
     val other = if (asked.first == own) asked.second else asked.first
     val faces = if (asked.first == own) asked.secondFaces else asked.firstFaces
     return SamePersonQuestion(other, faces, other.anchor)

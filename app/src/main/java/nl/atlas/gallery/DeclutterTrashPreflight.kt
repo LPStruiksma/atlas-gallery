@@ -4,10 +4,12 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.withResumed
 
 /**
  * Original photos are NEVER deleted by this checker. It reads metadata just
- * before ATLAS asks Android to display its separate system Trash dialog.
+ * before ATLAS asks Android to move it to Trash.
  */
 internal data class CurrentDeclutterMedia(
     val id: Long, val name: String, val relativePath: String,
@@ -27,6 +29,19 @@ internal fun sameReviewedMedia(old: MediaRecord, now: CurrentDeclutterMedia): Bo
 
 internal object DeclutterTrashPreflight {
     private const val MAX_BATCH = 200
+
+    /**
+     * #1648: the answer of [check], with Atlas in front from before it until after it. A round that follows
+     * by itself can come while the user is somewhere else: Android opens nothing for an app in the
+     * background, and there the photos can change, so they are looked at on the return.
+     */
+    suspend fun inFront(lifecycle: Lifecycle, check: suspend () -> Boolean): Boolean {
+        while (true) {
+            lifecycle.withResumed { }
+            val unchanged = check()
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return unchanged
+        }
+    }
 
     /**
      * Fail closed when anything changed, vanished, was moved/trashed, lost

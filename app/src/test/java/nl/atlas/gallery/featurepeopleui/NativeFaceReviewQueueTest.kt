@@ -36,7 +36,7 @@ class NativeFaceReviewQueueTest {
         assertNull(currentNativeFaceReviewQueueOrNull(null, "grant1", "snapshot1"))
     }
 
-    @Test fun reviewCommandUsesExactNativeUidNotOrdinalOrV4NumericId() {
+    @Test fun reviewCommandUsesExactNativeUidNotOrdinalOrNumericId() {
         val p = page(listOf(item(1), item(33)))
         assertEquals(item(1).key.ordinal, item(33).key.ordinal)
         val first = currentNativeReviewCommandOrNull(
@@ -95,7 +95,7 @@ class NativeFaceReviewQueueTest {
 
     @Test fun rejectsNumericOrMalformedNativeUidsAndUnprovenSnapshots() {
         assertThrows(IllegalArgumentException::class.java) {
-            item(1).key.copy(nativeFaceUid = "1") // historical V4 face_id
+            item(1).key.copy(nativeFaceUid = "1") // an old numeric face_id
         }
         assertThrows(IllegalArgumentException::class.java) {
             item(1).key.copy(nativeFaceUid = "G".repeat(32))
@@ -125,6 +125,18 @@ class NativeFaceReviewQueueTest {
             p, item(1).key, DetectionReviewChoice.UNREVIEWED,
             "grant1", "snapshot1", live(p, "grant1", "snapshot2")
         ))
+    }
+
+    /** #447: the word a refused face decision or "More unknown faces" gets in the log. */
+    @Test fun aRefusedPageHasAReason() {
+        val p = page()
+        fun reason(live: NativeReviewActionSnapshot?, epoch: String? = "grant1") =
+            nativeReviewRefusal(p, epoch, "snapshot1", live).reason
+        assertEquals("no-live", reason(null))
+        assertEquals("epoch", reason(live(p, "grant2", "snapshot1")))
+        assertEquals("epoch", reason(live(p), epoch = null))
+        assertEquals("generation", reason(live(p, "grant1", "snapshot2")))
+        assertEquals("stale-snapshot", reason(live(page())))
     }
 
     @Test fun liveCurrentScopeAllowsOnlyCurrentPageUid() {

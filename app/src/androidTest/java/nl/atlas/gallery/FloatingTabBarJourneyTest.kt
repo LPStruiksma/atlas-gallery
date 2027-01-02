@@ -39,16 +39,17 @@ class FloatingTabBarJourneyTest {
     private val compose = createAndroidComposeRule<MainActivity>()
 
     @get:Rule val chain: RuleChain =
-        RuleChain.outerRule(S24DisplayRule()).around(fixtures).around(compose)
+        RuleChain.outerRule(S24DisplayRule()).around(PicturesTestStopRule("MEDIUM")).around(fixtures).around(compose)
 
     @Test fun gridsDrawUnderThePillAndTheirLastRowStaysReachable() {
         waitFor(hasTestTag("atlas-nav-pill"))
-        // Timeline or plain grid: an earlier test may have left either view on.
-        assertDrawsUnderPill("Photos", waitForPhotoGrid())
+        // Pictures now starts in the real-shape surface, not the old square grid.
+        waitFor(hasTestTag("atlas-ratio-gallery"))
+        assertDrawsUnderPill("Photos", "atlas-ratio-gallery")
         saveUiEvidence("nav-652-photos-under.png")
 
         // An album: scroll to its end; the last row must end above the pill.
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.openAlbumsSection()
         // Assert the destination before looking for the fixture. A stale Photos
         // tree must fail at the navigation boundary, not look like missing media.
         waitFor(hasTestTag("atlas-album-grid"))

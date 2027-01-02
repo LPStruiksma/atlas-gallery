@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featureorganization
 
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.MediaDateSource
 import nl.atlas.gallery.featurealbums.AlbumBucketKey
 import java.util.Locale
 
@@ -19,14 +20,16 @@ data class AlbumTransferStep(val source: MediaRecord, val targetName: String)
  * What a copy or move will do before anything is written. [alreadyThere] are
  * items a move leaves alone because they already live in the target album;
  * [otherVolume] are items a move cannot reach (MediaStore moves stay on one
- * storage volume, so they are reported, never silently copied).
+ * storage volume, so they are reported, never silently copied). [fromViewer] is
+ * the one item open in the viewer (#1966): a grid selection is not touched by it.
  */
 data class AlbumTransferPlan(
     val mode: AlbumTransferMode,
     val target: AlbumTransferTarget,
     val steps: List<AlbumTransferStep>,
     val alreadyThere: List<MediaRecord>,
-    val otherVolume: List<MediaRecord>
+    val otherVolume: List<MediaRecord>,
+    val fromViewer: Boolean = false
 )
 
 /** Samsung's default new-album parent, under the primary Pictures folder. */
@@ -62,7 +65,7 @@ fun albumNameProblemText(problem: AlbumNameProblem): String = when (problem) {
     AlbumNameProblem.TOO_LONG -> "Use $MAX_ALBUM_NAME_CHARS characters or fewer"
     AlbumNameProblem.BAD_CHARACTER -> "Names can't contain / \\ : * ? \" < > |"
     AlbumNameProblem.DOT_NAME -> "Names can't start with a dot"
-    AlbumNameProblem.EXISTS -> "An album with this name already exists"
+    AlbumNameProblem.EXISTS -> "A folder with this name already exists"
 }
 
 fun newAlbumRelativePath(name: String): String = NEW_ALBUM_PARENT + name.trim() + "/"
@@ -231,17 +234,55 @@ fun sameStorageVolume(a: String, b: String): Boolean {
     return canonical(a) == canonical(b)
 }
 
+/** Preserve the visible timeline date without inventing capture metadata for fallback dates. */
+data class AlbumCopyDatePlan(val takenMillis: Long?, val modifiedMillis: Long?)
+
+fun albumCopyDatePlan(source: MediaRecord): AlbumCopyDatePlan {
+    if (source.takenAtMillis <= 0L) return AlbumCopyDatePlan(null, null)
+    return when (source.dateSource) {
+        // Publishing can rescan the file and replace DATE_TAKEN. Keep the
+        // same timeline date available through the filesystem fallback too.
+        MediaDateSource.TAKEN -> AlbumCopyDatePlan(source.takenAtMillis, source.takenAtMillis)
+        MediaDateSource.UNKNOWN -> AlbumCopyDatePlan(null, null)
+        else -> AlbumCopyDatePlan(null, source.takenAtMillis)
+    }
+}
+
+/** Outcome of copying a single item; unavailable location never means copy failure. */
+data class AlbumCopyResult(
+    val published: Boolean,
+    val locationUnavailable: Boolean = false,
+    val failureReason: String? = null
+)
+
+/** A refused fallback-date write must fail the copy, without losing the exact reason. */
+internal fun albumCopyModifiedTimeFailure(
+    destinationPath: String?,
+    millis: Long,
+    setModified: (String, Long) -> Boolean
+): AlbumCopyResult? = when {
+    destinationPath == null -> AlbumCopyResult(false, failureReason =
+        "Copy date: provider did not return pending destination path")
+    !setModified(destinationPath, millis) -> AlbumCopyResult(false, failureReason =
+        "Copy date: setting pending destination modified time failed")
+    else -> null
+}
+
 /** Outcome counts of a finished copy or move, for one short Samsung-style toast. */
-data class AlbumTransferResult(val done: Int, val failed: Int, val skipped: Int)
+data class AlbumTransferResult(val done: Int, val failed: Int, val skipped: Int, val locationUnavailable: Int = 0)
 
 fun albumTransferMessage(mode: AlbumTransferMode, target: String, result: AlbumTransferResult): String {
     val verb = if (mode == AlbumTransferMode.COPY) "Copied" else "Moved"
     val noun = if (result.done == 1) "item" else "items"
-    val head = if (result.done > 0) "$verb ${result.done} $noun to $target" else
+    val head = if (result.done > 0) "$verb ${batchCount(result.done)} $noun to $target" else
         if (mode == AlbumTransferMode.COPY) "Nothing was copied" else "Nothing was moved"
     val tail = buildList {
-        if (result.failed > 0) add("${result.failed} couldn't be ${if (mode == AlbumTransferMode.COPY) "copied" else "moved"}")
-        if (result.skipped > 0) add("${result.skipped} already in $target")
+        if (result.failed > 0) add("${batchCount(result.failed)} couldn't be ${if (mode == AlbumTransferMode.COPY) "copied" else "moved"}")
+        if (result.skipped > 0) add("${batchCount(result.skipped)} already in $target")
+        if (mode == AlbumTransferMode.COPY && result.locationUnavailable > 0) {
+            val items = if (result.locationUnavailable == 1) "item" else "items"
+            add("Location may be missing from ${batchCount(result.locationUnavailable)} copied $items")
+        }
     }
     return if (tail.isEmpty()) head else head + " · " + tail.joinToString(" · ")
 }

@@ -11,15 +11,27 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.file.Files
+import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicInteger
 
-/** All wire responses, images and credentials here are synthetic. No external network. */
-class AtlasProtocolProviderContractTest : ImageEditProviderContract() {
-    private val servers = mutableListOf<FakeProviderServer>()
-    private val folders = mutableListOf<File>()
+/** Both adapters use real hosted jobs and loopback HTTP. */
+abstract class SelfHostedProviderContract : ImageEditProviderContract() {
+    protected val servers = mutableListOf<FakeProviderServer>()
+    protected val folders = mutableListOf<File>()
     @After fun clean() { servers.forEach { it.close() }; folders.forEach { it.deleteRecursively() } }
 
-    override fun providerFor(fixture: Fixture): ImageEditProvider {
+    override fun requestsSeen() = servers.last().requestLines()
+
+    // AtlasProtocol negotiates capabilities synchronously before scheduling the worker.
+    @Test fun onlyCapabilitiesAreAskedBeforeTheWorkerStarts() {
+        val s = stream()
+        assertTrue("$s", s.requestsBeforeWorker.all { it.endsWith("/v1/capabilities") })
+    }
+}
+
+/** All wire responses, images and credentials here are synthetic. No external network. */
+class AtlasProtocolProviderContractTest : SelfHostedProviderContract() {
+    override fun providerFor(fixture: Fixture, executor: Executor?): ImageEditProvider {
         val polls = AtomicInteger()
         val png = SyntheticPng.encode(8, 8)
         val server = FakeProviderServer { req ->
@@ -55,7 +67,8 @@ class AtlasProtocolProviderContractTest : ImageEditProviderContract() {
             outputDirectory = folder,
             transport = server.transport(),
             pollWaitMs = 30,
-            pollIntervalMs = 1
+            pollIntervalMs = 1,
+            executor = executor
         )
     }
 
@@ -87,12 +100,8 @@ class AtlasProtocolProviderContractTest : ImageEditProviderContract() {
     }
 }
 
-class ComfyUiProviderContractTest : ImageEditProviderContract() {
-    private val servers = mutableListOf<FakeProviderServer>()
-    private val folders = mutableListOf<File>()
-    @After fun clean() { servers.forEach { it.close() }; folders.forEach { it.deleteRecursively() } }
-
-    override fun providerFor(fixture: Fixture): ImageEditProvider {
+class ComfyUiProviderContractTest : SelfHostedProviderContract() {
+    override fun providerFor(fixture: Fixture, executor: Executor?): ImageEditProvider {
         val polls = AtomicInteger()
         val image = SyntheticPng.encode(8, 8)
         val server = FakeProviderServer { req ->
@@ -133,7 +142,8 @@ class ComfyUiProviderContractTest : ImageEditProviderContract() {
                 URL("http://127.0.0.1:${server.port}${url.file}").openConnection() as HttpURLConnection
             },
             pollWaitMs = 30,
-            pollIntervalMs = 1
+            pollIntervalMs = 1,
+            executor = executor
         )
     }
 

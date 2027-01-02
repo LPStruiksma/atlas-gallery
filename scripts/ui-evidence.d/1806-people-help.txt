@@ -1,0 +1,21 @@
+#1806 ONE-6A: People help strip (no menu since #1221), short scan line, New faces to name loading; synthetic, S24+
+people-1806-scanning-queues-light-100
+people-1806-up-to-date-light-100
+people-1806-grouping-off-light-100
+people-1806-charging-loading-light-100
+people-1806-new-faces-loading-light-100
+people-1806-scanning-queues-light-200
+people-1806-up-to-date-light-200
+people-1806-grouping-off-light-200
+people-1806-charging-loading-light-200
+people-1806-new-faces-loading-light-200
+people-1806-scanning-queues-dark-100
+people-1806-up-to-date-dark-100
+people-1806-grouping-off-dark-100
+people-1806-charging-loading-dark-100
+people-1806-new-faces-loading-dark-100
+people-1806-scanning-queues-dark-200
+people-1806-up-to-date-dark-200
+people-1806-grouping-off-dark-200
+people-1806-charging-loading-dark-200
+people-1806-new-faces-loading-dark-200

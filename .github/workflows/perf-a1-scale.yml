@@ -1,0 +1,149 @@
+name: PERF-A1A standalone 150k synthetic benchmark
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_sha:
+        description: 'Full 40-hex SHA of the same-repository candidate (with the scale arm)'
+        required: true
+        type: string
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+jobs:
+  scale:
+    # Dispatch the workflow definition from trusted main, not the candidate ref.
+    # Only the selected source is candidate code; it runs without signing or write authority.
+    if: >-
+      github.repository == 'LPStruiksma/atlas-gallery' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'issue_comment' &&
+        github.event.comment.user.login == 'LPStruiksma' &&
+        startsWith(github.event.comment.body, '/run perf-a1-scale.yml')))
+    runs-on: ubuntu-24.04
+    # Initial diagnostic budget, not a measured duration: 150k provider inserts,
+    # repeated seeds and deletion are unmeasured. Keep this off normal PR shards.
+    timeout-minutes: 180
+    steps:
+      - name: Record dispatch identity and validate full SHA
+        id: candidate
+        shell: bash
+        env:
+          REQUESTED_SHA: ${{ inputs.candidate_sha }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$REQUESTED_SHA" && -n "${COMMENT_BODY:-}" ]]; then
+            REQUESTED_SHA="$(printf '%s\n' "$COMMENT_BODY" | head -n1 | grep -oE '(^| )candidate_sha=[0-9a-fA-F]{40}( |$)' | head -n1 | sed -E 's/.*=//; s/ //g' || true)"
+          fi
+          mkdir -p "$RUNNER_TEMP/perf-a1-scale"
+          printf 'requested_sha=%s\nworkflow_sha=%s\nrun=%s/%s/actions/runs/%s\nattempt=%s\n' \
+            "$REQUESTED_SHA" "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$RUNNER_TEMP/perf-a1-scale/dispatch.txt"
+          if [[ ! "$REQUESTED_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            echo '::error::candidate_sha must be a full 40-hex commit SHA'
+            exit 1
+          fi
+          echo "sha=${REQUESTED_SHA,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Check out exact candidate from ATLAS
+        id: checkout
+        uses: actions/checkout@v4
+        with:
+          repository: LPStruiksma/atlas-gallery
+          ref: ${{ steps.candidate.outputs.sha }}
+          persist-credentials: false
+          # All branch histories, without fetching historical blobs, so a SHA
+          # reachable only from a fork's PR ref cannot pass the provenance check.
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Verify candidate identity, same-repository history and scale entry
+        id: verify
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ steps.candidate.outputs.sha }}
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          printf 'checked_out_sha=%s\n' "$actual" | tee -a "$RUNNER_TEMP/perf-a1-scale/dispatch.txt"
+          if [[ "$actual" != "$EXPECTED_SHA" ]]; then
+            echo "::error::Candidate checkout mismatch: expected $EXPECTED_SHA got $actual"
+            exit 1
+          fi
+          branches="$(git for-each-ref --contains "$actual" --format='%(refname)' refs/remotes/origin/)"
+          printf 'same_repo_containing_refs:\n%s\n' "$branches" | tee -a "$RUNNER_TEMP/perf-a1-scale/dispatch.txt"
+          if [[ -z "$branches" ]]; then
+            echo "::error::Candidate $actual is not reachable from a same-repository branch"
+            exit 1
+          fi
+          script=scripts/ci_android_upgrade_emulator.sh
+          if [[ ! -f "$script" ]] ||
+             ! grep -Fxq 'if [[ "${ATLAS_PERF_A1_SCALE:-0}" == "1" ]]; then' "$script" ||
+             ! grep -Eq '^[[:space:]]*run_perf_a1_cached_frame 150000[[:space:]]*$' "$script"; then
+            echo "::error::Candidate $actual lacks the standalone ATLAS_PERF_A1_SCALE 150000 entry"
+            exit 1
+          fi
+          bash -n "$script"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+          # Candidate builds must not populate shared trusted-main caches.
+          cache-disabled: true
+      - name: Enable KVM hardware acceleration
+        shell: bash
+        run: bash scripts/ci_enable_kvm.sh
+      - name: Install API35 emulator system image
+        env:
+          ATLAS_EMULATOR_API: '35'
+        run: bash scripts/ci_install_emulator_image.sh
+      - name: Run isolated synthetic Pictures scale arm
+        id: emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: '35'
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          # Leave time in the job budget for emulator teardown and evidence upload.
+          # The timeout is a diagnostic stop, never acceptance. Keep the exact
+          # script exit (including timeout) and uncut console output.
+          script: >-
+            bash -c 'set -o pipefail; timeout --kill-after=30s 150m env ATLAS_PERF_A1_SCALE=1 bash scripts/ci_android_upgrade_emulator.sh 2>&1 | tee "$RUNNER_TEMP/perf-a1-scale/benchmark.log"; statuses=("${PIPESTATUS[@]}"); printf "benchmark_exit=%s\ntee_exit=%s\n" "${statuses[0]}" "${statuses[1]}" | tee -a "$RUNNER_TEMP/perf-a1-scale/dispatch.txt"; if (( statuses[0] != 0 )); then exit "${statuses[0]}"; fi; exit "${statuses[1]}"'
+
+      - name: Record job outcomes (not a performance verdict)
+        if: always()
+        shell: bash
+        env:
+          VALIDATION_OUTCOME: ${{ steps.candidate.outcome }}
+          CHECKOUT_OUTCOME: ${{ steps.checkout.outcome }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+          EMULATOR_OUTCOME: ${{ steps.emulator.outcome }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/perf-a1-scale"
+          printf 'validation=%s\ncheckout=%s\nverify=%s\nemulator=%s\n' \
+            "$VALIDATION_OUTCOME" "$CHECKOUT_OUTCOME" "$VERIFY_OUTCOME" "$EMULATOR_OUTCOME" \
+            | tee -a "$RUNNER_TEMP/perf-a1-scale/dispatch.txt"
+
+      - name: Upload synthetic raw evidence and exit diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ATLAS-PERF-A1A-scale-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ui-evidence/**
+            app/build/outputs/androidTest-results/**
+            app/build/reports/androidTests/**
+            ${{ runner.temp }}/perf-a1-scale/**
+          if-no-files-found: error
+          retention-days: 7

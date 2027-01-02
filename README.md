@@ -37,4 +37,4 @@ python3 scripts/test_native_people_recovery.py
 ## Further reading
 
 - [Unified gallery integration blueprint](docs/ATLAS_UNIFIED_GALLERY_INTEGRATION.md), [visual search notes](docs/visual-search/), [People bench](docs/people/PEOPLE_BENCH.md).
-- Older documents (V4 Termux tools, the v0.2 foundation README, the live handoff from early November) are history. Check live `main`, issues and CI rather than assuming they are current.
+- Older documents (the v0.2 foundation README, the live handoff from early November) are history. Check live `main`, issues and CI rather than assuming they are current.

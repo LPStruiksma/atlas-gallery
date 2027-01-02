@@ -48,7 +48,8 @@ class ParityCaptureContractTest(unittest.TestCase):
             "parity-24-original-ratio-$mode.png",
         ):
             self.assertIn('saveUiEvidence("' + name + '")', remaining_source)
-        self.assertIn('"3 columns"', remaining_source)
+        # BRAND-L8 (#661): the LARGE pinch stop is real-shape day rows.
+        self.assertIn('"Large rows, real shape"', remaining_source)
         self.assertIn('"atlas-ratio-gallery"', remaining_source)
         source = (ROOT / "app/src/androidTest/java/nl/atlas/gallery/"
                   "SystemThemeJourneyTest.kt").read_text(encoding="utf-8")
@@ -66,7 +67,9 @@ class ParityCaptureContractTest(unittest.TestCase):
             "parity-24-pinch-compact-$mode.png",
         ):
             self.assertIn('saveUiEvidence("' + name + '")', additional)
-        self.assertIn('"4 columns"', additional)
+        # BRAND-L8-F2 (#1439): Pictures starts in MEDIUM real-shape day rows,
+        # and one pinch stop from there lands on the 7-column square grid.
+        self.assertIn('"Medium rows, real shape"', additional)
         self.assertIn('"7 columns"', additional)
         self.assertNotIn('"5 columns"', additional)
         self.assertIn('"atlas-header-subtitle"', additional)

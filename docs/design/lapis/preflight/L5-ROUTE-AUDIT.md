@@ -9,7 +9,7 @@ Status: **pre-build proposal; not Android proof.** Revised by [#1274](https://gi
 | A1, A2, B1, B2, C1-C5, D1, D2, E2, E3 | **retained** | Unaffected by the revision; prior independent pixel inspection stands ([#658 comment 7071150879](https://github.com/LPStruiksma/atlas-gallery/issues/658#issuecomment-7071150879)). |
 | D3 "Further down the list" | **superseded** | Drew Videos, Recent, Categories and Shared albums as working rows; none has a Collections destination on main. Replaced by T4/T5b (end of list) and the route table. |
 | E1 "End of list" | **superseded** | Drew a populated Trash (14 items), a locked Hidden and a Settings row. Replaced by T3 (Settings stays in the existing More menu) and T4 (end of list, deferred owners named, nothing drawn). |
-| C6, C7 "Dunes trip" | **qualified** | Main has no place or trip detail screen and no manual stories are wired, so a named trip/place row has no runtime destination. Kept as design reference only; owners #579 / #659, band #1219. |
+| C6, C7 "Dunes trip" | **qualified** | Main has no place or trip detail screen and no manual stories are wired, so a named trip/place row has no runtime destination. Kept as design reference only; named detail and route proof #1293 after #579 and #658; atlas overlay #659, band #1219. |
 | Destination-parity table | **superseded** | Listed Favourites, Places, Shared albums, Trash, Hidden / Secure folder and Settings as rows. Replaced by section 2. |
 | Category data row "Favourites" in `lapis_preflight.py` L5 | **superseded** | Not drawn in any retained frame (below the fold at 100 %, beyond the row limit at 200 %); not part of the transitional landing. |
 
@@ -38,20 +38,22 @@ The Collections place today is `AtlasCollectionsSections` (chips Albums · Peopl
 | Recently added | absent | No screen; Albums sort Recent is an order, not a destination | AtlasAlbumsScreen.kt:292 | No row | COLLECT-1 #576 |
 | Trash | absent | No screen. Delete goes to Android's own Trash consent dialog only | MainActivity.kt:2990-3030 | No row, no count | TRASH-1 #1188; integration #1219 |
 | Favourites | absent | No view. Favourite is a batch action; Stories has a Favorite moments story | MainActivity.kt:3034-3066; StoryPlanner.kt:159 | No row | FAV-1 #1189; integration #1219 |
-| Places / trips | absent | No place or trip detail screen; no manual stories wired | (no route; StoryPlanner.kt:79 manualStories default empty) | No row; C6/C7 not a working path | PLACES-0 #579, BRAND-L6 #659; band #1219 |
-| Shared albums | absent | No screen | (no route) | No row | No unit found: Quiet Frame home; flagged to Strategy in the #1274 PR |
+| Places / trips | absent | No place or trip detail screen; no manual stories wired | (no route; StoryPlanner.kt:79 manualStories default empty) | No row; C6/C7 not a working path | Named detail and direct/scoped route #1293 after feasibility #579 and L5; atlas overlay #659; band #1219 |
+| Shared albums | absent | No screen | (no route) | No row | #1294: parity discovery and implementation packaging |
 | Secure folder | absent | No screen (ACTION_REVIEW_SECURE is lock-screen viewing, not a folder) | MainActivity.kt:694 | No row | HIDE-1 #585 / #1219 |
 
 ### Transitional L5 landing (what L5 may ship before ONE-5 #1219)
 
 - **Rows:** visible named recent members that have an existing detail (person page, album grid), then category rows Albums, People and pets, Stories. Nothing else.
 - **Header:** title "Collections" and the existing More (⋮) button, fitted so the 200 % title never runs under it. **No gear** and **no Settings row**.
-- **More menu:** carries the items the Albums section header offers today (Stories, Photo DNA, Hide albums, Settings), so no destination loses its only entry or gains a tap. Removing them is ONE-3 #1212 / ONE-5 #1219 / ONE-7 #1222 work.
+- **More menu:** carries the items the Albums section header offers today (Stories, Photo DNA, Hide albums, Settings), so no destination loses its only entry. See the tap origins below. Removing them is ONE-3 #1212 / ONE-5 #1219 / ONE-7 #1222 work.
 - **Kept unchanged:** People More menu (Hidden, Same person?, Needs splitting, Show skipped, Settings), Pictures More menu (Declutter inside an album folder, Settings), Search Settings, Settings > Library insights rows (Photos, Videos, Screenshots, RAW grids).
-- **Named trip/place:** none on main. Choosing a named Story as the "trip" example would need new story-level navigation and is left to Strategy; not drawn.
-- **Shared albums:** absent and no owning unit was found; flagged to Strategy in the #1274 PR.
+- **Named trip/place:** none on main. Do not substitute a named Story for a trip/place detail. #1293 owns the real destination and route acceptance; not drawn in L5.
+- **Shared albums:** absent; #1294 owns parity discovery and concrete implementation packaging. Neither #1293 nor #1294 blocks L5 or ONE-5.
 
 ## 3. Tap counts (supersedes the table in the original audit where they differ)
+
+Counts describe the transitional design, not observed Android runtime; named direct paths and scoped search still require exact-head hosted proof. The first four entries count from outside Collections.
 
 | Goal | Taps | Path |
 |---|---:|---|
@@ -59,8 +61,8 @@ The Collections place today is `AtlasCollectionsSections` (chips Albums · Peopl
 | Named album, recent (Coastal weekend) | 2 | Collections > album row > existing album grid (T1; C4-C5) |
 | Named trip or place | none on main | No detail screen (see C6/C7 above) |
 | Off-screen person (Lotte of 500) | 3 + typing | Unchanged (D2); scoped result remains a proposal |
-| Settings | 2 | Collections > More > Settings (T3), same as from the Albums section today |
-| Photo DNA, Hide albums | 3 | Collections > More > item (T3) |
+| Settings | 3 from outside Collections; 2 from landing | Collections > More > Settings (T3) |
+| Photo DNA, Hide albums | 3 from outside Collections; 2 from landing | Collections > More > item (T3) |
 
 ## 4. States added for the revised brief
 
@@ -75,7 +77,7 @@ The Collections place today is `AtlasCollectionsSections` (chips Albums · Peopl
 - Hosted Android captures on the #658 exact head for T1-T10 with synthetic MediaStore fixtures, light/dark, 100 %/200 %, measured S24+ insets.
 - Grant revocation while Collections is open: no stale or hidden thumbnail, named rows drop out, every tap re-checks the live grant (as Stories and Photo DNA do on main).
 - Back restoration and TalkBack row names asserted in instrumented tests.
-- Trash with items (#1188), Favourites (#1189), utility rows (#576), Hidden row and Secure folder (#585), Places (#579/#659) and the Settings gear and bands (#1219) are proven in their own PRs, not by L5.
+- Trash with items (#1188), Favourites (#1189), utility rows (#576), Hidden row and Secure folder (#585), Places/trips (#1293 after #579 and L5), Shared albums (#1294 discovery and subsequent implementation), and the Settings gear and bands (#1219) are proven in their own PRs, not by L5.
 
 ## 6. Verification of this revision
 

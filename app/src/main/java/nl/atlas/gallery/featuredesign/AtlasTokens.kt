@@ -5,7 +5,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
-/** BRAND-L2 #655: Quiet Frame v3 Lapis Atlas. Opaque semantic roles are the source of truth. */
+/**
+ * BRAND-L2 #655: Quiet Frame v3 Lapis Atlas. Opaque semantic roles are the source of truth.
+ * EDITORIAL-0 (#2027): the Atlas Editorial look (docs/design/EDITORIAL.md) is folded into
+ * these roles: the light ground is paper, `Rule` is a role in both themes, photo tiles and
+ * portraits have 4 dp corners and screen titles are ink headlines.
+ */
 object AtlasTokens {
     object Colors {
         object Dark {
@@ -18,6 +23,8 @@ object AtlasTokens {
             val OnBrand = Color(0xFFFFFFFF)
             val OnBrandSecondary = Color(0xFFDCE1FF)
             val ViewerGround = Color(0xFF000000)
+            /** EDITORIAL.md colour: the 1 dp line that closes a headline block or a row. */
+            val Rule = Color(0xFF24263A)
 
             // Material 3 container roles must be complete; never use its purple defaults.
             val PrimaryContainer = BrandFill
@@ -29,7 +36,8 @@ object AtlasTokens {
             val OnSurfaceVariant = InkSecondary
             val InverseSurface = Light.Surface
             val Outline = InkSecondary
-            val OutlineVariant = Surface
+            // Dividers (Material draws them in outlineVariant) are the Editorial rule.
+            val OutlineVariant = Rule
             val SurfaceBright = Surface
             val SurfaceLowest = Ground
             val SurfaceLow = Surface
@@ -37,7 +45,8 @@ object AtlasTokens {
             val Pill = Surface
         }
         object Light {
-            val Ground = Color(0xFFFFFFFF)
+            /** EDITORIAL.md: paper, not screen white. The viewer photo ground stays black. */
+            val Ground = Color(0xFFFBFBF8)
             val Surface = Color(0xFFF2F3F8)
             val Ink = Color(0xFF0E1030)
             val InkSecondary = Color(0xFF5A5F7A)
@@ -46,6 +55,8 @@ object AtlasTokens {
             val OnBrand = Color(0xFFFFFFFF)
             val OnBrandSecondary = Color(0xFFDCE1FF)
             val ViewerGround = Color(0xFF000000)
+            /** EDITORIAL.md colour: the 1 dp line that closes a headline block or a row. */
+            val Rule = Color(0xFFE3E4EC)
 
             val PrimaryContainer = BrandFill
             val OnPrimaryContainer = OnBrand
@@ -54,11 +65,21 @@ object AtlasTokens {
             val InverseSurface = Dark.Surface
             val InverseForeground = Dark.Ink
             val Outline = InkSecondary
-            val OutlineVariant = Surface
+            val OutlineVariant = Rule
             val SurfaceDim = Surface
             val SurfaceLow = Surface
             val SurfaceContainer = Surface
             val SurfaceHigh = Surface
+        }
+
+        /**
+         * EDITORIAL.md (direction C) names kept for the pages that adopted the look
+         * before EDITORIAL-0 (#2027) folded it into the Light/Dark roles.
+         */
+        object Editorial {
+            val LightPaper = Light.Ground
+            val LightRule = Light.Rule
+            val DarkRule = Dark.Rule
         }
 
         // Compatibility names kept so feature call sites inherit the Lapis palette
@@ -150,12 +171,20 @@ object AtlasTokens {
     }
 
     object Radii {
-        val Cover = 20.dp
+        /**
+         * EDITORIAL-0 (#2027, EDITORIAL.md §3 and §6): every photo tile, album cover,
+         * collection strip photo and portrait is a rounded square with this corner.
+         * Portraits are never circles in this look.
+         */
+        val PhotoTile = 4.dp
+        val Cover = PhotoTile
+        val CollectionStrip = PhotoTile
         val EmptyVisual = 28.dp
         val Sheet = 28.dp
-        val GridTile = 3.dp
+        val GridTile = PhotoTile
+        /** A card container (not a photo): keeps the sheet-family radius. */
         val PersonCard = 20.dp
-        val PersonCover = 18.dp
+        val PersonCover = PhotoTile
         val Slab = 24.dp
     }
 
@@ -165,5 +194,20 @@ object AtlasTokens {
         val NavigationLabel = 14.sp
         val NavigationLineHeight = 20.sp
         val DisplayTracking = (-0.03f).em
+
+        /**
+         * EDITORIAL.md §1 headline: Funnel Display 700, 52 / 54 sp, tracking -0.045em,
+         * in ink. Sub-screens and sheets use the 32 / 36 sp size.
+         */
+        val HeadlineSize = 52.sp
+        val HeadlineLineHeight = 54.sp
+        val SubHeadlineSize = 32.sp
+        val SubHeadlineLineHeight = 36.sp
+        val HeadlineTracking = (-0.045f).em
+        /** EDITORIAL.md §1: the year or count on the headline's baseline, Funnel Display 500. */
+        val HeadlineSecondarySize = 22.sp
+        /** The title in the slim bar while the page is scrolled (headline folded away). */
+        val CompactTitleSize = 20.sp
+        val CompactTitleLineHeight = 26.sp
     }
 }

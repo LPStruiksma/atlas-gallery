@@ -6,6 +6,9 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.provider.MediaStore
+import android.util.Log
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
@@ -17,6 +20,9 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import nl.atlas.gallery.featuredesign.darkGalleryColors
 import nl.atlas.gallery.featuredesign.lightGalleryColors
@@ -31,7 +37,6 @@ import androidx.core.view.WindowCompat
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -74,6 +79,7 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
      * old installed APK and the new installed APK, in both Android themes at
      * both font scales. The normal test suite skips this opt-in capture.
      */
+    // #1454: investigate the controlled dark-200 People-entry checked tap before changing readiness.
     @Test fun brandL2PairedEvidence() {
         val args = InstrumentationRegistry.getArguments()
         val revision = args.getString("atlasBrandRevision") ?: return
@@ -89,19 +95,49 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
         settle()
         saveUiEvidence("brand-l2-$revision-photos-$mode-$scale.png")
 
-        compose.openPeopleSection()
+        logPeopleEntryState("before People entry")
+        try {
+            compose.openPeopleSection()
+        } catch (failure: AssertionError) {
+            logPeopleEntryState("checked People tap failed: ${failure.message}")
+            throw failure
+        }
         waitFor(hasTestTag("atlas-people-home"))
         settle()
         saveUiEvidence("brand-l2-$revision-people-$mode-$scale.png")
 
         compose.onNodeWithTag("atlas-nav-albums").performClick()
         waitFor(hasTestTag("atlas-nav-albums"))
-        openMenuItem("atlas-header-more", "atlas-albums-menu-photo-dna")
+        openPhotoDnaInEitherApp()
         waitFor(hasTestTag("photo-dna-exact-group"))
         compose.onAllNodes(hasTestTag("atlas-photo-dna-thumb")).onFirst().performClick()
         waitFor(hasTestTag("atlas-photo-counter"))
         settle()
         saveUiEvidence("brand-l2-$revision-viewer-$mode-$scale.png")
+    }
+
+    /**
+     * The "before" pictures come from the app as it was, where Photo DNA may be elsewhere: behind
+     * Clean up (#1222), in a row of Collections (#1219), or still in the menu of Collections.
+     */
+    private fun openPhotoDnaInEitherApp() {
+        waitFor(hasTestTag("atlas-collections-list"))
+        fun isRow(tag: String) = try {
+            compose.onNodeWithTag("atlas-collections-list").performScrollToNode(hasTestTag(tag))
+            true
+        } catch (notThere: AssertionError) {
+            android.util.Log.i("BRAND-L2", "no row $tag in this app", notThere)
+            false
+        }
+        when {
+            isRow("atlas-collections-clean-up") -> compose.openPhotoDna()
+            isRow("atlas-collections-copies") ->
+                compose.openFromCollections("atlas-collections-copies", hasTestTag("atlas-photo-dna"))
+            else -> {
+                compose.onNodeWithTag("atlas-collections-list").performScrollToIndex(0)
+                openMenuItem("atlas-header-more", "atlas-albums-menu-photo-dna")
+            }
+        }
     }
 
     /**
@@ -112,7 +148,9 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
     @Test fun mainScreenSystemBarIconsMatchSystemTheme() {
         waitFor(hasTestTag("atlas-nav-photos"))
         listOf("photos", "search").forEach { tab ->
-            compose.onNodeWithTag("atlas-nav-$tab").performClick()
+            // BRAND-L7 (#660): the sphere opens the screen's own search first.
+            if (tab == "search") compose.openGlobalSearch()
+            else compose.onNodeWithTag("atlas-nav-$tab").performClick()
             settle()
             compose.activityRule.scenario.onActivity { activity ->
                 val controller = WindowCompat.getInsetsController(
@@ -150,17 +188,28 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
         compose.awaitThat("the Albums tab selected") {
             compose.exists(hasTestTag("atlas-nav-albums") and isSelected())
         }
-        openMenuItem("atlas-header-more", "atlas-albums-menu-photo-dna")
+        compose.openPhotoDna()
         waitFor(hasTestTag("photo-dna-exact-group"))
         settle()
-        compose.onNodeWithTag("atlas-photo-dna-title").assertTextEquals("Photo DNA")
+        compose.onNodeWithTag("atlas-header-title").assertTextEquals("Exact copies")
         check(compose.onAllNodes(hasText("None selected")).fetchSemanticsNodes().isEmpty())
         saveUiEvidence("theme-662-photo-dna-$mode.png")
         saveUiEvidence("theme-681-photo-dna-$mode.png")
 
-        // The viewer stays dark with light bar icons under either setting.
+        // #142: the details sheet follows the setting and runs under the navigation bar.
         compose.onAllNodes(hasTestTag("atlas-photo-dna-thumb")).onFirst().performClick()
         waitFor(hasTestTag("atlas-photo-counter"))
+        compose.openViewerDetails()
+        settle()
+        compose.activityRule.scenario.onActivity {
+            val bars = WindowCompat.getInsetsController(it.window, it.window.decorView)
+            assertFalse("status bar icons over the photo are dark under $mode",
+                bars.isAppearanceLightStatusBars)
+            assertEquals("navigation bar icons on the sheet under $mode", !dark,
+                bars.isAppearanceLightNavigationBars)
+        }
+        // Full screen the viewer stays dark with light bar icons under either setting.
+        compose.showViewerFullScreen()
         settle()
         compose.activityRule.scenario.onActivity {
             val bars = WindowCompat.getInsetsController(it.window, it.window.decorView)
@@ -181,8 +230,7 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
      * theme, through MainActivity with only invented fixture images.
      */
     @Test fun parityAlbumDetailAndHiddenPeopleRoutes() {
-        waitFor(hasTestTag("atlas-nav-albums"))
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.openAlbumsSection()
         val fixtureAlbum = hasTestTag("atlas-album-card") and
             hasText("ATLAS-Theme-Fixture", substring = true)
         waitFor(fixtureAlbum)
@@ -191,6 +239,8 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
             hasText("ATLAS-Theme-Fixture", substring = true))
         settle()
         saveUiEvidence("parity-24-albums-detail-$mode.png")
+        // BRAND-V16 (#802): the detail count is the plain "3 photos", never "3 items".
+        waitFor(hasTestTag("atlas-header-subtitle") and hasText(" photo", substring = true))
         // On entry, the detail title, Back and sort remain visible in both themes.
         compose.onNodeWithTag("atlas-photos-sort").assertIsDisplayed()
         compose.onNodeWithTag("atlas-header-back").assertIsDisplayed()
@@ -198,8 +248,11 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
         compose.onNodeWithTag("atlas-header-back").performClick()
         compose.openPeopleSection()
         waitFor(hasTestTag("atlas-people-home"))
-        openMenuItem("atlas-header-more", "atlas-people-hidden-open")
-        waitFor(hasTestTag("atlas-people-hidden"))
+        // #1221: nobody is hidden here, so Hidden has no row for people; Back is the way out of People.
+        compose.onNodeWithTag("atlas-header-more").assertDoesNotExist()
+        compose.onNodeWithTag("atlas-header-back").performClick()
+        compose.openFromCollections("atlas-albums-hidden-row", hasTestTag("atlas-hidden"))
+        compose.onNodeWithTag("atlas-hidden-people-open").assertDoesNotExist()
         settle()
         saveUiEvidence("parity-24-people-hidden-$mode.png")
     }
@@ -246,8 +299,8 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
 
     /**
      * #679: enter the actual Photos selection route under both phone themes.
-     * A single selected synthetic tile leaves "All" and its date group
-     * unchecked. Their rendered icon pixels must use the page's contrasting
+     * A single selected synthetic tile leaves its date group
+     * unchecked. Its rendered icon pixels must use the page's contrasting
      * colour; the photo-overlay circles are covered by existing selection tests.
      */
     @Test fun uncheckedSelectionPageRingsContrastWithBackground() {
@@ -276,11 +329,10 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
         compose.waitForIdle()
 
         // The icon test tag is on the unchecked PAGE icon, not the row, so the
-        // assertions inspect actual pixels of the All and date-header rings.
+        // assertions inspect actual pixels of the date-header rings.
         val icons = compose.onAllNodesWithTag("atlas-selection-page-ring", useUnmergedTree = true)
         val count = icons.fetchSemanticsNodes().size
-        assertTrue("Expected unchecked All and date-header circles in $mode; got $count",
-            count >= 2)
+        assertTrue("Expected an unchecked date-header circle in $mode; got $count", count >= 1)
         val ink = if (dark) darkGalleryColors.onSurfaceVariant else lightGalleryColors.onSurfaceVariant
         for (index in 0 until count) {
             val map = icons[index].captureToImage().toPixelMap()
@@ -297,62 +349,101 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
         saveUiEvidence("selection-679-page-$mode.png")
     }
 
-    /** #664: Settings is reached from all three Samsung-style ⋮ menus. */
-    @Test fun settingsFromPhotosAlbumsPeopleFollowSystemTheme() {
-        waitFor(hasTestTag("atlas-nav-photos"))
-        listOf("photos", "albums", "people").forEach { tab ->
-            openPlace(tab)
-            waitFor(hasTestTag("atlas-header-more"))
-            if (tab == "photos") {
-                // The Photos sort icon remains available on the Photos route.
-                compose.onNodeWithTag("atlas-photos-sort").assertExists()
-            }
-            compose.tap(hasTestTag("atlas-header-more"))
-            compose.awaitThat("the $tab overflow menu open") {
-                compose.exists(hasTestTag("atlas-library-status"))
-            }
+    /**
+     * ONE-4 (#1213): the theme chosen in Atlas wins over the phone's, also in the system bars, stays
+     * after the activity is made again, and "Same as phone" gives the phone's back.
+     */
+    @Test fun theChosenThemeWinsOverThePhone() {
+        val other = if (dark) "light" else "dark"
+        val shot = "settings-1213-$other-on-$mode-phone"
+        val target = InstrumentationRegistry.getInstrumentation().targetContext
+        try {
+            waitFor(hasTestTag("atlas-nav-photos"))
+            compose.openSettingsFromCollections()
+            assertBars(dark)
+            chooseTheme(other, "$shot-sheet")
             settle()
-            saveUiEvidence("settings-664-menu-$tab-$mode.png")
-            // Assert the Settings menu entry is still visible before tapping,
-            // then observe the destination header before inspecting its content.
-            compose.onNodeWithTag("atlas-library-status").assertIsDisplayed()
-            compose.tap(hasTestTag("atlas-library-status"))
-            waitFor(hasTestTag("atlas-header-title") and hasText("Settings"))
+            assertBars(!dark)
+            saveUiEvidence("$shot.png")
+            compose.activityRule.scenario.recreate()
             waitFor(hasTestTag("atlas-settings-screen"))
-            if (tab == "photos") {
-                // #664 review: Photos actions must not leak into the Settings header.
-                compose.onNodeWithTag("atlas-photos-sort").assertDoesNotExist()
-            }
-            listOf("atlas-settings-face-scanning", "atlas-people-numbers-open",
-                "atlas-settings-theme", "atlas-settings-advanced",
-                "atlas-settings-version").forEach {
-                compose.onNodeWithTag(it).assertExists()
-            }
-            // Advanced is collapsed until deliberately opened.
-            compose.onNodeWithTag("atlas-people-import-v4").assertDoesNotExist()
             settle()
-            saveUiEvidence("settings-664-$tab-$mode.png")
-            compose.onNodeWithTag("atlas-settings-advanced").performClick()
-            listOf("atlas-people-import-v4", "atlas-people-link-v4",
-                "atlas-settings-diagnostics").forEach {
-                compose.onNodeWithTag(it).assertExists()
-            }
-            if (tab == "photos") {
-                settle()
-                saveUiEvidence("settings-664-advanced-$mode.png")
-                compose.onNodeWithTag("atlas-settings-diagnostics").performScrollTo().performClick()
-                waitFor(hasTestTag("atlas-header-title") and hasText("Library status"))
-                waitFor(hasTestTag("atlas-header-back"))
-                settle()
-                saveUiEvidence("settings-664-diagnostics-$mode.png")
-                // Diagnostics Back must reveal Settings, not the Photos route.
-                compose.onNodeWithTag("atlas-header-back").performClick()
-                waitFor(hasTestTag("atlas-header-title") and hasText("Settings"))
-                waitFor(hasTestTag("atlas-settings-screen"))
-            }
+            assertBars(!dark)
             compose.onNodeWithTag("atlas-header-back").performClick()
-            waitFor(hasTestTag(if (tab == "people") "atlas-people-home" else "atlas-nav-$tab"))
+            waitFor(hasTestTag("atlas-nav-photos"))
+            compose.tap(hasTestTag("atlas-nav-photos"))
+            waitFor(hasTestTag("atlas-photos-view"))
+            settle()
+            assertBars(!dark)
+            saveUiEvidence("$shot-pictures.png")
+            compose.openSettingsFromCollections()
+            chooseTheme("phone")
+            settle()
+            assertBars(dark)
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                AtlasThemePreference.of(target).choose(AtlasTheme.PHONE)
+            }
         }
+    }
+
+    private fun chooseTheme(name: String, shot: String? = null) {
+        compose.onNodeWithTag("atlas-settings-theme").performScrollTo().performClick()
+        waitFor(hasTestTag("atlas-theme-$name"))
+        if (shot != null) { settle(); saveUiEvidence("$shot.png") }
+        compose.tap(hasTestTag("atlas-theme-$name"))
+        compose.awaitThat("the theme sheet closed") { !compose.exists(hasTestTag("atlas-theme-$name")) }
+    }
+
+    /** Both system bars: dark glyphs on a light page or light glyphs on a dark one, and the strip itself. */
+    private fun assertBars(dark: Boolean) {
+        compose.awaitThat("system bar glyphs for a ${if (dark) "dark" else "light"} page") {
+            var right = false
+            compose.activityRule.scenario.onActivity {
+                val bars = WindowCompat.getInsetsController(it.window, it.window.decorView)
+                right = bars.isAppearanceLightStatusBars != dark && bars.isAppearanceLightNavigationBars != dark
+            }
+            right
+        }
+        if (dark) assertDarkBottomStrip("a dark page") else {
+            runCatching { compose.awaitThat("a light navigation bar strip", timeoutMs = 5_000L) { bottomStripMean() > 0.65 } }
+            val mean = bottomStripMean()
+            assertTrue("a light page: navigation bar strip is dark (mean luminance $mean)", mean > 0.65)
+        }
+    }
+
+    /** Settings is reached from the gear of Collections, and from there only (ONE-5 #1219, ONE-3 #1212). */
+    @Test fun settingsFromCollectionsFollowsSystemTheme() {
+        waitFor(hasTestTag("atlas-nav-photos"))
+        openPlace("albums")
+        waitFor(hasTestTag("atlas-collections-settings"))
+        settle()
+        saveUiEvidence("settings-664-menu-albums-$mode.png")
+        compose.tap(hasTestTag("atlas-collections-settings"))
+        waitFor(hasTestTag("atlas-header-title") and hasText("Settings"))
+        waitFor(hasTestTag("atlas-settings-screen"))
+        listOf("atlas-settings-face-scanning", "atlas-settings-theme", "atlas-settings-whats-new",
+            "atlas-settings-help").forEach {
+            compose.onNodeWithTag(it).assertExists()
+        }
+        settle()
+        saveUiEvidence("settings-664-albums-$mode.png")
+        compose.openSettingsPages("atlas-settings-help")
+        settle()
+        saveUiEvidence("settings-664-help-$mode.png")
+        compose.openSettingsPages("atlas-settings-report", "atlas-settings-diagnostics")
+        waitFor(hasTestTag("atlas-header-title") and hasText("Library status"))
+        waitFor(hasTestTag("atlas-header-back"))
+        settle()
+        saveUiEvidence("settings-664-diagnostics-$mode.png")
+        // Back goes the same way back, to Settings and then to Collections.
+        listOf("atlas-settings-report-screen", "atlas-settings-help-screen",
+            "atlas-settings-screen").forEach { page ->
+            compose.onNodeWithTag("atlas-header-back").performClick()
+            waitFor(hasTestTag(page))
+        }
+        compose.onNodeWithTag("atlas-header-back").performClick()
+        waitFor(hasTestTag("atlas-nav-albums"))
     }
 
     /** BRAND-L4 (#657): People is a Collections section; the rest are slab places. */
@@ -360,6 +451,8 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
         if (tab == "people") {
             compose.openPeopleSection()
             waitFor(hasTestTag("atlas-people-home"))
+        } else if (tab == "search") {
+            compose.openGlobalSearch()
         } else {
             compose.onNodeWithTag("atlas-nav-$tab").performClick()
         }
@@ -384,6 +477,48 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
     private fun settle() {
         compose.waitForIdle()
         compose.awaitWindowSettled()
+    }
+
+    /** #1454: raw state around the controlled BRAND-L2 People pointer boundary. */
+    private fun logPeopleEntryState(reason: String) {
+        val tag = "AtlasBrandL2"
+        runCatching {
+            val nodes = listOf(
+                "atlas-nav-albums",
+                "atlas-nav-people",
+                "atlas-collections-landing",
+                "atlas-people-home"
+            ).joinToString(" | ") { testTag ->
+                val found = compose.onAllNodes(hasTestTag(testTag), useUnmergedTree = true)
+                    .fetchSemanticsNodes(atLeastOneRootRequired = false)
+                "$testTag=${found.joinToString(prefix = "[", postfix = "]") { node ->
+                    "root=${node.boundsInRoot},window=${node.positionInWindow},size=${node.size}"
+                }}"
+            }
+            Log.e(tag, "$reason; semantics: $nodes")
+            compose.activityRule.scenario.onActivity { activity ->
+                val decor = activity.window.decorView
+                val config = activity.resources.configuration
+                val insets = ViewCompat.getRootWindowInsets(decor)
+                fun inset(type: Int) = insets?.getInsets(type)?.toString() ?: "unavailable"
+                val focus = activity.currentFocus
+                Log.e(tag, "$reason; configuration: fontScale=${config.fontScale}, " +
+                    "uiMode=${config.uiMode}, densityDpi=${config.densityDpi}, " +
+                    "screen=${config.screenWidthDp}x${config.screenHeightDp}dp, " +
+                    "smallestWidthDp=${config.smallestScreenWidthDp}, orientation=${config.orientation}; " +
+                    "insets: systemBars=${inset(WindowInsetsCompat.Type.systemBars())}, " +
+                    "ime=${inset(WindowInsetsCompat.Type.ime())}, " +
+                    "displayCutout=${inset(WindowInsetsCompat.Type.displayCutout())}; " +
+                    "focus: window=${decor.hasWindowFocus()}, decor=${decor.hasFocus()}, " +
+                    "current=${focus?.javaClass?.name}@${focus?.left},${focus?.top}.." +
+                    "${focus?.right},${focus?.bottom}; lifecycle: scenario=${compose.activityRule.scenario.state}, " +
+                    "activity=${activity.lifecycle.currentState}, finishing=${activity.isFinishing}, " +
+                    "destroyed=${activity.isDestroyed}, decorAttached=${decor.isAttachedToWindow}, " +
+                    "decor=${decor.width}x${decor.height}")
+            }
+        }.onFailure { diagnosticFailure ->
+            Log.e(tag, "$reason; diagnostic collection failed", diagnosticFailure)
+        }
     }
 
     /** Taps [opener], waits for [item] in the window it opens (rule 5), then taps [item]. */
@@ -423,7 +558,7 @@ private class NightModeRule(private val dark: Boolean) : TestRule {
 }
 
 /** Invented, locally drawn images: two identical copies and one different. */
-private class ThemeFixtures : TestRule {
+internal class ThemeFixtures : TestRule {
     private val inserted = mutableListOf<Uri>()
 
     override fun apply(base: Statement, description: Description): Statement =

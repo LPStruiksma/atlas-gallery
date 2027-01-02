@@ -1,5 +1,7 @@
 package nl.atlas.gallery
 
+import nl.atlas.gallery.featuredesign.CollectionLoad
+
 /**
  * Android 14+ partial-photo selection is a grant scope, not an inventory
  * generation. A user can reselect completely different photos while every
@@ -11,6 +13,8 @@ internal data class GalleryMediaGrant(
     val selected: Boolean
 ) {
     val hasAny: Boolean get() = images || videos || selected
+    /** Some photos may be seen: all of them, or those somebody picked. False with access to videos alone. */
+    val somePhotos: Boolean get() = images || selected
     val selectionScoped: Boolean get() = selected && !(images && videos)
 }
 
@@ -40,6 +44,23 @@ internal fun invalidatesGallerySnapshotOnResume(
  */
 internal fun initialRestrictedMediaRefreshTicket(grant: GalleryMediaGrant): Long =
     if (grant.hasAny && !(grant.images && grant.videos)) Long.MAX_VALUE else 0L
+
+/**
+ * #2385: has the read this page waits for failed? Both numbers are 0 until the first read of the
+ * library is asked for; the first ticket is 1. Nothing asked for is not a failure.
+ */
+internal fun awaitedReadFailed(failed: Long, awaited: Long): Boolean = failed > 0L && failed >= awaited
+
+/**
+ * What Collections may say of the library: [granted] once the access its rows were read under is known,
+ * [shown] the read on screen. Not written out in AtlasApp: there the Android build put half of one
+ * of these numbers where another value was read, and the release app closed at the start (#1226).
+ */
+internal fun inventoryLoad(granted: Boolean, failed: Long, awaited: Long, shown: Long): CollectionLoad = when {
+    granted -> CollectionLoad.READY
+    awaitedReadFailed(failed, awaited) && failed >= shown -> CollectionLoad.FAILED
+    else -> CollectionLoad.LOADING
+}
 
 /**
  * Permission bits freshly read by a recreated Activity can equal themselves

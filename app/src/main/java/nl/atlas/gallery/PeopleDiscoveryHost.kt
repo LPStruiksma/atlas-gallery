@@ -1,6 +1,9 @@
 package nl.atlas.gallery
 
 import android.content.Context
+import android.app.Activity
+import android.content.ContextWrapper
+import android.view.WindowManager
 import android.content.Intent
 import android.content.IntentFilter
 import android.database.SQLException
@@ -9,33 +12,20 @@ import android.graphics.ImageDecoder
 import android.os.BatteryManager
 import android.os.SystemClock
 import android.util.Log
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,23 +35,37 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import java.io.IOException
+import java.lang.ref.WeakReference
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicLong
-import java.util.concurrent.atomic.AtomicReference
+import kotlin.reflect.KProperty
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.restoreSoftInputMode
+import nl.atlas.gallery.featureface.FaceInventoryDelta
 import nl.atlas.gallery.featureface.MediaRecordFaceView
+import nl.atlas.gallery.featureface.CatalogueChanges
+import nl.atlas.gallery.featureface.CatalogueDeltaResult
+import nl.atlas.gallery.featureface.StoredCatalogueRow
+import nl.atlas.gallery.featureface.StoredComparison
 import nl.atlas.gallery.featureface.FaceAuthorizedMediaDirectory
 import nl.atlas.gallery.featureface.FaceBatchResult
 import nl.atlas.gallery.featureface.FaceBatchStop
@@ -71,6 +75,7 @@ import nl.atlas.gallery.featureface.FaceFrameReader
 import nl.atlas.gallery.featureface.FaceQualityBackfillRunner
 import nl.atlas.gallery.featureface.FaceQualityBackfillResult
 import nl.atlas.gallery.featureface.FaceMediaKey
+import nl.atlas.gallery.featureface.GalleryRowsByKey
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featureface.durableFaceKeyOrNull
 import nl.atlas.gallery.featureface.FaceScanConditions
@@ -88,6 +93,7 @@ import nl.atlas.gallery.featureface.embed.PersistedFaceEmbeddingIndexPort
 import nl.atlas.gallery.featureface.onnx.OnnxFaceDetector
 import nl.atlas.gallery.featureface.onnx.OnnxFaceEmbedder
 import nl.atlas.gallery.featureface.onnx.YuNetModel
+import nl.atlas.gallery.featureface.FaceMediaSourceKey
 import nl.atlas.gallery.featureface.toDurableFaceKey
 import nl.atlas.gallery.featureface.toFaceVisibleMedia
 import nl.atlas.gallery.featuremedia.video.VideoKeyframeResult
@@ -98,6 +104,9 @@ import nl.atlas.gallery.featuresearch.face.QueryFaceSource
 import nl.atlas.gallery.featuremedia.video.VideoKeyframeSampler
 import nl.atlas.gallery.featuremedia.video.VideoMediaRevision
 import nl.atlas.gallery.featuremedia.video.VideoSkipReason
+import nl.atlas.gallery.featureface.work.ManualPeopleScanScheduler
+import nl.atlas.gallery.featureface.work.ManualPeopleScanWorker
+import nl.atlas.gallery.featureface.work.ManualScanNotificationState
 import nl.atlas.gallery.featureface.work.PeopleScanRuntimeProvider
 import nl.atlas.gallery.featureface.work.PeopleScanSession
 import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
@@ -105,16 +114,17 @@ import nl.atlas.gallery.featureface.work.PeopleScanWorkScheduler
 import nl.atlas.gallery.featureface.work.PeopleVisualScanStep
 import nl.atlas.gallery.featureface.work.PeopleQualityBackfillStep
 import nl.atlas.gallery.featurevisual.ImageEmbedder
+import nl.atlas.gallery.featurevisual.SceneModelThreads
+import nl.atlas.gallery.featurevisual.TunedImageEmbedder
 import nl.atlas.gallery.featurevisual.VisualEmbedOutcome
 import nl.atlas.gallery.featurevisual.VisualKeyframe
+import nl.atlas.gallery.featurevisual.VisualQueue
 import nl.atlas.gallery.featurevisual.VisualScanResult
 import nl.atlas.gallery.featurevisual.VisualScanStage
 import nl.atlas.gallery.featurevisual.tags.store.VisualTagHook
 import nl.atlas.gallery.featurevisual.VisualScanStop
-import nl.atlas.gallery.featurevisual.VisualStepPlan
 import nl.atlas.gallery.featurevisual.VisualVideoBudget
 import nl.atlas.gallery.featurevisual.VisualVideoFrames
-import nl.atlas.gallery.featurevisual.VisualWindowScan
 import nl.atlas.gallery.featurevisual.onnx.SiglipImageEmbedder
 import nl.atlas.gallery.featurevisual.onnx.SiglipModel
 import nl.atlas.gallery.featurevisual.search.StoreVisualVectorSource
@@ -132,26 +142,80 @@ import nl.atlas.gallery.featurepeopleui.NativeFaceScanDisplayEvidence
 import nl.atlas.gallery.featurepeopleui.NativeReviewActionSnapshot
 import nl.atlas.gallery.featurepeopleui.NativeReviewScope
 import nl.atlas.gallery.featurepeopleui.UnknownFacesReviewScreen
+import nl.atlas.gallery.featurepeopleui.KeptNewFaces
 import nl.atlas.gallery.featurepeopleui.PeopleActionAvailability
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepeople.groups.DeclinedAssociations
+import nl.atlas.gallery.featurepeople.groups.PersonGroupChange
+import nl.atlas.gallery.featurepeople.groups.PersonGroupFileStore
+import nl.atlas.gallery.featurepeople.groups.PersonGroupHolder
+import nl.atlas.gallery.featurepeople.groups.PersonGroupLifecycle
+import nl.atlas.gallery.featurepeople.groups.PersonGroups
+import nl.atlas.gallery.featurepeople.groups.PersonGroupsEdit
+import nl.atlas.gallery.featurepeople.groups.PersonGroupsRead
+import nl.atlas.gallery.featurepeople.groups.groupLabelKey
+import nl.atlas.gallery.featurepeople.social.AssociationSuggestion
+import nl.atlas.gallery.featurepeople.social.AssociationSuggestions
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState
 import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
 import nl.atlas.gallery.featurepeopleui.PeopleHomeGroup
 import nl.atlas.gallery.featurepeopleui.PeopleHomePerson
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
+import nl.atlas.gallery.featurepeopleui.PeopleReviewRefusal
+import nl.atlas.gallery.featurepeopleui.peopleReviewRefusal
+import nl.atlas.gallery.featurepeopleui.REVIEW_LOG_TAG
 import nl.atlas.gallery.featurepeopleui.ReviewReferenceKey
 import nl.atlas.gallery.featurepeopleui.applyCurrentPeopleReviewCommand
+import nl.atlas.gallery.featurepeopleui.prepareSplit
 import nl.atlas.gallery.featurepeopleui.presentNativeFaceScan
+import nl.atlas.gallery.featurepeopleui.reviewRefusedLine
 import nl.atlas.gallery.featurepeopleui.reviewTally
+import nl.atlas.gallery.featurepeople.identity.ReviewTap
+import nl.atlas.gallery.featurepeople.identity.ReviewTally
+import nl.atlas.gallery.featurepersistence.PendingPeopleUndo
+import nl.atlas.gallery.featurepersistence.PeopleUndoJournal
+import nl.atlas.gallery.featurepersistence.PeopleUndoToken
 import nl.atlas.gallery.featurepeople.identity.PeopleNumbers
 import nl.atlas.gallery.featureidentity.profile.FaceIndexStorePeopleReads
 import nl.atlas.gallery.featureidentity.profile.PeopleFaceReads
+import nl.atlas.gallery.featurepersistence.EarlierPeopleReview
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
+import nl.atlas.gallery.featurepersistence.IgnoredGroupMedia
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featurepersistence.IndexedFacePageCursor
+import nl.atlas.gallery.featuregrid.HeroFace
 import nl.atlas.gallery.featurepersistence.IndexedMedia
+import nl.atlas.gallery.featurepersistence.PublishedPeopleCounts
+import nl.atlas.gallery.featurepersistence.ReviewCopy
+import nl.atlas.gallery.featurepersistence.StoredPersonEdit
+import nl.atlas.gallery.featurepersistence.StoredYearsFace
+import nl.atlas.gallery.featurepeople.splitcommit.SplitCommitResult
+import nl.atlas.gallery.featurepeople.social.CoOccurrenceFailure
+import nl.atlas.gallery.featurepeople.social.CoOccurrenceGraph
+import nl.atlas.gallery.featurepeople.social.CoOccurrenceResult
+import nl.atlas.gallery.featurepeople.social.CoOccurrenceStoreAdapter
+import nl.atlas.gallery.featurepeople.social.CoOccurrenceToken
+import nl.atlas.gallery.featurepeople.social.CompanyDays
+import nl.atlas.gallery.featurepersistence.CoOccurrenceStoreProjection
+import nl.atlas.gallery.featurestories.StoryChoicesFile
+import nl.atlas.gallery.featurestories.StoryChoicesHolder
+
+/**
+ * The complete operation outcome for a single People message. An inverse is
+ * advertised only when a durable, generation-bound token was committed.
+ * [Refused.error] retains the original throwable and its full stack/cause;
+ * UI callers should show an appropriate explanation without losing the log.
+ */
+sealed interface PeopleReviewOutcome {
+    data class Accepted(
+        val generation: String, val undo: PeopleUndoToken?
+    ) : PeopleReviewOutcome
+    data class Refused(
+        val code: String, val detail: String, val error: Throwable? = null
+    ) : PeopleReviewOutcome
+}
 
 /** Battery and storage facts for [FaceScanConditions]; injectable for tests. */
 internal data class PeoplePowerState(
@@ -172,6 +236,9 @@ internal interface PeopleScanScheduling {
     fun cancel()
     /** #43: the user stopped (off, pause) or access is gone: no re-arm either. */
     fun disarm() = Unit
+    /** LIFE-2 (#1794): user-initiated expedited foreground Scan now worker. */
+    fun enqueueManual() = Unit
+    fun cancelManual() = Unit
 }
 
 /** Everything People's discovery panel needs from one consistent read. */
@@ -195,8 +262,37 @@ internal data class PeopleDiscoveryStatus(
      * yet (a regroup or the #580 refill runs). Not an empty result: People
      * must keep what it showed, or its restoring screen, never "No people".
      */
-    val peoplePending: Boolean = false
+    val peoplePending: Boolean = false,
+    /**
+     * HIDE-1 (#585): the hidden-set generation [people] was computed under. A
+     * consumer shows [people] only while this is the generation it currently
+     * holds (see [gatedForHidden]); anything else is stale or unknown.
+     */
+    val hiddenGeneration: Any? = null,
+    /** LIFE-2 (#1794): user-initiated foreground Scan now state, shared by UI and notification. */
+    val manualScanActive: Boolean = false,
+    val manualScanStopping: Boolean = false,
+    val manualNotificationDenied: Boolean = false,
+    val manualForegroundError: String? = null,
+    /**
+     * #2676: false when the numbers of the scan could not be read at this moment (the faces are being
+     * grouped, or the catalogue is being replaced). [ui] and [actions] then say nothing about the faces.
+     */
+    val counted: Boolean = ui.eligible > 0,
+    /** The [PeopleDiscoveryHost.photoAccess] of a status People shows; null: nothing may be kept from it. */
+    val photoAccess: String? = null
 )
+
+/**
+ * HIDE-1 (#585): fail-closed consumption boundary for People home counts,
+ * covers and Search person suggestions. [people] survives only when it was
+ * computed under exactly [current]; unknown (null) or stale generations read as
+ * "not readable yet" (never an unfiltered home), so a hidden photo's face can
+ * not flash while the host's async hidden-key set catches up.
+ */
+internal fun PeopleDiscoveryStatus.gatedForHidden(current: Any?): PeopleDiscoveryStatus =
+    if (people == null || (current != null && hiddenGeneration === current)) this
+    else copy(people = null, peoplePending = true)
 
 /** The scope-gated, identity-free fields allowed in diagnostic export. */
 internal data class PeopleAggregateDiagnostics(
@@ -204,7 +300,8 @@ internal data class PeopleAggregateDiagnostics(
     val dirty: Boolean? = null,
     val pending: Int? = null,
     val lastPublicationMs: Long? = null,
-    val publicationDurationMs: Long? = null
+    val publicationDurationMs: Long? = null,
+    val publicationWay: String? = null
 )
 
 /**
@@ -233,19 +330,52 @@ internal fun holdPendingPeople(
         return holdPendingPeople(previous, next.copy(peoplePending = true))
     }
     if (!next.peoplePending) return next
+    // Never hold People computed under another hidden-set generation (#585).
     val held = previous?.people?.takeIf { it.permissionEpoch == next.displayEpoch }
+        ?.takeIf { previous.hiddenGeneration === next.hiddenGeneration }
         ?: return next
     return next.copy(people = held, peoplePending = false)
 }
 
 /**
- * What People shows after [previous] when the host reports [next]: the one
+ * What People shows after [previous] when the host reports [next] for [galleryGrant]: the one
  * hold rule [rememberPeopleDiscoveryOf] applies to every status read.
  */
 internal fun shownPeopleStatus(
-    host: PeopleDiscoveryHost, previous: PeopleDiscoveryStatus?, next: PeopleDiscoveryStatus?
-): PeopleDiscoveryStatus? =
-    holdPendingPeople(previous, next, next != null && host.restageReadGap(next.displayEpoch))
+    host: PeopleDiscoveryHost, previous: PeopleDiscoveryStatus?, next: PeopleDiscoveryStatus?,
+    galleryGrant: String?
+): PeopleDiscoveryStatus? {
+    val access = if (host.retainsPeopleDisplay()) host.photoAccess(galleryGrant) else null
+    return holdFacesToName(previous, holdPendingPeople(previous, next,
+        readGap = next != null && host.restageReadGap(next.displayEpoch))?.copy(photoAccess = access))
+}
+
+/**
+ * #2571: after every step of a scan the faces are grouped, and a status made in that moment has no
+ * counts ([PeopleDiscoveryHost.status] does not wait for the database then). The faces that wait for a
+ * name are still there, so People keeps their number. Without it the row "New faces to name" went away
+ * and came back, and everything below it moved up and down each time.
+ * The same happened at every change of the library (#2676): then no number of the scan can be read, so the
+ * page keeps the whole scan line too. Each change is a new epoch, so this goes by the photo access.
+ */
+internal fun holdFacesToName(
+    previous: PeopleDiscoveryStatus?, next: PeopleDiscoveryStatus?
+): PeopleDiscoveryStatus? {
+    if (previous == null || next == null || next.counted ||
+        next.photoAccess == null || next.photoAccess != previous.photoAccess) return next
+    return when (next.ui.phase) {
+        FaceDiscoveryPhase.GROUPING -> next.copy(
+            ui = next.ui.copy(unknownObservations = previous.ui.unknownObservations),
+            actions = next.actions.copy(mayOpenReview = previous.actions.mayOpenReview))
+        FaceDiscoveryPhase.QUEUED -> next.copy(
+            ui = previous.ui.copy(observedPermissionEpoch = next.ui.observedPermissionEpoch),
+            actions = previous.actions,
+            manualScanActive = previous.manualScanActive, manualScanStopping = previous.manualScanStopping,
+            manualNotificationDenied = previous.manualNotificationDenied,
+            manualForegroundError = previous.manualForegroundError)
+        else -> next
+    }
+}
 
 /**
  * The visual search index panel's facts. It rides on the face discovery run
@@ -267,6 +397,12 @@ internal data class VisualIndexStatus(
     val mayDelete: Boolean = false,
     val failure: String? = null
 )
+
+/**
+ * YEARS-1 (#586): the faces of one person in photos, each with the photo's URI under the current
+ * grant ([uris], in the order of [faces]; null for a photo that is not in it).
+ */
+internal class PersonYearsFaces(val born: LocalDate?, val faces: List<StoredYearsFace>, val uris: List<String?>)
 
 /** One page of the unknown-face review route, read in one host call. */
 internal class PeopleReviewPage(
@@ -290,7 +426,8 @@ internal fun peopleWithPresentFaces(
     val names = state.names.filterKeys { it in present }
     return if (names.size == state.names.size) state
     else PeopleClusterReviewState(state.permissionEpoch, state.sourceGeneration,
-        state.clusters, names, hidden = state.hidden.filterTo(HashSet()) { it in names })
+        state.clusters, names, hidden = state.hidden.filterTo(HashSet()) { it in names },
+        ignored = state.ignored, birthDates = state.birthDates, ignoredFaces = state.ignoredFaces)
 }
 
 /**
@@ -346,7 +483,39 @@ internal fun galleryPhotoGrantToken(context: Context): String? =
         else "images" + (if (g.videos) "+videos" else "")
     }
 
-internal data class PublishedFaceScope(val epoch: String, val grant: String, val inventory: String)
+internal data class PublishedFaceScope(
+    val epoch: String, val grant: String, val inventory: String,
+    /**
+     * #1546: a restage behind [epoch] under the same [grant], recorded before
+     * it commits. A process death between that commit and the save of the
+     * new scope leaves [stagedEpoch] dormant in the store: it was built from
+     * [stagedInventory] under this same full grant, so the next launch
+     * carries it instead of restaging all over again, blind.
+     */
+    val stagedEpoch: String? = null,
+    val stagedInventory: String? = null
+)
+
+/**
+ * #1546: the last long People step (catalogue restage, regroup, a part of a
+ * split publication), kept across process death so diagnostics can say which
+ * step a low-memory kill interrupted. [failure] is the raw exception class and
+ * message (standing rule: never a generic label); steps and states are codes.
+ * A restage that is DONE keeps in it why the changes alone were refused first.
+ */
+internal data class PeopleStepRecord(
+    val step: String, val state: String, val atMs: Long,
+    val durationMs: Long? = null, val failure: String? = null
+) {
+    companion object {
+        const val STARTED = "STARTED"
+        const val DONE = "DONE"
+        const val FAILED = "FAILED"
+        val STEPS = setOf("restage", "update", "regroup", "count_people", "publication_part")
+        val STATES = setOf(STARTED, DONE, FAILED)
+        fun failureOf(e: Throwable): String = e.javaClass.name + (e.message?.let { ": $it" } ?: "")
+    }
+}
 
 /** Visual publication is bound to its face epoch, full grant and inventory. */
 internal data class PublishedVisualScope(
@@ -393,6 +562,9 @@ internal interface PeopleOptInMemory {
     fun savePublished(value: PublishedFaceScope?) = Unit
     fun loadPublishedVisual(): PublishedVisualScope? = null
     fun savePublishedVisual(value: PublishedVisualScope?) = Unit
+    /** #1546: see [PeopleStepRecord]. */
+    fun loadStep(): PeopleStepRecord? = null
+    fun saveStep(value: PeopleStepRecord) = Unit
 
     companion object {
         /** Forget on process death (tests, and the pre-#543 behaviour). */
@@ -420,12 +592,32 @@ internal interface PeopleOptInMemory {
                 val epoch = prefs.getString("published_epoch", null) ?: return null
                 val grant = prefs.getString("published_grant", null) ?: return null
                 val inventory = prefs.getString("published_inventory", null) ?: return null
-                return PublishedFaceScope(epoch, grant, inventory)
+                return PublishedFaceScope(epoch, grant, inventory,
+                    prefs.getString("published_staged_epoch", null),
+                    prefs.getString("published_staged_inventory", null))
             }
             override fun savePublished(value: PublishedFaceScope?) {
                 prefs.edit().putString("published_epoch", value?.epoch)
                     .putString("published_grant", value?.grant)
-                    .putString("published_inventory", value?.inventory).commit()
+                    .putString("published_inventory", value?.inventory)
+                    .putString("published_staged_epoch", value?.stagedEpoch)
+                    .putString("published_staged_inventory", value?.stagedInventory).commit()
+            }
+            override fun loadStep(): PeopleStepRecord? {
+                val step = prefs.getString("people_step", null) ?: return null
+                val state = prefs.getString("people_step_state", null) ?: return null
+                return PeopleStepRecord(step, state, prefs.getLong("people_step_at_ms", 0L),
+                    prefs.getLong("people_step_ms", -1L).takeIf { it >= 0L },
+                    prefs.getString("people_step_failure", null))
+            }
+            override fun saveStep(value: PeopleStepRecord) {
+                // commit(): a STARTED record must be on disk before a long step
+                // that a low-memory kill may interrupt.
+                prefs.edit().putString("people_step", value.step)
+                    .putString("people_step_state", value.state)
+                    .putLong("people_step_at_ms", value.atMs)
+                    .putLong("people_step_ms", value.durationMs ?: -1L)
+                    .putString("people_step_failure", value.failure).commit()
             }
             override fun loadPublishedVisual(): PublishedVisualScope? {
                 val face = prefs.getString("published_visual_face", null) ?: return null
@@ -446,22 +638,23 @@ internal interface PeopleOptInMemory {
     }
 }
 
+/** #1802: Details People reads log their full exception under this tag (R-SAFE-05). */
+private const val PEOPLE_DETAILS_TAG = "AtlasPeople"
+
 /**
  * The native person album: the permission-gated gallery list, in its own
  * order, narrowed to [authorizedUris] (photos the host resolved through the
- * current grant) and optionally to the B&W folder, like a V4 person album.
+ * current grant).
  */
 internal fun selectNativePersonAlbum(
     sorted: List<MediaRecord>,
     authorizedUris: Set<String>,
-    blackAndWhiteFolderOnly: Boolean = false,
     cancellationCheckpoint: () -> Unit = {}
 ): List<MediaRecord> {
     if (authorizedUris.isEmpty()) return emptyList()
     return sorted.filterIndexed { index, record ->
         if ((index and 511) == 0) cancellationCheckpoint()
-        !record.isVideo && record.uri in authorizedUris &&
-            (!blackAndWhiteFolderOnly || isInBlackAndWhiteFolder(record.relativePath))
+        !record.isVideo && record.uri in authorizedUris
     }.also { cancellationCheckpoint() }
 }
 
@@ -516,10 +709,12 @@ internal enum class NextBatch { NOW, LATER, NONE }
  * stop or one failed photo continues at once. A hold (thermal, unplugged,
  * battery, detector busy or stalled) retries after a delay, so the run never
  * ends silently while People still says it is scanning (#436 review F1).
- * A drained queue or a stale scope queues nothing.
+ * A drained queue or a stale scope queues nothing. A batch that gave way to
+ * the user is followed at once by one that first waits until Atlas is quiet.
  */
 internal fun nextBatchAfter(stop: FaceBatchStop): NextBatch = when (stop) {
-    FaceBatchStop.PHOTO_LIMIT, FaceBatchStop.TIME_LIMIT, FaceBatchStop.PHOTO_FAILED -> NextBatch.NOW
+    FaceBatchStop.PHOTO_LIMIT, FaceBatchStop.TIME_LIMIT, FaceBatchStop.PHOTO_FAILED,
+    FaceBatchStop.IN_USE -> NextBatch.NOW
     FaceBatchStop.HELD, FaceBatchStop.DETECTOR_PENDING, FaceBatchStop.DETECTOR_STALLED -> NextBatch.LATER
     FaceBatchStop.NO_PENDING, FaceBatchStop.PERMISSION_STALE -> NextBatch.NONE
 }
@@ -624,7 +819,15 @@ internal class PeopleDiscoveryHost(
      * served and before its people are regrouped, so a test can read status
      * in exactly that window. The app passes nothing.
      */
-    private val onCarried: () -> Unit = {}
+    private val onCarried: () -> Unit = {},
+    /** PRIV-3 (#1238): invoked when [revoke] clears People (opt-out or photo-grant loss). */
+    private val onRevoked: () -> Unit = {},
+    /** #1756: the role and associations of each named person. In memory only unless the app supplies its file. */
+    val personGroups: PersonGroupHolder = PersonGroupHolder(null),
+    /** PEOPLE-GROUPS-2 (#2548): the suggested associations the owner said no to. */
+    private val declinedAssociations: DeclinedAssociations = DeclinedAssociations(null),
+    /** STORY-4 (#2555): who, among other things, is left out of Stories; it follows a merge as the roles do. */
+    val storyChoices: StoryChoicesHolder = StoryChoicesHolder(null)
 ) {
     companion object {
         /**
@@ -633,10 +836,8 @@ internal class PeopleDiscoveryHost(
          * budget fit the store's 500k catalogue.
          */
         const val MAX_CATALOG_PHOTOS = 400_000
-        /** Queued visual candidates read per window (#482). */
+        /** Queued visual items a step offers the store, which claims at most eight (#482). */
         const val VISUAL_WINDOW = 64
-        /** Windows one visual step may read before it hands over (#482 follow-up). */
-        const val VISUAL_WINDOWS_PER_STEP = 16
         /**
          * #508 review: delayed retries of a failed publication after the photo
          * queue drained, in a row. Past it the run stops retrying; the next
@@ -645,6 +846,15 @@ internal class PeopleDiscoveryHost(
         const val MAX_PUBLICATION_RETRIES = 3
         /** #580: parts of [FaceIndexStore.MAX_PUBLICATION_FACES] one regroup runs at once. */
         const val MAX_REGROUP_PARTS = 64
+        /**
+         * #1546: how long a gallery publication itself keeps placing parts of
+         * a regroup. Each part commits on its own and People serves the last
+         * one, so the rest can follow in the scan worker's bounded runs
+         * instead of holding the publication (and Settings, Swap person and
+         * the 10-minute WorkManager window) for a whole 263k-face regroup.
+         */
+        const val REGROUP_BUDGET_MS = 45_000L
+        private const val COMPANY_GOOD_MS = 10 * 60_000L
         /** #703: scope moves one read may follow (each is a committed successor). */
         const val VISUAL_READ_ATTEMPTS = 4
 
@@ -667,6 +877,12 @@ internal class PeopleDiscoveryHost(
         private fun create(context: Context): PeopleDiscoveryHost = PeopleDiscoveryHost(
             optInMemory = PeopleOptInMemory.preferences(context),
             photoGrantToken = { galleryPhotoGrantToken(context) },
+            personGroups = PersonGroupHolder(PersonGroupFileStore.inFilesDir(context.filesDir)) { what, error ->
+                Log.e("PeopleDiscoveryHost", what, error) },
+            declinedAssociations = DeclinedAssociations.inFilesDir(context.filesDir) { what, error ->
+                Log.w("PeopleDiscoveryHost", what, error) },
+            storyChoices = StoryChoicesHolder(StoryChoicesFile.inFilesDir(context.filesDir)) { what, error ->
+                Log.e("PeopleDiscoveryHost", what, error) },
             store = FaceIndexStore(context),
             photoGrantCurrent = { readGalleryMediaGrant(context).let { it.images || it.selected } },
             inferenceFactory = {
@@ -685,7 +901,12 @@ internal class PeopleDiscoveryHost(
             faceCropDecoder = MediaStoreFaceCropDecoder(context.contentResolver),
             visualStore = VisualIndexStore(context),
             visualTags = VisualTagHook.forApp(context),
-            visualEmbedderFactory = { SiglipImageEmbedder.open(context) },
+            visualEmbedderFactory = {
+                // #2613: verified once, then opened again when another number of threads is tried.
+                val file = SiglipImageEmbedder.modelFile(context)
+                TunedImageEmbedder(SceneModelThreads.shared) { threads, ran ->
+                    SiglipImageEmbedder.fromModelFile(file, threads, ran) }
+            },
             visualDecoderFor = { directory ->
                 { media ->
                     // Same gate as faces: only a URI the live grant resolves.
@@ -713,6 +934,15 @@ internal class PeopleDiscoveryHost(
                 override fun next() = PeopleScanWorkScheduler.enqueueNextBatch(context)
                 override fun later() = PeopleScanWorkScheduler.enqueueNextBatch(context, delayed = true)
                 override fun cancel() = PeopleScanWorkScheduler.cancel(context)
+                override fun enqueueManual() = ManualPeopleScanScheduler.enqueue(context)
+                override fun cancelManual() {
+                    ManualPeopleScanScheduler.cancel(context)
+                    ManualPeopleScanWorker.clearNotification(context)
+                }
+            },
+            onRevoked = {
+                val report = PrivateWorkFileSweep.purgeAvatars(context.cacheDir)
+                Log.i("ATLAS_PRIV3", "revoke avatar purge deleted=${report.deleted} retained=${report.retained} failures=${report.failures}")
             }
         )
 
@@ -740,14 +970,30 @@ internal class PeopleDiscoveryHost(
         val directory: FaceAuthorizedMediaDirectory<FaceVisibleMedia>,
         /** The same list the directory holds, for a later visual publication. */
         val inventory: List<FaceVisibleMedia>,
-        /** Null for a catalogue revived from a previous process (#31). */
         val provenance: FaceCatalogPublication?
     )
 
     /**
+     * #1211: the media list a catalogue in one of the stores was made from,
+     * while this process knows it, so the next publication can write only what
+     * changed since. A hint, never authority: the store compares [epoch] with
+     * its own readable epoch, and refuses when anything else happened to it.
+     * Set and cleared under [lock] with the scope it belongs to, so opting out
+     * lets go of the list at once.
+     */
+    private class Catalogued(
+        val epoch: String,
+        val inventory: List<FaceVisibleMedia>,
+        /** The face directory of [inventory]; null for the visual catalogue. */
+        val directory: FaceAuthorizedMediaDirectory<FaceVisibleMedia>? = null
+    )
+    @Volatile private var catalogued: Catalogued? = null
+    @Volatile private var visualCatalogued: Catalogued? = null
+
+    /**
      * A visual catalogue published for one face scope, under its own epoch.
-     * [cursor] is where the next step's candidate window starts (#482
-     * follow-up). A revived scope starts with a fresh in-memory cursor.
+     * [queue] is what its steps still have to do (#2608); a revived scope
+     * reads it from the store again.
      * Staging behind the readable face catalogue holds the worker.
      */
     private class VisualScope(
@@ -757,7 +1003,7 @@ internal class PeopleDiscoveryHost(
         val leftOutPhotos: Int = 0,
         val staging: Boolean = false
     ) {
-        val cursor = AtomicReference<VisualMedia?>(null)
+        val queue = VisualQueue()
     }
 
     private data class Snapshot(
@@ -765,7 +1011,7 @@ internal class PeopleDiscoveryHost(
     )
 
     private data class PeoplePublicationObservation(
-        val epoch: String, val timestampMs: Long, val durationMs: Long
+        val epoch: String, val timestampMs: Long, val durationMs: Long, val way: String?
     )
     @Volatile private var lastPublicationObservation: PeoplePublicationObservation? = null
 
@@ -775,6 +1021,9 @@ internal class PeopleDiscoveryHost(
     private var optedIn = false
     private var pausedByUser = false
     @Volatile private var manualForegroundActive = false
+    @Volatile private var manualStopping = false
+    @Volatile private var manualNotificationDenied = false
+    @Volatile private var manualForegroundError: String? = null
     @Volatile private var foregroundVisible = false
     private var manualGeneration = 0L
     @Volatile private var lastManualWait: String? = null
@@ -803,8 +1052,10 @@ internal class PeopleDiscoveryHost(
      * the one a staged-behind swap kept for [restagedFrom]. Reads only: a
      * command built on it fails the store's own epoch check.
      */
-    @Volatile private var servedReview: LiveReview? = null
-    @Volatile private var restagedReview: LiveReview? = null
+    private val keptServed = KeptReview()
+    private var servedReview: LiveReview? by keptServed
+    private val keptRestaged = KeptReview()
+    private var restagedReview: LiveReview? by keptRestaged
     /** True only while a scan batch is actually publishing groups for this epoch. */
     @Volatile private var groupingEpoch: String? = null
     /** Real granted worker-session window, never inferred from queued rows. */
@@ -830,28 +1081,74 @@ internal class PeopleDiscoveryHost(
     // PERF (#119): room for a People screen of portraits plus the Same person?
     // pair on screen and the next one (crops are at most 192 px, ~150 KB).
     private val faceCrops = FaceCropCache<Bitmap>(FACE_CROP_CACHE_ENTRIES)
+    private val largeFaceCrops = FaceCropCache<Bitmap>(LARGE_FACE_CROP_CACHE_ENTRIES)
+    private val largeFaceCropLock = Any()
+    /** #170: which faces stand for a group where only a few fit. */
+    internal val shownFaces = PeopleShownFaces(store, ::scopeCurrent) { hiddenInput.keys }
+    /** #1221: the number at Same person? on People; kept while another page is open. */
+    internal val samePersonCount = SamePersonCount()
+
+    private class LiveHome(
+        val state: PeopleHomeSummary, val storeGeneration: String,
+        val hidden: HiddenInput
+    )
+
+    /** What People was told about hidden media, in one piece; [generation] is what [keys] was computed from. */
+    private class HiddenInput(val keys: Set<String>?, val generation: Any?)
+    @Volatile private var liveHome: LiveHome? = null
+    /** #2157: set by a quality-only write after [liveHome] was built; guarded by [reviewLock]. */
+    private var homeCoversStaleSinceMs: Long? = null
+    /** #2157: aggregate counts and times of People reads (numbers only). */
+    internal val readStats = PeopleReadStats()
+    /** #2192: per-model visual indexing throughput for diagnostics v2 (aggregate numbers only). */
+    internal val visualThroughput = VisualIndexThroughput()
+    /** #2192: live visual opt-in state for diagnostics capture when UI status is absent. */
+    internal fun isVisualOptedIn(): Boolean = synchronized(lock) { visualOptedIn }
+    /**
+     * HIDE-1 (#585): canonical face-index keys of hidden media. People home
+     * counts and covers skip them; the index itself keeps its full inventory.
+     * Null means "not read yet": People home stays unreadable rather than
+     * showing a hidden photo's face.
+     */
+    @Volatile private var hiddenInput = HiddenInput(emptySet(), null)
 
     /**
-     * The identity-review snapshot last handed out, with the store generation
-     * it was read at. The same object is reused while that generation holds,
-     * so the review screen and its commands compare one reference;
-     * a commit replaces it with the reducer's result, which keeps
-     * the in-memory Undo journal. A new epoch or a cluster publication starts
-     * a fresh snapshot (and drops Undo), as PeopleClusterReviewState requires.
+     * [generation] identifies what [keys] was computed from; statuses carry it back.
+     * Called on the main thread for every published library, so it takes no lock: reads of the
+     * index hold [reviewLock] for seconds, and Atlas stopped responding while it waited (#2350).
+     * A home read under a replaced input is not shown: every reader compares [LiveHome.hidden].
      */
-    private class LiveReview(
-        val state: PeopleClusterReviewState,
-        val storeGeneration: String
-    )
-    private class LiveHome(val state: PeopleHomeSummary, val storeGeneration: String)
-    @Volatile private var liveHome: LiveHome? = null
+    fun setHiddenMedia(keys: Set<String>?, generation: Any? = null) {
+        val now = hiddenInput
+        if (generation === now.generation && keys == now.keys) return
+        hiddenInput = HiddenInput(keys, generation)
+        changed()
+    }
     private val reviewLock = Any()
-    @Volatile private var liveReview: LiveReview? = null
+    private val keptLive = KeptReview()
+    private var liveReview: LiveReview? by keptLive
+    private val reviews = listOf(keptLive, keptServed, keptRestaged)
+    /** True while this host keeps a review in memory; [reviewUsedAt] is when something last asked for it. */
+    private val reviewHeld = MutableStateFlow(false)
+    @Volatile private var reviewUsedAt = 0L
+    private operator fun KeptReview.getValue(host: Any?, property: KProperty<*>): LiveReview? = review
+    private operator fun KeptReview.setValue(host: Any?, property: KProperty<*>, value: LiveReview?) {
+        review = value
+        if (value != null) reviewUsedAt = clockElapsedMs()
+        notePeopleHeld()
+    }
+    /** #2349: for a crash record, after every change of a review this host holds. */
+    private fun notePeopleHeld() = reviews.firstNotNullOfOrNull { it.held }?.state.let {
+        reviewHeld.value = it != null
+        PeopleHeld.note(it?.clusters?.faceCount ?: 0, it?.undoHistory?.size ?: 0)
+    }
+    /** #447: [changes] when [currentReview] last served [liveReview] as current. Under [reviewLock]. */
+    private var reviewServedAt = -1L
     private val _changes = MutableStateFlow(0L)
 
     /** Bumped after every state change and every batch; Compose rereads [status]. */
     val changes: StateFlow<Long> get() = _changes
-    private fun changed() { _changes.value = _changes.value + 1 }
+    private fun changed() = _changes.update { it + 1 }
 
     private val provider = PeopleScanRuntimeProvider { acquire() }
 
@@ -863,6 +1160,9 @@ internal class PeopleDiscoveryHost(
      */
     private val publishLock = Any()
 
+    /** The grant of the gallery list asked for last ([onGalleryPublication]). */
+    @Volatile private var askedGrant: String? = null
+
     /** A stored choice is safe to expose as status, not as permission to read faces. */
     fun hasSavedScanOptIn(): Boolean = synchronized(lock) { optedIn }
     fun hasSavedVisualOptIn(): Boolean = synchronized(lock) { visualOptedIn }
@@ -872,6 +1172,16 @@ internal class PeopleDiscoveryHost(
         scope?.takeIf { it.galleryGrant == galleryGrant && optedIn }?.epoch
             ?: galleryGrant?.let { "atlas-people-gallery:$it" }
     }
+
+    /**
+     * PRIV-3 (#1238): current live People epoch for avatar cache retention, or null when People
+     * is off, revoked, or no face publication is live for [galleryGrant]. Never returns the
+     * placeholder gallery-grant token from [displayEpoch].
+     */
+    fun publishedAvatarEpoch(galleryGrant: String?): String? =
+        if (galleryGrant == null) null else synchronized(lock) {
+            scope?.takeIf { optedIn && it.galleryGrant == galleryGrant && liveEpoch == it.epoch }?.epoch
+        }
 
     /** #31: true while a readable catalogue already serves [galleryGrant]. */
     fun serves(galleryGrant: String?): Boolean = galleryGrant != null && synchronized(lock) {
@@ -903,6 +1213,28 @@ internal class PeopleDiscoveryHost(
         stagingEpoch == epoch && liveEpoch != null && restageReadGap(liveEpoch) &&
             try { store.activeEpoch() == epoch } catch (_: SQLException) { false }
 
+    /**
+     * PEOPLE-OPEN-1 (#1805): People may show its last frame again while a
+     * restage publishes. Only for an opted-in run with no failure and the
+     * photo grant current; the face epoch itself changes with every publication.
+     */
+    fun retainsPeopleDisplay(): Boolean =
+        synchronized(lock) { optedIn && failure == null } && photoGrantCurrent()
+
+    /** Moves when photo access is lost or People is turned off. */
+    private val accessEnded = AtomicLong()
+
+    /**
+     * What an open page may keep, such as a typed name, belongs to this: the same value as long
+     * as the photo access is the same, and null without it. [galleryGrant] is not that value: it
+     * counts library publications, so one new photo moves it. With hand-picked photos Android
+     * reports the same access after another choice, so there every publication is its own
+     * (as [detailsAccessHolds] decides). Never permission to read or write: that stays [scopeCurrent].
+     */
+    fun photoAccess(galleryGrant: String?): String? =
+        if (galleryGrant == null || !photoGrantCurrent()) null
+        else "${accessEnded.get()}|" + (photoGrantToken()?.let { "full:$it" } ?: "picked:$galleryGrant")
+
     /** True while [epoch] is the live, granted scope of an opted-in run. */
     fun scopeCurrent(epoch: String): Boolean =
         liveEpoch == epoch && synchronized(lock) { optedIn } && photoGrantCurrent()
@@ -920,27 +1252,29 @@ internal class PeopleDiscoveryHost(
         return photoGrantToken()?.let { "full-photo-grant:$it" } ?: epoch
     }
 
+    @Volatile private var manualWorkerRunningToken: Long? = null
+
     /**
-     * #61: manual scanning is a transient foreground grant, never WorkManager
-     * Data. A token prevents an old coroutine from ending a newer invocation.
+     * LIFE-2 (#1794): tracks whether Atlas's Activity is currently RESUMED.
+     * Leaving Atlas (ON_PAUSE/ON_STOP, share sheet, trash prompt, Home) no
+     * longer cancels a user-started foreground Scan now worker.
      */
     fun setForegroundVisible(visible: Boolean) {
         if (foregroundVisible == visible) return
         foregroundVisible = visible
-        if (!visible) stopManualForeground(note = "ATLAS is in the background")
     }
 
     fun beginManualForeground(galleryGrant: String, inventory: List<FaceVisibleMedia>): Long? {
-        if (!foregroundVisible || !photoGrantCurrent()) return null
+        if (!photoGrantCurrent()) return null
         val existing = synchronized(lock) {
             optedIn && scope?.galleryGrant == galleryGrant && liveEpoch == scope?.epoch
         }
         if (!existing) start(galleryGrant, inventory)
         else if (synchronized(lock) { pausedByUser }) resume()
-        if (!foregroundVisible || !photoGrantCurrent()) return null
+        if (!photoGrantCurrent()) return null
         val sensorState = power()
         val initialWait = ManualFaceScanGuard(sensorState.batteryPercent,
-            sensorState.thermalStatus, foregroundVisible).holdReason()
+            sensorState.thermalStatus, foreground = true).holdReason()
         if (initialWait != null) {
             lastManualWait = initialWait
             changed()
@@ -952,6 +1286,9 @@ internal class PeopleDiscoveryHost(
             else {
                 manualGeneration++
                 manualForegroundActive = true
+                manualStopping = false
+                manualWorkerRunningToken = null
+                manualForegroundError = null
                 lastManualWait = null
                 manualGeneration
             }
@@ -965,25 +1302,146 @@ internal class PeopleDiscoveryHost(
         return token
     }
 
+    /** Starts manual foreground scanning and schedules its expedited WorkManager worker. */
+    fun startManualForegroundScan(
+        galleryGrant: String,
+        inventory: List<FaceVisibleMedia>,
+        notificationsEnabled: Boolean
+    ): Long? {
+        val token = beginManualForeground(galleryGrant, inventory) ?: return null
+        manualNotificationDenied = !notificationsEnabled
+        scheduler.enqueueManual()
+        changed()
+        return token
+    }
+
+    internal fun activeManualToken(): Long? = synchronized(lock) {
+        if (manualForegroundActive && !manualStopping) manualGeneration else null
+    }
+
+    internal fun markManualWorkerRunning(token: Long) {
+        synchronized(lock) {
+            if (manualForegroundActive && manualGeneration == token) {
+                manualWorkerRunningToken = token
+            }
+        }
+    }
+
+    /**
+     * Ordinary process death recovery for [ManualPeopleScanWorker]: only resumes
+     * after live opt-in, photo grant, scope, battery and thermal checks all pass.
+     */
+    internal fun resumeManualAfterProcessDeath(): Long? {
+        if (!photoGrantCurrent()) return null
+        val sensorState = power()
+        val wait = ManualFaceScanGuard(sensorState.batteryPercent,
+            sensorState.thermalStatus, foreground = true).holdReason()
+        if (wait != null) {
+            lastManualWait = wait
+            changed()
+            return null
+        }
+        val token = synchronized(lock) {
+            if (!optedIn || pausedByUser || scope == null || liveEpoch != scope?.epoch || stagingEpoch != null) null
+            else {
+                manualGeneration++
+                manualForegroundActive = true
+                manualStopping = false
+                manualWorkerRunningToken = manualGeneration
+                manualForegroundError = null
+                lastManualWait = null
+                manualGeneration
+            }
+        }
+        if (token != null) {
+            scheduler.cancel()
+            PeopleScanWorkRuntime.installForOptedInHost(provider)
+            changed()
+        }
+        return token
+    }
+
     fun manualScanActive(token: Long): Boolean = synchronized(lock) {
-        manualForegroundActive && foregroundVisible && manualGeneration == token
+        manualForegroundActive && manualGeneration == token
+    }
+
+    internal fun isManualStopRequested(token: Long): Boolean = synchronized(lock) {
+        manualStopping || !manualForegroundActive || manualGeneration != token
+    }
+
+    fun requestStopManualScan() {
+        val workerRunning = synchronized(lock) {
+            if (!manualForegroundActive) return
+            manualStopping = true
+            manualWorkerRunningToken == manualGeneration
+        }
+        changed()
+        scheduler.cancelManual()
+        if (!workerRunning) {
+            // Cancelled before WorkManager entered doWork(): finalize immediately.
+            stopManualForeground(note = null)
+        }
+    }
+
+    internal fun setManualForegroundDiagnostic(notificationsEnabled: Boolean, foregroundError: String?) {
+        val updated = synchronized(lock) {
+            val nextDenied = !notificationsEnabled
+            val nextError = foregroundError ?: manualForegroundError
+            val changed = manualNotificationDenied != nextDenied || manualForegroundError != nextError
+            manualNotificationDenied = nextDenied
+            manualForegroundError = nextError
+            changed
+        }
+        if (updated) changed()
+    }
+
+    internal fun manualScanProgress(): ManualScanNotificationState {
+        val stopping = manualStopping
+        val scoped = synchronized(lock) { scope } ?: return ManualScanNotificationState(
+            preparing = !stopping, stopping = stopping
+        )
+        if (liveEpoch != scoped.epoch) {
+            return ManualScanNotificationState(preparing = !stopping, stopping = stopping)
+        }
+        val progress = try {
+            store.progress(scoped.epoch)
+        } catch (error: SQLException) {
+            Log.w(PEOPLE_DETAILS_TAG, "Manual scan progress query failed", error)
+            null
+        }
+            ?: return ManualScanNotificationState(preparing = !stopping, stopping = stopping)
+        val total = progress.pending + progress.running + progress.processed + progress.failed
+        val done = progress.processed + progress.failed
+        return ManualScanNotificationState(
+            processed = done,
+            total = total,
+            preparing = total <= 0 && !stopping,
+            stopping = stopping
+        )
     }
 
     fun manualHoldReason(token: Long): String? {
-        if (!manualScanActive(token)) return "ATLAS is in the background"
+        if (!manualScanActive(token)) return null
+        if (!photoGrantCurrent()) return "Waiting for current photo access"
         val state = power()
         return ManualFaceScanGuard(state.batteryPercent, state.thermalStatus,
-            foregroundVisible).holdReason()
+            foreground = true).holdReason()
     }
 
     fun stopManualForeground(token: Long? = null, note: String? = null) {
+        val cancelWorker = token == null
         val stopped = synchronized(lock) {
             if (token != null && token != manualGeneration) return@synchronized false
             if (!manualForegroundActive) return@synchronized false
             manualForegroundActive = false
+            manualStopping = false
+            manualWorkerRunningToken = null
+            manualNotificationDenied = false
+            manualForegroundError = null
             if (note != null) lastManualWait = note
             true
         }
+        if (cancelWorker) scheduler.cancelManual()
         if (!stopped) return
         // Only current opt-in and scope can re-arm the charging-constrained job.
         val resumeBackground = synchronized(lock) {
@@ -1050,12 +1508,14 @@ internal class PeopleDiscoveryHost(
     /**
      * Photo access lost or the user turned discovery off: stop the worker,
      * refuse new sessions and hide every observation in the same store call.
-     * Keeps the private index for reconciliation; never touches V4 People.
+     * Keeps the private index for reconciliation; never touches imported People.
      */
     fun revoke() {
+        accessEnded.incrementAndGet()
         synchronized(lock) { optedIn = false }
         stopManualForeground()
         synchronized(lock) {
+            catalogued = null
             optedIn = false
             pausedByUser = false
             scope = null
@@ -1072,11 +1532,16 @@ internal class PeopleDiscoveryHost(
         liveReview = null
         liveHome = null
         faceCrops.clear()
+        largeFaceCrops.clear()
+        shownFaces.clear()
         PeopleScanWorkRuntime.clear()
         scheduler.cancel()
         scheduler.disarm()
         store.invalidatePermissionScope()
         stopVisual(keepOptIn = false)
+        try { onRevoked() } catch (e: Exception) {
+            Log.w("ATLAS_PRIV3", "onRevoked avatar purge failed", e)
+        }
         changed()
     }
 
@@ -1095,6 +1560,7 @@ internal class PeopleDiscoveryHost(
         if (!keepOptIn) optInMemory.saveVisual(false)
         optInMemory.savePublishedVisual(null)
         visualScope = null
+        synchronized(lock) { visualCatalogued = null }
         try { visualStore?.invalidatePermissionScope() } catch (_: SQLException) { }
         closeEmbedder()
     }
@@ -1189,56 +1655,103 @@ internal class PeopleDiscoveryHost(
             return false
         }
         visualScope = VisualScope(faceEpoch, revived, saved.leftOutPhotos)
+        rememberVisual(Catalogued(revived, inventory))
         return true
     }
 
+    /** Not after an opt-out: [stopVisual] already let go of the list. */
+    private fun rememberVisual(value: Catalogued) = synchronized(lock) {
+        if (optedIn && visualOptedIn) visualCatalogued = value
+    }
+
+    /**
+     * The visual catalogue of an earlier face scope under the same full grant,
+     * readable behind [faceEpoch]'s own directory until [publishVisual] has
+     * brought it up to date. The scan worker holds meanwhile.
+     */
+    private fun keepVisualBehind(faceEpoch: String, token: String) {
+        val saved = optInMemory.loadPublishedVisual() ?: return
+        if (saved.grant != token || !synchronized(lock) { visualOptedIn } || !scopeCurrent(faceEpoch)) return
+        val current = visualScope?.takeIf { it.epoch == saved.epoch }?.epoch
+            ?: try { visualStore?.reviveDormantEpoch(visualModelVersion, visualDimension) }
+            catch (_: SQLException) { null }
+        if (current == saved.epoch && photoGrantCurrent() && photoGrantToken() == token)
+            visualScope = VisualScope(faceEpoch, current, saved.leftOutPhotos, staging = true)
+        else if (current != null) try { visualStore?.invalidateSnapshotIfCurrent(current) }
+            catch (_: SQLException) { }
+    }
+
+    /**
+     * Over a visual catalogue that stayed readable, only what changed is
+     * written: [delta] when that catalogue was made from its old list (#1211),
+     * else what differs between the stored rows and [directory] (#2375), whose
+     * inventory [admitted] counts.
+     */
     private fun publishVisual(faceEpoch: String, inventory: List<FaceVisibleMedia>,
-                              keepReadable: Boolean = false): Boolean {
+                              keepReadable: Boolean = false, delta: FaceInventoryDelta? = null,
+                              directory: FaceAuthorizedMediaDirectory<FaceVisibleMedia>? = null,
+                              admitted: FaceCatalogPublication? = null): Boolean {
         val store = visualStore ?: return false
         if (!synchronized(lock) { visualOptedIn }) return false
         val epoch = "atlas-visual-" + UUID.randomUUID()
+        val started = clockElapsedMs()
+        val base = visualCatalogued
+        visualCatalogued = null
         val current = {
             liveEpoch == faceEpoch && synchronized(lock) { optedIn && visualOptedIn } &&
                 photoGrantCurrent()
         }
-        var begun = false
+        // Only of the same rows as the face catalogue: every photo, every complete video.
+        val behind = visualScope?.takeIf {
+            keepReadable && it.staging && it.faceEpoch == faceEpoch &&
+                visualVideoFramesFor != null && admitted?.deferredPhotoRows == 0 &&
+                admitted.sourceVideoRows <= VisualVideoBudget.MAX_CATALOG_VIDEOS
+        }
         var done = false
         try {
-            store.beginSnapshot(epoch, keepActiveReadable = keepReadable)
-            begun = true
-            val batch = ArrayList<VisualMedia>(VisualIndexStore.MAX_BATCH)
-            val withVideos = visualVideoFramesFor != null
-            var videos = 0
             var leftOutPhotos = 0
-            for (row in inventory) {
-                // VS-V2: videos spend their own budget and never fail the photos.
-                // #631: neither does a photo without a fixed ID; it is counted.
-                val key = if (!row.isVideo) {
-                    val photo = row.durableFaceKeyOrNull()
-                    if (photo == null) { leftOutPhotos++; continue }
-                    photo
-                } else if (!withVideos || videos >= VisualVideoBudget.MAX_CATALOG_VIDEOS) continue
-                    else row.durableFaceKeyOrNull()?.also { videos++ } ?: continue
-                batch += VisualMedia(key.canonicalMediaKey, key.sourceRevision)
-                if (batch.size == VisualIndexStore.MAX_BATCH) {
-                    check(current()) { "Visual catalogue scope changed" }
-                    store.stageBatch(epoch, batch)
-                    batch.clear()
+            val changes: CatalogueChanges? = when {
+                behind == null || directory == null -> null
+                delta != null && behind.epoch == base?.epoch && delta.before === base.inventory &&
+                    delta.mostVideos <= VisualVideoBudget.MAX_CATALOG_VIDEOS -> delta
+                else -> when (val found = storedChanges(directory, current) { row ->
+                    store.storedCatalogue(behind.epoch, row)
+                }) {
+                    is StoredComparison.Changes -> found
+                    is StoredComparison.Unknown -> {
+                        Log.w("ATLAS_VISUAL", "visual_update refused reason=${found.reason}")
+                        null
+                    }
                 }
             }
-            check(current()) { "Visual catalogue scope changed" }
-            if (batch.isNotEmpty()) store.stageBatch(epoch, batch)
-            committingVisual = VisualScope(faceEpoch, epoch, leftOutPhotos)
-            store.commitSnapshot(epoch, visualModelVersion, visualDimension)
+            val changedOnly = changes != null && run {
+                check(current()) { "Visual catalogue scope changed" }
+                leftOutPhotos = admitted!!.ignoredPhotoRows
+                committingVisual = VisualScope(faceEpoch, epoch, leftOutPhotos)
+                val result = store.commitChanges(behind!!.epoch, epoch, visualModelVersion,
+                    visualDimension, changes.changedMedia.map { VisualMedia(it.key, it.revision) },
+                    changes.goneKeys, directory!!.mediaCount)
+                if (result is CatalogueDeltaResult.Refused)
+                    Log.w("ATLAS_VISUAL", "visual_update refused reason=${result.reason}")
+                result is CatalogueDeltaResult.Committed
+            }
+            if (!changedOnly) leftOutPhotos = stageVisual(store, epoch, faceEpoch, inventory,
+                keepReadable, current)
             // #684: the committed catalogue is the only readable one now, so
             // the scope follows it at once (a lost race clears it below).
             visualScope = VisualScope(faceEpoch, epoch, leftOutPhotos)
             check(current()) { "Visual catalogue scope changed" }
+            rememberVisual(Catalogued(epoch, inventory))
+            Log.i("ATLAS_VISUAL", "visual_published mode=${if (changedOnly) "update" else "restage"} " +
+                "items=${inventory.size} rows=${if (changedOnly) changes!!.changedRows else inventory.size} " +
+                "ms=${clockElapsedMs() - started}")
             val token = photoGrantToken()
             optInMemory.savePublishedVisual(
                 if (token != null && current()) PublishedVisualScope(faceEpoch, epoch, token,
                     faceInventoryDigest(inventory, visualCatalogueSalt()), leftOutPhotos)
                 else null)
+            // Opted out while this was saved: the opt-out's own clearing may have come first.
+            if (!synchronized(lock) { optedIn && visualOptedIn }) optInMemory.savePublishedVisual(null)
             if (leftOutPhotos > 0) {
                 Log.i("ATLAS_VISUAL", "Visual catalogue left out $leftOutPhotos photos without a fixed ID")
             }
@@ -1265,14 +1778,51 @@ internal class PeopleDiscoveryHost(
             return false
         } finally {
             committingVisual = null
-            if (begun && !done) {
-                try { store.invalidateSnapshotIfCurrent(epoch) } catch (_: SQLException) { }
+            if (!done) {
+                // A scope that is in doubt leaves nothing readable, the catalogue
+                // the changes would have gone into (#1211) included.
+                try {
+                    if (!store.invalidateSnapshotIfCurrent(epoch))
+                        (behind?.epoch ?: base?.epoch)?.let(store::invalidateSnapshotIfCurrent)
+                } catch (_: SQLException) { }
             }
             // #684: a failed or superseded staging leaves no stale scope.
             if (!done && visualScope?.let {
                     it.faceEpoch == faceEpoch && (it.staging || it.epoch == epoch)
                 } == true) visualScope = null
         }
+    }
+
+    /** Stages and commits the whole visual catalogue; returns the photos it left out. */
+    private fun stageVisual(store: VisualIndexStore, epoch: String, faceEpoch: String,
+                            inventory: List<FaceVisibleMedia>, keepReadable: Boolean,
+                            current: () -> Boolean): Int {
+        store.beginSnapshot(epoch, keepActiveReadable = keepReadable)
+        val batch = ArrayList<VisualMedia>(VisualIndexStore.MAX_BATCH)
+        val withVideos = visualVideoFramesFor != null
+        var videos = 0
+        var leftOutPhotos = 0
+        for (row in inventory) {
+            // VS-V2: videos spend their own budget and never fail the photos.
+            // #631: neither does a photo without a fixed ID; it is counted.
+            val key = if (!row.isVideo) {
+                val photo = row.durableFaceKeyOrNull()
+                if (photo == null) { leftOutPhotos++; continue }
+                photo
+            } else if (!withVideos || videos >= VisualVideoBudget.MAX_CATALOG_VIDEOS) continue
+                else row.durableFaceKeyOrNull()?.also { videos++ } ?: continue
+            batch += VisualMedia(key.canonicalMediaKey, key.sourceRevision)
+            if (batch.size == VisualIndexStore.MAX_BATCH) {
+                check(current()) { "Visual catalogue scope changed" }
+                store.stageBatch(epoch, batch)
+                batch.clear()
+            }
+        }
+        check(current()) { "Visual catalogue scope changed" }
+        if (batch.isNotEmpty()) store.stageBatch(epoch, batch)
+        committingVisual = VisualScope(faceEpoch, epoch, leftOutPhotos)
+        store.commitSnapshot(epoch, visualModelVersion, visualDimension)
+        return leftOutPhotos
     }
 
     private fun failVisual(message: String) {
@@ -1318,8 +1868,20 @@ internal class PeopleDiscoveryHost(
      * means publication is pending only while Android still grants access.
      * An Android permission loss revokes even on a fresh process with no
      * in-memory scope. Blocking; IO only.
+     *
+     * One at a time: a list that waits while a newer one is asked for is not
+     * published at all. It would take the newest photos and their faces away
+     * again, for as long as the next publication takes to bring them back.
      */
     fun onGalleryPublication(galleryGrant: String?, inventory: () -> List<FaceVisibleMedia>) {
+        askedGrant = galleryGrant
+        publishGallery(galleryGrant, inventory) { askedGrant == galleryGrant }
+    }
+
+    /** [wanted] is asked once more when it is this one's turn. */
+    private fun publishGallery(
+        galleryGrant: String?, inventory: () -> List<FaceVisibleMedia>, wanted: () -> Boolean
+    ) {
         val (active, current, paused) = synchronized(lock) {
             Triple(optedIn, scope?.galleryGrant, pausedByUser)
         }
@@ -1351,19 +1913,30 @@ internal class PeopleDiscoveryHost(
         val started = clockElapsedMs()
         var mode = "restage"
         var items = 0
-        val published = synchronized(publishLock) {
+        val published = synchronized(publishLock) { run turn@{
             // Re-check inside the lock: a publication that just finished may
             // already serve this grant, or the user may have turned it off.
             val (stillActive, nowCurrent) = synchronized(lock) { optedIn to scope?.galleryGrant }
-            if (!stillActive) return@synchronized false
+            if (!stillActive) return@turn false
             if (nowCurrent == galleryGrant && liveEpoch != null &&
-                liveEpoch == synchronized(lock) { scope?.epoch }) return@synchronized false
+                liveEpoch == synchronized(lock) { scope?.epoch }) return@turn false
+            if (!wanted()) { mode = "superseded"; return@turn false }
             val sorted = newestFirst(inventory())
             items = sorted.size
             val token = photoGrantToken()
-            val digest = token?.let { faceInventoryDigest(sorted, catalogueSalt()) }
+            // #1211: what changed since the catalogue this process published.
+            // Nothing: its saved digest is this inventory's, so no row is hashed.
+            val base = catalogued
+            val saved = if (base == null) null else optInMemory.loadPublished()
+                ?.takeIf { it.epoch == base.epoch && it.grant == token }
+            val delta = if (base == null || saved == null) null
+                else FaceInventoryDelta.between(base.inventory, sorted, maxCatalogPhotos)
+            val digest = token?.let {
+                if (delta?.unchanged == true) saved?.inventory
+                else faceInventoryDigest(sorted, catalogueSalt())
+            }
             val carry = if (token != null && digest != null)
-                carryOver(galleryGrant, token, digest, sorted) else Carry.NONE
+                carryOver(galleryGrant, token, digest, sorted, delta) else Carry.NONE
             when (carry) {
                 Carry.UNCHANGED -> {
                     mode = "carried"
@@ -1375,8 +1948,14 @@ internal class PeopleDiscoveryHost(
                     val epoch = synchronized(lock) { scope }!!.epoch
                     if (synchronized(lock) { visualOptedIn } && visualScope?.faceEpoch != epoch) {
                         // Restore visual progress before the potentially long face regroup.
-                        if (token == null || !reviveVisual(epoch, token, sorted))
-                            publishVisual(epoch, sorted)
+                        if (token == null || !reviveVisual(epoch, token, sorted)) {
+                            // #2375: of an earlier list when the app died before it followed.
+                            if (token != null) keepVisualBehind(epoch, token)
+                            val now = synchronized(lock) { scope }
+                            publishVisual(epoch, sorted,
+                                keepReadable = visualScope?.faceEpoch == epoch,
+                                directory = now?.directory, admitted = now?.provenance)
+                        }
                     }
                     regroupIfRulesChanged(epoch)
                     true
@@ -1387,40 +1966,20 @@ internal class PeopleDiscoveryHost(
                     changed() // #676: as above, before the visual and restage work
                     // The previous visual catalogue may remain readable only
                     // behind this still-authorized face inventory; worker holds.
-                    if (token != null && synchronized(lock) { visualOptedIn }) {
-                        val saved = optInMemory.loadPublishedVisual()
-                        val carriedEpoch = synchronized(lock) { scope?.epoch }
-                        if (saved != null && saved.faceEpoch == carriedEpoch &&
-                            saved.grant == token && carriedEpoch != null &&
-                            scopeCurrent(carriedEpoch)) {
-                            // A fresh publication is imminent: the old visual
-                            // read remains gated by the carried face directory,
-                            // while the scan worker is suspended.
-                            val currentVisual = visualScope?.takeIf {
-                                it.faceEpoch == carriedEpoch && it.epoch == saved.epoch
-                            }?.epoch ?: try {
-                                visualStore?.reviveDormantEpoch(visualModelVersion, visualDimension)
-                            } catch (_: SQLException) { null }
-                            if (currentVisual == saved.epoch && photoGrantCurrent() &&
-                                photoGrantToken() == token) {
-                                visualScope = VisualScope(saved.faceEpoch, currentVisual,
-                                    saved.leftOutPhotos, staging = true)
-                            } else if (currentVisual != null) {
-                                try { visualStore?.invalidateSnapshotIfCurrent(currentVisual) }
-                                    catch (_: SQLException) { }
-                            }
-                        }
-                    }
+                    val carriedEpoch = synchronized(lock) { scope?.epoch }
+                    if (token != null && carriedEpoch != null) keepVisualBehind(carriedEpoch, token)
                     changed() // the carried catalogue shows now; the restage follows
                     publish(galleryGrant, sorted, keepReadable = true,
-                        known = token!! to digest!!)
+                        known = token!! to digest!!, delta = delta)
                 }
                 Carry.NONE -> publish(galleryGrant, sorted,
                     known = if (token != null && digest != null) token to digest else null)
             }
-        }
-        Log.i("ATLAS_FACE", "publication_done mode=$mode items=$items " +
-            "published=$published ms=${clockElapsedMs() - started}")
+        }.also {
+            // Before the next one's turn: the last of these lines is what People serves.
+            Log.i("ATLAS_FACE", "publication_done mode=$mode items=$items " +
+                "published=$it ms=${clockElapsedMs() - started}")
+        } }
         if (published && !paused && !manualForegroundActive) {
             PeopleScanWorkRuntime.installForOptedInHost(provider)
             scheduler.start()
@@ -1455,7 +2014,10 @@ internal class PeopleDiscoveryHost(
                 scheduler.disarm(); return restoreRefused("no_publication")
             }
             val items = inventory() ?: run { scheduler.disarm(); return restoreRefused("no_inventory") }
-            onGalleryPublication("background-" + UUID.randomUUID()) { items }
+            // The app may have opened meanwhile: its own list is newer than the kept one.
+            publishGallery("background-" + UUID.randomUUID(), { items }) {
+                synchronized(lock) { scope == null || liveEpoch != scope?.epoch }
+            }
         }
         val armed = synchronized(lock) {
             optedIn && !pausedByUser && scope != null && liveEpoch == scope?.epoch
@@ -1473,10 +2035,16 @@ internal class PeopleDiscoveryHost(
 
     private enum class Carry { NONE, UNCHANGED, STAGE_BEHIND }
 
-    /** Versions a stored catalogue was built with; any change forces a restage. */
+    /**
+     * Versions a stored catalogue was built with; any change forces a restage.
+     * #1211: with the row format, because changed rows are only written over a
+     * catalogue whose other rows are the ones this build would write. One from
+     * before the content signature (#1765) would lose the faces and names of
+     * the next photo that is made a favourite.
+     */
     private fun catalogueSalt(): String =
         "$detectorVersion|${nl.atlas.gallery.featureface.onnx.SFaceModel.EMBEDDER_VERSION}|" +
-            "$maxCatalogPhotos"
+            "$maxCatalogPhotos|${FaceMediaSourceKey.ROW_FORMAT}"
 
     /**
      * #31: serve [galleryGrant] from the catalogue already published under the
@@ -1489,9 +2057,10 @@ internal class PeopleDiscoveryHost(
      * token changed. Caller holds [publishLock].
      */
     private fun carryOver(
-        galleryGrant: String, token: String, digest: String, sorted: List<FaceVisibleMedia>
+        galleryGrant: String, token: String, digest: String, sorted: List<FaceVisibleMedia>,
+        delta: FaceInventoryDelta?
     ): Carry {
-        val saved = optInMemory.loadPublished() ?: return Carry.NONE
+        var saved = optInMemory.loadPublished() ?: return Carry.NONE
         if (saved.grant != token || stagingEpoch != null) return Carry.NONE
         val existing = synchronized(lock) { scope }
         var revived = false
@@ -1507,31 +2076,57 @@ internal class PeopleDiscoveryHost(
                 ?: return Carry.NONE
             revived = true
             if (dormant != saved.epoch) {
-                try { store.invalidateSnapshotIfCurrent(dormant) } catch (_: SQLException) { }
-                return Carry.NONE
+                // #1546: the restage behind [saved] committed, then the process
+                // died before it saved the new scope. Same full grant, same
+                // inventory it was staged from: carry it, never restage blind.
+                val staged = saved.stagedInventory
+                if (dormant == saved.stagedEpoch && staged != null) {
+                    Log.i("ATLAS_FACE", "publication_carry staged_commit_recovered=true")
+                    saved = PublishedFaceScope(dormant, saved.grant, staged)
+                    optInMemory.savePublished(saved)
+                } else {
+                    try { store.invalidateSnapshotIfCurrent(dormant) } catch (_: SQLException) { }
+                    return Carry.NONE
+                }
             }
             dormant
         }
         // The directory validates its epoch while it builds, before this
         // carry-over makes it live; afterwards it follows liveEpoch as usual.
         var building = true
-        val directory = FaceAuthorizedMediaDirectory.build(epoch, sorted, { it },
-            activeEpoch = { if (building) epoch else liveEpoch },
+        val live = { if (building) epoch else liveEpoch }
+        val base = catalogued?.takeIf { it.epoch == epoch }
+        val unchanged = digest == saved.inventory
+        val directory = (if (delta == null) null else base?.directory?.let {
+            FaceAuthorizedMediaDirectory.update(it, delta, epoch, live, photoGrantCurrent)
+        }) ?: FaceAuthorizedMediaDirectory.build(epoch, sorted, { it },
+            activeEpoch = live,
             providerSnapshotCurrent = photoGrantCurrent,
-            maxPhotoRows = maxCatalogPhotos)
+            maxPhotoRows = maxCatalogPhotos, toCompare = !unchanged && base == null)
         building = false
+        // After a relaunch the counts come from the directory just built (#1211):
+        // the changes published after this one only adjust them.
+        val provenance = existing?.provenance ?: directory.publication(detectorVersion)
         val carried = photoGrantCurrent() && photoGrantToken() == token && synchronized(lock) {
             if (!optedIn) return@synchronized false
-            scope = Scope(epoch, galleryGrant, directory, sorted, existing?.provenance)
+            scope = Scope(epoch, galleryGrant, directory, sorted, provenance)
             liveEpoch = epoch
+            if (unchanged) {
+                // The catalogue is exactly what [sorted] would stage. Compare the next
+                // publication with this list, and let go of the one before it.
+                visualCatalogued = visualCatalogued?.let {
+                    if (delta != null && it.inventory === delta.before) Catalogued(it.epoch, sorted) else it
+                }
+                catalogued = Catalogued(epoch, sorted, directory)
+            }
             true
         }
         if (!carried) {
             if (revived) try { store.invalidateSnapshotIfCurrent(epoch) } catch (_: SQLException) { }
             return Carry.NONE
         }
-        Log.i("ATLAS_FACE", "publication_carry revived=$revived unchanged=${digest == saved.inventory}")
-        return if (digest == saved.inventory) Carry.UNCHANGED else Carry.STAGE_BEHIND
+        Log.i("ATLAS_FACE", "publication_carry revived=$revived unchanged=$unchanged")
+        return if (unchanged) Carry.UNCHANGED else Carry.STAGE_BEHIND
     }
 
     /** Stop the worker and make every engine hold, keeping the opt-in and pause. */
@@ -1549,6 +2144,7 @@ internal class PeopleDiscoveryHost(
         synchronized(lock) {
             failure = message
             failedGrant = grant
+            catalogued = null
             optedIn = false
             scope = null
             liveEpoch = null
@@ -1560,6 +2156,8 @@ internal class PeopleDiscoveryHost(
         optInMemory.savePublished(null)
         optInMemory.savePublishedVisual(null)
         faceCrops.clear()
+        largeFaceCrops.clear()
+        shownFaces.clear()
         PeopleScanWorkRuntime.clear()
         scheduler.cancel()
         scheduler.disarm()
@@ -1572,16 +2170,28 @@ internal class PeopleDiscoveryHost(
      * over under an unchanged full grant, so it stays readable (and
      * [liveEpoch] stays) until this one commits; the worker holds meanwhile.
      * [known] is the grant token and inventory digest the caller computed.
+     * [delta] (#1211) is what changed since [catalogued]: then only those rows
+     * are written, unless the store finds that its catalogue is another one.
+     * A process that has published nothing yet has no such list, and compares
+     * with the rows the store holds (#2375).
      */
     private fun publish(
         galleryGrant: String,
         unordered: List<FaceVisibleMedia>,
         keepReadable: Boolean = false,
-        known: Pair<String, String>? = null
+        known: Pair<String, String>? = null,
+        delta: FaceInventoryDelta? = null
     ): Boolean {
+        // The directory just carried over for this same list, if any: it serves
+        // the new epoch too, instead of being built from every row again.
+        val carriedScope = synchronized(lock) { scope }
+            ?.takeIf { keepReadable && it.inventory === unordered }
+        val carried = carriedScope?.directory
         // #508: newest first, so the photo cap keeps the newest photos and
         // the publisher, directory and visual catalogue all see one order.
-        val inventory = newestFirst(unordered)
+        val inventory = if (carried != null) unordered else newestFirst(unordered)
+        val base = catalogued
+        catalogued = null
         val epoch = "atlas-face-" + UUID.randomUUID()
         val token = known?.first ?: photoGrantToken()
         val digest = known?.second ?: token?.let { faceInventoryDigest(inventory, catalogueSalt()) }
@@ -1590,8 +2200,25 @@ internal class PeopleDiscoveryHost(
         if (keepReadable) stagingEpoch = epoch else liveEpoch = epoch
         val owns = { e: String -> if (keepReadable) stagingEpoch == e else liveEpoch == e }
         val stillWanted = { e: String -> owns(e) && synchronized(lock) { optedIn } }
+        // #1546: record the restage behind the carried catalogue before it
+        // can commit, so a kill between commit and the save below is carried.
+        if (keepReadable && token != null && digest != null) {
+            optInMemory.loadPublished()?.takeIf { it.grant == token }?.let {
+                optInMemory.savePublished(it.copy(stagedEpoch = epoch, stagedInventory = digest))
+                // As after the publication below: an opt-out in between has cleared it already.
+                if (!synchronized(lock) { optedIn }) optInMemory.savePublished(null)
+            }
+        }
+        val known = delta?.takeIf {
+            keepReadable && carried != null && carried.repeatedRows == 0 &&
+                base?.directory?.repeatedRows == 0 && it.before === base.inventory
+        }
+        val counted = if (base == null && carried != null) carried.publication(detectorVersion) else null
+        var step = if (known == null && counted == null) "restage" else "update"
+        var stepAt = stepStarted(step)
+        val restageStarted = clockElapsedMs()
         return try {
-            val publication = FaceCatalogPublisher(store,
+            val publisher = FaceCatalogPublisher(store,
                 scopeCurrent = {
                     stillWanted(it) && photoGrantCurrent() &&
                         (!keepReadable || photoGrantToken() == token)
@@ -1599,15 +2226,39 @@ internal class PeopleDiscoveryHost(
                 providerSnapshotCurrent = { true },
                 maxPhotoRows = maxCatalogPhotos,
                 keepActiveReadable = keepReadable
-            ).publish(epoch, detectorVersion, inventory.asSequence())
-            logPhotoProvenance(publication)
+            )
+            val found = if (counted == null) null
+                else storedChanges(carried!!, { stillWanted(epoch) && photoGrantCurrent() }) { row ->
+                    store.storedCatalogue(carriedScope!!.epoch, row)
+                }
+            val changes: CatalogueChanges? = known ?: found as? StoredComparison.Changes
+            val refused = (found as? StoredComparison.Unknown)?.reason ?: (changes?.let {
+                publisher.publishChanges(carriedScope!!.epoch, epoch, detectorVersion, it, carried!!.mediaCount)
+            } as? CatalogueDeltaResult.Refused)?.reason
+            val refusal = refused?.let { IllegalStateException("refused: $it") }
+            if (refusal != null) {
+                // Nothing was written: the whole catalogue is staged instead.
+                Log.w("ATLAS_FACE", "publication_update refused reason=$refused")
+                stepEnded(step, stepAt, refusal)
+                step = "restage"
+                stepAt = stepStarted(step)
+            }
+            val updated = changes != null && refused == null
+            val publication = when {
+                !updated -> publisher.publish(epoch, detectorVersion, inventory.asSequence())
+                counted != null -> counted.copy(permissionEpoch = epoch)
+                else -> carriedScope?.provenance?.let { known!!.publicationAfter(epoch, it) }
+            }
+            publication?.let(::logPhotoProvenance)
             // Staged behind (#31), the new epoch is committed in the store but
             // not yet live here: validate against it until the swap below.
             var building = keepReadable
-            val directory = FaceAuthorizedMediaDirectory.build(epoch, inventory, { it },
-                activeEpoch = { if (building) epoch else liveEpoch },
-                providerSnapshotCurrent = photoGrantCurrent,
-                maxPhotoRows = maxCatalogPhotos)
+            val live = { if (building) epoch else liveEpoch }
+            val directory = carried?.forEpoch(epoch, live, photoGrantCurrent)
+                ?: FaceAuthorizedMediaDirectory.build(epoch, inventory, { it },
+                    activeEpoch = live,
+                    providerSnapshotCurrent = photoGrantCurrent,
+                    maxPhotoRows = maxCatalogPhotos)
             building = false
             val published = synchronized(lock) {
                 if (!owns(epoch) || !optedIn) return@synchronized false
@@ -1624,13 +2275,20 @@ internal class PeopleDiscoveryHost(
                 liveEpoch = epoch
                 stagingEpoch = null
                 scope = Scope(epoch, galleryGrant, directory, inventory, publication)
+                catalogued = Catalogued(epoch, inventory, directory)
                 true
             }
             if (published) {
                 optInMemory.savePublished(
                     if (token != null && digest != null) PublishedFaceScope(epoch, token, digest)
                     else null)
+                // Opted out meanwhile: the opt-out's own clearing may have come first.
+                if (!synchronized(lock) { optedIn }) optInMemory.savePublished(null)
             }
+            stepEnded(step, stepAt, refusedBefore = refusal)
+            Log.i("ATLAS_FACE", "publication_$step items=${inventory.size} " +
+                "rows=${if (updated) changes!!.changedRows else inventory.size} " +
+                "readable=$keepReadable ms=${clockElapsedMs() - restageStarted}")
             // The visual catalogue follows every face publication, so both
             // stages always share one grant snapshot (and resume together).
             if (published) {
@@ -1641,7 +2299,8 @@ internal class PeopleDiscoveryHost(
                     visualScope?.let { it.staging && it.faceEpoch == epoch } == true
                 if (!keptVisual) visualScope = null
                 if (synchronized(lock) { visualOptedIn })
-                    publishVisual(epoch, inventory, keepReadable = keptVisual)
+                    publishVisual(epoch, inventory, keepReadable = keptVisual,
+                        delta = known, directory = carried ?: directory, admitted = publication)
                 else visualScope = null
             }
             published
@@ -1649,20 +2308,46 @@ internal class PeopleDiscoveryHost(
             // A failed staged-behind publication also hid the carried catalogue
             // (the store fails closed), so nothing stays readable.
             if (owns(epoch)) { liveEpoch = null; stagingEpoch = null }
+            stepEnded(step, stepAt, e)
             false // permission or newer publication won the race; no failure to show
         } catch (e: IllegalArgumentException) {
             // A newer publication or a revoke replaced this epoch mid-stage:
             // the store refuses the stale snapshot. That is a lost race, not
             // a broken index (#658).
+            stepEnded(step, stepAt, e)
             if (!owns(epoch)) return false
             Log.e("ATLAS_FACE", "Face catalogue invariant failed", e)
             fail("The private face index could not be prepared. No photo was changed.",
                 galleryGrant)
             false
         } catch (e: SQLException) {
+            // Raw reason (#1546 work item 4): a full disk is SQLiteFullException.
+            Log.e("ATLAS_FACE", "Face catalogue write failed", e)
+            stepEnded(step, stepAt, e)
             fail("The private face index could not be written. No photo was changed.",
                 galleryGrant)
             false
+        }
+    }
+
+    /**
+     * #2375: what differs between [directory]'s media and the rows [page] reads
+     * from a store. A comparison that fails is no reason to fail the publication:
+     * staging the whole library needs none, and reports what is really wrong.
+     */
+    private fun storedChanges(
+        directory: FaceAuthorizedMediaDirectory<FaceVisibleMedia>, wanted: () -> Boolean,
+        page: (Long) -> List<StoredCatalogueRow>?
+    ): StoredComparison {
+        val started = clockElapsedMs()
+        return try {
+            directory.changesFrom { row -> if (wanted()) page(row) else null }.also {
+                Log.i("ATLAS_FACE", "publication_compared items=${directory.mediaCount} " +
+                    "differ=${(it as? StoredComparison.Changes)?.changedRows} ms=${clockElapsedMs() - started}")
+            }
+        } catch (e: RuntimeException) {
+            Log.w("ATLAS_FACE", "publication_compared failed ms=${clockElapsedMs() - started}", e)
+            StoredComparison.Unknown("the comparison failed: $e")
         }
     }
 
@@ -1675,17 +2360,110 @@ internal class PeopleDiscoveryHost(
      * scan worker's next publication regroups it.
      */
     private fun regroupIfRulesChanged(epoch: String) {
+        val started = clockElapsedMs()
+        var parts = 0
+        var stepAt: Long? = null
         try {
-            if (!store.regroupPending(epoch)) return
-            var parts = 0
+            if (!store.regroupPending(epoch)) return fillPeopleFaces(epoch)
+            stepAt = stepStarted("regroup")
             do {
                 if (!store.materializeClusters(epoch)) return
                 parts++
             } while (liveEpoch == epoch && parts < MAX_REGROUP_PARTS &&
+                clockElapsedMs() - started < REGROUP_BUDGET_MS &&
                 store.clusterPublicationContinues(epoch))
-            Log.i("ATLAS_FACE", "people_regroup parts=$parts")
+            val more = store.clusterPublicationContinues(epoch)
+            Log.i("ATLAS_FACE", "people_regroup parts=$parts more=$more " +
+                "ms=${clockElapsedMs() - started}")
+            stepEnded("regroup", stepAt)
         } catch (e: RuntimeException) {
-            Log.w("ATLAS_FACE", "people_regroup failed: ${e.javaClass.simpleName}")
+            // Raw reason (standing rule): class and message, never a row.
+            Log.w("ATLAS_FACE", "people_regroup failed parts=$parts " +
+                "ms=${clockElapsedMs() - started}", e)
+            stepEnded("regroup", stepAt ?: System.currentTimeMillis(), e)
+        }
+    }
+
+    /**
+     * #1805: People home counts from rows a catalogue from before it lacks.
+     * Written once, with the first gallery publication after the update, so
+     * every later start is quick. After a failure home counts live as before,
+     * and the next publication tries again.
+     */
+    private fun fillPeopleFaces(epoch: String) {
+        if (!store.peopleFacesPending(epoch)) return
+        val stepAt = stepStarted("count_people")
+        val started = clockElapsedMs()
+        try {
+            val filled = store.fillPeopleFaces(epoch)
+            Log.i("ATLAS_FACE", "people_faces filled=$filled ms=${clockElapsedMs() - started}")
+            stepEnded("count_people", stepAt)
+        } catch (e: RuntimeException) {
+            // Raw reason (standing rule): class and message, never a row.
+            Log.w("ATLAS_FACE", "people_faces failed ms=${clockElapsedMs() - started}", e)
+            stepEnded("count_people", stepAt, e)
+        }
+    }
+
+    /**
+     * #2389: brings the packed copy that a whole read of the review is quick with up to date: all of it once
+     * after the update, and later what changed. In small steps with pauses three times as long, so an answer, a
+     * scan or the page on screen hardly notices. What is not there yet is read from the tables. Not while the
+     * phone is short of storage.
+     */
+    suspend fun keepReviewCopy() = withContext(Dispatchers.IO) {
+        val epoch = synchronized(lock) { scope }?.epoch ?: return@withContext
+        if (!power().storageNotLow) return@withContext
+        var place: ReviewCopy.Place? = ReviewCopy.Place()
+        var steps = 0
+        var worked = 0L
+        try {
+            while (place != null && scopeCurrent(epoch)) {
+                val started = clockElapsedMs()
+                place = store.fillReviewCopy(epoch, place)
+                val took = clockElapsedMs() - started
+                readStats.copyKept(took)
+                worked += took
+                if (place != null) { steps++; delay((3 * took).coerceIn(5L, 500L)) }
+            }
+        } catch (e: RuntimeException) {
+            if (e is CancellationException) throw e
+            // Raw reason (standing rule): class and message, never a row.
+            Log.w("ATLAS_FACE", "review_copy failed steps=$steps ms=$worked", e)
+        } finally {
+            if (steps > 0) Log.i("ATLAS_FACE", "review_copy steps=$steps ms=$worked complete=${place == null}")
+        }
+    }
+
+    /**
+     * #2580: lets go of the review [REVIEW_KEPT_MS] after something last asked for it. A page that still shows it
+     * goes on as it was ([KeptReview]); the next one that needs it reads it again, from its packed copy.
+     */
+    suspend fun letGoOfUnusedReview() = reviewHeld.collectLatest { held ->
+        // Once more when a review was stored while this one went: that changes nothing in [reviewHeld].
+        while (held && reviewHeld.value) {
+            val left = reviewUsedAt + REVIEW_KEPT_MS - clockElapsedMs()
+            if (left > 0) { delay(left); continue }
+            if (reviews.count { it.letGo() } > 0) readStats.reviewLetGo()
+            notePeopleHeld()
+        }
+    }
+
+    /** #1546: persist the start of a long step; returns its start time. */
+    private fun stepStarted(step: String): Long {
+        val now = System.currentTimeMillis().coerceAtLeast(0L)
+        runCatching { optInMemory.saveStep(PeopleStepRecord(step, PeopleStepRecord.STARTED, now)) }
+        return now
+    }
+
+    private fun stepEnded(step: String, startedAtMs: Long, failure: Throwable? = null,
+                          refusedBefore: Throwable? = null) {
+        val now = System.currentTimeMillis().coerceAtLeast(0L)
+        runCatching {
+            optInMemory.saveStep(PeopleStepRecord(step,
+                if (failure == null) PeopleStepRecord.DONE else PeopleStepRecord.FAILED,
+                now, (now - startedAtMs).coerceAtLeast(0L),
+                (failure ?: refusedBefore)?.let(PeopleStepRecord::failureOf)))
         }
     }
 
@@ -1700,8 +2478,7 @@ internal class PeopleDiscoveryHost(
             "missingIdentity=${publication.ignoredPhotoRows}; fields=[$histogram]")
     }
 
-    private fun conditions(epoch: String): FaceScanConditions {
-        val p = power()
+    private fun conditions(epoch: String, p: PeoplePowerState = power()): FaceScanConditions {
         val (opted, paused) = synchronized(lock) { optedIn to pausedByUser }
         return FaceScanConditions(
             optedIn = opted,
@@ -1775,8 +2552,12 @@ internal class PeopleDiscoveryHost(
                         store = { source, scores ->
                             store.backfillQualityIfNull(owned.epoch, source, scores).also { written ->
                                 // The review revision does not change for quality-only writes.
-                                // Evict the home projection before the next Compose refresh.
-                                if (written > 0) synchronized(reviewLock) { liveHome = null }
+                                // #2157: one write per photo used to evict the whole home, so
+                                // every People read while the backfill ran rebuilt the
+                                // whole-library summary (seconds at 300k faces). The home
+                                // now keeps its covers and refreshes them at most every
+                                // HOME_COVER_REFRESH_MS.
+                                if (written > 0) markHomeCoversStale()
                             }
                         },
                         reader = scanReader,
@@ -1803,12 +2584,12 @@ internal class PeopleDiscoveryHost(
             }
 
         /**
-         * One bounded visual step: the next window of queued items of the
-         * visual epoch, each resolved through this scope's authorized directory
-         * first, then decoded (a video: sampled, VS-V2) and embedded with the
-         * run's embedder. Photos go first; a window without photos runs one
-         * video ([VisualStepPlan]). Unreadable items are recorded skips (#480);
-         * a grant change holds the whole step.
+         * One bounded visual step: the next queued items of the visual epoch
+         * ([VisualQueue]: the newest photos, or one video when no photo waits),
+         * resolved through this scope's authorized directory first, then
+         * decoded (a video: sampled, VS-V2) and embedded with the run's
+         * embedder. Unreadable items are recorded skips (#480); a grant change
+         * holds the whole step.
          */
         private fun runVisualStep(canContinue: () -> Boolean): VisualScanResult? {
             val store = visualStore ?: return null
@@ -1817,30 +2598,67 @@ internal class PeopleDiscoveryHost(
             if (visual.staging || stagingEpoch != null || !canContinue()) {
                 return VisualScanResult(0, 0, held = true, stop = VisualScanStop.BUDGET_OR_GUARD)
             }
-            val window = try { authorizedWindow(store, visual) }
-                catch (_: SQLException) { null } ?: return null
-            if (window.isEmpty()) return VisualScanResult(0, 0, held = false)
-            val selected = VisualStepPlan.select(window) { it.second }
-            val videos = selected.filter { it.second }.mapTo(HashSet()) { it.first }
+            val read = try {
+                visual.queue.read(canContinue,
+                    page = { after -> store.queuedCandidates(visual.epoch, VisualIndexStore.MAX_BATCH, after) },
+                    placeOf = { owned.directory.placeOf(it.key) })
+            } catch (_: SQLException) { null }
+            when (read) {
+                null, VisualQueue.Read.GONE -> return null
+                VisualQueue.Read.STOPPED ->
+                    return VisualScanResult(0, 0, held = true, stop = VisualScanStop.BUDGET_OR_GUARD)
+                VisualQueue.Read.READY -> Unit
+            }
+            val places = visual.queue.next(VISUAL_WINDOW, owned.directory::isVideoAt)
+            val offered = try { owned.directory.keysAt(places) }
+                catch (_: SecurityException) { emptyList() }
+                .map { VisualMedia(it.canonicalMediaKey, it.sourceRevision) }
+            if (offered.isEmpty()) {
+                // #2726: also when nothing was left to index after a whole new catalogue.
+                keepSearchCopy(store, visual.epoch, visualModelVersion, canContinue)
+                return VisualScanResult(0, 0, held = false)
+            }
+            val isVideo = owned.directory.isVideoAt(places.first())
+            val tried = ArrayList<Int>()
             val embedder = embedderForRun() ?: return null
-            val decode = visualDecoderFor(owned.directory)
-            val sample = visualVideoFramesFor?.invoke(owned.directory)
+            // #2610: how much of an item is the picture, and how much the model.
+            var pictureMs = 0L
+            var modelMs = 0L
+            val decoder = visualDecoderFor(owned.directory)
+            val sampler = visualVideoFramesFor?.invoke(owned.directory)
+            val decode = { media: VisualMedia ->
+                val from = clockElapsedMs()
+                try { decoder(media) } finally { pictureMs += clockElapsedMs() - from }
+            }
+            val sample = sampler?.let { sampled ->
+                { media: VisualMedia ->
+                    val from = clockElapsedMs()
+                    try { sampled(media) } finally { pictureMs += clockElapsedMs() - from }
+                }
+            }
+            val embed = { picture: Bitmap ->
+                val from = clockElapsedMs()
+                try { embedder.embed(picture) } finally { modelMs += clockElapsedMs() - from }
+            }
             val stage = VisualScanStage(visualTags?.wrap(store) ?: store,
                 embedder.modelVersion, embedder.dimension,
                 { media ->
-                    if (media !in videos) {
-                        VisualScanStage.decodeAndEmbedWith(media, decode, embedder::embed,
+                    tried += places[offered.indexOf(media)]
+                    if (!isVideo) {
+                        VisualScanStage.decodeAndEmbedWith(media, decode, embed,
                             Bitmap::recycle)
                     } else if (sample == null) {
                         VisualEmbedOutcome.Unreadable("VIDEO_UNSUPPORTED")
                     } else {
-                        VisualScanStage.embedVideoWith(media, sample, embedder::embed,
+                        VisualScanStage.embedVideoWith(media, sample, embed,
                             Bitmap::recycle, visualVideoBudget, clockElapsedMs, canContinue)
                     }
                 }, clockElapsedMs)
+            val batchStartMs = clockElapsedMs()
             val result = try {
-                stage.runBatch(visual.epoch, selected.map { it.first }, canContinue = canContinue)
+                stage.runBatch(visual.epoch, offered, canContinue = canContinue)
             } catch (e: CancellationException) {
+                visualThroughput.recordInterrupted(embedder.modelVersion)
                 throw e
             } catch (_: Exception) {
                 // An SQLite error or an unexpected stage failure: the stage already
@@ -1848,13 +2666,24 @@ internal class PeopleDiscoveryHost(
                 // afterBatch, which keeps faces on their own cadence.
                 VisualScanResult(0, 0, held = true, stop = VisualScanStop.HELD)
             }
-            // Nothing in this window could be claimed: look past it next time.
-            // Move only past what this step tried (review #486 note 4), so the
-            // other authorized items of a video-only window keep their turn.
-            if (result.stop == VisualScanStop.NOTHING_CLAIMED) {
-                visual.cursor.set(selected.last().first)
-            }
+            val batchEndMs = clockElapsedMs()
+            visualThroughput.recordBatch(embedder.modelVersion, result, batchStartMs, batchEndMs,
+                pictureMs, modelMs)
+            keepSearchCopy(store, visual.epoch, embedder.modelVersion, canContinue)
+            visual.queue.remove(when (result.stop) {
+                // None of them is queued any more: look past them next time.
+                VisualScanStop.NOTHING_CLAIMED -> places
+                // Nothing of this step was kept. The item it ended on steps
+                // aside, so the same one cannot hold every step.
+                VisualScanStop.HELD -> tried.takeLast(1)
+                VisualScanStop.COMPLETED, VisualScanStop.BUDGET_OR_GUARD -> tried
+            })
             return result
+        }
+
+        /** #2322, #2726: what is indexed is in the copy a scene search reads, before anybody searches. */
+        private fun keepSearchCopy(store: VisualIndexStore, epoch: String, model: String, canContinue: () -> Boolean) {
+            if (canContinue()) store.codeSnapshots.keepUp(epoch, model, canContinue)
         }
 
         /**
@@ -1880,58 +2709,44 @@ internal class PeopleDiscoveryHost(
                 tagged = sweep.examined)
         }
 
-        /**
-         * #482 follow-up: the first window of up to [VISUAL_WINDOW] queued
-         * items, from the scope's cursor on, with at least one item this
-         * scope's directory resolves (paired with "is a video"). A window with
-         * none moves the cursor past it, so items further in key order are
-         * reached; the end wraps to the start once. At most
-         * [VISUAL_WINDOWS_PER_STEP] windows are read per step; the cursor keeps
-         * the place for the next one. Empty: nothing claimable was found. Null:
-         * the visual epoch is no longer active.
-         */
-        private fun authorizedWindow(
-            store: VisualIndexStore, visual: VisualScope
-        ): List<Pair<VisualMedia, Boolean>>? {
-            val scan = VisualWindowScan.next(visual.cursor.get(), VISUAL_WINDOWS_PER_STEP,
-                read = { after -> store.queuedCandidates(visual.epoch, VISUAL_WINDOW, after) },
-                resolve = { media ->
-                    try {
-                        owned.directory.authorizedSource(FaceMediaKey(media.key, media.revision))
-                            .isVideo
-                    } catch (_: SecurityException) { null }
-                }) ?: return null
-            visual.cursor.set(scan.cursor)
-            return scan.window
-        }
-
         override fun afterBatch(result: FaceBatchResult, visual: VisualScanResult?) {
             // #508: a split publication continues in the next run, also after
             // the photo queue drained, until every pending face is placed.
             val drained = result.stop == FaceBatchStop.NO_PENDING
             var publicationContinues = false
             var publicationFailed = false
-            try {
+            var partAt: Long? = null
+            // The user is using Atlas: grouping waits too, with the batch that comes after.
+            val gaveWay = result.stop == FaceBatchStop.IN_USE
+            if (!gaveWay) try {
                 // This is a real grouping stage, not a queued scan; clear the marker
                 // in finally even when publication is cancelled or fails.
                 groupingEpoch = owned.epoch
                 changed()
                 val publicationStarted = clockElapsedMs()
+                // #1546: a part of a split publication can take minutes at
+                // library scale; record it so a kill mid-part is visible.
+                if (store.clusterPublicationContinues(owned.epoch))
+                    partAt = stepStarted("publication_part")
                 val didPublish = publishClusters(owned.epoch, drained)
+                partAt?.let { stepEnded("publication_part", it) }
                 if (didPublish && scopeCurrent()) {
                     lastPublicationObservation = PeoplePublicationObservation(owned.epoch,
                         System.currentTimeMillis().coerceAtLeast(0L),
-                        (clockElapsedMs() - publicationStarted).coerceAtLeast(0L))
+                        (clockElapsedMs() - publicationStarted).coerceAtLeast(0L), store.lastPublicationWay)
                 }
                 publicationContinues = drained && store.clusterPublicationContinues(owned.epoch)
                 publicationFailures.set(0)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: RuntimeException) {
+            } catch (e: RuntimeException) {
                 // An SQLite error or a failed consistency check: the transaction
                 // rolled back, membership stays dirty and unreadable. A pending
                 // photo retries with the next batch; a drained queue has none,
                 // so it retries later, a bounded number of times (#508 review).
+                // #1546: keep the raw reason (class and message, never a row).
+                Log.w("ATLAS_FACE", "people_publication failed", e)
+                stepEnded("publication_part", partAt ?: System.currentTimeMillis(), e)
                 publicationFailed = true
             } finally {
                 if (groupingEpoch == owned.epoch) groupingEpoch = null
@@ -1954,8 +2769,9 @@ internal class PeopleDiscoveryHost(
                 qualityCursor = if (qualityNext) owned.epoch to attempted!! else null
             }
             // A drained (or absent) visual queue frees the ~100 MB embedder; the
-            // next run that has visual work opens it again.
-            if (visualNext == NextBatch.NONE) closeEmbedder()
+            // next run that has visual work opens it again. So does a wait for the
+            // user, whose photos have more use for that memory.
+            if (visualNext == NextBatch.NONE || gaveWay) closeEmbedder()
             val paused = synchronized(lock) { pausedByUser }
             if (!manualForegroundActive && !paused && scopeCurrent()) when (
                 combineNextBatch(when {
@@ -2006,8 +2822,15 @@ internal class PeopleDiscoveryHost(
             current != null && it.epoch == current && generation != null
         }
         return PeopleAggregateDiagnostics(active, generation?.first,
-            generation?.second, observation?.timestampMs, observation?.durationMs)
+            generation?.second, observation?.timestampMs, observation?.durationMs, observation?.way)
     }
+
+    /**
+     * #1546: the last long People step, also one an earlier process started
+     * and never finished (a low-memory kill). Codes, times and the raw failure
+     * only; no media, face or person data, so it needs no grant check.
+     */
+    fun lastPeopleStep(): PeopleStepRecord? = runCatching { optInMemory.loadStep() }.getOrNull()
 
     /**
      * #676: a kept opt-in whose saved catalogue is not served yet (cold start
@@ -2058,12 +2881,14 @@ internal class PeopleDiscoveryHost(
         if (!snap.paused && groupingEpoch == scoped.epoch && photoGrantCurrent()) {
             val ui = FaceDiscoveryUiState(FaceDiscoveryPhase.GROUPING,
                 observedPermissionEpoch = display)
+            val heldHome = currentCachedHome(scoped.epoch)
             return PeopleDiscoveryStatus(ui, display, PeopleActionAvailability(),
-                people = liveHomePeople(scoped.epoch),
+                people = heldHome?.state,
                 // #703: store counts of the authorized visual epoch (a separate
                 // database from the cluster writer's), never offering the switch.
                 visual = visualStatus(scoped.epoch, mayEnableHere = false),
-                provenance = scoped.provenance)
+                provenance = scoped.provenance, peoplePending = heldHome == null,
+                hiddenGeneration = heldHome?.hidden?.generation)
         }
         // If the worker has already held the old scope for a new publication,
         // avoid querying stale epoch counters entirely.
@@ -2088,7 +2913,8 @@ internal class PeopleDiscoveryHost(
                 visual = visualStatus(scoped.epoch, mayEnableHere = false),
                 peoplePending = keptCatalogueRestoring(snap))
         }
-        val hold = conditions(scoped.epoch).holdReason()
+        val p = power()
+        val hold = conditions(scoped.epoch, p).holdReason()
         if (hold == FaceScanPhase.PERMISSION_REQUIRED) {
             val ui = FaceDiscoveryUiState(publicationStatusPhase(grantCurrent,
                 scopedEpochReadable = true, workerHold = hold),
@@ -2097,23 +2923,22 @@ internal class PeopleDiscoveryHost(
                 visual = visualStatus(null))
         }
         val manualWait = if (manualForegroundActive) {
-            val p = power()
             ManualFaceScanGuard(p.batteryPercent, p.thermalStatus,
-                foregroundVisible).holdReason()
+                foreground = true).holdReason()
         } else null
         // A wait remembered from an earlier Scan now is re-checked against live
         // sensors, so a cleared hold (e.g. the phone cooled) stops showing.
         val remembered = lastManualWait
         val rememberedWait = if (manualForegroundActive || remembered == null) null else {
-            val p = power()
             currentManualWait(remembered, ManualFaceScanGuard(p.batteryPercent,
-                p.thermalStatus, foregroundVisible)).also { if (it == null) lastManualWait = null }
+                p.thermalStatus, foreground = true)).also { if (it == null) lastManualWait = null }
         }
         val pending = progress.pending + progress.running > 0
         val note = if (!pending || snap.paused) null else when {
             manualWait != null -> manualWait
             manualForegroundActive -> null
-            !power().charging -> rememberedWait ?: "Waiting for charging · use Scan now while unplugged"
+            // ONE-6A (#1806): one short line; Scan now in People ⋮ still runs unplugged.
+            !p.charging -> rememberedWait ?: PEOPLE_SCAN_WAITING_FOR_CHARGER
             else -> rememberedWait
         }
         val active = manualForegroundActive || scanBatchEpoch == scoped.epoch
@@ -2126,15 +2951,24 @@ internal class PeopleDiscoveryHost(
             phase.name, scoped.epoch, total, progress.processed + progress.failed,
             counts.awaitingReview, nativeDetectorInstalled = true, realStartActionAvailable = true
         ), scoped.epoch).copy(statusNote = note)
-        val people = currentHome(scoped.epoch)
+        val home = currentHome(scoped.epoch)
+        // The hidden media may have changed during that read (#2350): then it is not shown, and
+        // [setHiddenMedia] has asked for the next one.
+        val hidden = hiddenInput
+        val people = home?.takeIf { it.hidden === hidden }?.state
         // #75: null people with published groups is "not readable yet", not empty.
-        val peoplePending = people == null && try { store.hasPublishedMembership(scoped.epoch) }
-            catch (_: android.database.SQLException) { false }
+        val peoplePending = people == null && (home != null ||
+            try { store.hasPublishedMembership(scoped.epoch) } catch (_: android.database.SQLException) { false })
         return PeopleDiscoveryStatus(ui, display, PeopleActionAvailability(
             mayPauseScan = ui.phase == FaceDiscoveryPhase.SCANNING,
             mayResumeScan = ui.phase == FaceDiscoveryPhase.PAUSED,
             mayOpenReview = counts.awaitingReview > 0
-        ), people, visualStatus(scoped.epoch), scoped.provenance, peoplePending = peoplePending)
+        ), people, visualStatus(scoped.epoch), scoped.provenance, peoplePending = peoplePending,
+            hiddenGeneration = hidden.generation,
+            manualScanActive = manualForegroundActive,
+            manualScanStopping = manualStopping,
+            manualNotificationDenied = manualNotificationDenied,
+            manualForegroundError = manualForegroundError, counted = true)
     }
 
     /**
@@ -2167,8 +3001,10 @@ internal class PeopleDiscoveryHost(
             kept = visualDataKept
             running = optedIn && faceEpoch != null && scope?.epoch == faceEpoch
         }
-        val read = if (enabled && failure == null && faceEpoch != null)
-            authorizedVisualProgress(store, faceEpoch) else null
+        val read = if (enabled && failure == null && faceEpoch != null) {
+            val started = clockElapsedMs()
+            authorizedVisualProgress(store, faceEpoch).also { readStats.visualCounts(clockElapsedMs() - started) }
+        } else null
         val mayDelete = !enabled && (kept || try { visualModelCopyExists() }
             catch (_: RuntimeException) { false })
         return VisualIndexStatus(
@@ -2238,27 +3074,48 @@ internal class PeopleDiscoveryHost(
         return null
     }
 
-    /** No vector decode or full clustering on the People home path. */
-    private fun currentHome(epoch: String): PeopleHomeSummary? = synchronized(reviewLock) {
+    /**
+     * #2157: a quality-only write landed after the home was built. Its covers
+     * may improve; nothing else in it changed.
+     */
+    private fun markHomeCoversStale() {
+        val now = clockElapsedMs()
+        synchronized(reviewLock) { if (homeCoversStaleSinceMs == null) homeCoversStaleSinceMs = now }
+    }
+
+    /** True when the held home's covers have waited for a refresh long enough. Caller holds [reviewLock]. */
+    private fun homeCoversDue(): Boolean = !heldHomeCoversCurrent(homeCoversStaleSinceMs, clockElapsedMs())
+
+    /**
+     * No vector decode or full clustering on the People home path. The answer belongs to its own
+     * [LiveHome.hidden], which can be replaced while it is read.
+     */
+    private fun currentHome(epoch: String): LiveHome? = synchronized(reviewLock) {
         if (!scopeCurrent(epoch)) return null
         val generation = store.peopleReviewGeneration(epoch) ?: run {
             liveHome = null
             return null
         }
+        val hidden = hiddenInput
+        val hiddenKeys = hidden.keys ?: return null
         liveHome?.takeIf {
-            it.state.permissionEpoch == epoch && it.storeGeneration == generation
-        }?.let { return it.state }
-        val stored = store.peopleHome(epoch) ?: run {
+            it.state.permissionEpoch == epoch && it.storeGeneration == generation &&
+                it.hidden === hidden && !homeCoversDue()
+        }?.let { readStats.homeServed(); return it }
+        val buildStarted = clockElapsedMs()
+        homeCoversStaleSinceMs = null
+        val stored = store.peopleHome(epoch, hiddenKeys) ?: run {
             liveHome = null
             return null
         }
-        PeopleHomeSummary(epoch, "$epoch|${stored.generation}",
+        readStats.homeBuilt(clockElapsedMs() - buildStarted)
+        val state = PeopleHomeSummary(epoch, "$epoch|${stored.generation}",
             stored.people.mapValues { (_, person) ->
                 PeopleHomePerson(person.name, person.faceCount, person.coverFaceUid,
                     person.mediaCount, person.firstAppearanceMs, person.mostRecentAppearanceMs,
                     person.photoCount, person.videoCount)
             }, stored.unnamed.map { PeopleHomeGroup(it.anchorUid, it.faceCount) })
-            .also { liveHome = LiveHome(it, stored.generation) }
+        LiveHome(state, stored.generation, hidden).also { liveHome = it }
     }
 
     /**
@@ -2274,23 +3131,38 @@ internal class PeopleDiscoveryHost(
         // an opt-out or a failure (restageReadGap checks all three).
         val held = !live && restageReadGap(epoch)
         if (!live && !held && !committedBehind(epoch)) return null
+        val signalled = _changes.value
         val generation = store.peopleReviewGeneration(epoch)
             ?: return if (live || held) heldReview(epoch) else null
         liveReview?.takeIf {
             it.state.permissionEpoch == epoch && it.storeGeneration == generation
-        }?.let { if (live) servedReview = it; return it }
-        // OOM fix (264k faces): drop the stale snapshot before reading its
-        // replacement, so a reload after a publication never holds two full
-        // copies. The served one stays only while a restage may still need it.
+        }?.let { reviewServedAt = signalled; if (live) servedReview = it; return it }
+        // OOM fix (264k faces): a reload after a publication never holds two full copies. The new
+        // snapshot is made of the stale one's faces (#2389), which is let go of here.
+        // The served one stays only while a restage may still need it.
+        val earlier = liveReview?.let { EarlierPeopleReview(it.storeGeneration, it.state.clusters) }
         liveReview?.let { stale ->
             liveReview = null
-            if (live && servedReview === stale && !restageReadGap(epoch)) servedReview = null
+            if (live && servedReview?.state === stale.state && !restageReadGap(epoch)) servedReview = null
+            // #447: a page still holds the object dropped here, and each tap on it would be
+            // refused. Whoever moved the generation normally signals; if nobody has since the
+            // object was last served (a batch still running, say), tell the pages to reload.
+            if (stale.state.permissionEpoch == epoch && reviewServedAt == signalled) changed()
         }
-        val stored = store.peopleReview(epoch)
+        val started = clockElapsedMs()
+        // #2349: until the read ends, the faces of the stale one are still in memory; its Undo is not.
+        if (earlier != null && servedReview == null) PeopleHeld.note(earlier.clusters.faceCount, 0)
+        val stored = try { store.peopleReview(epoch, earlier) } finally { notePeopleHeld() }
             ?: return if (live || held) heldReview(epoch) else null
+        readStats.reviewRead(clockElapsedMs() - started, stored.followed,
+            copied = !stored.followed && store.libraryReadCopied)
         LiveReview(PeopleClusterReviewState(epoch, "$epoch|${stored.generation}",
-            stored.clusters, stored.names, hidden = stored.hidden), stored.generation)
-            .also { liveReview = it; if (live) servedReview = it }
+            stored.clusters, stored.names, hidden = stored.hidden,
+            ignored = stored.ignored, birthDates = stored.birthDates,
+            ignoredFaces = stored.ignoredFaces), stored.generation)
+            .also { liveReview = it; reviewServedAt = signalled; if (live) servedReview = it }
+            // #1756, #2555: a change in People that the labels and what is left out of Stories did not follow before Atlas was closed.
+            .also { if (live) it.state.names.keyValues().let { names -> personGroups.settle(names); storyChoices.settle(names) } }
     }
 
     /** #699: the kept snapshot of [epoch] while a restage replaces it, else null. */
@@ -2315,67 +3187,488 @@ internal class PeopleDiscoveryHost(
      */
     fun liveReview(epoch: String?): PeopleClusterReviewState? =
         liveReview?.state?.takeIf { epoch != null && it.permissionEpoch == epoch &&
-            liveEpoch == epoch }
-
-    /** As [liveReview], for the People home snapshot (names with present faces). */
-    fun liveHomePeople(epoch: String?): PeopleHomeSummary? =
-        liveHome?.state?.takeIf { epoch != null && it.permissionEpoch == epoch &&
-            liveEpoch == epoch && photoGrantCurrent() }
+            liveEpoch == epoch }?.also { reviewUsedAt = clockElapsedMs() }
 
     /**
-     * Apply one identity-review command and persist it atomically. Refused
-     * (false, nothing written) unless the command was computed from the live
-     * snapshot of the live scope and the store generation is unchanged; a
-     * refused commit drops the cache so the screen reloads from the store.
-     * Blocking; IO only.
+     * COLL-LOAD-1 (#1798): true while [roster]'s review generation is still the
+     * live one. Unlike [liveHomePeople] this rebuilds an evicted home cache (one
+     * cheap read): a quality-only backfill write evicts it without a change
+     * signal, and that eviction is not a roster change. Names, hidden people and
+     * published membership all move the review generation. Blocking; IO only.
      */
-    fun review(command: PeopleClusterReviewCommand): Boolean {
+    fun homeGenerationCurrent(roster: PeopleHomeSummary): Boolean =
+        scopeCurrent(roster.permissionEpoch) &&
+            currentHome(roster.permissionEpoch)?.state?.sourceGeneration == roster.sourceGeneration
+
+    /** #2349: how many faces the review in memory holds; 0 without one. A number for diagnostics only. */
+    fun reviewFacesHeld(): Int = reviews.firstNotNullOfOrNull { it.held }?.state?.clusters?.faceCount ?: 0
+
+    /** As [liveReview], for the People home snapshot (names with present faces). */
+    private fun currentCachedHome(epoch: String?): LiveHome? =
+        liveHome?.takeIf { epoch != null && it.state.permissionEpoch == epoch &&
+            liveEpoch == epoch && photoGrantCurrent() &&
+            it.hidden === hiddenInput && it.hidden.keys != null }
+
+    fun liveHomePeople(epoch: String?): PeopleHomeSummary? = currentCachedHome(epoch)?.state
+
+    /** UI action must still belong to the same catalogue/Hidden generation. */
+    fun liveHomePeopleForHidden(epoch: String?, expected: Any?): PeopleHomeSummary? =
+        currentCachedHome(epoch)?.takeIf { expected != null && it.hidden.generation === expected }?.state
+
+    /** Existing Boolean compatibility API; new feedback uses [reviewWithResult]. */
+    fun review(command: PeopleClusterReviewCommand): Boolean =
+        reviewWithResult(command) is PeopleReviewOutcome.Accepted
+
+    /**
+     * One typed, durable review result. The host checks object identity; SQLite
+     * independently fences the permission epoch and generation at write time.
+     * The same transaction replaces any earlier inverse (one message/action).
+     * Unsupported operations succeed with undo=null, never an inert button.
+     */
+    fun reviewWithResult(command: PeopleClusterReviewCommand): PeopleReviewOutcome {
+        val before = liveReview?.state
+        return answered { commitReview(command) }.also { if (it is PeopleReviewOutcome.Refused) logReviewRefused(
+            command.action.javaClass.simpleName, hostRefusalReason(command.expectedState, before, it.code), it) }
+    }
+
+    /** #2392: how long the person who answered waited. */
+    private inline fun answered(answer: () -> PeopleReviewOutcome): PeopleReviewOutcome {
+        val started = clockElapsedMs()
+        return answer().also { if (it is PeopleReviewOutcome.Accepted) readStats.answered(clockElapsedMs() - started) }
+    }
+
+    private fun commitReview(command: PeopleClusterReviewCommand): PeopleReviewOutcome {
         val epoch = command.expectedState.permissionEpoch
-        if (!scopeCurrent(epoch)) return false
-        val committed = synchronized(reviewLock) {
+        scopeRefusal(epoch)?.let { return it.also { refused -> logSplit(command, refused) } }
+        val result = synchronized(reviewLock) {
             val live = liveReview?.takeIf { it.state === command.expectedState }
-                ?: return@synchronized false
-            val next = applyCurrentPeopleReviewCommand(live.state, command)
-                ?: return@synchronized false
+                ?: return@synchronized PeopleReviewOutcome.Refused(
+                    "STALE_SNAPSHOT", "People review snapshot was replaced before the action")
+            val next = try { applyCurrentPeopleReviewCommand(live.state, command) }
+                catch (error: Exception) {
+                    Log.e("PeopleDiscoveryHost", "People review reducer failed", error)
+                    return@synchronized PeopleReviewOutcome.Refused(
+                        "REDUCER_EXCEPTION", error.toString(), error)
+                } ?: return@synchronized reducerRefusal(command, live)
+            val originalTally = reviewTally(live.state, command.action)
+            val delta = PeopleUndoJournal.capture(live.state, next, command.action)
+            val pending = delta?.let {
+                PendingPeopleUndo(UUID.randomUUID().toString(),
+                    command.action.javaClass.simpleName, it, originalTally)
+            }
+            // Planning a large split takes a while; access may be gone by now.
+            scopeRefusal(epoch)?.let { return@synchronized it }
+            val merged = command.action as? PeopleReviewAction.MergePeople
+            personGroups.beforeReview(live.state.names.keyValues(), next.names.keyValues(),
+                merged?.let { PersonGroupLifecycle.Merge(it.source.value, it.target.value) }, pending?.id)
+                ?.let { return@synchronized PeopleReviewOutcome.Refused(it.code, it.detail, it.error) }
+            storyChoices.beforeReview(live.state.names.keyValues(), next.names.keyValues(),
+                merged?.source?.value, merged?.target?.value, pending?.id)
             val generation = try {
                 store.commitPeopleReview(epoch, live.storeGeneration, next.clusters,
-                    next.names, next.hidden, reviewTally(live.state, command.action))
-            } catch (_: SQLException) { null } catch (_: IllegalArgumentException) { null }
+                    next.names, next.hidden, originalTally, pendingUndo = pending, from = live.state.clusters,
+                    restoredIgnored = ignoredAgain(live.state, next))
+            } catch (error: Exception) {
+                Log.e("PeopleDiscoveryHost", "People review commit failed", error)
+                return@synchronized PeopleReviewOutcome.Refused(
+                    "COMMIT_EXCEPTION", error.toString(), error)
+            }
+            if (generation == null) {
+                val now = try { store.peopleReviewGeneration(epoch) ?: "nothing readable in this epoch" }
+                    catch (error: SQLException) { error.toString() }
+                liveReview = null
+                liveHome = null
+                PeopleReviewOutcome.Refused("COMMIT_STALE",
+                    "Store rejected changed People epoch, model, publication or review generation: " +
+                        "expected ${live.storeGeneration}, the store has $now")
+            } else {
+                // #2193: a restage may start before anything reads the review again. Its
+                // kept snapshot must already hold this change, or a person named a moment
+                // ago reads as gone and their page closes.
+                liveReview = LiveReview(
+                    next.copy(sourceGeneration = epoch + "|" + generation), generation)
+                    .also { servedReview = it }
+                liveHome = null
+                personGroups.settle(next.names.keyValues())
+                val was = live.state.names.keyValues()
+                val now = next.names.keyValues()
+                declinedAssociations.follow(was - now, now - was,
+                    (command.action as? PeopleReviewAction.MergePeople)?.let {
+                        PersonGroupLifecycle.Merge(it.source.value, it.target.value) }, pending?.id)
+                peopleEdits.incrementAndGet()
+                storyChoices.settle(next.names.keyValues())
+                PeopleReviewOutcome.Accepted(generation,
+                    pending?.let { PeopleUndoToken(epoch, generation, it.id) })
+            }
+        }
+        logSplit(command, result)
+        changed()
+        return result
+    }
+
+    /** #2343: the faces that an Undo takes back from somebody with a name, and that were ignored before. */
+    private fun ignoredAgain(before: PeopleClusterReviewState, after: PeopleClusterReviewState): Set<String> =
+        (after.ignoredFaces - before.ignoredFaces).mapTo(HashSet()) { it.localHex }
+
+    /** Null while [scopeCurrent]; otherwise the refusal with the part that is missing. */
+    private fun scopeRefusal(epoch: String): PeopleReviewOutcome.Refused? {
+        val missing = when {
+            !photoGrantCurrent() -> "photo access is not granted now"
+            !synchronized(lock) { optedIn } -> "People is turned off"
+            liveEpoch != epoch -> "another photo list replaced the one this was decided on"
+            else -> return null
+        }
+        return PeopleReviewOutcome.Refused("SCOPE_REPLACED",
+            "People permission or repository scope is no longer current: $missing")
+    }
+
+    /** A refused split names its own reason; other actions have none to give (#233). */
+    private fun reducerRefusal(
+        command: PeopleClusterReviewCommand, live: LiveReview
+    ): PeopleReviewOutcome.Refused {
+        val split = (command.action as? PeopleReviewAction.AcceptSplit)
+            ?.let { prepareSplit(live.state, it) }
+        return if (split is SplitCommitResult.Refused) PeopleReviewOutcome.Refused(split.code, split.detail)
+            else PeopleReviewOutcome.Refused("INVALID_ACTION", "Review reducer refused " +
+                command.action.javaClass.name + " at " + live.storeGeneration)
+    }
+
+    /** #233: one line per accepted or refused split: codes, counts and generations only. */
+    private fun logSplit(command: PeopleClusterReviewCommand, outcome: PeopleReviewOutcome) {
+        val action = command.action as? PeopleReviewAction.AcceptSplit ?: return
+        val shape = "groups=${action.approval.groups.map { it.members.size }} " +
+            "unsure=${action.approval.unsure.size} named=${action.approval.sourcePerson != null}"
+        when (outcome) {
+            is PeopleReviewOutcome.Accepted -> Log.i("ATLAS_SPLIT_COMMIT",
+                "accepted $shape generation=${outcome.generation} undo=${outcome.undo != null}")
+            is PeopleReviewOutcome.Refused -> Log.w("ATLAS_SPLIT_COMMIT",
+                "refused $shape code=${outcome.code} detail=${outcome.detail}", outcome.error)
+        }
+    }
+
+    /**
+     * Cold-cache reconstruction can still retrieve the exact inverse from the
+     * private store. No token is exposed after a later write or permission
+     * change; the message host owns the one displayed token, not a closure.
+     */
+    fun availableReviewUndo(epoch: String): PeopleUndoToken? {
+        if (!scopeCurrent(epoch)) return null
+        return try { store.peopleUndo(epoch)?.token }
+        catch (error: Exception) {
+            Log.e("PeopleDiscoveryHost", "People Undo token lookup failed", error)
+            null
+        }
+    }
+
+    /** Undo only the operation identified by [token]; repeated taps refuse. */
+    fun undoReview(token: PeopleUndoToken): PeopleReviewOutcome = answered { undoCommitted(token) }
+
+    private fun undoCommitted(token: PeopleUndoToken): PeopleReviewOutcome {
+        if (!scopeCurrent(token.epoch)) return PeopleReviewOutcome.Refused(
+            "SCOPE_REPLACED", "People permission or repository scope changed before Undo")
+        val result = synchronized(reviewLock) {
+            val live = try { currentReview(token.epoch) }
+                catch (error: Exception) {
+                    Log.e("PeopleDiscoveryHost", "People Undo snapshot reload failed", error)
+                    return@synchronized PeopleReviewOutcome.Refused(
+                        "RELOAD_EXCEPTION", error.toString(), error)
+                } ?: return@synchronized PeopleReviewOutcome.Refused(
+                    "REVIEW_UNAVAILABLE", "Current People review is not available")
+            val saved = try { store.peopleUndo(token.epoch) }
+                catch (error: Exception) {
+                    Log.e("PeopleDiscoveryHost", "People Undo journal read failed", error)
+                    return@synchronized PeopleReviewOutcome.Refused(
+                        "JOURNAL_EXCEPTION", error.toString(), error)
+                } ?: return@synchronized PeopleReviewOutcome.Refused(
+                    "UNDO_EXPIRED", "No current committed Undo operation remains")
+            if (saved.token != token || live.storeGeneration != token.generation)
+                return@synchronized PeopleReviewOutcome.Refused(
+                    "UNDO_REPLACED", "Undo token no longer identifies the current write")
+            val restored = try { PeopleUndoJournal.restore(live.state, saved.delta) }
+                catch (error: Exception) {
+                    Log.e("PeopleDiscoveryHost", "People Undo inverse rejected", error)
+                    return@synchronized PeopleReviewOutcome.Refused(
+                        "INVERSE_EXCEPTION", error.toString(), error)
+                } ?: return@synchronized PeopleReviewOutcome.Refused(
+                    "INVERSE_MISMATCH", "Committed People facts differ from Undo journal")
+            personGroups.beforeReviewUndo(token.id, live.state.names.keyValues(), restored.names.keyValues())
+                ?.let { return@synchronized PeopleReviewOutcome.Refused(it.code, it.detail, it.error) }
+            storyChoices.beforeReviewUndo(token.id, live.state.names.keyValues(), restored.names.keyValues())
+            val tally = ReviewTally(ReviewTap.UNDONE, 0, undoes = saved.tally)
+            val generation = try {
+                store.commitPeopleReview(token.epoch, live.storeGeneration,
+                    restored.clusters, restored.names, restored.hidden, tally,
+                    requiredUndoId = token.id, restoredCovers = saved.delta.covers, from = live.state.clusters,
+                    restoredIgnored = ignoredAgain(live.state, restored))
+            } catch (error: Exception) {
+                Log.e("PeopleDiscoveryHost", "People Undo commit failed", error)
+                return@synchronized PeopleReviewOutcome.Refused(
+                    "UNDO_COMMIT_EXCEPTION", error.toString(), error)
+            }
             if (generation == null) {
                 liveReview = null
                 liveHome = null
-                false
+                PeopleReviewOutcome.Refused("UNDO_STALE",
+                    "People revision or operation token changed before Undo committed")
             } else {
-                liveReview = LiveReview(
-                    next.copy(sourceGeneration = "$epoch|$generation"), generation)
+                liveReview = LiveReview(restored.copy(
+                    sourceGeneration = token.epoch + "|" + generation), generation)
+                    .also { servedReview = it }
                 liveHome = null
-                true
+                personGroups.settle(restored.names.keyValues())
+                declinedAssociations.undo(token.id, restored.names.keyValues())
+                peopleEdits.incrementAndGet()
+                storyChoices.settle(restored.names.keyValues())
+                PeopleReviewOutcome.Accepted(generation, undo = null)
             }
         }
         changed()
-        return committed
+        return result
     }
 
     /**
      * COVER-3: one permission-scoped, person-checked cover edit.
      * Called on IO; a stale chooser may not mutate People or a newer grant.
      */
-    fun choosePersonCover(galleryGrant: String?, person: PersonKey,
-                          selectedFaceUid: String?): Boolean {
-        val epoch = displayEpoch(galleryGrant) ?: return false
-        val applied = synchronized(reviewLock) {
-            if (!scopeCurrent(epoch)) return@synchronized false
-            val ok = try { store.setPersonCoverOverride(epoch, person, selectedFaceUid) }
-                catch (_: SQLException) { false } catch (_: IllegalArgumentException) { false }
-            if (ok) {
-                // The cover edit advances the People review generation.
-                liveReview = null
-                liveHome = null
+    fun choosePersonCover(galleryGrant: String?, person: PersonKey, selectedFaceUid: String?): Boolean =
+        choosePersonCoverOrRefuse(galleryGrant, person, selectedFaceUid) == null
+
+    /** As [choosePersonCover]: null when the cover is saved, else why it was not. */
+    fun choosePersonCoverOrRefuse(galleryGrant: String?, person: PersonKey,
+                                  selectedFaceUid: String?): PeopleReviewOutcome.Refused? {
+        val epoch = displayEpoch(galleryGrant)
+        val refused = synchronized(reviewLock) {
+            when {
+                epoch == null || !scopeCurrent(epoch) ->
+                    if (epoch != null && retainsPeopleDisplay()) PeopleReviewOutcome.Refused(
+                        "NOT_LOADED", "People still follows a newer library: no live scope for epoch $epoch")
+                    else PeopleReviewOutcome.Refused(
+                        "SCOPE_REPLACED", "People permission or repository scope is no longer current")
+                else -> try {
+                    if (store.setPersonCoverOverride(epoch, person, selectedFaceUid)) null
+                    else PeopleReviewOutcome.Refused("STALE_SNAPSHOT",
+                        "Store rejected the cover: changed People epoch or model, or not this person's face")
+                } catch (error: SQLException) {
+                    PeopleReviewOutcome.Refused("COMMIT_EXCEPTION", error.toString(), error)
+                } catch (error: IllegalArgumentException) {
+                    PeopleReviewOutcome.Refused("COMMIT_EXCEPTION", error.toString(), error)
+                }
+            }.also {
+                if (it == null) {
+                    // The cover edit advances the People review generation.
+                    liveReview = null
+                    liveHome = null
+                }
             }
-            ok
         }
-        if (applied) changed()
-        return applied
+        if (refused == null) changed()
+        else Log.w("PeopleDiscoveryHost", "Person cover refused ${refused.code}: ${refused.detail}", refused.error)
+        return refused
+    }
+
+    /** YEARS-1 (#586): "Ignore this person", or no longer. Null when saved, else why it was not. IO only. */
+    fun setPersonIgnored(person: PersonKey, ignored: Boolean): PeopleReviewOutcome.Refused? =
+        editPerson("Ignore", { store.setPersonIgnored(it, person, ignored) }) {
+            it.copy(ignored = if (ignored) it.ignored + person else it.ignored - person)
+        }
+
+    /**
+     * #2343: "Ignore this person" for a group without a name, or no longer. [faces] are its faces as the page
+     * shows them, and [FacesIgnored.faces] the ones that changed: an Undo is this again with those. IO only.
+     */
+    internal fun setFacesIgnored(faces: Set<NativeFaceObservationId>, ignored: Boolean): FacesIgnored {
+        var changed = emptySet<NativeFaceObservationId>()
+        val refused = editPerson("Ignore group", { epoch ->
+            store.setFacesIgnored(epoch, faces, ignored)?.also { changed = it.faces }?.edit
+        }) { it.copy(ignoredFaces = if (ignored) it.ignoredFaces + changed else it.ignoredFaces - changed) }
+        return FacesIgnored(changed, refused)
+    }
+
+    /** #2343: in how many photos and videos each ignored group is, by its anchor; null while that cannot be read. IO only. */
+    internal fun ignoredGroupMedia(epoch: String): Map<String, IgnoredGroupMedia>? = synchronized(reviewLock) {
+        val hidden = hiddenInput.keys
+        if (hidden == null || !scopeCurrent(epoch) || !photoGrantCurrent()) null
+        else store.ignoredGroupMedia(epoch, hidden)
+    }
+
+    /** What [setFacesIgnored] did; [refused] says why it did nothing. */
+    internal class FacesIgnored(val faces: Set<NativeFaceObservationId>, val refused: PeopleReviewOutcome.Refused?)
+
+    /** YEARS-1 (#586): the birth date the owner typed, or null to clear it. As [setPersonIgnored]. */
+    fun setPersonBirthDate(person: PersonKey, born: LocalDate?): PeopleReviewOutcome.Refused? =
+        editPerson("Birth date", { store.setPersonBirthDate(it, person, born) }) {
+            it.copy(birthDates = if (born != null) it.birthDates + (person to born) else it.birthDates - person)
+        }
+
+    /**
+     * #1756: the role and associations the owner chose for [person], in place of [opened]. They do
+     * not depend on the photo list, so a library that is being read again does not stop it. IO only.
+     */
+    fun setPersonGroups(person: PersonKey, opened: PersonGroups, chosen: PersonGroups): PersonGroupsEdit =
+        editGroups { personGroups.edit(person.value, opened, chosen, it) }.also { outcome ->
+            // Taken away by hand: that is a no to offering it again.
+            if (outcome is PersonGroupsEdit.Saved) declinedAssociations.add(person.value,
+                opened.groups.filter { own -> chosen.groups.none { groupLabelKey(it) == groupLabelKey(own) } })
+        }
+
+    /** Undo of one accepted [setPersonGroups]. IO only. */
+    fun undoPersonGroups(change: PersonGroupChange): PersonGroupsEdit = editGroups { personGroups.undo(change, it) }
+
+    /** PEOPLE-GROUPS-2 (#2548): [label] is not what [person] belongs to. IO only. */
+    fun declineAssociation(person: PersonKey, label: String) = declinedAssociations.add(person.value, listOf(label))
+
+    /** Moves with everything the owner changes in People (who is hidden, ignored, merged, on a photo), not with a scan. */
+    private val peopleEdits = AtomicLong()
+
+    /** Who was with whom, and what that was read from. */
+    private class Company(val token: CoOccurrenceToken, val edits: Long, val hidden: HiddenInput,
+                          val days: CompanyDays, val readAtMs: Long)
+    private var company: Company? = null
+    private val companyLock = Any()
+
+    /**
+     * PEOPLE-GROUPS-2 (#2548): the associations [person] may have, going by whom they are photographed with;
+     * none while People cannot say. Blocking, IO only: it reads who is on every photo. A scan changes
+     * People every few seconds and hardly ever this, so what was read stays good for a while. It is
+     * read again after every change the owner makes: somebody hidden or ignored, or a hidden photo, says nothing.
+     */
+    fun associationSuggestions(galleryGrant: String?, person: PersonKey): List<AssociationSuggestion> {
+        val known = (personGroups.state.value as? PersonGroupsRead.Ready)?.groups ?: return emptyList()
+        if (!AssociationSuggestions.possible(known)) return emptyList()
+        val days = synchronized(companyLock) {
+            // Both before the read: a change during it makes what was read old at once.
+            val edits = peopleEdits.get()
+            val hidden = hiddenInput
+            val token = coOccurrenceToken(galleryGrant).orLog()
+            if (token == null || hidden.keys == null) { company = null; return emptyList() }
+            company?.takeIf { it.edits == edits && it.hidden === hidden && (it.token == token ||
+                it.token.authorizationEpoch == token.authorizationEpoch && it.token.modelVersion == token.modelVersion &&
+                clockElapsedMs() - it.readAtMs < COMPANY_GOOD_MS) }?.days
+                ?: readCompany(token.authorizationEpoch, hidden.keys)
+                    ?.also { company = Company(token, edits, hidden, it, clockElapsedMs()) } ?: return emptyList()
+        }
+        return AssociationSuggestions.of(person.value, known, days, declinedAssociations.of(person.value))
+    }
+
+    /** Who was with whom in the photos and videos that Atlas may show now and the owner did not hide. */
+    private fun readCompany(epoch: String, hidden: Set<String>): CompanyDays? {
+        val directory = synchronized(lock) { scope?.takeIf { it.epoch == epoch } }?.directory ?: return null
+        val started = clockElapsedMs()
+        val shared = store.peopleTogether(epoch)
+        readStats.togetherRead(clockElapsedMs() - started)
+        if (shared == null) {
+            Log.i(PEOPLE_DETAILS_TAG, "Who is on a photo together is not known yet: " +
+                if (store.peopleFacesPending(epoch)) "the faces of each person are still being written down" else "no readable People")
+            return null
+        }
+        val shown = shared.filter { it.mediaKey !in hidden && directory.placeOf(it.mediaKey) >= 0 }
+        if (!scopeCurrent(epoch) || !directory.isCurrent()) return null
+        return CompanyDays.of(shown, ZoneId.systemDefault())
+    }
+
+    private fun <T> CoOccurrenceResult<T>.orLog(): T? = when (this) {
+        is CoOccurrenceResult.Available -> value
+        is CoOccurrenceResult.Unavailable -> null.also {
+            Log.i("PeopleDiscoveryHost", "No suggested associations now: ${failure.code} at ${failure.stage}: ${failure.detail}")
+        }
+    }
+
+    private fun editGroups(edit: (named: Set<String>) -> PersonGroupsEdit): PersonGroupsEdit {
+        val outcome = synchronized(reviewLock) {
+            val named = if (!synchronized(lock) { optedIn } || !photoGrantCurrent()) null
+                else ((liveReview ?: servedReview)?.state ?: liveEpoch?.let { currentReview(it)?.state })?.names
+            if (named == null) PersonGroupsEdit.Refused("NOT_LOADED", "No review state to check the person against: " +
+                "${scopeRefusal(liveEpoch.orEmpty())?.detail ?: "People is between two photo lists"}")
+            else edit(named.keyValues())
+        }
+        if (outcome is PersonGroupsEdit.Refused) Log.w("PeopleDiscoveryHost",
+            "Role and association refused ${outcome.code}: ${outcome.detail}", outcome.error)
+        return outcome
+    }
+
+    private fun Map<PersonKey, String>.keyValues(): Set<String> = keys.mapTo(HashSet()) { it.value }
+
+    /**
+     * One edit to a person beside the review facts. It is about the person, not about the photo
+     * list it was made on, so it (and its Undo) still counts after a new photo arrived: it goes to
+     * the catalogue People serves now. The review snapshot in memory gets the same [change], so
+     * nothing reads the whole library's faces again for it.
+     */
+    private fun editPerson(
+        what: String, write: (epoch: String) -> StoredPersonEdit?,
+        change: (PeopleClusterReviewState) -> PeopleClusterReviewState
+    ): PeopleReviewOutcome.Refused? {
+        val refused = synchronized(reviewLock) {
+            val epoch = liveEpoch?.takeIf(::scopeCurrent)
+                ?: return@synchronized if (retainsPeopleDisplay()) PeopleReviewOutcome.Refused(
+                    "NOT_LOADED", "People still follows a newer library: no live epoch")
+                else PeopleReviewOutcome.Refused("SCOPE_REPLACED", "People is off, or photo access is not granted now")
+            try {
+                val edit = write(epoch) ?: stagingEpoch?.takeIf(::committedBehind)?.let(write)
+                    ?: return@synchronized PeopleReviewOutcome.Refused("STALE_SNAPSHOT",
+                        "Store refused at epoch $epoch: a replaced catalogue, no readable groups, or nobody it is about")
+                liveReview = liveReview?.takeIf {
+                    it.state.permissionEpoch == epoch && it.storeGeneration == edit.previous
+                }?.let {
+                    LiveReview(change(it.state).copy(sourceGeneration = "$epoch|${edit.generation}"), edit.generation)
+                }?.also { servedReview = it }
+                liveHome = null
+                null
+            } catch (error: SQLException) {
+                PeopleReviewOutcome.Refused("COMMIT_EXCEPTION", error.toString(), error)
+            } catch (error: IllegalArgumentException) {
+                PeopleReviewOutcome.Refused("COMMIT_EXCEPTION", error.toString(), error)
+            }
+        }
+        if (refused == null) { peopleEdits.incrementAndGet(); changed() }
+        else Log.w("PeopleDiscoveryHost", "$what refused ${refused.code}: ${refused.detail}", refused.error)
+        return refused
+    }
+
+    /**
+     * YEARS-1 (#586): where [person] is in the photos of the current grant, and the birth date the
+     * owner typed. A photo outside the grant or at another revision is left out. Null while People
+     * cannot answer ([readServed]). Blocking; IO only.
+     */
+    internal fun personYears(galleryGrant: String?, person: PersonKey): PersonYearsFaces? =
+        readServed(galleryGrant) { s, storeEpoch ->
+            store.servedPersonYears(storeEpoch, person)?.let { stored ->
+                try { s.directory.authorizedUris(stored.faces.map { FaceMediaKey(it.media.key, it.media.revision) }) }
+                catch (_: SecurityException) { null }
+                    ?.let { uris -> PersonYearsFaces(stored.born, stored.faces, uris) }
+            }
+        }
+
+    /**
+     * #2028: the faces on [photos], which the caller shows under the current grant: where they are and
+     * how good their picture is, not whose they are. A photo at another revision is left out. Null
+     * while People cannot answer ([readServed]). Blocking; IO only.
+     */
+    internal fun photoFaces(galleryGrant: String?, photos: Collection<IndexedMedia>): Map<IndexedMedia, List<HeroFace>>? =
+        readServed(galleryGrant) { _, storeEpoch ->
+            store.servedPhotoFaces(storeEpoch, photos)?.mapValues { (_, faces) ->
+                faces.map { HeroFace(it.box.top, it.box.bottom, it.quality) }
+            }
+        }
+
+    /**
+     * STORY-3 (#2533): the photos and videos of the current grant with each of [tags], from the tags
+     * the visual index already has; nothing while that index is off. An item outside the grant or at
+     * another revision is left out. Null while People cannot answer ([readServed]). Blocking; IO only.
+     */
+    internal fun taggedUris(galleryGrant: String?, tags: Collection<String>): Map<String, Set<String>>? {
+        if (visualTags == null || !synchronized(lock) { visualOptedIn }) return emptyMap()
+        return readServed(galleryGrant) { s, _ ->
+            val tagged = visualTags.taggedMedia(tags) ?: return@readServed emptyMap()
+            try {
+                tagged.mapValues { (_, media) ->
+                    s.directory.authorizedUris(media.map { (key, revision) -> FaceMediaKey(key, revision) }).filterNotNullTo(HashSet())
+                }
+            } catch (e: SecurityException) {
+                Log.w("ATLAS_VISUAL", "Story tags outside the live grant", e)
+                null
+            }
+        }
     }
 
     /** Read through the same active permission and model fence as face crops. IO only. */
@@ -2400,17 +3693,18 @@ internal class PeopleDiscoveryHost(
         }
     }
 
-    /** One authorized batch of effective portraits for the Hidden list. IO only. */
-    fun currentHiddenPersonCovers(epoch: String?): Map<PersonKey, String> {
+    /** One authorized batch of effective portraits for the Hidden or the Ignored people list. IO only. */
+    fun currentLeftOutPersonCovers(epoch: String?, ignored: Boolean): Map<PersonKey, String> {
         if (epoch == null) return emptyMap()
         return synchronized(reviewLock) {
             if (!scopeCurrent(epoch) || !photoGrantCurrent()) emptyMap()
+            else if (ignored) store.ignoredPersonCovers(epoch)
             else store.hiddenPersonCovers(epoch)
         }
     }
 
     /**
-     * #62: scoped native names backup, distinct from the old V4 path-bearing
+     * #62: scoped native names backup, distinct from the old path-bearing
      * format. Both calls are blocking and must run on Dispatchers.IO.
      */
     fun exportNamesBackup(galleryGrant: String?): ByteArray {
@@ -2435,7 +3729,7 @@ internal class PeopleDiscoveryHost(
         val snapshot = codec.decode(bytes)
         val epoch = displayEpoch(galleryGrant)
             ?: error("People is unavailable; grant photo access and open People first")
-        val result = synchronized(reviewLock) {
+        val result = try { synchronized(reviewLock) {
             require(scopeCurrent(epoch)) { "People permission changed" }
             val merged = store.importNativeNamesSnapshot(epoch, snapshot)
             liveReview = null
@@ -2450,10 +3744,34 @@ internal class PeopleDiscoveryHost(
                     parts < MAX_REGROUP_PARTS)
             }
             merged
+        } } finally {
+            // #447: also when the regrouping fails: the names are in and the live review is gone.
+            peopleEdits.incrementAndGet()
+            changed()
         }
-        changed()
         return result
     }
+
+    /** A restage can replace the active epoch while a diagnostic read is in progress. */
+    private inline fun <T> readCurrentPublication(galleryGrant: String?, read: (String) -> T?): T? {
+        val epoch = publishedAvatarEpoch(galleryGrant) ?: return null
+        if (!scopeCurrent(epoch)) return null
+        return read(epoch)?.takeIf {
+            publishedAvatarEpoch(galleryGrant) == epoch && scopeCurrent(epoch)
+        }
+    }
+
+    /** A live catalogue can still be waiting for its first servable publication. */
+    fun publicationReadable(galleryGrant: String?): Boolean =
+        readCurrentPublication(galleryGrant, store::peopleReviewGeneration) != null
+
+    /** Aggregate diagnostics and speed tests need no review snapshot or face similarity work. */
+    fun publishedPeopleCounts(galleryGrant: String?): PublishedPeopleCounts? =
+        readCurrentPublication(galleryGrant, store::publishedPeopleCounts)
+
+    /** A restage may evict the cached home while the committed catalogue is already readable. */
+    fun benchmarkHome(galleryGrant: String?): PeopleHomeSummary? =
+        readCurrentPublication(galleryGrant) { currentHome(it)?.state }
 
     /**
      * #580: the People numbers of the current scope (see [PeopleNumbers]):
@@ -2469,46 +3787,159 @@ internal class PeopleDiscoveryHost(
     }
 
     /**
+     * PEOPLE-CO-2: build a fresh graph from the current authorized published People
+     * snapshot. Blocking; IO only. No cached graph survives this call or a token change.
+     */
+    fun coOccurrenceGraph(galleryGrant: String?): CoOccurrenceResult<CoOccurrenceGraph> {
+        val scoped = synchronized(lock) {
+            scope?.takeIf { optedIn && it.galleryGrant == galleryGrant }
+        } ?: return CoOccurrenceResult.Unavailable(CoOccurrenceFailure(
+            "SCOPE_PROVIDER_CHANGED", "host-scope",
+            "There is no current opted-in People scope for the requested gallery grant."
+        ))
+        if (!scopeCurrent(scoped.epoch) || !scoped.directory.isCurrent()) {
+            return CoOccurrenceResult.Unavailable(CoOccurrenceFailure(
+                "SCOPE_PROVIDER_CHANGED", "host-scope",
+                "The live People permission or media-provider snapshot is no longer current."
+            ))
+        }
+        return CoOccurrenceStoreAdapter(
+            store, scoped.epoch, scoped.directory,
+            scopeCurrent = { scopeCurrent(scoped.epoch) }
+        ).build()
+    }
+
+    /**
+     * Fresh, cheap token for every graph query. A caller must obtain this again
+     * for each pairs/exact request; retaining a token with a graph would defeat
+     * stale-snapshot detection. Blocking; IO only.
+     */
+    fun coOccurrenceToken(galleryGrant: String?): CoOccurrenceResult<CoOccurrenceToken> {
+        fun unavailable(code: String, stage: String, detail: String) =
+            CoOccurrenceResult.Unavailable(CoOccurrenceFailure(code, stage, detail))
+        val scoped = synchronized(lock) {
+            scope?.takeIf { optedIn && it.galleryGrant == galleryGrant }
+        } ?: return unavailable(
+            "SCOPE_PROVIDER_CHANGED", "host-scope",
+            "There is no current opted-in People scope for the requested gallery grant."
+        )
+        if (!scopeCurrent(scoped.epoch) || !scoped.directory.isCurrent()) {
+            return unavailable(
+                "SCOPE_PROVIDER_CHANGED", "host-scope",
+                "The live People permission or media-provider snapshot is no longer current."
+            )
+        }
+        val projection = store.coOccurrenceProjection(scoped.epoch, includeRows = false)
+        if (projection is CoOccurrenceStoreProjection.Unavailable) {
+            return CoOccurrenceResult.Unavailable(CoOccurrenceFailure(
+                projection.failure.code, projection.failure.stage, projection.failure.detail,
+                projection.failure.membershipRows, projection.failure.moments
+            ))
+        }
+        projection as CoOccurrenceStoreProjection.Available
+        if (!projection.token.publicationServable) return unavailable(
+            "PUBLICATION_NOT_SERVABLE", "store-publication",
+            "The published People membership is not servable for graph queries."
+        )
+        if (!scopeCurrent(scoped.epoch) || !scoped.directory.isCurrent()) {
+            return unavailable(
+                "SCOPE_PROVIDER_CHANGED", "post-token-scope",
+                "The live People permission or media-provider snapshot changed during token validation."
+            )
+        }
+        return CoOccurrenceResult.Available(CoOccurrenceToken(
+            projection.token.permissionEpoch, projection.token.modelVersion,
+            projection.token.reviewGeneration
+        ))
+    }
+
+    /**
+     * #2193: one store read for the live scope of [galleryGrant]. A staged-behind
+     * restage commits its epoch in the store before the host swaps to it; in between
+     * the store no longer serves the scope's epoch, and [read] (null when its epoch is
+     * not served) must not pass for "nothing there". The committed catalogue was built
+     * from the same inventory as the scope's directory, so it answers instead
+     * ([committedBehind]). A swap during the read starts over on the new scope. Null
+     * when People cannot answer yet or the scope is gone; [changes] moves when it can.
+     */
+    private inline fun <T : Any> readServed(
+        galleryGrant: String?, read: (scope: Scope, storeEpoch: String) -> T?
+    ): T? {
+        repeat(3) {
+            val s = synchronized(lock) {
+                scope?.takeIf { optedIn && it.galleryGrant == galleryGrant }
+            } ?: return null
+            if (!scopeCurrent(s.epoch)) return null
+            read(s, s.epoch)?.let { return it }
+            stagingEpoch?.takeIf(::committedBehind)?.let { staged ->
+                read(s, staged)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    /**
      * URIs of [person]'s photos under the current grant: confirmed faces and
      * the ones grouping added on its own (#580, stored with membership, so no
      * review snapshot is needed), each resolved through the scope's
-     * authorized directory (a photo outside
-     * the grant or at another revision is left out). Null while the scope is
-     * gone. Blocking; IO only.
+     * authorized directory (a photo outside the grant or at another revision
+     * is left out). Null while the scope is gone or not readable yet ([readServed]).
+     * Blocking; IO only.
      */
-    fun personAlbumUris(galleryGrant: String?, person: PersonKey): Set<String>? {
-        val s = synchronized(lock) {
-            scope?.takeIf { optedIn && it.galleryGrant == galleryGrant }
-        } ?: return null
-        if (!scopeCurrent(s.epoch)) return null
-        val uris = HashSet<String>()
-        for (m in store.personMedia(s.epoch, person)) {
-            try { uris += s.directory.authorizedUri(FaceMediaKey(m.key, m.revision)) }
-            catch (_: SecurityException) { if (!scopeCurrent(s.epoch)) return null }
+    fun personAlbumUris(galleryGrant: String?, person: PersonKey): Set<String>? =
+        readServed(galleryGrant) { s, storeEpoch ->
+            store.servedPersonMedia(storeEpoch, person)?.let { media ->
+                // #2157: one grant window for the whole album, not two checks per photo.
+                try { s.directory.authorizedUris(media.map { FaceMediaKey(it.key, it.revision) }) }
+                catch (_: SecurityException) { null }
+            }?.filterNotNullTo(HashSet())
         }
-        return uris
-    }
+
+    /**
+     * PEOPLE-FILTER-1 (#2528): the named people on each photo, by URI under the current grant, for
+     * the row of faces on a page. [on]: only the photos that also hold this person, which is a
+     * small read. Null while the scope is gone or not readable yet ([readServed]). Blocking; IO only.
+     */
+    fun namedPeopleByPhoto(galleryGrant: String?, on: PersonKey? = null): Map<String, Set<String>>? =
+        readServed(galleryGrant) { s, storeEpoch ->
+            store.servedNamedPeople(storeEpoch, on)?.let { members ->
+                val media = members.keys.toList()
+                try { s.directory.authorizedUris(media.map { FaceMediaKey(it.key, it.revision) }) }
+                catch (_: SecurityException) { null }?.let { uris ->
+                    // Few different groups of people stand on very many photos: one set for each.
+                    val groups = HashMap<Set<String>, Set<String>>()
+                    HashMap<String, Set<String>>(media.size * 2).also { out ->
+                        media.forEachIndexed { i, one -> uris[i]?.let {
+                            val here = members.getValue(one)
+                            out[it] = groups.getOrPut(here) { here }
+                        } }
+                    }
+                }
+            }
+        }
 
     /**
      * #551 person page: the URIs, under the current grant, of the photos and
      * videos that hold [faces] (a person's confirmed faces or one unknown
      * group), each with the faces it holds, so "Remove from this person" can
      * turn selected photos into exact faces. A medium outside the grant or at
-     * another revision is left out. Null while the scope is gone. Blocking; IO only.
+     * another revision is left out. Null while the scope is gone or not readable
+     * yet ([readServed]). Blocking; IO only.
      */
     fun personPageFaces(
         galleryGrant: String?, faces: Collection<NativeFaceObservationId>
     ): Map<String, Set<NativeFaceObservationId>>? {
-        val s = synchronized(lock) {
-            scope?.takeIf { optedIn && it.galleryGrant == galleryGrant }
-        } ?: return null
-        if (!scopeCurrent(s.epoch)) return null
-        val media = store.faceMedia(s.epoch, faces.map { it.localHex })
-        return facesByAuthorizedUri(media) { key ->
-            try { s.directory.authorizedUri(FaceMediaKey(key.key, key.revision)) }
-            catch (_: SecurityException) {
-                if (!scopeCurrent(s.epoch)) return null
-                null
+        val uids = faces.map { it.localHex }
+        return readServed(galleryGrant) { s, storeEpoch ->
+            store.servedFaceMedia(storeEpoch, uids)?.let { media ->
+                // #2157: resolve each medium once, under one grant window.
+                val distinct = media.values.distinct()
+                try { s.directory.authorizedUris(distinct.map { FaceMediaKey(it.key, it.revision) }) }
+                catch (_: SecurityException) { null }?.let { resolved ->
+                    val byMedia = HashMap<IndexedMedia, String?>(distinct.size * 2)
+                    for ((i, m) in distinct.withIndex()) byMedia[m] = resolved[i]
+                    facesByAuthorizedUri(media) { byMedia[it] }
+                }
             }
         }
     }
@@ -2521,23 +3952,59 @@ internal class PeopleDiscoveryHost(
      * at the same revision, else nothing is shown. Null while the scope is
      * gone. Blocking; IO only.
      */
-    fun photoPeople(galleryGrant: String?, photo: MediaRecord): List<PhotoPerson>? {
-        val s = synchronized(lock) {
-            scope?.takeIf { optedIn && it.galleryGrant == galleryGrant }
-        } ?: return null
-        if (!scopeCurrent(s.epoch)) return null
-        if (photo.isVideo) return emptyList()
-        // Same projection as the catalogue publication (rememberPeopleDiscovery).
-        val key = try { photo.toFaceVisibleMedia(editorRevision = 0L).toDurableFaceKey() }
-            catch (_: IllegalArgumentException) { return emptyList() }
-            catch (_: IllegalStateException) { return emptyList() }
-        val uri = try { s.directory.authorizedUri(key) } catch (_: SecurityException) { null }
-        if (uri != photo.uri) return emptyList()
-        val faces = try { store.photoFaces(s.epoch, key.canonicalMediaKey, key.sourceRevision) }
-            catch (_: SQLException) { return emptyList() }
+    fun photoPeople(galleryGrant: String?, photo: MediaRecord): List<PhotoPerson>? =
+        readServed(galleryGrant) { s, storeEpoch -> photoPeople(s, storeEpoch, photo) }
+
+    private fun photoPeople(s: Scope, storeEpoch: String, photo: MediaRecord): List<PhotoPerson>? {
+        // #1802: videos too. Their faces are stored per keyframe; the store
+        // folds them into one circle per person or group.
+        val key = detailsFaceKey(s, photo) ?: return emptyList()
+        val faces = try {
+            store.servedPhotoFaces(storeEpoch, key.canonicalMediaKey, key.sourceRevision,
+                includeVideoFrames = photo.isVideo) ?: return null
+        } catch (failure: SQLException) {
+            Log.w(PEOPLE_DETAILS_TAG, "Details People read failed for one medium", failure)
+            return emptyList()
+        }
         // #580: a face grouping added to a named person already reads as that
         // person here (the store keeps the match with its membership row).
         return photoPeopleOf(s.epoch, faces).takeIf { scopeCurrent(s.epoch) }
+    }
+
+    /**
+     * #1802: whether the face scan has looked at [photo] yet. True when it
+     * cannot tell (scope gone, People off, a medium the scan never takes), so
+     * Details shows "People not checked yet" only for a medium still waiting
+     * in the scan. Blocking; IO only.
+     */
+    fun photoPeopleChecked(galleryGrant: String?, photo: MediaRecord): Boolean {
+        val s = synchronized(lock) {
+            scope?.takeIf { optedIn && it.galleryGrant == galleryGrant }
+        } ?: return true
+        if (!scopeCurrent(s.epoch)) return true
+        val key = detailsFaceKey(s, photo) ?: return true
+        return try {
+            store.mediaChecked(s.epoch, key.canonicalMediaKey, key.sourceRevision) ?: true
+        } catch (failure: SQLException) {
+            Log.w(PEOPLE_DETAILS_TAG, "Details People scan-state read failed", failure)
+            true
+        }
+    }
+
+    /** The medium's face key, only when it resolves to the same URI under the live scope. */
+    private fun detailsFaceKey(s: Scope, photo: MediaRecord): FaceMediaKey? {
+        // Same projection as the catalogue publication (rememberPeopleDiscovery).
+        val key = try { photo.toFaceVisibleMedia(editorRevision = 0L).toDurableFaceKey() }
+            catch (failure: IllegalArgumentException) {
+                Log.w(PEOPLE_DETAILS_TAG, "No durable face key for this medium", failure); return null
+            } catch (failure: IllegalStateException) {
+                Log.w(PEOPLE_DETAILS_TAG, "No durable face key for this medium", failure); return null
+            }
+        val uri = try { s.directory.authorizedUri(key) } catch (failure: SecurityException) {
+            Log.w(PEOPLE_DETAILS_TAG, "Medium not resolvable under the live People scope", failure)
+            null
+        }
+        return key.takeIf { uri == photo.uri }
     }
 
     /**
@@ -2571,7 +4038,9 @@ internal class PeopleDiscoveryHost(
         if (!scopeCurrent(s.epoch)) return null
         val bridge = FaceUnknownInboxBridge(store::pendingFaceReviewPage,
             s.directory::authorizedUri, ::scopeCurrent)
-        val page = try { bridge.page(s.epoch, after, limit = 50) }
+        // [after] is only a place in the media order, and stays one in the next catalogue; the
+        // page drops it itself when the photo access changes.
+        val page = try { bridge.page(s.epoch, after?.copy(permissionEpoch = s.epoch), limit = 50) }
             catch (_: SecurityException) { return null }
         val counts = store.reviewCounts(s.epoch) ?: return null
         val clusters = currentReview(s.epoch)?.state
@@ -2601,24 +4070,40 @@ internal class PeopleDiscoveryHost(
      * The face's source is resolved through the live scope's authorized
      * directory (grant, key and revision) before any pixel is read, and the
      * scope is checked again after the decode, so a revoked or changed source
-     * never yields a crop. Crops live only in a bounded in-memory cache that a
-     * new epoch or a revoke empties. Blocking; IO only.
+     * never yields a crop. Crops live only in a bounded in-memory cache that other
+     * photo access or a revoke empties. [large] is the one big face on a page (#1898).
+     * Blocking; IO only.
      */
-    fun faceCrop(epoch: String?, nativeFaceUid: String): Bitmap? {
+    fun faceCrop(epoch: String?, nativeFaceUid: String, large: Boolean = false): Bitmap? {
         if (epoch == null) return null
         val s = synchronized(lock) { scope?.takeIf { optedIn && it.epoch == epoch } }
             ?: return null
         if (!scopeCurrent(epoch)) return null
+        val access = photoAccess(s.galleryGrant) ?: return null
         val location = try { store.faceLocation(epoch, nativeFaceUid) }
             catch (_: SQLException) { null } ?: return null
         val media = FaceMediaKey(location.media.key, location.media.revision)
         val uri = try { s.directory.authorizedUri(media) }
             catch (_: SecurityException) { return null }
-        val key = FaceCropKey(epoch, nativeFaceUid, media.canonicalMediaKey, media.sourceRevision)
-        val crop = faceCrops.get(key) ?: decodeCrop(uri, location.box, location.frameMs)
+        val key = FaceCropKey(access, nativeFaceUid, media.canonicalMediaKey, media.sourceRevision)
+        val crop = if (large) largeFaceCrop(key, uri, location.box, location.frameMs) ?: return null
+        else faceCrops.get(key) ?: decodeCrop(uri, location.box, location.frameMs)
             ?.also { faceCrops.put(key, it) } ?: return null
         // A revoke may have raced the decode; never hand out a crop past it.
         return crop.takeIf { scopeCurrent(epoch) }
+    }
+
+    /**
+     * #2486: the crop [faceCrop] gave last for this face, when it is still in memory and [epoch] may
+     * still be read: for the first frame of a page that opens again. Reads no disk, so Main may ask.
+     * Whether the face is still there, and its photo unchanged, [faceCrop] answers right after.
+     */
+    fun heldFaceCrop(epoch: String?, nativeFaceUid: String, large: Boolean = false): Bitmap? {
+        if (epoch == null) return null
+        val s = synchronized(lock) { scope?.takeIf { optedIn && it.epoch == epoch } } ?: return null
+        if (!scopeCurrent(epoch)) return null
+        val access = photoAccess(s.galleryGrant) ?: return null
+        return (if (large) largeFaceCrops else faceCrops).last(access, nativeFaceUid)
     }
 
     /**
@@ -2655,9 +4140,23 @@ internal class PeopleDiscoveryHost(
         return (uri to location.box).takeIf { scopeCurrent(epoch) }
     }
 
+    /** One at a time: each reads much of a photo into memory before the cut. */
+    private fun largeFaceCrop(key: FaceCropKey, uri: String, box: IndexedFaceBox, frameMs: Long?): Bitmap? =
+        synchronized(largeFaceCropLock) {
+            largeFaceCrops.get(key) ?: try {
+                decodeCrop(uri, box, frameMs, large = true)
+            } catch (full: OutOfMemoryError) {
+                // The page keeps showing the small crop.
+                Log.w("PeopleDiscoveryHost", "Large face crop not decoded", full)
+                null
+            }?.also { largeFaceCrops.put(key, it) }
+        }
+
     // VS-V1c: a video face is cropped from its keyframe at frame_ms.
-    private fun decodeCrop(uri: String, box: IndexedFaceBox, frameMs: Long?): Bitmap? = try {
-        faceCropDecoder.decodeAt(uri, box, frameMs)
+    private fun decodeCrop(
+        uri: String, box: IndexedFaceBox, frameMs: Long?, large: Boolean = false
+    ): Bitmap? = try {
+        if (large) faceCropDecoder.decodeLarge(uri, box, frameMs) else faceCropDecoder.decodeAt(uri, box, frameMs)
     } catch (stopped: CancellationException) {
         throw stopped
     } catch (_: IOException) {
@@ -2675,9 +4174,23 @@ internal class PeopleDiscoveryHost(
      * answer is null or empty once the scope is revoked, held or replaced,
      * or once [galleryGrant] (read at every call) names another publication.
      */
-    fun faceSearchPort(galleryGrant: () -> String?): FaceSearchPort = SearchPort(galleryGrant)
+    fun faceSearchPort(galleryGrant: () -> String?): FaceSearchPort = SearchPort(null, galleryGrant)
 
-    private inner class SearchPort(private val galleryGrant: () -> String?) : FaceSearchPort {
+    /**
+     * KEEP-2 (#2266): the same port for results that stay on screen while the library changes. They
+     * go by [photoAccess], what Android lets ATLAS read now or null, not by their epoch.
+     */
+    fun faceSearchPort(photoAccess: () -> Any?, galleryGrant: () -> String?): FaceSearchPort =
+        SearchPort(photoAccess, galleryGrant)
+
+    private inner class SearchPort(
+        private val photoAccess: (() -> Any?)?, private val galleryGrant: () -> String?
+    ) : FaceSearchPort {
+        override fun access(): Any? {
+            val read = photoAccess ?: return liveEpoch()
+            return read()?.takeIf { synchronized(lock) { optedIn } && photoGrantCurrent() }
+        }
+
         private fun scope(epoch: String): Scope? {
             val grant = galleryGrant() ?: return null
             return synchronized(lock) {
@@ -2707,6 +4220,8 @@ internal class PeopleDiscoveryHost(
             catch (_: SecurityException) { null }
             catch (_: IllegalArgumentException) { null }
         }
+
+        override fun galleryRows(epoch: String): GalleryRowsByKey? = scope(epoch)?.directory?.galleryRows()
 
         override fun personName(epoch: String, person: PersonKey): String? =
             // A name only: never load the whole People snapshot for it (OOM fix).
@@ -2740,30 +4255,88 @@ internal class PeopleDiscoveryHost(
             val s = scope(epoch) ?: return 0
             val key = key(s, photo) ?: return 0
             return try {
-                store.embeddingRecords(epoch, key.canonicalMediaKey)
-                    .count { it.mediaRevision == key.sourceRevision }
-            } catch (_: SQLException) { 0 }
+                store.embeddingCount(epoch, key.canonicalMediaKey, key.sourceRevision)
+            } catch (failure: SQLException) {
+                Log.w("ATLAS_FACE", "indexedFaceCount failed", failure)
+                0
+            }
         }
     }
 
     /** Durable LATER / NOT_A_FACE / Undo; the store rechecks epoch and UID. Blocking; IO only. */
-    fun decide(command: NativeFaceReviewCommand): Boolean =
-        scopeCurrent(command.permissionEpoch) &&
-            store.reviewObservation(command.permissionEpoch, command.nativeFaceUid,
-                command.decision.name).also { if (it) changed() }
+    fun decide(command: NativeFaceReviewCommand): Boolean = decideOrRefuse(command) == null
+
+    /** As [decide]: null when the decision is stored, else why it was not (#447). */
+    fun decideOrRefuse(command: NativeFaceReviewCommand): PeopleReviewOutcome.Refused? {
+        val refused = when {
+            !scopeCurrent(command.permissionEpoch) -> PeopleReviewOutcome.Refused(
+                "SCOPE_REPLACED", "People permission or repository scope is no longer current")
+            !store.reviewObservation(command.permissionEpoch, command.nativeFaceUid,
+                command.decision.name) -> PeopleReviewOutcome.Refused("STALE_SNAPSHOT",
+                "Store has no such processed face in the active epoch, or no decision to undo")
+            else -> null
+        }
+        if (refused == null) { peopleEdits.incrementAndGet(); changed() }
+        else logReviewRefused(command.decision.name, hostRefusalReason(null, null, refused.code), refused)
+        return refused
+    }
 }
 
-/** Compose binding shared by MainActivity and the API35 host test. */
+/** #447: [reviewRefusedLine] for a refusal in the host, with its full reason. */
+private fun logReviewRefused(action: String, reason: String, refused: PeopleReviewOutcome.Refused) {
+    Log.w(REVIEW_LOG_TAG, reviewRefusedLine(action, reason, "host") +
+        " code=${refused.code} detail=${refused.detail}")
+}
+
+/** The log line's reason for a host refusal [code]; [live] is what the host held before the write. */
+internal fun hostRefusalReason(
+    expected: PeopleClusterReviewState?, live: PeopleClusterReviewState?, code: String
+): String = when (code) {
+    "SCOPE_REPLACED" -> PeopleReviewRefusal.EPOCH.reason
+    "COMMIT_STALE" -> PeopleReviewRefusal.GENERATION.reason
+    "STALE_SNAPSHOT" -> (expected?.let {
+        peopleReviewRefusal(it, it.permissionEpoch, it.sourceGeneration, live)
+    } ?: PeopleReviewRefusal.STALE_SNAPSHOT).reason
+    else -> code.lowercase(java.util.Locale.ROOT).replace('_', '-')
+}
+
+private const val REVIEW_COPY_WAIT_MS = 5_000L
+/** Long enough to look at a few photos and come back to a person; reading it again takes about a second. */
+private const val REVIEW_KEPT_MS = 5 * 60_000L
+
+/** Process-owned IO scope so starting or stopping Scan now never dies with a screen composition. */
+private val manualScanCommandScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
+
+/**
+ * Compose binding shared by MainActivity and the API35 host test. The binding is stable for its
+ * host and scope: [status] is read from [statusState] at the point of use, so a status change
+ * restarts only the consumer that reads it, never the composable that holds the binding.
+ */
 internal class PeopleDiscoveryBinding(
-    val status: PeopleDiscoveryStatus?,
+    /** Read inside the consumer that needs it; reading it in a shared parent recomposes that parent. */
+    val statusState: State<PeopleDiscoveryStatus?>,
     val onStart: () -> Unit,
     val onScanNow: () -> Unit,
     val onPause: () -> Unit,
     val onResume: () -> Unit,
     /** The "Visual search index" switch; off can also delete its data. */
     val onVisualIndex: (enabled: Boolean) -> Unit = {},
-    val onDeleteVisualIndex: () -> Unit = {}
-)
+    val onDeleteVisualIndex: () -> Unit = {},
+    /** LIFE-2 (#1794): stops the active user-initiated foreground Scan now worker. */
+    val onStopManualScan: () -> Unit = {}
+) {
+    val status: PeopleDiscoveryStatus? get() = statusState.value
+
+    /** The same actions over the same status; People data only while it matches the hidden set (#585). */
+    @Composable
+    fun rememberGatedForHidden(current: Any?): PeopleDiscoveryBinding =
+        remember(this, current) {
+            PeopleDiscoveryBinding(
+                derivedStateOf { statusState.value?.gatedForHidden(current) },
+                onStart, onScanNow, onPause, onResume, onVisualIndex, onDeleteVisualIndex,
+                onStopManualScan)
+        }
+}
 
 /**
  * Status follows [PeopleDiscoveryHost.changes] and [galleryGrant]; a new
@@ -2786,36 +4359,43 @@ internal fun <T> rememberPeopleDiscoveryOf(
     inventory: List<T>,
     project: (List<T>) -> List<FaceVisibleMedia>
 ): PeopleDiscoveryBinding {
-    val version by host.changes.collectAsState()
     val source = CatalogSourceKey(inventory)
-    val status by produceState<PeopleDiscoveryStatus?>(null, galleryGrant, version, source) {
-        // #31: show what the host can serve now first. A publication can take
-        // a full restage; its result arrives as a later change.
-        // While an opted-in catalogue is still being restored, keep the last
-        // value (or "Restoring…") instead of flashing a not-started state.
-        withContext(Dispatchers.IO) {
-            host.status(galleryGrant).takeIf { host.serves(galleryGrant) || !host.discoveryOptedIn() }
-        }?.let { value = shownPeopleStatus(host, value, it) }
-        val published = withContext(Dispatchers.IO) {
-            host.onGalleryPublication(galleryGrant) { project(inventory) }
-            host.status(galleryGrant)
+    // The host's change counter is collected here, in the producer, not read in composition: a
+    // batch tick restarts the read (collectLatest) without recomposing the caller.
+    val produced = produceState<PeopleDiscoveryStatus?>(null, host, galleryGrant, source) {
+        host.changes.collectLatest {
+            // #31: show what the host can serve now first. A publication can take
+            // a full restage; its result arrives as a later change.
+            // While an opted-in catalogue is still being restored, keep the last
+            // value (or "Restoring…") instead of flashing a not-started state.
+            // A batch tick normally has the same live publication. The publication handler
+            // is then a no-op, so only read status once. Keep the early read for a transition.
+            if (!host.serves(galleryGrant)) {
+                withContext(Dispatchers.IO) {
+                    host.status(galleryGrant).takeIf { host.serves(galleryGrant) || !host.discoveryOptedIn() }
+                }?.let { value = shownPeopleStatus(host, value, it, galleryGrant) }
+            }
+            val published = withContext(Dispatchers.IO) {
+                host.onGalleryPublication(galleryGrant) { project(inventory) }
+                host.status(galleryGrant)
+            }
+            value = shownPeopleStatus(host, value, published, galleryGrant)
         }
-        value = shownPeopleStatus(host, value, published)
     }
+    // #2389: not beside the start of the app, and at most this often while a scan or answers go on.
+    LaunchedEffect(host) { host.changes.collect { delay(REVIEW_COPY_WAIT_MS); host.keepReviewCopy() } }
+    LaunchedEffect(host) { host.letGoOfUnusedReview() }
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     val appContext = LocalContext.current.applicationContext
-    val manualJob = remember(host) { mutableStateOf<Job?>(null) }
     DisposableEffect(host, lifecycleOwner) {
         host.setForegroundVisible(
             lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> host.setForegroundVisible(true)
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP ->
                     host.setForegroundVisible(false)
-                    manualJob.value?.cancel()
-                }
                 else -> Unit
             }
         }
@@ -2823,134 +4403,42 @@ internal fun <T> rememberPeopleDiscoveryOf(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             host.setForegroundVisible(false)
-            manualJob.value?.cancel()
         }
     }
-    return PeopleDiscoveryBinding(
-        status = status?.takeIf { galleryGrant != null },
-        onStart = {
-            val grant = galleryGrant
-            if (grant != null) scope.launch(Dispatchers.IO) { host.start(grant, project(inventory)) }
-        },
-        onScanNow = {
-            val grant = galleryGrant
-            if (grant != null &&
-                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                manualJob.value?.cancel()
-                manualJob.value = scope.launch(Dispatchers.IO) {
-                    val token = host.beginManualForeground(grant, project(inventory))
-                        ?: return@launch
-                    var stoppedFor: String? = null
-                    try {
-                        val job = currentCoroutineContext()[Job]
-                        while (job?.isActive == true && host.manualScanActive(token)) {
-                            stoppedFor = host.manualHoldReason(token)
-                            if (stoppedFor != null) break
-                            val batch = nl.atlas.gallery.featureface.work.runPeopleScanBatch(
-                                appContext, manualForeground = true,
-                                isStopped = {
-                                    job?.isActive != true || !host.manualScanActive(token)
-                                }
-                            ) ?: break
-                            when (batch.stop) {
-                                FaceBatchStop.PHOTO_LIMIT, FaceBatchStop.TIME_LIMIT,
-                                FaceBatchStop.PHOTO_FAILED -> Unit
-                                FaceBatchStop.DETECTOR_PENDING, FaceBatchStop.DETECTOR_STALLED ->
-                                    delay(5_000)
-                                FaceBatchStop.HELD -> {
-                                    stoppedFor = host.manualHoldReason(token)
-                                        ?: "Waiting for safe scan conditions"
-                                    break
-                                }
-                                FaceBatchStop.PERMISSION_STALE -> {
-                                    stoppedFor = "Waiting for current photo access"
-                                    break
-                                }
-                                FaceBatchStop.NO_PENDING -> break
-                            }
-                        }
-                    } finally {
-                        host.stopManualForeground(token, stoppedFor)
+    // The actions read the current grant, inventory and projection when they run, so one binding
+    // serves every recomposition and a stale closure can never start a scan for an old library.
+    val grant = rememberUpdatedState(galleryGrant)
+    val items = rememberUpdatedState(inventory)
+    val projection = rememberUpdatedState(project)
+    return remember(host, scope, appContext) {
+        PeopleDiscoveryBinding(
+            statusState = derivedStateOf { produced.value?.takeIf { grant.value != null } },
+            onStart = {
+                val g = grant.value
+                val list = items.value
+                val projector = projection.value
+                if (g != null) scope.launch(Dispatchers.IO) { host.start(g, projector(list)) }
+            },
+            onScanNow = {
+                val g = grant.value
+                if (g != null) {
+                    val projected = projection.value(items.value)
+                    manualScanCommandScope.launch {
+                        host.startManualForegroundScan(
+                            g,
+                            projected,
+                            notificationsEnabled = ForegroundWorkSupport.areNotificationsEnabled(appContext)
+                        )
                     }
                 }
-            }
-        },
-        onPause = { scope.launch(Dispatchers.IO) { host.pause() } },
-        onResume = { scope.launch(Dispatchers.IO) { host.resume() } },
-        onVisualIndex = { on -> scope.launch(Dispatchers.IO) { host.setVisualIndex(on) } },
-        onDeleteVisualIndex = { scope.launch(Dispatchers.IO) { host.deleteVisualIndex() } }
-    )
-}
-
-/**
- * The separate "Visual search index" opt-in (VS-S1c), off by default. It runs
- * in the same on-device scan as face discovery (charging, battery, thermal and
- * grant guards), shows how many images are done, and when off offers to delete
- * the index and the model copy. Hidden while the host has no visual index.
- */
-@Composable
-internal fun VisualSearchIndexPanel(
-    status: VisualIndexStatus?,
-    onToggle: (Boolean) -> Unit,
-    onDelete: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    if (status == null) return
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(28.dp),
-        modifier = modifier.fillMaxWidth().testTag("atlas-visual-index")
-    ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Visual search index", style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f))
-                Switch(
-                    checked = status.enabled,
-                    onCheckedChange = onToggle,
-                    enabled = status.enabled || status.mayEnable,
-                    modifier = Modifier.testTag("atlas-visual-index-switch")
-                        .semantics { contentDescription = "Visual search index" }
-                )
-            }
-            Text(visualIndexExplanation(status),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val total = status.total
-            val done = status.done
-            if (status.enabled && total != null && done != null) {
-                if (total > 0) {
-                    LinearProgressIndicator(progress = { done.toFloat() / total },
-                        modifier = Modifier.fillMaxWidth().testTag("atlas-visual-index-progress"))
-                }
-                Text(visualIndexProgressText(status),
-                    modifier = Modifier.testTag("atlas-visual-index-count"),
-                    style = MaterialTheme.typography.bodySmall)
-            }
-            if (!status.enabled && status.mayDelete) {
-                OutlinedButton(onClick = onDelete,
-                    modifier = Modifier.testTag("atlas-visual-index-delete")) {
-                    Text("Delete visual index")
-                }
-            }
-        }
+            },
+            onPause = { scope.launch(Dispatchers.IO) { host.pause() } },
+            onResume = { scope.launch(Dispatchers.IO) { host.resume() } },
+            onVisualIndex = { on -> scope.launch(Dispatchers.IO) { host.setVisualIndex(on) } },
+            onDeleteVisualIndex = { scope.launch(Dispatchers.IO) { host.deleteVisualIndex() } },
+            onStopManualScan = { manualScanCommandScope.launch { host.requestStopManualScan() } }
+        )
     }
-}
-
-internal fun visualIndexExplanation(status: VisualIndexStatus): String = when {
-    status.failure != null -> status.failure
-    status.enabled -> "Runs on this device, with face discovery, while charging. " +
-        "Nothing leaves your phone."
-    status.mayEnable -> "Off. Turn on to let search find photos by what is in them. " +
-        "Runs on this device while charging; uses about 100 MB."
-    else -> "Start face discovery first: the visual index runs in the same on-device scan."
-}
-
-internal fun visualIndexProgressText(status: VisualIndexStatus): String {
-    val base = "%,d of %,d photos done".format(status.done ?: 0, status.total ?: 0)
-    val unreadable = if (status.skipped > 0) " · %,d unreadable, skipped".format(status.skipped)
-        else ""
-    return base + unreadable + visualIndexLeftOutText(status.leftOut)
 }
 
 /**
@@ -2966,6 +4454,34 @@ internal fun visualIndexLeftOutText(leftOut: Int): String = when {
 }
 
 /**
+ * What the page of unknown faces shows, for when it is opened again: then that is there in its first
+ * frame, to look at, while the page is read anew. Owned above the page, never saved in a Bundle.
+ */
+internal class ReviewDisplay {
+    private var shown: PeopleReviewPage? = null
+    private var review: WeakReference<PeopleClusterReviewState>? = null
+    private var access: String? = null
+
+    fun keep(page: PeopleReviewPage?, photoAccess: String?) {
+        shown = page?.let { PeopleReviewPage(it.queue, null, it.nextCursor) }
+        review = page?.clusters?.let(::WeakReference)
+        access = photoAccess
+    }
+
+    /**
+     * Only under the same [photoAccess] ([PeopleDiscoveryHost.photoAccess]), which a new photo does not
+     * change. #2580: and only as long as the People host keeps its review, which takes 100 MB.
+     */
+    fun page(photoAccess: String?): PeopleReviewPage? {
+        val page = shown?.takeIf { photoAccess != null && photoAccess == access } ?: return null
+        val groups = review ?: return page
+        return groups.get()?.let { PeopleReviewPage(page.queue, it, page.nextCursor) }
+    }
+}
+
+internal val LocalReviewDisplay = staticCompositionLocalOf<ReviewDisplay?> { null }
+
+/**
  * The unknown-face review route: detection decisions are durable (store
  * `face_reviews`), and so is identity review (#434): naming, assigning,
  * splitting, merging and Undo go through [PeopleDiscoveryHost.review], which
@@ -2975,48 +4491,102 @@ internal fun visualIndexLeftOutText(leftOut: Int): String = when {
 internal fun PeopleReviewRoute(
     host: PeopleDiscoveryHost,
     galleryGrant: String?,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    /** ONE-6A (#1806): the scan's grant-checked state, for the loading line. */
+    scanState: FaceDiscoveryUiState? = null
 ) {
+    // #448/#1536: edge-to-edge Compose already handles the IME; Android's
+    // unspecified mode may pan the whole window for an oversized suggestion
+    // bringIntoView request, leaving a physical gap above the keyboard.
+    // Match AI Edit's scoped resize policy and restore on leaving review.
+    val reviewWindow = (LocalContext.current as? Activity)?.window
+    DisposableEffect(reviewWindow) {
+        if (reviewWindow == null) {
+            onDispose { }
+        } else {
+            val previous = reviewWindow.attributes.softInputMode
+            val resize = (previous and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            reviewWindow.setSoftInputMode(resize)
+            onDispose { reviewWindow.restoreSoftInputMode(previous) }
+        }
+    }
     val version by host.changes.collectAsState()
     val liveEpoch = remember(version, galleryGrant) { host.displayEpoch(galleryGrant) }
-    var after by remember(galleryGrant) { mutableStateOf<IndexedFacePageCursor?>(null) }
+    // [galleryGrant] moves with every new photo; what the person sees and typed stays with this.
+    val access = remember(version, galleryGrant) { host.photoAccess(galleryGrant) }
+    val keptReview = keptWhileThePhoneTurns()
+    val kept = remember(keptReview, access) { keptReview.of(access) }
+    val after = kept.after
     var reload by remember { mutableIntStateOf(0) }
-    var page by remember { mutableStateOf<PeopleReviewPage?>(null, referentialEqualityPolicy()) }
+    val lastVisit = LocalReviewDisplay.current
+    var page by remember(access) { mutableStateOf(lastVisit?.page(access), referentialEqualityPolicy()) }
     // A batch can publish observations/groups without changing the permission
     // epoch. Refresh on the host change signal too, or an initially empty (or
     // temporarily missing) page stays on screen for the entire review visit.
     // Do not expose an old page in the composition before the IO reload starts.
     var loadedVersion by remember { mutableStateOf<Long?>(null) }
+    // One tap, one change: from a tap until the page that shows its result is loaded, a second
+    // one (Done pressed twice) would only be refused, and say that nothing was changed.
+    var sending by remember { mutableStateOf(false) }
+    var loadedReload by remember { mutableIntStateOf(0) }
+    // PEOPLE-OPEN-1 (#1805): keep the last page of this grant on screen while
+    // a newer one loads (a scan signals a change after every batch, so nulling
+    // it made the screen fall back to "not ready" most of the time).
     LaunchedEffect(galleryGrant, liveEpoch, after, reload, version) {
         loadedVersion = null
-        page = null
+        val asked = reload
+        val startedNs = android.os.SystemClock.elapsedRealtimeNanos()
         val fresh = withContext(Dispatchers.IO) { host.reviewPage(galleryGrant, after) }
-        page = fresh
-        loadedVersion = version
+        Log.i("AtlasPerf", "people.reviewPage ms=" +
+            (android.os.SystemClock.elapsedRealtimeNanos() - startedNs) / 1_000_000 +
+            " shown=" + (page != null))
+        // None while People still follows a newer library: the page on screen stays, to look at.
+        if (fresh != null || !host.retainsPeopleDisplay()) page = fresh
+        loadedVersion = version.takeIf { fresh != null }
+        loadedReload = asked
     }
-    val scope = rememberCoroutineScope()
-    val current = page?.takeIf {
-        loadedVersion == version && it.queue.permissionEpoch == liveEpoch
+    val userEdits = LocalUserEdits.current
+    val editFeedback = (LocalContext.current.applicationContext as? AtlasApplication)?.editFeedback
+    // #2526: a scan signals several times per batch. The groups on screen can be answered for as long
+    // as they are the live ones, so the buttons do not go grey each time the page is read again; they
+    // do when the groups were replaced, until the new ones are here.
+    fun isLive(shown: PeopleReviewPage, signal: Long): Boolean =
+        shown.queue.permissionEpoch == liveEpoch && (loadedVersion == signal ||
+            shown.clusters != null && host.liveReview(liveEpoch) === shown.clusters)
+    val current = page?.takeIf { isLive(it, version) }
+    val displayed = page?.takeIf { access != null && host.retainsPeopleDisplay() }
+    SideEffect { lastVisit?.keep(displayed, access) }
+    // A face keeps its id in the next catalogue, so its picture comes from the one that is live.
+    val cropEpoch = host.publishedAvatarEpoch(galleryGrant) ?: displayed?.queue?.permissionEpoch
+    // #447: a refused tap wrote nothing. Say why, in the person page's words, and load the page
+    // again: until it holds the live snapshot, every next tap would be refused too.
+    fun refused(code: String) {
+        editFeedback?.show(personRefusalText(code))
+        reload++
+    }
+    fun settled(refusal: PeopleReviewOutcome.Refused?) {
+        sending = false
+        if (refusal == null) reload++ else refused(refusal.code)
     }
     // Display hints are only valid for this exact published review generation.
     // Never use a stale home cover after a grant or membership change.
     val coverHints = host.liveHomePeople(liveEpoch)
-        ?.takeIf { it.sourceGeneration == current?.clusters?.sourceGeneration }
+        ?.takeIf { it.sourceGeneration == displayed?.clusters?.sourceGeneration }
         ?.people?.mapNotNull { (person, data) ->
             runCatching { NativeFaceObservationId(data.coverFaceUid) }.getOrNull()
                 ?.let { person to it }
         }?.toMap().orEmpty()
     UnknownFacesReviewScreen(
-        queue = current?.queue,
-        currentPermissionEpoch = liveEpoch,
-        currentSourceGeneration = current?.queue?.sourceGeneration,
+        queue = displayed?.queue,
+        currentPermissionEpoch = displayed?.queue?.permissionEpoch ?: liveEpoch,
+        photoAccess = access,
+        currentSourceGeneration = displayed?.queue?.sourceGeneration,
         liveReviewStateAtAction = {
             // A tap captured before a same-epoch batch update is stale even
             // before Compose receives the change signal and recomposes.
             page?.takeIf {
-                loadedVersion == host.changes.value &&
-                    it.queue.permissionEpoch == liveEpoch &&
-                    host.scopeCurrent(it.queue.permissionEpoch)
+                isLive(it, host.changes.value) && host.scopeCurrent(it.queue.permissionEpoch)
             }?.let {
                 NativeReviewActionSnapshot(
                     NativeReviewScope(it.queue.permissionEpoch, it.queue.sourceGeneration),
@@ -3024,32 +4594,63 @@ internal fun PeopleReviewRoute(
             }
         },
         reviewBackendReady = current != null,
+        busy = { sending || loadedReload != reload },
         onDecide = { command ->
-            scope.launch {
-                withContext(Dispatchers.IO) { host.decide(command) }
-                reload++
-            }
+            sending = true
+            userEdits.submit("People decision", { host.decideOrRefuse(command) },
+                completed = ::settled, failed = { settled(null) })
         },
         onClose = onClose,
-        onNextPage = current?.nextCursor?.let { next -> { after = next } },
-        clusterReview = current?.clusters,
+        onNextPage = current?.nextCursor?.let { next -> { kept.after = next } },
+        clusterReview = displayed?.clusters,
+        refreshing = current == null,
         coverByPerson = coverHints,
         liveClusterReviewAtAction = { host.liveReview(liveEpoch) },
         onClusterReviewCommand = { command ->
-            scope.launch {
-                withContext(Dispatchers.IO) { host.review(command) }
-                reload++
+            sending = true
+            userEdits.submit("People cluster review", { host.reviewWithResult(command) },
+                completed = { settled(it as? PeopleReviewOutcome.Refused) }, failed = { settled(null) })
+        },
+        onRefused = { why -> refused(why.code) },
+        clusterFacePreview = { face ->
+            FaceCropPreview(host, cropEpoch, face.localHex, "Face preview unavailable")
+        },
+        clusterFaceLarge = { face ->
+            // The small crop until the sharp one is there, or when there is none.
+            FaceCropPreview(host, cropEpoch, face.localHex, "Face preview unavailable",
+                Modifier.fillMaxSize(), large = true) {
+                FaceCropPreview(host, cropEpoch, face.localHex, "Face preview unavailable")
             }
         },
-        clusterFacePreview = { face ->
-            FaceCropPreview(host, liveEpoch, face.localHex, "Face preview unavailable")
-        },
         sourcePreview = { candidate ->
-            FaceCropPreview(host, candidate.key.permissionEpoch, candidate.key.nativeFaceUid,
+            FaceCropPreview(host, cropEpoch, candidate.key.nativeFaceUid,
                 "Photo preview unavailable")
-        }
+        },
+        scanState = scanState?.restrictedToGrant(liveEpoch),
+        clearFaces = { group -> rememberClearFaces(host, cropEpoch, group.id, group.members, HEADER_FACES) },
+        allFaces = { group -> rememberAllFaces(host, cropEpoch, group.id, group.members) },
+        keptReview = keptReview
     )
 }
+
+/** ONE-14A (#1898): holds [KeptNewFaces] while the phone turns. In memory only: a restarted app starts anew. */
+internal class PeopleReviewModel : ViewModel() {
+    var kept = KeptNewFaces()
+}
+
+/** Only a turn of the phone opens New faces again as it was; who leaves the page starts anew. */
+@Composable
+internal fun keptWhileThePhoneTurns(): KeptNewFaces {
+    val activity = LocalContext.current as? Activity
+    val model: PeopleReviewModel = viewModel()
+    DisposableEffect(model) {
+        onDispose { if (activity?.isChangingConfigurations != true) model.kept = KeptNewFaces() }
+    }
+    return model.kept
+}
+
+/** The most faces a group's header has room for, in the widest window. */
+private const val HEADER_FACES = 17
 
 /**
  * VS-V2: an authorised video's VS-V1a keyframes for the visual index, through
@@ -3090,3 +4691,26 @@ internal fun sampleVisualVideo(
 private fun stillAuthorized(
     source: (FaceMediaKey) -> FaceVisibleMedia, key: FaceMediaKey, row: FaceVisibleMedia
 ): Boolean = try { source(key).uri == row.uri } catch (_: SecurityException) { false }
+
+/** Compose keys for one People exclusion generation, including catalogue identity. */
+internal data class PeopleHiddenInput(
+    val catalogue: CatalogSourceKey, val hidden: Set<String>?, val grant: String?
+)
+
+/**
+ * Project the persisted volume/row keys directly, including both media kinds.
+ * A cached/partial catalogue may not yet contain a hidden row. The persisted
+ * key must still exclude its old indexed faces, independently of catalogue
+ * publication; this projection is not a permission grant.
+ */
+internal fun hiddenFaceMediaKeys(hidden: Set<String>): Set<String> {
+    val keys = HashSet<String>()
+    for (key in hidden) {
+        val split = key.lastIndexOf('/')
+        if (split <= 0) continue
+        val id = key.substring(split + 1).toLongOrNull() ?: continue
+        try { keys += FaceMediaSourceKey.canonicalKeysForMediaStoreRow(key.substring(0, split), id) }
+        catch (_: IllegalArgumentException) {}
+    }
+    return keys
+}

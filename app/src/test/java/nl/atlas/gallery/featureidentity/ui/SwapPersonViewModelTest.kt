@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featureidentity.ui
 
+import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featureaiedit.provider.EditImage
 import nl.atlas.gallery.featureaiedit.provider.ImageFormat
 import nl.atlas.gallery.featureidentity.engine.FaceBox
@@ -54,12 +55,19 @@ class SwapPersonViewModelTest {
         val used = ArrayList<String>()
         val forgotten = ArrayList<String>()
         var matchResult: Int? = null
-        val pickPhotos = listOf(
-            SwapPickPhoto("p1", source, listOf(faceA.box)),
-            SwapPickPhoto("p2", source, listOf(faceA.box, faceB.box)),
-            SwapPickPhoto("p3", source, listOf(faceB.box)),
-            SwapPickPhoto("p4", source, listOf(faceA.box))
-        )
+        var pickFailure: RuntimeException? = null
+        var addFailure: RuntimeException? = null
+        var createFailure: RuntimeException? = null
+        var pickSessionsCleared = 0
+        var personPhotos: Set<String>? = null
+        private fun photo(n: Int, vararg faces: FaceBox) = SwapPickPhoto("p$n", source, faces.toList(),
+            MediaRecord(n.toLong(), "p$n", "p$n.jpg", "DCIM/Camera/", 1L, 1_000L - n, isVideo = false))
+        /** The library; a test may take photos away. */
+        var pickPhotos = listOf(photo(1, faceA.box), photo(2, faceA.box, faceB.box), photo(3, faceB.box), photo(4, faceA.box),
+            photo(5), photo(6, faceA.box, faceB.box))
+        val prepared = ArrayList<String>()
+        val discarded = ArrayList<String>()
+        var prepareFailure: Exception? = null
         override fun people() = people
         override fun references(profileId: String, lookId: String?) =
             if (profileId in tooFew) SwapReferences.TooFew(1)
@@ -69,14 +77,32 @@ class SwapPersonViewModelTest {
         override fun usableFaces() = listOf(faceA, faceB)
         override fun setupStatus() = setup
         override fun download(onProgress: (Float) -> Unit): Boolean { onProgress(.5f); onProgress(1f); return downloadOk }
-        override fun photosToPick() = pickPhotos
+        override fun photosToPick(): SwapPhotoCatalogue {
+            pickFailure?.let { throw it }
+            val photos = pickPhotos
+            return SwapPhotoCatalogue(photos.map { it.media }) { record -> photos.first { it.media === record } }
+        }
+        override fun preparePick(photo: SwapPickPhoto): SwapPickPhoto? {
+            prepared += photo.id
+            prepareFailure?.let { throw it }
+            return photo
+        }
+        override fun discardPick(photoId: String) { discarded += photoId }
+        override fun personPhotoUris(profileId: String): Set<String>? = personPhotos
         override fun matchFace(photo: SwapPickPhoto, chosen: List<Pair<SwapPickPhoto, FaceBox>>) = matchResult
-        override fun createProfile(faces: List<Pair<SwapPickPhoto, FaceBox>>, name: String?) =
-            person("new", name ?: "", faces.size).also { people = people + it }
-        override fun addReferences(profileId: String, faces: List<Pair<SwapPickPhoto, FaceBox>>) {}
+        override fun createProfile(faces: List<Pair<SwapPickPhoto, FaceBox>>, name: String?): SwapPersonChoice {
+            createFailure?.let { throw it }
+            return person("new", name ?: "", faces.size).also { people = people + it }
+        }
+        val added = ArrayList<String>()
+        override fun addReferences(profileId: String, faces: List<Pair<SwapPickPhoto, FaceBox>>) {
+            addFailure?.let { throw it }
+            added += faces.map { it.first.id }
+        }
         override fun referencePhotos(profileId: String) =
             List(4) { SwapReferencePhoto("r$it", SwapFace(source, faceA.box)) }
         override fun removeReference(profileId: String, referenceId: String) {}
+        override fun clearPickSession() { pickSessionsCleared++ }
         override fun forget(profileId: String) { forgotten += profileId }
         override fun markUsed(profileId: String) { used += profileId }
     }
@@ -84,10 +110,17 @@ class SwapPersonViewModelTest {
     private class Saver : SwapPersonSaver {
         val saved = ArrayList<Triple<IdentityCandidate, String?, String?>>()
         var ok = true
+        var uncertainty: nl.atlas.gallery.featureaiedit.save.AiEditSaveChallenge? = null
+        val acknowledgements = ArrayList<nl.atlas.gallery.featureaiedit.save.AiEditSaveChallenge?>()
         override fun save(candidate: IdentityCandidate, profileId: String, variantId: String?,
-                          refinementParent: String?, done: (SwapSaveOutcome) -> Unit) {
+                          refinementParent: String?,
+                          acknowledgement: nl.atlas.gallery.featureaiedit.save.AiEditSaveChallenge?,
+                          done: (SwapSaveOutcome) -> Unit) {
             saved += Triple(candidate, variantId, refinementParent)
-            done(if (ok) SwapSaveOutcome.Saved("content://synthetic/${saved.size}") else SwapSaveOutcome.Failed)
+            acknowledgements += acknowledgement
+            val challenge = uncertainty
+            done(if (challenge != null && acknowledgement !== challenge) SwapSaveOutcome.Uncertain(challenge)
+                else if (ok) SwapSaveOutcome.Saved("content://synthetic/${saved.size}") else SwapSaveOutcome.Failed)
         }
     }
 
@@ -158,6 +191,9 @@ class SwapPersonViewModelTest {
         val small = machine(keepDir = File(root, "kept2")); small.start()
         small.pickPerson(host.people[0])
         assertTrue(small.state.notice is SwapNotice.FaceSmall)
+        small.tapFace(faceA)
+        assertTrue("a tap on the face is no answer", small.state.notice is SwapNotice.FaceSmall)
+        assertTrue(small.state.versions.isEmpty())
         small.tryAnyway()
         assertEquals(4, small.state.ready.size)
 
@@ -347,6 +383,266 @@ class SwapPersonViewModelTest {
         val f = machine(keepDir = File(root, "k2")); f.start(); f.pickPerson(host.people[0])
         f.save()
         assertEquals(SwapSave.Failed, f.state.save)
+    }
+
+    @Test fun uncertainCopyNeedsExplicitConfirmationAndCancelDoesNotSave() {
+        val challenge = nl.atlas.gallery.featureaiedit.save.AiEditSaveChallenge("v1:synthetic", setOf("journal"), emptySet())
+        saver.uncertainty = challenge
+        val m = machine(); m.start(); m.pickPerson(host.people[0])
+        val selected = m.state.selected
+        m.save()
+        assertEquals(SwapSave.Uncertain(selected!!, challenge), m.state.save)
+        m.save()
+        assertEquals(1, saver.saved.size)
+        m.cancelNewCopy()
+        assertEquals(SwapSave.Idle, m.state.save)
+        assertEquals(selected, m.state.selected)
+        m.confirmNewCopy()
+        assertEquals(1, saver.saved.size)
+        m.save()
+        assertEquals(SwapSave.Uncertain(selected, challenge), m.state.save)
+        m.confirmNewCopy()
+        assertEquals(SwapSave.Saved("content://synthetic/3"), m.state.save)
+        assertEquals(listOf(null, null, challenge), saver.acknowledgements)
+        m.confirmNewCopy()
+        assertEquals(3, saver.saved.size)
+    }
+
+    @Test fun PeoplePhotoUrisAreLoadedAlongsideTheWholeLibrary() {
+        host.personPhotos = setOf("p1", "p3")
+        val m = machine(); m.start()
+
+        m.choosePhotos("people:synthetic")
+
+        assertEquals(setOf("p1", "p3"), m.state.pick!!.personPhotoUris)
+        assertEquals(6, m.state.pick!!.photos.size)
+        assertFalse(m.state.pick!!.loading)
+    }
+
+    @Test fun failedPhotoCatalogueReadRetainsTheOriginalFailure() {
+        host.pickFailure = IllegalStateException("Synthetic picker read failed")
+        val m = machine(); m.start()
+
+        m.choosePhotos()
+
+        val pick = m.state.pick!!
+        assertFalse(pick.loading)
+        assertTrue(pick.photos.isEmpty())
+        assertTrue(pick.message!!.contains("IllegalStateException"))
+        assertTrue(pick.message!!.contains("Synthetic picker read failed"))
+        assertTrue(pick.failed)
+
+        // "Try again" reads the library once more.
+        host.pickFailure = null
+        m.retryPhotos()
+        assertFalse(m.state.pick!!.failed)
+        assertEquals(6, m.state.pick!!.photos.size)
+        assertEquals(null, m.state.pick!!.message)
+    }
+
+    @Test fun failedReferenceWritesKeepThePickWithTheOriginalFailure() {
+        val m = machine(); m.start()
+        fun chooseFour() {
+            val photos = m.state.pick!!.photos
+            m.togglePick(photos[1]); m.answerWhichFace(faceB.box)
+            m.togglePick(photos[0])
+            host.matchResult = 0
+            m.togglePick(photos[3])
+            assertTrue(m.state.pick!!.canContinue)
+        }
+
+        // New person: naming confirm with a failing createProfile.
+        host.createFailure = IllegalStateException("Synthetic profile write failed")
+        m.choosePhotos(); chooseFour()
+        m.pickNext(); m.nameChanged("Synthetic Sam")
+        val cleared = host.pickSessionsCleared
+        m.pickDone()
+        assertEquals(SwapSheet.CHOOSE_PHOTOS, m.state.sheet)
+        assertTrue(m.state.pick!!.message!!.contains("IllegalStateException"))
+        assertTrue(m.state.pick!!.message!!.contains("Synthetic profile write failed"))
+        // #1202: the chosen photos and their files are kept, so trying again saves them.
+        assertEquals(cleared, host.pickSessionsCleared)
+        assertEquals(3, m.state.pick!!.chosen.size)
+        assertTrue(m.state.pick!!.naming)
+
+        // Existing person: "+ Add photos" with a failing addReferences.
+        host.addFailure = IllegalStateException("Synthetic reference write failed")
+        m.closeSheet(); m.closeSheet()
+        assertTrue("what was chosen does not go without a question", m.state.pick!!.leaving)
+        m.discardChoice()
+        assertEquals(cleared + 1, host.pickSessionsCleared)
+        m.choosePhotos(forProfile = "p1"); chooseFour()
+        val begun = host.pickSessionsCleared
+        m.pickNext()
+        assertEquals(SwapSheet.CHOOSE_PHOTOS, m.state.sheet)
+        assertTrue(m.state.pick!!.message!!.contains("Synthetic reference write failed"))
+        assertEquals(begun, host.pickSessionsCleared)
+        host.addFailure = null
+        m.pickNext()
+        assertEquals(listOf("p2", "p1", "p4"), host.added)
+        assertEquals(SwapSheet.PHOTOS_USED, m.state.sheet)
+        assertEquals("and only then the files go", begun + 1, host.pickSessionsCleared)
+    }
+
+    /** A flow whose worker runs when the test says so. */
+    private fun waitingMachine(queue: ArrayDeque<Runnable>) = SwapPersonMachine(
+        host = host, engine = FakeIdentityEditEngine(FakeIdentityEngineConfig()), source = source,
+        workspaceRoot = File(root, "work"), saver = saver, keeper = FolderVersionKeeper(File(root, "kept")),
+        worker = { queue.addLast(it) }, main = { it.run() }, sessionSeed = { 42L })
+    private fun ArrayDeque<Runnable>.drain() { while (isNotEmpty()) removeFirst().run() }
+
+    /** #1202: one photo tapped again and again while its face is looked for is prepared and chosen once. */
+    @Test fun repeatedTapsPrepareAPhotoOnce() {
+        val queue = ArrayDeque<Runnable>()
+        val m = waitingMachine(queue); m.start(); m.choosePhotos(); queue.drain()
+        val photos = m.state.pick!!.photos
+        repeat(3) { m.togglePick(photos[0]) }
+        m.togglePick(photos[2]); m.togglePick(photos[3])
+        assertEquals(setOf("p1", "p3", "p4"), m.state.pick!!.preparing)
+        queue.drain()
+        assertEquals(listOf("p1", "p3", "p4"), host.prepared)
+        assertEquals(listOf("p1", "p3", "p4"), m.state.pick!!.chosen.map { it.first.id })
+        assertTrue(m.state.pick!!.canContinue)
+        m.togglePick(photos[1])
+        assertFalse("not while a tapped photo is on its way", m.state.pick!!.canContinue)
+    }
+
+    /** #1202: an answer that comes after its choice was left changes nothing in the next one. */
+    @Test fun aLateAnswerOfAnEarlierChoiceIsDropped() {
+        val queue = ArrayDeque<Runnable>()
+        val m = waitingMachine(queue); m.start(); m.choosePhotos(); queue.drain()
+        m.togglePick(m.state.pick!!.photos[0])
+        m.closeSheet()
+        m.choosePhotos()
+        queue.drain()
+        assertEquals(listOf("p1"), host.prepared)
+        assertTrue(m.state.pick!!.chosen.isEmpty())
+        assertTrue(m.state.pick!!.preparing.isEmpty())
+        assertEquals("a later file of the same photo is not touched", emptyList<String>(), host.discarded)
+    }
+
+    /** #1202: photos tapped one after the other each get their answer, also behind a question about the first. */
+    @Test fun aSecondPhotoWaitsForTheQuestionAboutTheFirst() {
+        val queue = ArrayDeque<Runnable>()
+        val m = waitingMachine(queue); m.start(); m.choosePhotos(); queue.drain()
+        val photos = m.state.pick!!.photos
+        listOf(1, 5, 0).forEach { m.togglePick(photos[it]) }
+        queue.drain()
+        assertEquals("p2", m.state.pick!!.asking!!.id)
+        m.answerWhichFace(faceB.box)
+        assertEquals("p6", m.state.pick!!.asking!!.id)
+        assertEquals(SwapSheet.WHICH_FACE, m.state.sheet)
+        m.answerWhichFace(null)
+        queue.drain()
+        assertEquals(SwapSheet.CHOOSE_PHOTOS, m.state.sheet)
+        assertEquals(listOf("p2", "p1"), m.state.pick!!.chosen.map { it.first.id })
+        assertEquals("a skipped photo gives its file back", listOf("p6"), host.discarded)
+    }
+
+    @Test fun aPhotoThatCannotBeUsedSaysWhyAndIsNotChosen() {
+        val m = machine(); m.start(); m.choosePhotos()
+        m.togglePick(m.state.pick!!.photos[4])
+        assertEquals("No clear face in this photo. Try another one.", m.state.pick!!.message)
+        host.prepareFailure = SwapPickRefused("This photo is no longer in your library.")
+        m.togglePick(m.state.pick!!.photos[0])
+        assertEquals("This photo is no longer in your library.", m.state.pick!!.message)
+        host.prepareFailure = java.io.IOException("Synthetic decode failed")
+        m.togglePick(m.state.pick!!.photos[0])
+        assertTrue(m.state.pick!!.message!!.contains("java.io.IOException: Synthetic decode failed"))
+        assertTrue(m.state.pick!!.message!!.contains("at nl.atlas.gallery"))
+        assertTrue(m.state.pick!!.chosen.isEmpty())
+        assertTrue(m.state.pick!!.preparing.isEmpty())
+    }
+
+    /** #1202: an open chooser follows the library and the access to it, and keeps the rest of the choice. */
+    @Test fun anOpenChooserFollowsTheLibrary() {
+        val queue = ArrayDeque<Runnable>()
+        val m = waitingMachine(queue); m.start()
+        host.personPhotos = setOf("p1")
+        m.libraryIs("library 1", "grant 1", "people 1")
+        m.choosePhotos("people:synthetic"); queue.drain()
+        val session = m.state.pick!!.session
+        listOf(0, 2, 3).forEach { m.togglePick(m.state.pick!!.photos[it]) }
+        queue.drain()
+
+        // Nothing new: nothing is read.
+        m.libraryIs("library 1", "grant 1", "people 1")
+        assertTrue(queue.isEmpty())
+
+        // People found more photos of this person.
+        host.personPhotos = setOf("p1", "p4")
+        m.libraryIs("library 1", "grant 1", "people 2"); queue.drain()
+        assertEquals(setOf("p1", "p4"), m.state.pick!!.personPhotoUris)
+
+        // A photo was deleted: it is not chosen any more. The photos on screen stay until the new ones are read.
+        host.pickPhotos = host.pickPhotos.filter { it.id != "p3" }
+        m.libraryIs("library 2", "grant 1", "people 2")
+        assertEquals(6, m.state.pick!!.photos.size)
+        queue.drain()
+        assertEquals(5, m.state.pick!!.photos.size)
+        assertEquals(listOf("p1", "p4"), m.state.pick!!.chosen.map { it.first.id })
+        assertEquals(listOf("p3"), host.discarded)
+
+        // Less access: nothing of before stays on screen, not even until the next reading.
+        host.pickPhotos = host.pickPhotos.take(1)
+        host.personPhotos = null
+        m.libraryIs("library 3", "grant 2", "people 2")
+        assertTrue(m.state.pick!!.photos.isEmpty())
+        assertTrue(m.state.pick!!.loading)
+        assertEquals(null, m.state.pick!!.personPhotoUris)
+        queue.drain()
+        assertEquals(1, m.state.pick!!.photos.size)
+        assertEquals(listOf("p1"), m.state.pick!!.chosen.map { it.first.id })
+        assertEquals("the same choice", session, m.state.pick!!.session)
+    }
+
+    /** #1202: with other access, Next waits until it is known which of the chosen photos may still be used. */
+    @Test fun nextWaitsForTheLibraryOfAnotherAccess() {
+        val queue = ArrayDeque<Runnable>()
+        val m = waitingMachine(queue); m.start()
+        m.libraryIs("library 1", "grant 1", "people 1")
+        m.choosePhotos(); queue.drain()
+        listOf(0, 2, 3).forEach { m.togglePick(m.state.pick!!.photos[it]) }
+        queue.drain()
+        assertTrue(m.state.pick!!.canContinue)
+        m.libraryIs("library 1", "grant 2", "people 1")
+        assertEquals(3, m.state.pick!!.chosen.size)
+        assertFalse(m.state.pick!!.canContinue)
+        queue.drain()
+        assertTrue(m.state.pick!!.canContinue)
+    }
+
+    /** #1202: of two readings that overlap, the older one is not shown. */
+    @Test fun onlyTheLastReadingOfTheLibraryIsShown() {
+        val queue = ArrayDeque<Runnable>()
+        val results = ArrayDeque<Runnable>()
+        val m = SwapPersonMachine(host = host, engine = FakeIdentityEditEngine(FakeIdentityEngineConfig()), source = source,
+            workspaceRoot = File(root, "work"), saver = saver, keeper = FolderVersionKeeper(File(root, "kept")),
+            worker = { queue.addLast(it) }, main = { results.addLast(it) }, sessionSeed = { 42L })
+        m.libraryIs("library 1", "grant 1", null)
+        m.choosePhotos(); queue.drain()
+        m.libraryIs("library 2", "grant 2", null)
+        results.drain()
+        assertTrue("read under the earlier access", m.state.pick!!.photos.isEmpty())
+        assertTrue(m.state.pick!!.loading)
+        host.pickPhotos = host.pickPhotos.take(2)
+        queue.drain(); results.drain()
+        assertEquals(2, m.state.pick!!.photos.size)
+    }
+
+    @Test fun leavingAChoiceAsksOnce() {
+        val m = machine(); m.start(); m.choosePhotos()
+        m.togglePick(m.state.pick!!.photos[0])
+        m.close()
+        assertTrue(m.state.pick!!.leaving)
+        m.keepChoosing()
+        assertFalse(m.state.pick!!.leaving)
+        assertEquals(1, m.state.pick!!.chosen.size)
+        m.close(); m.discardChoice()
+        assertEquals(SwapSheet.NONE, m.state.sheet)
+        assertEquals(null, m.state.pick)
+        m.choosePhotos(); m.close()
+        assertEquals("nothing chosen, nothing to ask", SwapSheet.NONE, m.state.sheet)
     }
 
     @Test fun choosePhotosAsksWhichFaceThenNamesAndContinues() {

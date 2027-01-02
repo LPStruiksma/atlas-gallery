@@ -25,7 +25,9 @@ class FalCall(
     val withKey: Boolean,
     val downloadTo: File? = null,
     /** Non-secret fal request headers, such as the object-lifecycle preference (#464). */
-    val headers: Map<String, String> = emptyMap()
+    val headers: Map<String, String> = emptyMap(),
+    /** Non-secret GET query parameters (public model search). */
+    val query: List<Pair<String, String>> = emptyList()
 ) {
     override fun toString(): String = "FalCall(${method.name}, ${config.allowedHosts}, withKey=$withKey)"
 }
@@ -49,7 +51,7 @@ class TransportFalExchange(private val transport: EditHttpTransport = EditHttpTr
         }
         return transport.execute(
             call.config,
-            EditHttpRequest(method, call.path, call.json?.let { EditHttpBody.Json(it) }, call.headers),
+            EditHttpRequest(method, call.path, call.json?.let { EditHttpBody.Json(it) }, call.headers, call.query),
             if (call.withKey) EditHttpAuth.Scheme(AUTH_SCHEME, key) else EditHttpAuth.None,
             cancellation,
             call.downloadTo

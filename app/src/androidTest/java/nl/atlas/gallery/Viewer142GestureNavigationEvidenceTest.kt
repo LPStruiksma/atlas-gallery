@@ -41,6 +41,8 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
+import nl.atlas.gallery.testkit.awaitInputBuffer
+import nl.atlas.gallery.testkit.closeTestClip
 import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.awaitWindowSettled
@@ -229,15 +231,15 @@ class Viewer142GestureNavigationEvidenceTest {
 
             val videoReset = { resetTo(2, "3 of 4"); awaitPlayer(); pauseIfPlaying() }
             recorder.probe("video/left-edge-swipe-on-seek", videoReset) { b ->
-                val y = recorder.centreY("atlas-video-seek") ?: error("seek bar not rendered")
+                val y = recorder.centreY("atlas-video-frame-strip") ?: error("video frame strip not rendered")
                 swipe(EDGE_PX, y, (b.width * 0.45f).toInt(), y)
             }
             recorder.probe("video/right-edge-swipe-on-seek", videoReset) { b ->
-                val y = recorder.centreY("atlas-video-seek") ?: error("seek bar not rendered")
+                val y = recorder.centreY("atlas-video-frame-strip") ?: error("video frame strip not rendered")
                 swipe(b.width - 1 - EDGE_PX, y, (b.width * 0.55f).toInt(), y)
             }
             recorder.probe("video/inner-drag-on-seek", videoReset) { b ->
-                val r = recorder.bounds("atlas-video-seek") ?: error("seek bar not rendered")
+                val r = recorder.bounds("atlas-video-frame-strip") ?: error("video frame strip not rendered")
                 val y = ((r.top + r.bottom) / 2).toInt()
                 val from = maxOf(r.left.toInt() + dp(b, 16f), b.gestureLeft + dp(b, 8f))
                 swipe(from, y, (r.left + r.width() * 0.75f).toInt(), y)
@@ -347,8 +349,8 @@ class Viewer142GestureNavigationEvidenceTest {
             "atlas-viewer-bottom-chrome", "atlas-filmstrip", "atlas-thumbnail-0",
             "atlas-thumbnail-1", "atlas-thumbnail-2", "atlas-thumbnail-3",
             "atlas-viewer-favourite", "atlas-edit-photo", "atlas-share-media",
-            "atlas-viewer-trash", "atlas-video-controls", "atlas-video-play-pause",
-            "atlas-video-seek", "atlas-photo-surface", "atlas-video-surface"
+            "atlas-viewer-trash", "atlas-viewer-action-slab", "atlas-video-controls", "atlas-video-play-pause",
+            "atlas-video-frame-strip", "atlas-video-save-frame", "atlas-photo-surface", "atlas-video-surface"
         )
 
         private fun decor(): View = requireNotNull(window()) { "No test Activity window" }.decorView
@@ -536,7 +538,7 @@ class Viewer142GestureNavigationEvidenceTest {
             "chrome", "seek_fraction", "video_playing", "thumbnail0_left_px").map { s.opt(it) }
 
         private fun state(): JSONObject {
-            val seek = compose.onAllNodesWithTag("atlas-video-seek", useUnmergedTree = true)
+            val seek = compose.onAllNodesWithTag("atlas-video-frame-strip", useUnmergedTree = true)
                 .fetchSemanticsNodes(atLeastOneRootRequired = false).firstOrNull()
                 ?.config?.getOrNull(SemanticsProperties.ProgressBarRangeInfo)?.current
             val playing = compose.exists(hasContentDescription("Pause video"))
@@ -663,29 +665,18 @@ class Viewer142GestureNavigationEvidenceTest {
             encoder.start()
             encoderStarted = true
             for (frame in 0 until frameCount) {
-                var slot = encoder.dequeueInputBuffer(100_000L)
-                while (slot < 0) {
-                    drain(false)
-                    slot = encoder.dequeueInputBuffer(100_000L)
-                }
+                val slot = encoder.awaitInputBuffer("frame $frame") { drain(false) }
                 requireNotNull(encoder.getInputImage(slot)).use { fillColour(it, frame < frameCount / 2) }
                 encoder.queueInputBuffer(slot, 0, width * height * 3 / 2,
                     frame.toLong() * 1_000_000L / fps, 0)
                 drain(false)
             }
-            var eos = encoder.dequeueInputBuffer(100_000L)
-            while (eos < 0) {
-                drain(false)
-                eos = encoder.dequeueInputBuffer(100_000L)
-            }
+            val eos = encoder.awaitInputBuffer("end of stream") { drain(false) }
             encoder.queueInputBuffer(eos, 0, 0, frameCount.toLong() * 1_000_000L / fps,
                 MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             drain(true)
         } finally {
-            if (muxerStarted) muxer.stop()
-            muxer.release()
-            if (encoderStarted) encoder.stop()
-            encoder.release()
+            closeTestClip(muxer, muxerStarted, encoder, encoderStarted)
         }
     }
 

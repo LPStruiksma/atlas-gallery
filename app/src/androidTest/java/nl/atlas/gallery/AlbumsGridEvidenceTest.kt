@@ -57,7 +57,7 @@ class AlbumsGridEvidenceTest {
         waitForAlbumsStage("Albums navigation") {
             compose.onAllNodes(hasTestTag("atlas-nav-albums")).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.openAlbumsSection()
         // LazyVerticalGrid exposes only composed cards. The old two-column
         // baseline may expose three or four, while the candidate must expose
         // six; that viewport assertion remains strict for the proposed UI.
@@ -108,11 +108,11 @@ class AlbumsGridEvidenceTest {
         saveUiEvidence("find-0-albums-scoped.png")
         compose.tap(hasContentDescription("Close search"))
         compose.waitForIdle()
-        // Stories and Photo DNA live only in the Albums overflow (spec §3).
+        // #1227: the menu holds what is done to the albums; Stories and the copies are rows of Collections.
         compose.onNodeWithTag("atlas-header-more").performClick()
         compose.waitUntil(10_000L) {
-            compose.onAllNodes(hasTestTag("atlas-albums-menu-stories")).fetchSemanticsNodes().isNotEmpty() &&
-                compose.onAllNodes(hasTestTag("atlas-albums-menu-photo-dna")).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodes(hasTestTag("atlas-albums-menu-new-album")).fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodes(hasTestTag("atlas-albums-menu-reorder")).fetchSemanticsNodes().isNotEmpty()
         }
         compose.waitForIdle()
         saveUiEvidence("albums-menu.png")

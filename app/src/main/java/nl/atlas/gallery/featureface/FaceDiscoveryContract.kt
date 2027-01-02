@@ -1,7 +1,7 @@
 package nl.atlas.gallery.featureface
 
 /** Data-only, zero-dependency handshake for P (detection), U (review) and I (integration).
- * No identity inference and no V4 PeopleRepository writes occur in this module.
+ * No identity inference and no PeopleRepository writes occur in this module.
  */
 object FaceDiscoveryContract {
     const val SCHEMA_VERSION = 1

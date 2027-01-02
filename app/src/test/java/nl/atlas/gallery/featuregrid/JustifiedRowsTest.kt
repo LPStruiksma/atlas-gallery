@@ -101,6 +101,17 @@ class JustifiedRowsTest {
         assertTrue(end.firstRowScrollOffsetPx >= 0)
     }
 
+    /** A turned phone has lower rows: a photo that was mostly scrolled off is not lost above the line. */
+    @Test fun aPlacedPhotoStaysInViewInALowerRow() {
+        val layout = planRatioRows(List(600) { RatioMedia("$it", 1.0f) }, options)
+        val row = layout.rows[layout.rowIndexOf(300)]
+        fun topAfter(topPx: Int): Int = layout.placeMedia(300, topPx).let {
+            (row.cellsTopPx - layout.rows[it.firstRowIndex].topPx - it.firstRowScrollOffsetPx).toInt()
+        }
+        for (top in listOf(200, 0, 1 - row.heightPx)) assertEquals(top, topAfter(top))
+        assertEquals(-row.heightPx / 2, topAfter(-row.heightPx * 3))
+    }
+
     @Test fun cancelledBuildDoesNotPublishPartialRows() {
         var checkpoints = 0
         try {
@@ -187,8 +198,8 @@ class JustifiedRowsTest {
         val shapes = listOf(4f / 3f, 3f / 4f, 16f / 9f, 1f, 3f / 2f, 2f / 3f, 0.35f, 9f / 16f)
         val ratios = List(400) { shapes[(it * 5 + it / 8) % shapes.size] }
         val layout = planRatioRows(ratios.mapIndexed { i, r -> RatioMedia("m$i", r) }, s24)
-        for (row in layout.rows) {
-            val last = row === layout.rows.last()
+        for ((at, row) in layout.rows.withIndex()) {
+            val last = at == layout.rows.lastIndex
             if (!last) assertEquals(s24.contentWidthPx,
                 row.cellWidthsPx.sum() + s24.gapPx * (row.mediaCount - 1))
             if (row.heightPx >= s24.maxRowHeightPx) continue // capped: cropped, still no bar

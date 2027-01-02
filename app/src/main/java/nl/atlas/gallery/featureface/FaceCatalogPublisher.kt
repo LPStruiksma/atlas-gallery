@@ -74,7 +74,7 @@ class FaceCatalogPublisher(
         try {
             checkScope(permissionEpoch)
             // Begin immediately hides every prior observation from a revoked
-            // scope, without deleting confirmed V4 People data.
+            // scope, without deleting confirmed imported People data.
             storeStep(permissionEpoch) { store.beginSnapshot(permissionEpoch, keepActiveReadable) }
             snapshotBegun = true
             for (row in sourceRows) {
@@ -91,7 +91,7 @@ class FaceCatalogPublisher(
                     continue
                 }
                 taken[batch.size] = row.takenAtMillis
-                batch.add(IndexedMedia(key.canonicalMediaKey, key.sourceRevision))
+                batch.add(row.toIndexedMedia(key))
                 stagedRows++
                 if (batch.size == batchSize) {
                     checkScope(permissionEpoch)
@@ -115,11 +115,7 @@ class FaceCatalogPublisher(
             // results visible if a post-commit verification fails.
             checkScope(permissionEpoch)
             published = true
-            return FaceCatalogPublication(permissionEpoch, detectorVersion,
-                admission.photoRows, admission.ignoredVideoRows, admission.videoRows,
-                admission.deferredVideoRows, admission.deferredPhotoRows,
-                admission.ignoredPhotoRows, admission.weakPhotoRows,
-                admission.observedPhotoRows, admission.missingPhotoFields)
+            return admission.publication(permissionEpoch, detectorVersion)
         } finally {
             // Never let an old cancelled publisher A revoke a newer valid B.
             // X checks the *active or staging* epoch atomically inside SQLite.
@@ -130,6 +126,35 @@ class FaceCatalogPublisher(
             if (snapshotBegun && !published) {
                 store.invalidateSnapshotIfCurrent(permissionEpoch)
             }
+        }
+    }
+
+    /**
+     * #1211: publishes a new inventory under [permissionEpoch] by writing only
+     * its [changes] over the catalogue [previousEpoch] holds.
+     * The same scope checks before and after the commit as [publish], and the
+     * same rows as a result. [catalogueRows] is the number of distinct media
+     * the new inventory admits. When the store refuses, it wrote nothing and
+     * the caller uses [publish], under the same epoch.
+     */
+    internal fun publishChanges(
+        previousEpoch: String, permissionEpoch: String, detectorVersion: String,
+        changes: CatalogueChanges, catalogueRows: Int
+    ): CatalogueDeltaResult {
+        require(permissionEpoch.isNotBlank() && detectorVersion.isNotBlank())
+        var finished = false
+        try {
+            checkScope(permissionEpoch)
+            val result = store.commitChanges(previousEpoch, permissionEpoch, detectorVersion,
+                changes.changedMedia, changes.changedTakenAtMillis, changes.goneKeys, catalogueRows)
+            // Revocation may race with the commit, exactly as in [publish].
+            if (result is CatalogueDeltaResult.Committed) checkScope(permissionEpoch)
+            finished = true
+            return result
+        } finally {
+            // As in [publish]: a scope that is in doubt leaves nothing readable.
+            if (!finished && !store.invalidateSnapshotIfCurrent(permissionEpoch))
+                store.invalidateSnapshotIfCurrent(previousEpoch)
         }
     }
 

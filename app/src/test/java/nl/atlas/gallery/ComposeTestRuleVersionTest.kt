@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Guard for #530: every instrumented Compose test must use the v2 rules
+ * Guard for #530: every Compose test, on the emulator and on the JVM, must use the v2 rules
  * (`androidx.compose.ui.test.junit4.v2.*`).
  *
  * The v1 `createComposeRule()` / `createAndroidComposeRule()` run composition
@@ -17,24 +17,25 @@ import org.junit.Test
  * which flaked emulator-ui as "null cannot be cast to DerivedState" and
  * "Detected multithreaded access to SnapshotStateObserver". The v2 rules use a
  * StandardTestDispatcher, so those continuations resume on Main as in the app.
+ * The same two faults came up on the JVM once two test processes ran side by side (#986).
  */
 class ComposeTestRuleVersionTest {
-    @Test fun instrumentedTestsUseOnlyV2ComposeRules() {
-        val root = listOf(File("src/androidTest"), File("app/src/androidTest"))
-            .firstOrNull { it.isDirectory }
-            ?: error("androidTest sources not found from ${File(".").absolutePath}")
+    @Test fun composeTestsUseOnlyV2Rules() {
+        val roots = listOf("androidTest", "test").map { set ->
+            listOf(File("src/$set"), File("app/src/$set")).firstOrNull { it.isDirectory }
+                ?: error("$set sources not found from ${File(".").absolutePath}")
+        }
         val v1 = Regex(
             """^\s*import\s+androidx\.compose\.ui\.test\.junit4\.""" +
                 """(createComposeRule|createAndroidComposeRule|createEmptyComposeRule|\*)\s*$"""
         )
-        val offenders = root.walkTopDown()
+        val offenders = roots.flatMap { it.walkTopDown() }
             .filter { it.isFile && it.extension == "kt" }
             .flatMap { file ->
                 file.readLines().mapIndexedNotNull { i, line ->
                     if (v1.matches(line)) "${file.path}:${i + 1}" else null
                 }
             }
-            .toList()
         assertTrue(
             "Use androidx.compose.ui.test.junit4.v2.* rules (see #530): $offenders",
             offenders.isEmpty()

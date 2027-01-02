@@ -27,7 +27,7 @@ import org.junit.runner.RunWith
  * #506 / #641 rendered proof at the owner's S24+ size: on Photos and on
  * Albums the slim header bar stays pinned while the grid scrolls under it,
  * with sort and ⋮ always reachable (#509 §2 "a compact bar (search, ⋮) that
- * stays"); Photos' count line folds away once the grid leaves its top and
+ * stays"); Photos' count line leaves with the photos (#2353) and
  * returns at the top ("no permanent second line"). 120 invented, locally
  * drawn images in 24 folders give both grids enough rows to scroll.
  */
@@ -39,14 +39,14 @@ class HeaderScrollAwayJourneyTest {
     private val compose = createAndroidComposeRule<MainActivity>()
 
     @get:Rule val chain: RuleChain =
-        RuleChain.outerRule(S24DisplayRule()).around(fixtures).around(compose)
+        RuleChain.outerRule(S24DisplayRule()).around(PicturesTestStopRule("MEDIUM")).around(fixtures).around(compose)
 
     @Test fun compactBarStaysAndCountLineFoldsAwayOnScroll() {
-        waitFor(hasText("photos & videos", substring = true))
-        waitFor(hasTestTag("atlas-timeline-grid"))
-        hideThenReveal("atlas-timeline-grid", "photos", "atlas-photos-sort", hasCountLine = true)
+        waitFor(headlineCount)
+        waitFor(hasTestTag("atlas-ratio-gallery"))
+        hideThenReveal("atlas-ratio-gallery", "photos", "atlas-photos-sort", hasCountLine = true)
 
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.openAlbumsSection()
         waitFor(hasTestTag("atlas-album-card") and
             hasText("ATLAS-Scroll-Fixture", substring = true))
         hideThenReveal("atlas-album-grid", "albums", "atlas-album-sort", hasCountLine = false)
@@ -71,7 +71,7 @@ class HeaderScrollAwayJourneyTest {
             val max = compose.onAllNodes(hasTestTag(gridTag)).fetchSemanticsNodes().firstOrNull()
                 ?.config?.getOrElseNullable(SemanticsProperties.VerticalScrollAxisRange) { null }
                 ?.maxValue?.invoke() ?: -1f
-            val counts = compose.onAllNodes(hasText("photos & videos", substring = true) or
+            val counts = compose.onAllNodes(headlineCount or
                 hasText("Ordering library", substring = true))
                 .fetchSemanticsNodes().joinToString { node ->
                     node.config.getOrElseNullable(SemanticsProperties.Text) { null }
@@ -93,14 +93,20 @@ class HeaderScrollAwayJourneyTest {
         // The grid may open anywhere (on CI near the end of a large library),
         // so first drag it back towards the top to leave room below.
         val room = drag(gridTag, steps = 20, dyPx = 60f)
-        val down = room + " | " + drag(gridTag, steps = 40, dyPx = -25f)
+        // The headline and the count leave with the photos (#2353): one drag takes them only a part of
+        // the way, and in Pictures it first pushes back the atlas that the drag down pulled out.
+        val down = room + (1..2).joinToString("") { " | " + drag(gridTag, steps = 40, dyPx = -25f) }
         val scrolled = scrollOf(gridTag).value()
         assertTrue("$name grid is scrolled (first visible item $scrolled; $down)", scrolled >= 1f)
         val header = compose.onNodeWithTag("atlas-scrolling-header").getUnclippedBoundsInRoot()
         assertTrue("$name compact bar stays pinned (grid top $gridTop, header $header; $down)",
             header.top >= gridTop - 1.dp)
         assertTrue("$name compact bar stays slim (${header.height})", header.height <= 64.dp)
-        compose.onNodeWithTag(sortTag).assertIsDisplayed()
+        // SORT-UI #1797: the order line folds away with the count line while
+        // scrolled, so the pinned bar stays slim; it returns at the top.
+        compose.waitUntil(5_000L) {
+            compose.onAllNodesWithTag(sortTag).fetchSemanticsNodes().isEmpty()
+        }
         compose.onNodeWithTag("atlas-header-more").assertIsDisplayed()
         if (hasCountLine) compose.waitUntil(5_000L) {
             compose.onAllNodesWithTag("atlas-header-subtitle").fetchSemanticsNodes().isEmpty()
@@ -116,6 +122,10 @@ class HeaderScrollAwayJourneyTest {
         if (hasCountLine) compose.waitUntil(5_000L) {
             compose.onAllNodesWithTag("atlas-header-subtitle").fetchSemanticsNodes().isNotEmpty()
         }
+        compose.waitUntil(5_000L) {
+            compose.onAllNodesWithTag(sortTag).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag(sortTag).assertIsDisplayed()
         compose.waitForIdle()
         saveUiEvidence("header-506-$name-revealed.png")
     }

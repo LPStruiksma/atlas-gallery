@@ -23,12 +23,12 @@ test("#79 the last root BackHandler owns Settings before the origin tab", () => 
     "header Back must dismiss Settings");
 });
 
-test("#79 emulator journey verifies all origins, nested Diagnostics and restoration", () => {
-  assert.match(journey, /listOf\("photos", "albums", "people", "search"\)/);
+test("#79 emulator journey verifies every tab, nested Diagnostics and restoration", () => {
+  assert.match(journey, /listOf\("photos", "albums", "search"\)/);
   assert.match(journey, /onBackPressedDispatcher\.onBackPressed\(\)/);
   assert.match(journey, /"atlas-settings-screen"\)\.assertDoesNotExist\(\)/);
   assert.match(journey, /"atlas-nav-\$tab"\)\.assertIsSelected\(\)/);
-  assert.match(journey, /diagnosticsIsDismissedBeforeSettingsAndHeaderBackKeepsPeople/);
+  assert.match(journey, /diagnosticsIsDismissedBeforeSettingsAndHeaderBackKeepsCollections/);
   assert.match(journey, /scenario\.recreate\(\)/);
-  assert.match(journey, /saveUiEvidence\("settings-back-79-\$tab\.png"\)/);
+  assert.match(journey, /saveUiEvidence\("settings-back-79-albums\.png"\)/);
 });

@@ -91,4 +91,23 @@ class PeopleScanRunPlanTest {
             throw AssertionError("an execution longer than the budget was allowed")
         } catch (_: IllegalArgumentException) { }
     }
+
+    @Test fun aRunThatWaitsForTheUserHandsOverInTime() {
+        val plan = plan(maxRunMs = 10_000)
+        assertEquals(Decision.CONTINUE, plan.beforeBatch(stopped = false))
+        now += 9_999
+        assertEquals(Decision.CONTINUE, plan.beforeBatch(stopped = false))
+        now += 1
+        assertEquals(Decision.ENQUEUE_NOW, plan.beforeBatch(stopped = false))
+        assertEquals(Decision.STOP, plan.beforeBatch(stopped = true))
+        plan.cancel()
+        assertEquals(Decision.STOP, plan.beforeBatch(stopped = false))
+    }
+
+    @Test fun askingBeforeABatchLeavesWhatTheHostAskedFor() {
+        val plan = plan()
+        plan.request(Request.NOW)
+        assertEquals(Decision.CONTINUE, plan.beforeBatch(stopped = false))
+        assertEquals(Decision.CONTINUE, plan.afterBatch(stopped = false))
+    }
 }

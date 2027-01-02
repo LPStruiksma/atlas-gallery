@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import nl.atlas.gallery.MediaRecord
+import kotlinx.coroutines.CancellationException
 import nl.atlas.gallery.featureaiedit.provider.EditImage
 import nl.atlas.gallery.featureaiedit.provider.ImageFormat
 import nl.atlas.gallery.featureidentity.engine.EngineRoute
@@ -56,6 +58,11 @@ data class SwapPersonChoice(
 sealed interface SwapReferences {
     data class Ready(val set: IdentityReferenceSet) : SwapReferences
     data class TooFew(val have: Int) : SwapReferences
+    /**
+     * SWAP-L1 (#1531): People cannot answer right now (still sorting faces, scope moved) and
+     * the person has too few saved photos without it. Not a shortage: say so plainly.
+     */
+    data object PeopleNotReady : SwapReferences
 }
 
 sealed interface SwapSetupStatus {
@@ -64,7 +71,13 @@ sealed interface SwapSetupStatus {
 }
 
 /** A photo offered in "Choose photos" (S8) and its detected faces. */
-data class SwapPickPhoto(val id: String, val image: EditImage, val faces: List<FaceBox>)
+data class SwapPickPhoto(
+    val id: String,
+    val image: EditImage,
+    val faces: List<FaceBox>,
+    /** The gallery's own record of it, for the thumbnail. */
+    val media: MediaRecord
+)
 
 /** A reference photo shown in "Photos used" (S7). */
 data class SwapReferencePhoto(val id: String, val face: SwapFace)
@@ -79,7 +92,19 @@ interface SwapPersonHost {
     fun setupStatus(): SwapSetupStatus
     /** Downloads the one-time setup; resumes after a dropped connection. True when done. */
     fun download(onProgress: (Float) -> Unit): Boolean
-    fun photosToPick(): List<SwapPickPhoto>
+    /** Every authorized photo; read again when the library or the access to it changed. */
+    fun photosToPick(): SwapPhotoCatalogue
+    /** Authorized MediaStore URIs that People currently associates with this profile, or null when unavailable. */
+    fun personPhotoUris(profileId: String): Set<String>? = null
+    /**
+     * Resolve faces for one tapped tile, rather than scanning the library. No faces, or null: no clear
+     * face in it. [SwapPickRefused] says another plain reason; any other failure keeps its record.
+     */
+    fun preparePick(photo: SwapPickPhoto): SwapPickPhoto? = photo
+    /** Drop the preview and embeddings when a tile is deselected or skipped. */
+    fun discardPick(photoId: String) {}
+    /** Remove every temporary picker preview when this selection session ends. */
+    fun clearPickSession() {}
     /** Index of the face matching [chosen] when its margin is clear, else null (ask). */
     fun matchFace(photo: SwapPickPhoto, chosen: List<Pair<SwapPickPhoto, FaceBox>>): Int?
     fun createProfile(faces: List<Pair<SwapPickPhoto, FaceBox>>, name: String?): SwapPersonChoice
@@ -92,6 +117,7 @@ interface SwapPersonHost {
 
 sealed interface SwapSaveOutcome {
     data class Saved(val handle: String) : SwapSaveOutcome
+    data class Uncertain(val challenge: nl.atlas.gallery.featureaiedit.save.AiEditSaveChallenge) : SwapSaveOutcome
     data object Failed : SwapSaveOutcome
 }
 
@@ -102,6 +128,7 @@ fun interface SwapPersonSaver {
         profileId: String,
         variantId: String?,
         refinementParent: String?,
+        acknowledgement: nl.atlas.gallery.featureaiedit.save.AiEditSaveChallenge?,
         done: (SwapSaveOutcome) -> Unit
     )
 }
@@ -113,6 +140,10 @@ interface SwapVersionKeeper {
 }
 
 enum class SwapStage { PERSON, SETUP, TARGET, STUDIO, FINISHED }
+
+/** SWAP-L1 (#1531): what the flow is doing for a tapped person, shown on the S1 sheet at once. */
+enum class SwapBusyStep { REFERENCES, TARGET }
+data class SwapBusy(val profileId: String, val step: SwapBusyStep)
 enum class SwapSheet { NONE, CHOOSE_PHOTOS, PHOTOS_USED, WHICH_FACE }
 enum class VersionStatus { PENDING, READY, FAILED }
 enum class SwapRefine { MORE_NATURAL, STRONGER_LIKENESS, KEEP_EXPRESSION, HAIR }
@@ -142,6 +173,8 @@ sealed interface SwapNotice {
     data object NoFace : SwapNotice
     data class FaceSmall(val face: TargetFace) : SwapNotice
     data class TooFewPhotos(val name: String) : SwapNotice
+    /** SWAP-L1 (#1531): People is still sorting faces; Try again or Choose photos. */
+    data class PeopleNotReady(val name: String) : SwapNotice
     data object AllFailed : SwapNotice
     data object OutOfMemory : SwapNotice
     data object SetupFailed : SwapNotice
@@ -157,6 +190,8 @@ sealed interface SwapSave {
     data object Idle : SwapSave
     data object Saving : SwapSave
     data class Saved(val handle: String) : SwapSave
+    data class Uncertain(val versionKey: Int,
+        val challenge: nl.atlas.gallery.featureaiedit.save.AiEditSaveChallenge) : SwapSave
     data object Failed : SwapSave
 }
 
@@ -170,14 +205,27 @@ sealed interface SwapOverlay {
 /** S8 / "+ Add photos": picking 3–12 photos, then naming, with the multi-face question. */
 data class SwapPickState(
     val forProfile: String?,
-    val photos: List<SwapPickPhoto> = emptyList(),
+    val photos: SwapPhotoCatalogue = SwapPhotoCatalogue.Empty,
+    val personPhotoUris: Set<String>? = null,
     val loading: Boolean = true,
+    /** The photos could not be read; [message] has the record, and [SwapPersonMachine.retryPhotos] reads again. */
+    val failed: Boolean = false,
+    /** Which choice this is: a late answer for an earlier one is dropped. */
+    val session: Int = 0,
+    /** Goes up when the access to the library changes: nothing laid out before it may stay on screen. */
+    val access: Int = 0,
+    /** Tapped photos whose faces are being looked for. */
+    val preparing: Set<String> = emptySet(),
+    /** Asked before leaving, because something is chosen. */
+    val leaving: Boolean = false,
     val chosen: List<Pair<SwapPickPhoto, FaceBox>> = emptyList(),
     val asking: SwapPickPhoto? = null,
     val naming: Boolean = false,
-    val name: String = ""
+    val name: String = "",
+    val message: String? = null
 ) {
-    val canContinue: Boolean get() = chosen.size in MIN_PICK..MAX_PICK
+    /** Not while the library is read for another access: what was chosen may not be in it any more. */
+    val canContinue: Boolean get() = chosen.size in MIN_PICK..MAX_PICK && preparing.isEmpty() && !loading
 
     companion object {
         const val MIN_PICK = 3
@@ -209,7 +257,9 @@ data class SwapPersonUiState(
     val canChangeFace: Boolean = false,
     val photosUsed: List<SwapReferencePhoto>? = null,
     val forgetDialog: Boolean = false,
-    val announcement: String? = null
+    val announcement: String? = null,
+    /** SWAP-L1 (#1531): a tapped person whose photos or face are being read; null when idle. */
+    val busy: SwapBusy? = null
 ) {
     val ready: List<SwapVersion> get() = versions.filter { it.status == VersionStatus.READY }
     val pending: Int get() = versions.count { it.status == VersionStatus.PENDING }
@@ -258,7 +308,11 @@ class SwapPersonMachine(
     private val worker: (Runnable) -> Unit,
     private val main: (Runnable) -> Unit,
     private val onState: (SwapPersonUiState) -> Unit = {},
-    private val sessionSeed: () -> Long = { java.util.UUID.randomUUID().mostSignificantBits }
+    private val sessionSeed: () -> Long = { java.util.UUID.randomUUID().mostSignificantBits },
+    /** Monotonic milliseconds, for the step timings only. */
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000L },
+    /** SWAP-L1 (#1531): one step timing ([nl.atlas.gallery.PerformanceAggregates.SWAP_KEYS]); numbers only. */
+    private val timing: (String, Double) -> Unit = { _, _ -> }
 ) {
     var state = SwapPersonUiState()
         private set
@@ -278,6 +332,16 @@ class SwapPersonMachine(
     /** Person waiting for setup or references before the flow can continue. */
     private var pendingPerson: SwapPersonChoice? = null
     private var appendNextBatch = false
+    /** SWAP-L1 (#1531): bumped by every person tap and cancel; a result for an older tap is dropped. */
+    private var pickToken = 0
+    /** Set when a batch starts; the first ready version of it is timed from here. */
+    private var batchStartedAt: Long? = null
+    private var versionStartedAt = 0L
+
+    private fun timed(metric: String, since: Long) {
+        val ms = (clock() - since).toDouble()
+        if (ms >= 0.0) runCatching { timing(metric, ms) }
+    }
 
     private fun update(change: (SwapPersonUiState) -> SwapPersonUiState) {
         state = change(state)
@@ -292,9 +356,13 @@ class SwapPersonMachine(
     fun start() {
         update { it.copy(stage = SwapStage.PERSON, peopleLoading = true) }
         val head = IdentityEditMode.HEAD in engine.capabilities().supportedModes
+        val began = clock()
         background {
             val people = runCatching { host.people() }.getOrDefault(emptyList())
-            onMain { update { it.copy(peopleLoading = false, people = people, headCapable = head) } }
+            onMain {
+                timed("swap_people_ms", began)
+                update { it.copy(peopleLoading = false, people = people, headCapable = head) }
+            }
         }
     }
 
@@ -305,15 +373,34 @@ class SwapPersonMachine(
             ?: person.looks.firstOrNull()
         appendNextBatch = state.versions.isNotEmpty()
         pendingPerson = person
-        update { it.copy(person = person, lookId = look?.id, search = "", notice = null) }
+        val token = ++pickToken
+        // SWAP-L1 (#1531): the tapped tile and the sheet show progress in this same frame.
+        update { it.copy(person = person, lookId = look?.id, search = "", notice = null,
+            busy = SwapBusy(person.profileId, SwapBusyStep.REFERENCES)) }
         background {
             val setup = runCatching { host.setupStatus() }.getOrDefault(SwapSetupStatus.Ready)
             onMain {
+                if (token != pickToken) return@onMain
                 if (setup is SwapSetupStatus.Needed) update {
-                    it.copy(stage = SwapStage.SETUP, setup = SwapSetupUi.Offer(setup.megabytes))
+                    it.copy(stage = SwapStage.SETUP, setup = SwapSetupUi.Offer(setup.megabytes), busy = null)
                 } else continueWithPerson()
             }
         }
+    }
+
+    /** "People is still sorting faces": Try again with the same person. */
+    fun retryPerson() {
+        val person = state.person ?: return
+        if (state.notice !is SwapNotice.PeopleNotReady) return
+        pickPerson(person)
+    }
+
+    /** SWAP-L1 (#1531): stops waiting for a tapped person; its late results are dropped. */
+    private fun cancelPick() {
+        if (state.busy == null) return
+        pickToken++
+        pendingPerson = null
+        update { it.copy(busy = null) }
     }
 
     // ---- S6 one-time setup ----
@@ -338,6 +425,7 @@ class SwapPersonMachine(
 
     fun notNow() {
         pendingPerson = null
+        pickToken++
         update {
             if (it.versions.isEmpty()) it.copy(stage = SwapStage.FINISHED, setup = null)
             else it.copy(stage = SwapStage.STUDIO, setup = null)
@@ -347,33 +435,45 @@ class SwapPersonMachine(
     private fun continueWithPerson() {
         val person = pendingPerson ?: return
         val lookId = state.lookId
+        val token = pickToken
+        val began = clock()
+        update { it.copy(busy = SwapBusy(person.profileId, SwapBusyStep.REFERENCES)) }
         background {
             val refs = runCatching { host.references(person.profileId, lookId) }.getOrDefault(SwapReferences.TooFew(0))
             onMain {
+                if (token != pickToken) return@onMain
+                val back = if (state.versions.isEmpty()) SwapStage.PERSON else SwapStage.STUDIO
                 when (refs) {
                     is SwapReferences.TooFew -> update {
-                        it.copy(stage = if (it.versions.isEmpty()) SwapStage.PERSON else SwapStage.STUDIO,
-                            notice = SwapNotice.TooFewPhotos(person.displayName))
+                        it.copy(stage = back, busy = null, notice = SwapNotice.TooFewPhotos(person.displayName))
+                    }
+                    SwapReferences.PeopleNotReady -> update {
+                        it.copy(stage = back, busy = null, notice = SwapNotice.PeopleNotReady(person.displayName))
                     }
                     is SwapReferences.Ready -> {
+                        timed("swap_refs_ms", began)
                         references[person.profileId to lookId] = refs.set
                         runCatching { host.markUsed(person.profileId) }
                         val target = state.target
                         if (target != null && state.versions.isNotEmpty()) startBatch(target)
-                        else findTarget()
+                        else findTarget(token)
                     }
                 }
             }
         }
     }
 
-    private fun findTarget() {
+    private fun findTarget(token: Int) {
+        val began = clock()
+        update { s -> s.copy(busy = s.busy?.copy(step = SwapBusyStep.TARGET)) }
         background {
             val selection = runCatching { host.findFaces() }.getOrDefault(TargetFaceSelection.NoFace)
             val multi = selection is TargetFaceSelection.Ask && selection.faces.size > 1 ||
                 runCatching { host.usableFaces().size > 1 }.getOrDefault(false)
             onMain {
-                update { it.copy(canChangeFace = multi) }
+                if (token != pickToken) return@onMain
+                timed("swap_target_ms", began)
+                update { it.copy(canChangeFace = multi, busy = null) }
                 when (selection) {
                     TargetFaceSelection.NoFace -> update { it.copy(stage = SwapStage.TARGET, faces = emptyList(), notice = SwapNotice.NoFace) }
                     is TargetFaceSelection.TooSmall -> update {
@@ -389,6 +489,7 @@ class SwapPersonMachine(
     // ---- S2 target ----
 
     fun tapFace(face: TargetFace) {
+        if (state.notice is SwapNotice.FaceSmall) return // Its two buttons are the only answers.
         update { it.copy(notice = null) }
         startBatch(face)
     }
@@ -426,6 +527,7 @@ class SwapPersonMachine(
             state.versions.lastOrNull()?.request?.profileId != person.profileId) ++batch else batch
         appendNextBatch = false
         pendingPerson = null
+        batchStartedAt = clock()
         val modes = if (state.headCapable) listOf(IdentityEditMode.FACE, IdentityEditMode.HEAD,
             IdentityEditMode.FACE, IdentityEditMode.HEAD) else List(FIRST_BATCH) { IdentityEditMode.FACE }
         val requests = modes.map { VersionRequest(person.profileId, lookId, target, it, preferencesFor(it, basePreferences)) }
@@ -433,7 +535,7 @@ class SwapPersonMachine(
         enqueue(newBatch, requests)
         update {
             it.copy(stage = SwapStage.STUDIO, target = target, notice = null, faces = emptyList(),
-                save = SwapSave.Idle, announcement = null)
+                save = SwapSave.Idle, announcement = null, busy = null)
         }
         jumpTo = firstNew
         pump()
@@ -491,13 +593,17 @@ class SwapPersonMachine(
             preferencesFor(IdentityEditMode.FACE, basePreferences))
         background {
             val key = person.profileId to look.id
+            var unavailable = false
             val refs = references[key] ?: when (val r = runCatching { host.references(person.profileId, look.id) }
                 .getOrDefault(SwapReferences.TooFew(0))) {
                 is SwapReferences.Ready -> r.set.also { references[key] = it }
                 is SwapReferences.TooFew -> null
+                SwapReferences.PeopleNotReady -> { unavailable = true; null }
             }
             onMain {
-                if (refs == null) update { it.copy(notice = SwapNotice.TooFewPhotos(person.displayName)) }
+                if (refs == null) update { it.copy(notice =
+                    if (unavailable) SwapNotice.PeopleNotReady(person.displayName)
+                    else SwapNotice.TooFewPhotos(person.displayName)) }
                 else {
                     enqueue(batch, List(2) { base.copy(lookId = look.id, refinedFrom = null) })
                     pump()
@@ -527,6 +633,7 @@ class SwapPersonMachine(
         val key = queue.removeFirstOrNull() ?: return
         val version = state.versions.firstOrNull { it.key == key } ?: return pump()
         pumping = true
+        versionStartedAt = clock()
         background {
             // Copy the finished file out of the session folder here, on the worker: a full-size copy on
             // the main thread would stall the studio while versions fill in (#615 review).
@@ -579,6 +686,9 @@ class SwapPersonMachine(
     private fun finish(key: Int, made: Made) {
         when (made) {
             is Made.Ok -> {
+                val firstOfBatch = batchStartedAt
+                if (firstOfBatch != null) { timed("swap_first_version_ms", firstOfBatch); batchStartedAt = null }
+                else timed("swap_version_ms", versionStartedAt)
                 val kept = made.kept
                 val candidate = if (kept != null) made.candidate.copy(file = kept) else made.candidate
                 val image = if (kept != null) EditImage(kept.path, candidate.image.width, candidate.image.height, ImageFormat.PNG)
@@ -614,7 +724,8 @@ class SwapPersonMachine(
     fun select(key: Int?) {
         if (key != null && state.versions.none { it.key == key && it.status == VersionStatus.READY }) return
         jumpTo = null
-        update { it.copy(selected = key, overlay = SwapOverlay.None) }
+        update { it.copy(selected = key, overlay = SwapOverlay.None,
+            save = if (it.save is SwapSave.Uncertain && it.save.versionKey != key) SwapSave.Idle else it.save) }
     }
 
     fun openCompareAll() = update { it.copy(overlay = SwapOverlay.CompareAll) }
@@ -638,6 +749,7 @@ class SwapPersonMachine(
 
     /** ✕: no version ready → leave at once; one or more ready and nothing saved → ask. */
     fun close() {
+        cancelPick()
         val s = state
         if (s.overlay != SwapOverlay.None) return closeOverlay()
         if (s.sheet != SwapSheet.NONE) return closeSheet()
@@ -657,17 +769,38 @@ class SwapPersonMachine(
 
     // ---- S5 save ----
 
+    private var saveInFlight = false
+
     fun save() {
+        if (state.save is SwapSave.Uncertain) return
+        startSave(null)
+    }
+
+    fun confirmNewCopy() {
+        val uncertain = state.save as? SwapSave.Uncertain ?: return
+        if (state.selected != uncertain.versionKey) return
+        startSave(uncertain.challenge)
+    }
+
+    fun cancelNewCopy() {
+        if (state.save is SwapSave.Uncertain) update { it.copy(save = SwapSave.Idle) }
+    }
+
+    private fun startSave(acknowledgement: nl.atlas.gallery.featureaiedit.save.AiEditSaveChallenge?) {
         val v = state.selectedVersion ?: return
         val candidate = v.candidate ?: return
-        if (state.save == SwapSave.Saving) return
+        if (saveInFlight || state.save == SwapSave.Saving) return
+        saveInFlight = true
         update { it.copy(save = SwapSave.Saving) }
         val parent = v.request.refinedFrom?.let { p -> state.versions.firstOrNull { it.key == p }?.candidate?.id }
-        saver.save(candidate, v.request.profileId, v.request.lookId, parent) { outcome ->
+        saver.save(candidate, v.request.profileId, v.request.lookId, parent, acknowledgement) { outcome ->
             onMain {
+                saveInFlight = false
                 update {
                     it.copy(save = when (outcome) {
                         is SwapSaveOutcome.Saved -> SwapSave.Saved(outcome.handle)
+                        is SwapSaveOutcome.Uncertain ->
+                            if (it.selected == v.key) SwapSave.Uncertain(v.key, outcome.challenge) else SwapSave.Idle
                         SwapSaveOutcome.Failed -> SwapSave.Failed
                     })
                 }
@@ -711,28 +844,146 @@ class SwapPersonMachine(
 
     /** "Choose photos" (S8) for a new person, or "+ Add photos" for [forProfile]. */
     fun choosePhotos(forProfile: String? = null) {
-        update { it.copy(sheet = SwapSheet.CHOOSE_PHOTOS, pick = SwapPickState(forProfile), notice = null) }
-        background {
-            val photos = runCatching { host.photosToPick() }.getOrDefault(emptyList())
-            onMain { update { s -> s.copy(pick = s.pick?.copy(photos = photos, loading = false)) } }
+        pickPerson = forProfile ?: state.person?.profileId
+        waiting.clear()
+        update { it.copy(sheet = SwapSheet.CHOOSE_PHOTOS, notice = null,
+            pick = SwapPickState(forProfile, session = ++pickSession)) }
+        background { host.clearPickSession() }
+        readPhotos()
+    }
+
+    /** Whose photos come first in the chooser. */
+    private var pickPerson: String? = null
+    private var pickSession = 0
+    /** Counts the readings of the library: only the last one is shown. */
+    private var photosRead = 0
+    /** Photos that got their faces while a question about another one was open. */
+    private val waiting = ArrayDeque<SwapPickPhoto>()
+
+    /** Changes the choice [session]; nothing when it is over. */
+    private fun onPick(session: Int, change: (SwapPickState) -> SwapPickState) {
+        if (state.pick?.session == session) update { it.copy(pick = it.pick?.let(change)) }
+    }
+
+    /** Runs [work] on the worker; a failure goes to [failed] with everything it says. */
+    private fun <T> reading(work: () -> T, failed: (Exception) -> Unit, done: (T) -> Unit) = background {
+        val result = try {
+            work()
+        } catch (stopped: CancellationException) {
+            throw stopped
+        } catch (failure: Exception) {
+            onMain { failed(failure) }
+            return@background
         }
+        onMain { done(result) }
+    }
+
+    private fun readPhotos() {
+        val session = state.pick?.session ?: return
+        val read = ++photosRead
+        reading(host::photosToPick, { failure ->
+            if (read == photosRead) onPick(session) {
+                it.copy(photos = SwapPhotoCatalogue.Empty, loading = false, failed = true,
+                    message = "Photo catalogue failed:\n${failure.stackTraceToString()}")
+            }
+        }) { photos -> if (read == photosRead) showPhotos(session, photos) }
+        readPersonPhotos()
+    }
+
+    /** What was chosen and is not in the library any more, or may not be seen any more, is not chosen either. */
+    private fun showPhotos(session: Int, photos: SwapPhotoCatalogue) {
+        val pick = state.pick?.takeIf { it.session == session } ?: return
+        val gone = photos.missing(pick.chosen.map { it.first.id } + listOfNotNull(pick.asking?.id) + waiting.map { it.id })
+        waiting.removeAll { it.id in gone }
+        if (gone.isNotEmpty()) background { gone.forEach(host::discardPick) }
+        onPick(session) {
+            it.copy(photos = photos, loading = false, failed = false, message = if (it.failed) null else it.message,
+                chosen = it.chosen.filterNot { (photo, _) -> photo.id in gone }, preparing = it.preparing - gone)
+        }
+        if (pick.asking?.id in gone) answerWhichFace(null)
+    }
+
+    private fun readPersonPhotos() {
+        val session = state.pick?.session ?: return
+        val person = pickPerson ?: return
+        reading({ host.personPhotoUris(person) }, { failure ->
+            onPick(session) { it.copy(message = "People photos could not be read:\n${failure.stackTraceToString()}") }
+        }) { uris ->
+            // While People cannot answer, the last answer stays; another access has emptied it.
+            if (uris != null) onPick(session) { if (it.personPhotoUris == uris) it else it.copy(personPhotoUris = uris) }
+        }
+    }
+
+    fun retryPhotos() {
+        val pick = state.pick ?: return
+        if (!pick.failed) return
+        onPick(pick.session) { it.copy(loading = true, failed = false, message = null) }
+        readPhotos()
+    }
+
+    private var librarySeen: Triple<Any, Any?, Any?>? = null
+
+    /**
+     * The gallery as it is now: its list, the access to it and what People knows, each as a key that is
+     * equal for as long as nothing was published anew. An open chooser follows it, with its choice.
+     */
+    fun libraryIs(library: Any, access: Any?, people: Any?) {
+        val seen = librarySeen
+        librarySeen = Triple(library, access, people)
+        val pick = state.pick ?: return
+        if (closed || seen == null || seen == librarySeen) return
+        if (seen.second != access) onPick(pick.session) {
+            it.copy(photos = SwapPhotoCatalogue.Empty, personPhotoUris = null, loading = true, failed = false, access = it.access + 1)
+        }
+        if (seen.first == library && seen.second == access) readPersonPhotos() else readPhotos()
     }
 
     fun togglePick(photo: SwapPickPhoto) {
         val pick = state.pick ?: return
+        // A second tap while its faces are looked for is the same wish.
+        if (photo.id in pick.preparing) return
         if (pick.chosen.any { it.first.id == photo.id }) {
-            return update { it.copy(pick = pick.copy(chosen = pick.chosen.filterNot { c -> c.first.id == photo.id })) }
+            background { host.discardPick(photo.id) }
+            return onPick(pick.session) { it.copy(chosen = it.chosen.filterNot { c -> c.first.id == photo.id }, message = null) }
         }
-        if (pick.chosen.size >= SwapPickState.MAX_PICK || photo.faces.isEmpty()) return
-        if (photo.faces.size == 1) return update { it.copy(pick = pick.copy(chosen = pick.chosen + (photo to photo.faces[0]))) }
-        // The first photo has nothing to match against, so a multi-face photo always asks.
-        background {
-            val match = if (pick.chosen.isEmpty()) null else runCatching { host.matchFace(photo, pick.chosen) }.getOrNull()
-            onMain {
-                val p = state.pick ?: return@onMain
-                if (match != null && match in photo.faces.indices)
-                    update { it.copy(pick = p.copy(chosen = p.chosen + (photo to photo.faces[match]))) }
-                else update { it.copy(sheet = SwapSheet.WHICH_FACE, pick = p.copy(asking = photo)) }
+        if (pick.chosen.size >= SwapPickState.MAX_PICK) return onPick(pick.session) { it.copy(message = TWELVE) }
+        onPick(pick.session) { it.copy(preparing = it.preparing + photo.id) }
+        reading({ host.preparePick(photo) }, { failure ->
+            onPick(pick.session) {
+                it.copy(preparing = it.preparing - photo.id, message = if (failure is SwapPickRefused) failure.message
+                    else "Photo preparation failed:\n${failure.stackTraceToString()}")
+            }
+        }) { prepared ->
+            // Of an earlier choice: its files went when it was left.
+            if (state.pick?.session == pick.session) settle(prepared?.copy(id = photo.id) ?: photo.copy(faces = emptyList()))
+        }
+    }
+
+    /** A photo with its faces: chosen, refused, or a question. One question at a time; the others wait for it. */
+    private fun settle(photo: SwapPickPhoto) {
+        val pick = state.pick ?: return
+        if (pick.asking != null) { waiting += photo; return }
+        fun then(change: (SwapPickState) -> SwapPickState) =
+            onPick(pick.session) { change(it.copy(preparing = it.preparing - photo.id)) }
+        when {
+            photo.faces.isEmpty() -> then { it.copy(message = "No clear face in this photo. Try another one.") }
+            pick.chosen.size >= SwapPickState.MAX_PICK -> {
+                background { host.discardPick(photo.id) }
+                then { it.copy(message = TWELVE) }
+            }
+            photo.faces.size == 1 -> then { it.copy(chosen = it.chosen + (photo to photo.faces[0]), message = null) }
+            else -> {
+                var problem: String? = null
+                val match = if (pick.chosen.isEmpty()) null else try {
+                    host.matchFace(photo, pick.chosen)
+                } catch (failure: Exception) {
+                    problem = "Face matching failed:\n${failure.stackTraceToString()}"
+                    null
+                }
+                val face = match?.let(photo.faces::getOrNull)
+                if (face != null) then { it.copy(chosen = it.chosen + (photo to face), message = null) }
+                else update { it.copy(sheet = SwapSheet.WHICH_FACE, pick = pick.copy(
+                    asking = photo, message = problem, preparing = pick.preparing - photo.id)) }
             }
         }
     }
@@ -740,8 +991,24 @@ class SwapPersonMachine(
     fun answerWhichFace(face: FaceBox?) {
         val pick = state.pick ?: return
         val photo = pick.asking ?: return
-        val chosen = if (face == null) pick.chosen else pick.chosen + (photo to face)
-        update { it.copy(sheet = SwapSheet.CHOOSE_PHOTOS, pick = pick.copy(asking = null, chosen = chosen)) }
+        if (face == null) background { host.discardPick(photo.id) }
+        update { it.copy(sheet = SwapSheet.CHOOSE_PHOTOS, pick = pick.copy(asking = null,
+            chosen = if (face == null) pick.chosen else pick.chosen + (photo to face),
+            message = if (face == null) pick.message else null)) }
+        while (waiting.isNotEmpty() && state.pick?.asking == null) settle(waiting.removeFirst())
+    }
+
+    /**
+     * The choice [pick] could not be saved: it comes back as it was, with its files, to try again. Unless
+     * another choice was begun or ended meanwhile, which took the files; then only the record is shown.
+     */
+    private fun keepPick(pick: SwapPickState, message: String) {
+        val open = state.pick
+        if (open != null) return onPick(open.session) { it.copy(message = message) }
+        val whole = pick.session == pickSession
+        update { it.copy(sheet = SwapSheet.CHOOSE_PHOTOS, pick = if (whole) pick.copy(message = message)
+            else pick.copy(message = message, chosen = emptyList(), naming = false, session = ++pickSession)) }
+        readPhotos()
     }
 
     fun pickNext() {
@@ -751,10 +1018,12 @@ class SwapPersonMachine(
             val profile = pick.forProfile
             references.keys.removeAll { it.first == profile }
             update { it.copy(sheet = SwapSheet.PHOTOS_USED, pick = null, photosUsed = null) }
-            background {
-                runCatching { host.addReferences(profile, pick.chosen) }
-                val photos = runCatching { host.referencePhotos(profile) }.getOrDefault(emptyList())
-                onMain { update { it.copy(photosUsed = photos) } }
+            reading({
+                host.addReferences(profile, pick.chosen)
+                // Only once they are saved: after a failure the same photos are saved again.
+                host.referencePhotos(profile).also { host.clearPickSession() }
+            }, { failure -> keepPick(pick, "Adding photos failed:\n${failure.stackTraceToString()}") }) { photos ->
+                update { it.copy(photosUsed = photos) }
             }
         } else update { it.copy(pick = pick.copy(naming = true)) }
     }
@@ -764,10 +1033,16 @@ class SwapPersonMachine(
     fun pickDone() {
         val pick = state.pick ?: return
         update { it.copy(sheet = SwapSheet.NONE, pick = null) }
-        background {
-            val person = runCatching { host.createProfile(pick.chosen, pick.name.trim().ifEmpty { null }) }.getOrNull()
-            onMain { if (person != null) pickPerson(person) }
-        }
+        reading({ host.createProfile(pick.chosen, pick.name.trim().ifEmpty { null }).also { host.clearPickSession() } },
+            { failure -> keepPick(pick, "Creating the person failed:\n${failure.stackTraceToString()}") }) { pickPerson(it) }
+    }
+
+    /** "Keep choosing", and the other answer. */
+    fun keepChoosing() = update { it.copy(pick = it.pick?.copy(leaving = false)) }
+    fun discardChoice() {
+        val pick = state.pick ?: return
+        update { it.copy(sheet = if (pick.forProfile != null) SwapSheet.PHOTOS_USED else SwapSheet.NONE, pick = null) }
+        background { host.clearPickSession() }
     }
 
     fun closeSheet() {
@@ -776,10 +1051,12 @@ class SwapPersonMachine(
             SwapSheet.WHICH_FACE -> answerWhichFace(null)
             SwapSheet.CHOOSE_PHOTOS -> {
                 val pick = s.pick
-                update {
-                    if (pick?.naming == true) it.copy(pick = pick.copy(naming = false))
-                    else if (pick?.forProfile != null) it.copy(sheet = SwapSheet.PHOTOS_USED, pick = null)
-                    else it.copy(sheet = SwapSheet.NONE, pick = null)
+                when {
+                    pick == null -> update { it.copy(sheet = SwapSheet.NONE) }
+                    pick.naming -> update { it.copy(pick = pick.copy(naming = false)) }
+                    // What was chosen does not go without a question.
+                    pick.chosen.isNotEmpty() && !pick.leaving -> update { it.copy(pick = pick.copy(leaving = true)) }
+                    else -> discardChoice()
                 }
             }
             SwapSheet.PHOTOS_USED -> {
@@ -796,6 +1073,7 @@ class SwapPersonMachine(
         if (closed) return
         closed = true
         queue.clear()
+        host.clearPickSession()
         (sessions.values + retired).forEach { runCatching { it.close() } }
         sessions.clear(); retired.clear()
         runCatching { keeper.clear() }
@@ -902,6 +1180,7 @@ class SwapPersonMachine(
     }
 
     companion object {
+        private const val TWELVE = "Choose up to ${SwapPickState.MAX_PICK} photos."
         const val FIRST_BATCH = 4
     }
 }
@@ -926,6 +1205,8 @@ class SwapPersonViewModel(private val handle: SavedStateHandle) : ViewModel() {
     var ui by mutableStateOf(SwapPersonUiState())
         private set
     private var machine: SwapPersonMachine? = null
+    /** The gallery of the Activity on screen: the flow outlives a rotation, its first Activity does not. */
+    internal var ports: SwapPersonEntryPorts? = null
     private val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "atlas-swap-person").apply { isDaemon = true } }
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
@@ -935,10 +1216,17 @@ class SwapPersonViewModel(private val handle: SavedStateHandle) : ViewModel() {
         engine: IdentityEditEngine,
         source: EditImage,
         cacheDir: File,
-        saver: SwapPersonSaver
+        saver: SwapPersonSaver,
+        ownerSession: String? = null
     ): SwapPersonMachine {
         machine?.let { return it }
         val flowId = handle.get<String>(KEY_FLOW) ?: java.util.UUID.randomUUID().toString().also { handle[KEY_FLOW] = it }
+        // PRIV-3: the kept folder is named by this flow id; record which caller session restores it
+        // so the private-work sweep can prove ownership (also maps folders made before this change).
+        if (ownerSession != null) {
+            try { nl.atlas.gallery.PrivateWorkFileSweep.recordSwapOwner(cacheDir, flowId, ownerSession) }
+            catch (e: Exception) { android.util.Log.w("ATLAS_PRIV3", "Could not record kept-folder owner for flow $flowId", e) }
+        }
         val m = SwapPersonMachine(
             host = host, engine = engine, source = source,
             workspaceRoot = File(cacheDir, "atlas-identity"),
@@ -946,6 +1234,8 @@ class SwapPersonViewModel(private val handle: SavedStateHandle) : ViewModel() {
             keeper = FolderVersionKeeper(File(cacheDir, "atlas-identity-kept/$flowId")),
             worker = { executor.execute(it) },
             main = { mainHandler.post(it) },
+            clock = { android.os.SystemClock.elapsedRealtime() },
+            timing = { metric, ms -> nl.atlas.gallery.PerformanceSession.recordSwapMs(metric, ms) },
             onState = { s ->
                 ui = s
                 machine?.let { handle[KEY_SNAPSHOT] = it.snapshot() }

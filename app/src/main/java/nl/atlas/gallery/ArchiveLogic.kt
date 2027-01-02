@@ -13,6 +13,8 @@ internal object MediaUriPrefixes {
     /** The shared prefix when [uri] is exactly that prefix followed by [id]; else null. */
     fun prefixOf(uri: String, id: Long): String? {
         if (id < 0L) return null
+        // #603: a reader that has the prefix itself, from [shared], does not put the whole URI together first.
+        if (uri.endsWith('/')) return table[uri]?.takeIf { it === uri }
         var digits = 0
         var rest = id
         do { digits++; rest /= 10 } while (rest != 0L)
@@ -24,9 +26,13 @@ internal object MediaUriPrefixes {
             if (uri[i] != ('0' + (value % 10).toInt())) return null
             value /= 10
         }
-        val prefix = uri.substring(0, cut)
+        return shared(uri.substring(0, cut))
+    }
+
+    /** The one copy of [prefix], which may stand for the whole URI of a new [MediaRecord]; null when it cannot. */
+    fun shared(prefix: String): String? {
         table[prefix]?.let { return it }
-        if (table.size >= MAX) return null
+        if (prefix.length < 2 || !prefix.endsWith('/') || table.size >= MAX) return null
         return table.putIfAbsent(prefix, prefix) ?: prefix
     }
 }
@@ -84,15 +90,17 @@ class MediaRecord(
      */
     internal fun uriHashCodeWithoutAllocation(): Int {
         if (!uriIsPrefix) return uriPart.hashCode()
-        if (id < 0L) return uri.hashCode()
-        var hash = uriPart.hashCode()
-        var divisor = 1L
-        while (id / divisor >= 10L) divisor *= 10L
-        while (divisor > 0L) {
-            hash = 31 * hash + ('0'.code + (id / divisor % 10L).toInt())
-            divisor /= 10L
-        }
-        return hash
+        // A shared prefix always has a nonnegative id. Fold from the units digit so
+        // building an index needs only one pass and division by a constant.
+        var remaining = id
+        var power = 1
+        var suffix = 0
+        do {
+            suffix += ('0'.code + (remaining % 10).toInt()) * power
+            power *= 31
+            remaining /= 10
+        } while (remaining != 0L)
+        return uriPart.hashCode() * power + suffix
     }
 
     /** [uri] starts with [start], without building it when the shared prefix decides. */
@@ -103,9 +111,17 @@ class MediaRecord(
     /** Same URI as [other], without building either string when both are prefix + id. */
     fun hasSameUri(other: MediaRecord): Boolean =
         if (uriIsPrefix && other.uriIsPrefix) id == other.id && uriPart == other.uriPart
-        else uri == other.uri
+        else if (!uriIsPrefix && !other.uriIsPrefix) uriPart == other.uriPart
+        else if (uriIsPrefix) hasUri(MediaAddress(other.uriPart))
+        else other.hasUri(MediaAddress(uriPart))
 
-    // Legacy V4 reviewed assignments use exact paths. A removable volume
+    /** [uri] is [address], without building it. */
+    internal fun hasUri(address: MediaAddress): Boolean =
+        if (uriIsPrefix) id == address.id && address.uri.length == uriPart.length + address.idLength &&
+            address.uri.startsWith(uriPart)
+        else uriPart == address.uri
+
+    // Imported reviewed assignments use exact paths. A removable volume
     // must NEVER impersonate /storage/emulated/0 just because its relative
     // folder and filename happen to match a primary-storage photograph.
     // This is a location hint, not permanent media identity; V3 moves need
@@ -185,6 +201,43 @@ class MediaRecord(
         "widthPixels=$widthPixels, heightPixels=$heightPixels, " +
         "orientationDegrees=$orientationDegrees, isFavorite=$isFavorite, " +
         "favoriteKnown=$favoriteKnown, dateSource=$dateSource)"
+}
+
+/**
+ * One [MediaRecord.uri] to look for in a list. A record builds its address on every read, so
+ * `items.any { it.uri == uri }` made a string per photo, on the main thread and up to 250,000 of
+ * them. This reads the id out of the address once; then a photo costs one number (#1225).
+ */
+internal class MediaAddress(val uri: String) {
+    /** The id at the end of [uri] when written as a record writes it (no sign, no zeros in front), else -1. */
+    val id: Long
+    val idLength: Int
+
+    init {
+        val tail = uri.substring(uri.lastIndexOf('/') + 1)
+        val number = tail.toLongOrNull()?.takeIf { it >= 0L && it.toString() == tail }
+        id = number ?: -1L
+        idLength = if (number == null) 0 else tail.length
+    }
+}
+
+/** The first photo with the address [uri] that [also] fits, or null. */
+internal inline fun List<MediaRecord>.firstWithUri(
+    uri: String, also: (MediaRecord) -> Boolean = { true }
+): MediaRecord? {
+    val address = MediaAddress(uri)
+    return firstOrNull { it.hasUri(address) && also(it) }
+}
+
+/** Whether a photo with the address [uri] that [also] fits is in this list. */
+internal inline fun List<MediaRecord>.holdsUri(
+    uri: String, also: (MediaRecord) -> Boolean = { true }
+): Boolean = firstWithUri(uri, also) != null
+
+/** Where the first photo with the address [uri] is in this list, or -1. */
+internal fun List<MediaRecord>.indexOfUri(uri: String): Int {
+    val address = MediaAddress(uri)
+    return indexOfFirst { it.hasUri(address) }
 }
 
 /** Samsung Gallery's sort sheet plus ATLAS's size sorts (#514: Largest and Smallest). */
@@ -413,7 +466,7 @@ fun filterMedia(
         if ((index and 511) == 0) cancellationCheckpoint?.invoke()
         asset.name.lowercase().contains(q) ||
             asset.album.lowercase().contains(q) ||
-            // Reviewed V4 CSV paths describe confirmed IMAGES, not video.
+            // Reviewed paths describe confirmed IMAGES, not video.
             // Avoid building a path String for every unrelated 150k-row text
             // search when no reviewed People names matched the query.
             (!asset.isVideo && peoplePaths.isNotEmpty() &&
@@ -424,7 +477,7 @@ fun filterMedia(
 /**
  * Search results are a read-only projection of one gallery generation and one
  * imported confirmed-People generation. Preserve filename/album matching and
- * exact V4 image paths; never infer or merge identities by matching names.
+ * exact imported image paths; never infer or merge identities by matching names.
  */
 class CatalogSearchSnapshot(
     val source: List<MediaRecord>,
@@ -458,29 +511,16 @@ fun searchCatalog(
     return filterMedia(media, query, paths, cancellationCheckpoint)
 }
 
-/**
- * Precisely identify V3's destination folder, including intentional child
- * folders but never similarly named neighboring folders. This is a LOCATION
- * filter, not an assertion that every file is true monochrome.
- */
-fun isInBlackAndWhiteFolder(relativePath: String): Boolean {
-    val folder = relativePath.replace('\\', '/').trimStart('/').trimEnd('/')
-    val root = "DCIM/Black and White"
-    return folder == root || folder.startsWith("$root/")
-}
-
-/** A confirmed V4 membership is required; no person is inferred from imagery. */
+/** A confirmed imported membership is required; no person is inferred from imagery. */
 fun selectPersonPhotos(
     items: List<MediaRecord>,
     confirmedPaths: Set<String>,
-    blackAndWhiteFolderOnly: Boolean = false,
     cancellationCheckpoint: (() -> Unit)? = null
 ): List<MediaRecord> = items.filterIndexed { index, item ->
     if ((index and 511) == 0) cancellationCheckpoint?.invoke()
     // A provider can report a video with the same relative path/name as
-    // a confirmed V4 photo. A path collision must not grant People identity.
-    !item.isVideo && item.absolutePath in confirmedPaths &&
-        (!blackAndWhiteFolderOnly || isInBlackAndWhiteFolder(item.relativePath))
+    // a confirmed imported photo. A path collision must not grant People identity.
+    !item.isVideo && item.absolutePath in confirmedPaths
 }.also { cancellationCheckpoint?.invoke() }
 
 /**
@@ -492,7 +532,6 @@ class PersonAlbumSnapshot(
     val source: List<MediaRecord>,
     val people: List<PersonEntry>,
     val personId: Long,
-    val blackAndWhiteFolderOnly: Boolean,
     val selected: List<MediaRecord>
 )
 
@@ -500,12 +539,10 @@ fun currentPersonAlbumOrNull(
     result: PersonAlbumSnapshot?,
     source: List<MediaRecord>,
     people: List<PersonEntry>,
-    personId: Long?,
-    blackAndWhiteFolderOnly: Boolean
+    personId: Long?
 ): List<MediaRecord>? = result?.takeIf {
     it.source === source && it.people === people &&
-        it.personId == personId &&
-        it.blackAndWhiteFolderOnly == blackAndWhiteFolderOnly
+        it.personId == personId
 }?.selected
 
 /**
@@ -513,7 +550,7 @@ fun currentPersonAlbumOrNull(
  * present in the explicitly imported reviewed People roster is retained:
  * no all-media O(150k) HashMap in a Compose frame or in the UI snapshot.
  *
- * Video rows are excluded: a V4 reviewed path authenticates a photo only.
+ * Video rows are excluded: an imported reviewed path authenticates a photo only.
  * Duplicate photo absolute paths keep the LAST MediaStore row, matching the
  * previous `media.associateBy { it.absolutePath }` cover behavior. No paths
  * are inferred from names, folder labels, or visual similarity.
@@ -548,7 +585,7 @@ fun buildPeopleCovers(
     val linked = HashMap<String, MediaRecord>()
     media.forEachIndexed { index, item ->
         if ((index and 511) == 0) cancellationCheckpoint?.invoke()
-        // Never count or show a video as an imported, reviewed V4 photograph.
+        // Never count or show a video as an imported, reviewed photograph.
         if (!item.isVideo) {
             val path = item.absolutePath
             if (path in confirmed) linked[path] = item
@@ -571,72 +608,12 @@ fun buildPeopleCovers(
     return PeopleCoversSnapshot(media, people, linked, personCovers, counts)
 }
 
-/** Exact, read-only coverage check for imported V4 confirmed photo references. */
+/** Exact, read-only coverage check for imported confirmed photo references. */
 fun countAccessiblePersonPhotos(personPaths: Set<String>, accessiblePaths: Set<String>): Int =
     personPaths.count { it in accessiblePaths }
 
 /** On selection, keep the same source ordering even if the gallery's filters later change. */
-fun selectionIndex(items: List<MediaRecord>, uri: String): Int = items.indexOfFirst { it.uri == uri }
-
-/** RFC 4180-like CSV parser: quoted commas, embedded newlines, escaped quotes, CRLF. */
-/**
- * Verify that the dedicated V4 live-sync file was written in full.
- * Legacy one-off CSV imports do not have this footer and remain supported
- * through the separate Import V4 button.
- */
-fun validatedLiveV4Csv(text: String): String {
-    val marker = "#ATLAS_SYNC_END,"
-    val markerPos = text.lastIndexOf(marker)
-    require(markerPos > 0 && text[markerPos - 1] == '\n') {
-        "Live V4 export is incomplete or not a sync-enabled CSV"
-    }
-    val body = text.substring(0, markerPos)
-    val tail = text.substring(markerPos).trimEnd('\r', '\n')
-    val footer = parseCsv(tail).singleOrNull()
-    require(footer != null && footer.size == 3 && footer[0] == "#ATLAS_SYNC_END") {
-        "Invalid V4 sync-completion marker"
-    }
-    val reported = footer[1].toIntOrNull()
-    val rows = parseCsv(body)
-    require(reported != null && reported >= 0 && reported == rows.size - 1) {
-        "V4 export row count did not match; retaining existing People"
-    }
-    val digest = java.security.MessageDigest.getInstance("SHA-256")
-        .digest(body.toByteArray(Charsets.UTF_8))
-        .joinToString("") { byte -> "%02x".format(byte.toInt() and 255) }
-    require(footer[2] == digest) {
-        "V4 export checksum mismatch; retaining existing People"
-    }
-    return body
-}
-
-fun parseCsv(csv: String): List<List<String>> {
-    val result = mutableListOf<List<String>>()
-    var row = mutableListOf<String>()
-    val field = StringBuilder()
-    var quoted = false
-    var i = 0
-    while (i < csv.length) {
-        val c = csv[i]
-        when {
-            c == '"' && quoted && i + 1 < csv.length && csv[i + 1] == '"' -> { field.append('"'); i++ }
-            c == '"' -> quoted = !quoted
-            c == ',' && !quoted -> { row.add(field.toString()); field.clear() }
-            (c == '\n' || c == '\r') && !quoted -> {
-                row.add(field.toString()); field.clear()
-                if (row.any { it.isNotEmpty() }) result.add(row)
-                row = mutableListOf()
-                if (c == '\r' && i + 1 < csv.length && csv[i + 1] == '\n') i++
-            }
-            else -> field.append(c)
-        }
-        i++
-    }
-    require(!quoted) { "CSV contains an unfinished quoted field" }
-    row.add(field.toString())
-    if (row.any { it.isNotEmpty() }) result.add(row)
-    return result
-}
+fun selectionIndex(items: List<MediaRecord>, uri: String): Int = items.indexOfUri(uri)
 
 /**
  * Small, bounded warm-cache window for the native viewer. Only neighboring

@@ -7,7 +7,7 @@ import java.util.TimeZone
  * #554: Samsung-style "type a name, pick the person" Search.
  *
  * A [SearchPerson] is a person the user named themselves (a native People
- * name or a reviewed V4 person). [key] is opaque here; the caller owns its
+ * name or a reviewed imported person). [key] is opaque here; the caller owns its
  * meaning. Nothing in this file infers an identity from a face or a score.
  */
 data class SearchPerson(val key: String, val name: String) {
@@ -26,9 +26,13 @@ data class PersonNameMatch(
     val exact: Boolean
 )
 
-private val nameWordSplit = Regex("[\\s\\-_.,'’]+")
+internal val nameWordSplit = Regex("[\\s\\-_.,'’]+")
+private val nameWord = Regex("[^\\s\\-_.,'’]+")
 
-private fun nameWords(name: String): List<String> =
+/** Where the words of [name] stand in it, as it is written. */
+internal fun nameWordRanges(name: String): List<IntRange> = nameWord.findAll(name).map { it.range }.toList()
+
+internal fun nameWords(name: String): List<String> =
     plainSearchText(name).split(nameWordSplit).filter { it.isNotEmpty() }
 
 /**
@@ -54,7 +58,9 @@ private fun rankPeopleByName(people: List<SearchPerson>, typed: String): List<Pe
     val words = admittedSearchQueryWordsOrNull(typed) ?: return emptyList()
     if (words.isEmpty()) return emptyList()
     val rawWords = typed.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-    val nameable = words.map { searchDateToken(it) == null }
+    // Nor does a small word that others follow: "in" of "in the park" is not the beginning of Ingrid.
+    val nameable = words.mapIndexed { i, word ->
+        searchDateToken(word) == null && (i == words.lastIndex || !isConnector(word)) }
     val query = plainSearchText(typed)
 
     data class Scored(val match: PersonNameMatch, val claimed: Int, val startsWith: Boolean,
@@ -80,7 +86,7 @@ private fun rankPeopleByName(people: List<SearchPerson>, typed: String): List<Pe
         }
         val claimed = claimedWord.count { it }
         if (claimed == 0) continue
-        val remainder = rawWords.filterIndexed { i, _ -> !claimedWord[i] }.joinToString(" ")
+        val remainder = SearchPeople.leftOver(rawWords, claimedWord)
         val normalized = plainSearchText(person.name)
         scored += Scored(
             PersonNameMatch(person, remainder, exact = full == name.size && claimed == name.size),
@@ -141,21 +147,34 @@ fun searchDateToken(word: String): SearchDateToken? {
  */
 internal class SearchDateMatcher(timeZone: TimeZone = TimeZone.getDefault()) {
     private val calendar = Calendar.getInstance(timeZone)
-    private var lastMillis = Long.MIN_VALUE
     private var year = 0
     private var month = 0
+    /** From when until when [year] and [month] hold: photos stand in order of time, so the next one is mostly in it. */
+    private var from = 0L
+    private var until = 0L
 
     fun matches(token: SearchDateToken, takenAtMillis: Long): Boolean {
         if (takenAtMillis <= 0L) return false
-        if (takenAtMillis != lastMillis) {
-            calendar.timeInMillis = takenAtMillis
-            year = calendar.get(Calendar.YEAR)
-            month = calendar.get(Calendar.MONTH) + 1
-            lastMillis = takenAtMillis
-        }
+        if (takenAtMillis < from || takenAtMillis >= until) open(takenAtMillis)
         return when (token) {
             is SearchDateToken.Year -> year == token.year
             is SearchDateToken.Month -> month == token.month
+        }
+    }
+
+    private fun open(takenAtMillis: Long) {
+        calendar.timeInMillis = takenAtMillis
+        year = calendar.get(Calendar.YEAR)
+        month = calendar.get(Calendar.MONTH) + 1
+        // Where the clock is put back at the turn of a month an hour belongs to the month on its other
+        // side, so the first and the last day are asked of the calendar photo by photo.
+        calendar.set(year, month - 1, 2, 0, 0, 0)
+        from = calendar.timeInMillis
+        calendar.set(Calendar.DAY_OF_MONTH, calendar.getActualMaximum(Calendar.DAY_OF_MONTH))
+        until = calendar.timeInMillis
+        if (takenAtMillis < from || takenAtMillis >= until) {
+            from = takenAtMillis
+            until = takenAtMillis + 1
         }
     }
 }

@@ -148,10 +148,7 @@ internal sealed interface ExternalEntry {
         val legacyPick: Boolean
     ) : ExternalEntry
 
-    /**
-     * A viewer/review intent ATLAS refuses. [secure] keeps the refusal inside the
-     * lock-screen contract (shown above the keyguard, Back to the camera).
-     */
+    /** A secure refusal still requests unlock, but never appears above the keyguard. */
     data class Rejected(
         val reason: ExternalRejectReason,
         val secure: Boolean,
@@ -176,12 +173,8 @@ internal object ExternalIntentParser {
         else -> ExternalEntry.Library
     }
 
-    /** True only for the secure camera entry: the one case allowed over the lock screen. */
-    fun showWhenLocked(entry: ExternalEntry): Boolean = when (entry) {
-        is ExternalEntry.Viewer -> entry.kind.secure
-        is ExternalEntry.Rejected -> entry.secure
-        else -> false
-    }
+    fun showWhenLocked(entry: ExternalEntry, decision: SecureReviewDecision?): Boolean =
+        entry is ExternalEntry.Viewer && entry.kind.secure && decision == SecureReviewDecision.FRESH
 
     /** `image/…` → IMAGE, `video/…` → VIDEO, anything else (or null) → null. */
     fun mediaKindOf(mime: String?): ExternalMediaKind? {

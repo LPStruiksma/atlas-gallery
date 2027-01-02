@@ -1,0 +1,354 @@
+{
+ "_note": "Synthetic EN/NL requests with hand-written facet gold, written before any model output was seen. shots = few-shot examples; dev = prompt-iteration set; fidelity = scored once after the prompt is frozen. All disjoint from the NLS-0 and outfit queries (a test checks it). Dutch is Dev-written; a native check is welcome.",
+ "shots": [
+  {
+   "id": "s1",
+   "en": "A man in a blue suit and tie",
+   "nl": "Een man in een blauw pak met stropdas",
+   "gold": {
+    "count": [
+     "exact",
+     1
+    ],
+    "negated": null,
+    "clothing": [
+     "suit",
+     "tie"
+    ],
+    "place": null,
+    "action": null
+   },
+   "scene": "a man in a blue suit and tie",
+   "span_en": null,
+   "span_nl": null
+  },
+  {
+   "id": "s2",
+   "en": "Two women wearing hats on a street",
+   "nl": "Twee vrouwen met hoeden op straat",
+   "gold": {
+    "count": [
+     "exact",
+     2
+    ],
+    "negated": null,
+    "clothing": [
+     "hat"
+    ],
+    "place": "street",
+    "action": null
+   },
+   "scene": "two women wearing hats on a street",
+   "span_en": null,
+   "span_nl": null
+  },
+  {
+   "id": "s3",
+   "en": "A beach without people",
+   "nl": "Een strand zonder mensen",
+   "gold": {
+    "count": [
+     "exact",
+     0
+    ],
+    "negated": "people",
+    "clothing": [],
+    "place": "beach",
+    "action": null
+   },
+   "scene": "an empty beach",
+   "span_en": "without people",
+   "span_nl": "zonder mensen"
+  },
+  {
+   "id": "s4",
+   "en": "A woman with sunglasses but no hat",
+   "nl": "Een vrouw met een zonnebril maar zonder hoed",
+   "gold": {
+    "count": [
+     "exact",
+     1
+    ],
+    "negated": "hat",
+    "clothing": [
+     "sunglasses"
+    ],
+    "place": null,
+    "action": null
+   },
+   "scene": "a woman wearing sunglasses",
+   "span_en": "no hat",
+   "span_nl": "zonder hoed"
+  }
+ ],
+ "dev": [
+  {
+   "id": "d1",
+   "en": "Children playing in a park, no dogs",
+   "nl": "Kinderen spelen in een park, geen honden",
+   "gold": {
+    "count": [
+     "none",
+     0
+    ],
+    "negated": "dogs",
+    "clothing": [],
+    "place": "park",
+    "action": "playing"
+   }
+  },
+  {
+   "id": "d2",
+   "en": "A crowd at a concert",
+   "nl": "Een menigte bij een concert",
+   "gold": {
+    "count": [
+     "crowd",
+     0
+    ],
+    "negated": null,
+    "clothing": [],
+    "place": "concert",
+    "action": null
+   }
+  },
+  {
+   "id": "d3",
+   "en": "A woman in a red jacket riding a bicycle",
+   "nl": "Een vrouw in een rode jas op een fiets",
+   "gold": {
+    "count": [
+     "exact",
+     1
+    ],
+    "negated": null,
+    "clothing": [
+     "jacket"
+    ],
+    "place": null,
+    "action": "riding a bicycle"
+   }
+  },
+  {
+   "id": "d4",
+   "en": "Three people wearing helmets",
+   "nl": "Drie mensen met een helm",
+   "gold": {
+    "count": [
+     "exact",
+     3
+    ],
+    "negated": null,
+    "clothing": [
+     "helmet"
+    ],
+    "place": null,
+    "action": null
+   }
+  }
+ ],
+ "fidelity": [
+  {
+   "id": "f1",
+   "en": "A girl in a yellow raincoat",
+   "nl": "Een meisje in een gele regenjas",
+   "gold": {
+    "count": [
+     "exact",
+     1
+    ],
+    "negated": null,
+    "clothing": [
+     "coat"
+    ],
+    "place": null,
+    "action": null
+   }
+  },
+  {
+   "id": "f2",
+   "en": "At least two men in uniform",
+   "nl": "Minstens twee mannen in uniform",
+   "gold": {
+    "count": [
+     "at_least",
+     2
+    ],
+    "negated": null,
+    "clothing": [
+     "uniform"
+    ],
+    "place": null,
+    "action": null
+   }
+  },
+  {
+   "id": "f3",
+   "en": "A street without cars",
+   "nl": "Een straat zonder auto's",
+   "gold": {
+    "count": [
+     "none",
+     0
+    ],
+    "negated": "cars",
+    "clothing": [],
+    "place": "street",
+    "action": null
+   }
+  },
+  {
+   "id": "f4",
+   "en": "A bride in a white wedding dress",
+   "nl": "Een bruid in een witte trouwjurk",
+   "gold": {
+    "count": [
+     "exact",
+     1
+    ],
+    "negated": null,
+    "clothing": [
+     "wedding dress"
+    ],
+    "place": null,
+    "action": null
+   }
+  },
+  {
+   "id": "f5",
+   "en": "A man wearing glasses and a scarf",
+   "nl": "Een man met een bril en een sjaal",
+   "gold": {
+    "count": [
+     "exact",
+     1
+    ],
+    "negated": null,
+    "clothing": [
+     "glasses",
+     "scarf"
+    ],
+    "place": null,
+    "action": null
+   }
+  },
+  {
+   "id": "f6",
+   "en": "A busy market with a crowd",
+   "nl": "Een drukke markt met een menigte",
+   "gold": {
+    "count": [
+     "crowd",
+     0
+    ],
+    "negated": null,
+    "clothing": [],
+    "place": "market",
+    "action": null
+   }
+  },
+  {
+   "id": "f7",
+   "en": "A woman in a dress, no hat",
+   "nl": "Een vrouw in een jurk, zonder hoed",
+   "gold": {
+    "count": [
+     "exact",
+     1
+    ],
+    "negated": "hat",
+    "clothing": [
+     "dress"
+    ],
+    "place": null,
+    "action": null
+   }
+  },
+  {
+   "id": "f8",
+   "en": "A skier in a helmet and gloves",
+   "nl": "Een skiër met helm en handschoenen",
+   "gold": {
+    "count": [
+     "exact",
+     1
+    ],
+    "negated": null,
+    "clothing": [
+     "gloves",
+     "helmet"
+    ],
+    "place": null,
+    "action": "skiing"
+   }
+  },
+  {
+   "id": "f9",
+   "en": "A room without furniture",
+   "nl": "Een kamer zonder meubels",
+   "gold": {
+    "count": [
+     "none",
+     0
+    ],
+    "negated": "furniture",
+    "clothing": [],
+    "place": "room",
+    "action": null
+   }
+  },
+  {
+   "id": "f10",
+   "en": "Two girls in swimsuits at the pool",
+   "nl": "Twee meisjes in badpak bij het zwembad",
+   "gold": {
+    "count": [
+     "exact",
+     2
+    ],
+    "negated": null,
+    "clothing": [
+     "swimsuit"
+    ],
+    "place": "pool",
+    "action": null
+   }
+  },
+  {
+   "id": "f11",
+   "en": "A man in a hoodie holding a bag",
+   "nl": "Een man in een hoodie met een tas",
+   "gold": {
+    "count": [
+     "exact",
+     1
+    ],
+    "negated": null,
+    "clothing": [
+     "bag",
+     "hoodie"
+    ],
+    "place": null,
+    "action": null
+   }
+  },
+  {
+   "id": "f12",
+   "en": "Four people in jeans and boots",
+   "nl": "Vier mensen in spijkerbroek en laarzen",
+   "gold": {
+    "count": [
+     "exact",
+     4
+    ],
+    "negated": null,
+    "clothing": [
+     "boots",
+     "jeans"
+    ],
+    "place": null,
+    "action": null
+   }
+  }
+ ]
+}

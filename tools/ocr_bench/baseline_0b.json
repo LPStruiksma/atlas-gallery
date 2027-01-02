@@ -1,0 +1,97 @@
+{
+  "source": "docs/visual-search/results/ocr0a/run_manifest.json",
+  "scope": "historical fp32 warm test, detector + recognizer only, no filter",
+  "max_rgba_bytes": 2764800,
+  "doctr": {
+    "stages": {
+      "detector_ms": {
+        "n": 160,
+        "median_ms": 656.9929999999999,
+        "p95_ms": 764.213,
+        "mean_per_input_ms": 666.7262499999999
+      },
+      "recognizer_ms": {
+        "n": 160,
+        "median_ms": 17.554499999999997,
+        "p95_ms": 57.86,
+        "mean_per_input_ms": 34.549175
+      }
+    },
+    "original_pipeline_ms": {
+      "n": 160,
+      "median_ms": 684.1225,
+      "p95_ms": 813.008
+    },
+    "projection": {
+      "photos": 150000,
+      "charging_only": true,
+      "host_to_s24_plus_scale": [
+        0.5,
+        1.0,
+        2.0
+      ],
+      "assumption": "phone stage time = host stage time x scale; no energy or throttling claim",
+      "times": {
+        "0.5": {
+          "hours": 14.609904687499998,
+          "hours_with_25pct_overhead": 18.262380859375
+        },
+        "1.0": {
+          "hours": 29.219809374999997,
+          "hours_with_25pct_overhead": 36.52476171875
+        },
+        "2.0": {
+          "hours": 58.439618749999994,
+          "hours_with_25pct_overhead": 73.0495234375
+        }
+      },
+      "peak_ram_bound_mb": null
+    }
+  },
+  "ppocr": {
+    "stages": {
+      "detector_ms": {
+        "n": 160,
+        "median_ms": 166.73450000000003,
+        "p95_ms": 390.983,
+        "mean_per_input_ms": 183.723
+      },
+      "recognizer_ms": {
+        "n": 125,
+        "median_ms": 166.124,
+        "p95_ms": 372.461,
+        "mean_per_input_ms": 138.143375
+      }
+    },
+    "original_pipeline_ms": {
+      "n": 160,
+      "median_ms": 331.865,
+      "p95_ms": 507.373
+    },
+    "projection": {
+      "photos": 150000,
+      "charging_only": true,
+      "host_to_s24_plus_scale": [
+        0.5,
+        1.0,
+        2.0
+      ],
+      "assumption": "phone stage time = host stage time x scale; no energy or throttling claim",
+      "times": {
+        "0.5": {
+          "hours": 6.705549479166667,
+          "hours_with_25pct_overhead": 8.381936848958333
+        },
+        "1.0": {
+          "hours": 13.411098958333334,
+          "hours_with_25pct_overhead": 16.763873697916665
+        },
+        "2.0": {
+          "hours": 26.822197916666667,
+          "hours_with_25pct_overhead": 33.52774739583333
+        }
+      },
+      "peak_ram_bound_mb": null
+    }
+  }
+}

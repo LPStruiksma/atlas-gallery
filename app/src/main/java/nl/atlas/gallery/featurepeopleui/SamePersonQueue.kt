@@ -2,11 +2,12 @@ package nl.atlas.gallery.featurepeopleui
 
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import java.security.MessageDigest
+import nl.atlas.gallery.featurepeople.cluster.ConfirmedFaces
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
-import nl.atlas.gallery.featurepeople.cluster.MixedGroup
 import nl.atlas.gallery.featurepeople.cluster.MixedGroupMarks
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeople.cluster.UnknownFaceCluster
+import nl.atlas.gallery.featurepeople.cluster.eachFace
 import nl.atlas.gallery.featurepeople.identity.PersonHypothesis
 import nl.atlas.gallery.featurepeople.identity.SamePersonHypotheses
 import nl.atlas.gallery.featurepeople.identity.SamePersonHypothesis
@@ -34,6 +35,19 @@ data class SamePersonQueueItem(
     } + "|" + other.anchor.localHex
 }
 
+/** All faces of both sides of [item] in [state], the subject first; null when either is gone. */
+internal fun samePersonSideFaces(
+    state: PeopleClusterReviewState, item: SamePersonQueueItem
+): Pair<List<NativeFaceObservationId>, List<NativeFaceObservationId>>? {
+    fun group(id: FaceClusterId) = state.clusters.unknownClusters.firstOrNull { it.id == id }?.members
+    val subject = when (val side = item.subject) {
+        is PersonPageTarget.Unnamed -> group(side.cluster)
+        is PersonPageTarget.Named -> ConfirmedFaces.of(state.clusters.reviews.confirmed).of(side.person)
+            .filter { it in state.clusters }.sortedBy { it.localHex }
+    }?.takeIf { it.isNotEmpty() } ?: return null
+    return subject to (group(item.other) ?: return null)
+}
+
 /**
  * HUB-1C: opaque Skip identity for this exact authorized scope and both actual
  * sets of faces. A same-sized membership edit on EITHER side invalidates it.
@@ -42,24 +56,42 @@ data class SamePersonQueueItem(
 fun samePersonSkipFingerprint(
     state: PeopleClusterReviewState, item: SamePersonQueueItem,
     scope: String = state.permissionEpoch
-): String? {
-    val unknown = state.clusters.unknownClusters.associateBy { it.id }
-    val subject = when (val side = item.subject) {
-        is PersonPageTarget.Unnamed -> unknown[side.cluster]?.members
-        is PersonPageTarget.Named -> {
-            if (side.person !in state.names || side.person in state.hidden) return null
-            state.clusters.reviews.confirmed.filterValues { it == side.person }.keys.toList()
-        }
-    } ?: return null
-    val other = unknown[item.other]?.members ?: return null
-    if (subject.size != item.subjectFaces || other.size != item.otherFaces) return null
-    fun members(ids: Collection<NativeFaceObservationId>) =
-        ids.map { it.localHex }.sorted().joinToString(",")
-    val bytes = ("same-person-skip-v1|" + scope + "|" + item.key +
-        "|subject:" + members(subject) + "|other:" + members(other))
-        .toByteArray(Charsets.UTF_8)
-    return MessageDigest.getInstance("SHA-256").digest(bytes)
-        .joinToString("") { "%02x".format(it) }
+): String? = SamePersonSkipTokens(state, scope).of(item)
+
+/**
+ * [samePersonSkipFingerprint] for many questions about one [state]. The screen asks for all of them on
+ * the main thread, so the library is gone through once here and not once per question (#2349). Not thread-safe.
+ */
+class SamePersonSkipTokens(private val state: PeopleClusterReviewState, private val scope: String) {
+    private val unknown by lazy(LazyThreadSafetyMode.NONE) { state.clusters.unknownClusters.associateBy { it.id } }
+    private val confirmed by lazy(LazyThreadSafetyMode.NONE) {
+        val people = HashMap<PersonKey, ArrayList<NativeFaceObservationId>>()
+        state.clusters.reviews.confirmed.eachFace { face, person -> people.getOrPut(person) { ArrayList() }.add(face) }
+        for (faces in people.values) faces.sortBy { it.localHex }
+        people
+    }
+    private val tokens = HashMap<SamePersonQueueItem, String?>()
+
+    fun of(item: SamePersonQueueItem): String? = tokens.getOrPut(item) { make(item) }
+
+    private fun make(item: SamePersonQueueItem): String? {
+        val subject = when (val side = item.subject) {
+            is PersonPageTarget.Unnamed -> unknown[side.cluster]?.members?.sortedBy { it.localHex }
+            is PersonPageTarget.Named ->
+                if (state.asksAbout(side.person)) confirmed[side.person].orEmpty() else null
+        } ?: return null
+        val other = unknown[item.other]?.members ?: return null
+        if (subject.size != item.subjectFaces || other.size != item.otherFaces) return null
+        val digest = MessageDigest.getInstance("SHA-256")
+        fun add(text: String) = digest.update(text.toByteArray(Charsets.UTF_8))
+        fun members(sorted: List<NativeFaceObservationId>) =
+            sorted.forEachIndexed { i, face -> if (i > 0) add(","); add(face.localHex) }
+        add("same-person-skip-v1|" + scope + "|" + item.key + "|subject:")
+        members(subject)
+        add("|other:")
+        members(other.sortedBy { it.localHex })
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
 }
 
 /** [items] in asking order and how many questions are [open] in all (skipped ones included). */
@@ -68,14 +100,14 @@ data class SamePersonQueue(val items: List<SamePersonQueueItem>, val open: Int)
 /**
  * #580: every open "Same person?" question in one list, so the owner can
  * answer them in a row instead of opening each person's page. The questions
- * are the ones the pages ask ([samePersonQuestion]): hidden people ask
- * nothing. Order: the answer that would move the most faces first, then the
+ * are the ones the pages ask ([samePersonQuestion]): hidden and ignored
+ * people ask nothing. Order: the answer that would move the most faces first, then the
  * engine's own strength, so the largest loose pieces go first. [skipped]
  * questions ([SamePersonQueueItem.key]) are left out of [SamePersonQueue.items].
  * HUB-1B (#211): a question one of whose sides is marked "not one person"
  * ([MixedGroupMarks.marked]) is no question at all: it is left out of both
  * the items and the [SamePersonQueue.open] count, and every other question
- * stays as it was.
+ * stays as it was. An ignored group (#2343) is asked about by none either.
  *
  * Reads every unnamed group's vectors; call it off the main thread. The
  * screen reads the same list through [SamePersonQueueCursor], which stops
@@ -125,12 +157,16 @@ class SamePersonQueueCursor(
 
     private val clusters = state.clusters
     private val groups = clusters.unknownClusters
-    /** HUB-1B (#211): groups marked "not one person" are asked about by no question. */
-    private val mixed: Set<FaceClusterId> = MixedGroupMarks.marked(clusters)
+    /** HUB-1B (#211): groups marked "not one person" are asked about by no question, nor are ignored ones (#2343). */
+    private val unasked: Set<FaceClusterId> = MixedGroupMarks.marked(clusters) + state.ignoredGroups
+    /** A confirmed named person can also be mixed; never ask about that side until its actual membership changes. */
+    private var mixedPeople: Set<PersonKey> = emptySet()
     private var ready = false
     private var pairs: SamePersonHypotheses.PairIndex? = null
     private var people: SamePersonHypotheses.PeopleIndex? = null
-    private var confirmed: Map<PersonKey, List<NativeFaceObservationId>> = emptyMap()
+    /** #2736: of every named person the number of faces and the few that a question shows, not all of them. */
+    private var confirmed: Map<PersonKey, Pair<Int, List<NativeFaceObservationId>>> = emptyMap()
+    /** The groups that [pairs] asks about. */
     private var byId: Map<FaceClusterId, UnknownFaceCluster> = emptyMap()
     @Volatile private var position = 0
     @Volatile private var found: List<SamePersonQueueItem> = emptyList()
@@ -157,14 +193,18 @@ class SamePersonQueueCursor(
 
     private fun prepare() {
         if (ready) return
-        val asking = state.names.keys.filterTo(HashSet()) { it !in state.hidden }
+        val asking = state.names.keys.filterTo(HashSet(), state::asksAbout)
         if (asking.isNotEmpty()) {
             people = SamePersonHypotheses.PeopleIndex.of(clusters, asking)
-            confirmed = clusters.reviews.confirmed.entries.filter { it.key in clusters }
-                .groupBy({ it.value }, { it.key }).mapValues { (_, v) -> v.sortedBy { it.localHex } }
+            val faces = HashMap<PersonKey, ArrayList<NativeFaceObservationId>>()
+            clusters.reviews.confirmed.eachFace { face, person ->
+                if (face in clusters) faces.getOrPut(person) { ArrayList() }.add(face)
+            }
+            confirmed = faces.mapValues { (_, own) -> own.size to sample(own.sortedBy { it.localHex }) }
         }
+        mixedPeople = MixedGroupMarks.markedPeople(clusters).keys
         pairs = SamePersonHypotheses.PairIndex.of(clusters)
-        if (pairs != null) byId = groups.associateBy { it.id }
+        pairs?.let { byId = groups.subList(0, it.size).associateBy { group -> group.id } }
         ready = true
     }
 
@@ -180,18 +220,15 @@ class SamePersonQueueCursor(
         while (at < groups.size && groups[at].members.size == size) {
             checkpoint()
             val group = groups[at]
-            if (group.id in mixed) { at++; continue }
+            if (group.id in unasked) { at++; continue }
             people?.let { index ->
                 named.clear()
                 index.forGroup(group, named)
                 for (q in named) {
-                    val own = confirmed[q.person] ?: continue
-                    // A confirmed named person can also be mixed; never ask
-                    // about that side until its actual membership changes.
-                    if (own.size in MixedGroup.MIN_MEMBERS..MixedGroup.MAX_MEMBERS &&
-                        MixedGroup.of(own) in clusters.reviews.mixedGroups) continue
+                    val (faces, own) = confirmed[q.person] ?: continue
+                    if (q.person in mixedPeople) continue
                     bucket += Scored(SamePersonQueueItem(PersonPageTarget.Named(q.person),
-                        state.names[q.person], own.size, sample(own),
+                        state.names[q.person], faces, own,
                         group.id, size, sample(group.members)), q.strength, q, null)
                 }
             }
@@ -200,7 +237,7 @@ class SamePersonQueueCursor(
                     unnamed.clear()
                     index.pairsWithSecond(at, unnamed)
                     for (q in unnamed) {
-                        if (q.first in mixed) continue
+                        if (q.first in unasked) continue
                         val first = byId[q.first] ?: continue
                         bucket += Scored(SamePersonQueueItem(PersonPageTarget.Unnamed(q.first),
                             null, first.members.size, sample(first.members),
@@ -266,6 +303,24 @@ fun samePersonQueueMixedSides(
     return if (sides.isEmpty()) null else PeopleReviewAction.MarkMixedSides(sides)
 }
 
+/**
+ * #170: "Not this person" for [faces] of one side of [item]: they leave that group or person and are
+ * kept apart from it, as on its own page. Null when [state] asks something else now, when a face is
+ * not in that side, or when nothing would be left of it.
+ */
+internal fun samePersonRemove(
+    state: PeopleClusterReviewState, item: SamePersonQueueItem, subject: Boolean, faces: Set<NativeFaceObservationId>
+): PeopleReviewAction? {
+    if (!samePersonQueueStillAsks(state, item)) return null
+    val (first, second) = samePersonSideFaces(state, item) ?: return null
+    val own = (if (subject) first else second).toHashSet()
+    if (faces.isEmpty() || faces.size >= own.size || !own.containsAll(faces)) return null
+    val named = item.subject as? PersonPageTarget.Named
+    return if (subject && named != null) PeopleReviewAction.SplitPerson(named.person, faces)
+    else PeopleReviewAction.SplitUnknownCluster(
+        if (subject) (item.subject as PersonPageTarget.Unnamed).cluster else item.other, faces)
+}
+
 /** The owner's answer to [item]: the same action its person page would send. */
 fun samePersonQueueAnswer(item: SamePersonQueueItem, same: Boolean): PeopleReviewAction =
     samePersonAnswer(item.subject,
@@ -278,15 +333,15 @@ const val SAME_PERSON_QUEUE_NAMED_LIMIT = 10_000
 
 /**
  * True while [live] still asks [item] exactly as it was shown: both sides
- * exist with the same number of faces and a named side is still named and
- * shown. The queue screen sends an answer only then, so an answer tapped
+ * exist with the same number of faces, a named side is still named and
+ * neither is ignored or hidden. The queue screen sends an answer only then, so an answer tapped
  * from an older list never acts on a group that changed meanwhile.
  */
 fun samePersonQueueStillAsks(live: PeopleClusterReviewState, item: SamePersonQueueItem): Boolean {
-    val sizes = live.clusters.unknownClusters.associate { it.id to it.members.size }
+    val sizes = live.shownGroups.associate { it.id to it.members.size }
     if (sizes[item.other] != item.otherFaces) return false
     return when (val subject = item.subject) {
-        is PersonPageTarget.Named -> subject.person in live.names && subject.person !in live.hidden
+        is PersonPageTarget.Named -> live.asksAbout(subject.person)
         is PersonPageTarget.Unnamed -> sizes[subject.cluster] == item.subjectFaces
     }
 }

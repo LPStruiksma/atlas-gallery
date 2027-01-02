@@ -1,1 +1,38 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2340" viewBox="0 0 360 780" role="img"><title>Proposed provider-failure dark 200%</title><desc>Unknown outcome is not silently treated as failure or success. Synthetic proposed frame, not runtime evidence. Reading order: selection count, exit, state, actions.</desc><rect width="360" height="780" fill="#000000"/><g font-family="Funnel Sans, sans-serif"><text x="16" y="24" fill="#9AA0B8" font-size="12">9:41</text><text x="12" y="76" font-size="40" fill="#8C9BFF" font-weight="600">501 selected</text><rect x="300" y="40" width="48" height="48" rx="24" fill="#14152A"/><text x="324" y="72" text-anchor="middle" font-size="28" fill="#F2F3F8">×</text><rect x="12" y="112" width="111" height="102" rx="8" fill="#14152A"/><path d="M22 190 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/><circle cx="103" cy="130" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/><rect x="125" y="112" width="111" height="102" rx="8" fill="#14152A"/><path d="M135 190 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/><circle cx="216" cy="130" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/><rect x="238" y="112" width="111" height="102" rx="8" fill="#14152A"/><path d="M248 190 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/><circle cx="329" cy="130" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/><rect x="12" y="235" width="336" height="505" rx="22" fill="#14152A"/><text x="24" y="277" fill="#F2F3F8" font-size="30">Some items could not</text><text x="24" y="321" fill="#F2F3F8" font-size="30">be moved</text><text x="24" y="365" fill="#F2F3F8" font-size="30">200 completed. 301</text><text x="24" y="409" fill="#F2F3F8" font-size="30">not verified.</text><text x="24" y="453" fill="#F2F3F8" font-size="30">Check remaining</text><text x="24" y="497" fill="#F2F3F8" font-size="30">items before retry.</text><rect x="24" y="574" width="312" height="72" rx="24" fill="#3448E0"/><text text-anchor="middle" x="180" y="618.96" fill="#FFFFFF" font-size="28" font-weight="600">Review remaining</text><rect x="24" y="652" width="312" height="72" rx="24" fill="#000000"/><text text-anchor="middle" x="180" y="696.96" fill="#8C9BFF" font-size="28" font-weight="600">Done</text><rect x="132" y="760" width="96" height="4" rx="2" fill="#9AA0B8"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2340" viewBox="0 0 360 780" role="img"><title>Proposed provider-failure dark 200%</title><desc>Frozen original selection: 2,000 confirmed moved + 2,000 outcome unverified + 1,400 not attempted = 5,400. No additional mutations or retry before reconciliation; exit and Check results remain reachable. No success/failure claim for unknown items. Synthetic design, not a runtime screenshot. TalkBack order: selection count, exit, contextual actions in horizontal scroll order, status, any cancel or check action, photos. Visible Share, Favorite, Copy; Move and Trash reachable by swiping forward. All five reachable by accessibility focus; whole-control viewport, no partially clipped target.</desc>
+<rect x="0" y="0" width="360" height="780" rx="0" fill="#000000"/>
+<g font-family="Funnel Sans, sans-serif">
+<text x="16" y="24" font-size="12" fill="#9AA0B8" >9:41</text>
+<rect x="0" y="32" width="360" height="56" rx="0" fill="#14152A"/>
+<text x="12" y="70" font-size="32" fill="#8C9BFF" font-weight="600">5,400 selected</text>
+<g role="button" aria-label="Exit selection" aria-disabled="false"><rect x="300" y="36" width="48" height="48" rx="24" fill="#14152A"/><text x="324" y="68" font-size="28" fill="#F2F3F8" text-anchor="middle">×</text></g>
+<rect x="0" y="88" width="360" height="70" rx="0" fill="#14152A"/>
+<g role="button" aria-label="Share" aria-disabled="true"><rect x="12" y="88" width="100" height="60" rx="24" fill="#14152A"/><text x="62" y="128" font-size="28" fill="#9AA0B8" text-anchor="middle" font-weight="600">Share</text></g>
+<g role="button" aria-label="Favorite" aria-disabled="true"><rect x="116" y="88" width="140" height="60" rx="24" fill="#14152A"/><text x="186" y="128" font-size="28" fill="#9AA0B8" text-anchor="middle" font-weight="600">Favorite</text></g>
+<g role="button" aria-label="Copy" aria-disabled="true"><rect x="260" y="88" width="88" height="60" rx="24" fill="#14152A"/><text x="304" y="128" font-size="28" fill="#9AA0B8" text-anchor="middle" font-weight="600">Copy</text></g>
+<rect x="12" y="150" width="336" height="3" rx="1.5" fill="#9AA0B8"/>
+<rect x="12" y="150" width="178" height="3" rx="1.5" fill="#8C9BFF"/>
+<text x="12" y="191" font-size="30" fill="#F2F3F8" >2,000 trashed.</text>
+<text x="12" y="235" font-size="30" fill="#F2F3F8" >2,000 outcome</text>
+<text x="12" y="279" font-size="30" fill="#F2F3F8" >not verified.</text>
+<text x="12" y="323" font-size="30" fill="#F2F3F8" >1,400 not attempted.</text>
+<g role="button" aria-label="Check results" aria-disabled="false"><rect x="12" y="363" width="220" height="60" rx="24" fill="#14152A"/><text x="122" y="403" font-size="28" fill="#8C9BFF" text-anchor="middle" font-weight="600">Check results</text></g>
+<rect x="12" y="439" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M22 517 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="103" cy="457" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="125" y="439" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M135 517 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="216" cy="457" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="238" y="439" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M248 517 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="329" cy="457" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="12" y="543" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M22 621 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="103" cy="561" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="125" y="543" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M135 621 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="216" cy="561" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="238" y="543" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M248 621 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="329" cy="561" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="132" y="760" width="96" height="4" rx="2" fill="#9AA0B8"/>
+</g></svg>

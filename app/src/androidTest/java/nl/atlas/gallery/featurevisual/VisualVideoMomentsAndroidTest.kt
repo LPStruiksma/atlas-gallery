@@ -14,6 +14,7 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Environment
+import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.assertTextEquals
@@ -58,6 +59,7 @@ import nl.atlas.gallery.featurevisual.store.VisualIndexStore
 import nl.atlas.gallery.featurevisual.store.VisualIndexedVector
 import nl.atlas.gallery.featurevisual.store.VisualMedia
 import nl.atlas.gallery.sampleVisualVideo
+import nl.atlas.gallery.testkit.closeTestClip
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -313,7 +315,7 @@ class VisualVideoMomentsAndroidTest {
                 thumbnail = { sceneBitmap(1).asImageBitmap() })
         }
         compose.onNodeWithTag("atlas-visual-hit-0-video", useUnmergedTree = true)
-            .assertTextEquals("▶ 0:04 · +1")
+            .assertTextEquals("▶ 0:04  +1")
         compose.onNodeWithTag("atlas-visual-hit-1-video", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("atlas-visual-hit-0").performClick()
         compose.waitForIdle()
@@ -488,34 +490,34 @@ class VisualVideoMomentsAndroidTest {
             }
             error("Synthetic encoder did not reach EOS")
         }
+        fun awaitInputSlot(frame: Int): Int {
+            val deadline = SystemClock.elapsedRealtime() + 10_000L
+            var slot: Int
+            do {
+                slot = encoder.dequeueInputBuffer(100_000L)
+                if (slot >= 0) return slot
+                drain(expectEnd = false)
+            } while (SystemClock.elapsedRealtime() < deadline)
+            val phase = if (frame == frames) "frame $frame (EOS)" else "frame $frame"
+            error("Timed out waiting for ${encoder.name} input at $phase, last dequeueInputBuffer=$slot")
+        }
         try {
             encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             encoder.start()
             startedEncoder = true
             for (frame in 0 until frames) {
-                var slot = encoder.dequeueInputBuffer(100_000L)
-                while (slot < 0) {
-                    drain(expectEnd = false)
-                    slot = encoder.dequeueInputBuffer(100_000L)
-                }
+                val slot = awaitInputSlot(frame)
                 requireNotNull(encoder.getInputImage(slot)).use { fill(it, scenes[frame / (3 * fps)]) }
                 encoder.queueInputBuffer(slot, 0, SIDE * SIDE * 3 / 2,
                     frame.toLong() * 1_000_000L / fps, 0)
                 drain(expectEnd = false)
             }
-            var eos = encoder.dequeueInputBuffer(100_000L)
-            while (eos < 0) {
-                drain(expectEnd = false)
-                eos = encoder.dequeueInputBuffer(100_000L)
-            }
+            val eos = awaitInputSlot(frames)
             encoder.queueInputBuffer(eos, 0, 0, frames.toLong() * 1_000_000L / fps,
                 MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             drain(expectEnd = true)
         } finally {
-            if (startedMuxer) muxer.stop()
-            muxer.release()
-            if (startedEncoder) encoder.stop()
-            encoder.release()
+            closeTestClip(muxer, startedMuxer, encoder, startedEncoder)
         }
         return file
     }

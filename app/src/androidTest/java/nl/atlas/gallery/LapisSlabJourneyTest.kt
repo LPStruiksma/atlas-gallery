@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
@@ -103,11 +104,11 @@ class LapisSlabLargeFontJourneyTest {
         compose.awaitScreenStill("l4-657-pictures-font200-dark")
         saveUiEvidence("l4-657-pictures-font200-dark.png")
         compose.tap(hasTestTag("atlas-nav-albums")) {
-            compose.exists(hasTestTag("atlas-collections-people"))
+            compose.exists(hasTestTag("atlas-collections-landing"))
         }
-        compose.tap(hasTestTag("atlas-collections-people")) {
-            compose.exists(hasTestTag("atlas-people-home"))
-        }
+        compose.awaitScreenStill("l5-658-collections-font200-dark")
+        saveUiEvidence("l5-658-collections-font200-dark.png")
+        compose.openCollectionsCategory("people", hasTestTag("atlas-people-home"))
         compose.awaitScreenStill("l4-657-collections-people-font200-dark")
         saveUiEvidence("l4-657-collections-people-font200-dark.png")
     }
@@ -158,7 +159,12 @@ abstract class LapisSlabJourney(private val dark: Boolean) {
         val tileMatcher = SemanticsMatcher("timeline tile") {
             it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("atlas-timeline-media-") == true
         }
+        // Three that lie clear of the bars: the grid also holds rows that are ready but not on screen, and
+        // a tap on a tile under the selection bar is a tap on its cross.
+        val below = compose.onNodeWithTag("atlas-scrolling-header").fetchSemanticsNode().boundsInRoot.bottom
+        val above = compose.onNodeWithTag("atlas-nav-pill").fetchSemanticsNode().boundsInRoot.top
         val tiles = compose.onAllNodes(tileMatcher).fetchSemanticsNodes()
+            .filter { it.boundsInRoot.top >= below && it.boundsInRoot.bottom <= above }
             .sortedWith(compareBy({ it.boundsInRoot.top }, { it.boundsInRoot.left })).take(3)
             .map { it.config[SemanticsProperties.TestTag] }
         assertEquals(3, tiles.size)
@@ -186,12 +192,14 @@ abstract class LapisSlabJourney(private val dark: Boolean) {
         systemBack()
         compose.waitForNode(hasTestTag("atlas-nav-pill"))
 
-        // Viewer: filmstrip ring + sphere on the current item, lapis action slab.
-        compose.tap(hasTestTag(tiles[1])) {
-            compose.exists(hasTestTag("atlas-filmstrip-sphere"), useUnmergedTree = true)
-        }
+        // Viewer, full screen: filmstrip ring on the current item (no sphere since
+        // #961, Lukas 2026-12-10: "I prefer the outline"), lapis action slab.
+        compose.tap(hasTestTag(tiles[1])) { compose.exists(hasTestTag("atlas-viewer")) }
+        compose.showViewerFullScreen()
         compose.waitForNode(hasTestTag("atlas-filmstrip-ring"), useUnmergedTree = true)
-        assertEquals(1, compose.onAllNodesWithTag("atlas-filmstrip-sphere", useUnmergedTree = true)
+        assertEquals(1, compose.onAllNodesWithTag("atlas-filmstrip-ring", useUnmergedTree = true)
+            .fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithTag("atlas-filmstrip-sphere", useUnmergedTree = true)
             .fetchSemanticsNodes().size)
         compose.awaitScreenStill("l4-657-viewer-$mode")
         saveUiEvidence("l4-657-viewer-$mode.png")
@@ -199,46 +207,50 @@ abstract class LapisSlabJourney(private val dark: Boolean) {
         systemBack()
         compose.waitForNode(hasTestTag("atlas-nav-pill"))
 
-        // Collections opens on Albums; People and Stories are its sections.
+        // The slab opens the unified landing; Albums is a separate category.
         compose.tap(hasTestTag("atlas-nav-albums")) {
-            compose.exists(hasTestTag("atlas-album-grid"))
+            compose.exists(hasTestTag("atlas-collections-landing"))
         }
         compose.onNodeWithTag("atlas-nav-albums").assertIsSelected()
-        compose.onNodeWithTag("atlas-collections-albums").assertIsSelected()
-        compose.onNodeWithTag("atlas-collections-people").assertIsNotSelected()
-        compose.onNodeWithTag("atlas-collections-stories").assertIsNotSelected()
+        compose.awaitScreenStill("l5-658-collections-$mode")
+        saveUiEvidence("l5-658-collections-$mode.png")
+        compose.openCollectionsCategory("albums", hasTestTag("atlas-album-grid"))
+        compose.onNodeWithTag("atlas-nav-albums").assertIsSelected()
+        // #1227: Albums is a page of Collections; its way back is the arrow, not a row of chips.
+        compose.onNodeWithTag("atlas-header-back").assertIsDisplayed()
         compose.awaitScreenStill("l4-657-collections-albums-$mode")
         saveUiEvidence("l4-657-collections-albums-$mode.png")
 
-        // Stories opens from its section; system Back returns to Albums.
-        compose.tap(hasTestTag("atlas-collections-stories")) {
-            listOf("atlas-stories-grid", "atlas-stories-empty", "atlas-stories-planning")
-                .any { compose.exists(hasTestTag(it)) }
-        }
+        // Back from Albums restores the landing. Stories is also reachable there.
+        systemBack()
+        compose.waitForNode(hasTestTag("atlas-collections-landing"))
+        compose.openCollectionsCategory("stories",
+            hasTestTag("atlas-stories-grid") or hasTestTag("atlas-stories-empty") or
+                hasTestTag("atlas-stories-planning"))
         compose.awaitScreenStill("l4-657-collections-stories-$mode")
         saveUiEvidence("l4-657-collections-stories-$mode.png")
         systemBack()
-        compose.waitForNode(hasTestTag("atlas-album-grid"))
-        compose.onNodeWithTag("atlas-collections-albums").assertIsSelected()
+        compose.waitForNode(hasTestTag("atlas-collections-landing"))
         compose.onNodeWithTag("atlas-nav-albums").assertIsSelected()
 
-        compose.tap(hasTestTag("atlas-collections-people")) {
-            compose.exists(hasTestTag("atlas-people-home"))
-        }
+        compose.openCollectionsCategory("people", hasTestTag("atlas-people-home"))
         // People keeps Collections current in the slab.
         compose.onNodeWithTag("atlas-nav-albums").assertIsSelected()
-        compose.onNodeWithTag("atlas-collections-people").assertIsSelected()
+        // #1221: People is a page of Collections; its way back is the arrow, not a row of chips.
+        compose.onNodeWithTag("atlas-header-back").assertIsDisplayed()
         compose.awaitScreenStill("l4-657-collections-people-$mode")
         saveUiEvidence("l4-657-collections-people-$mode.png")
-        // System Back from People behaves as before: back to Pictures.
+        // The category returns to its landing, then Back returns to Pictures.
+        systemBack()
+        compose.waitForNode(hasTestTag("atlas-collections-landing"))
+        compose.onNodeWithTag("atlas-nav-albums").assertIsSelected()
         systemBack()
         compose.waitForNode(hasTestTag("atlas-timeline-grid"))
         compose.onNodeWithTag("atlas-nav-photos").assertIsSelected()
 
-        // The search sphere opens the existing search.
-        compose.tap(hasTestTag("atlas-nav-search")) {
-            compose.exists(hasTestTag("atlas-search-field"))
-        }
+        // The search sphere opens Pictures' own search above the slab
+        // (BRAND-L7 #660); Whole library hands off to the existing Search tab.
+        compose.openGlobalSearch()
         compose.onNodeWithTag("atlas-nav-search").assertIsSelected()
         compose.onNodeWithTag("atlas-nav-photos").assertIsNotSelected()
         compose.onNodeWithTag("atlas-nav-albums").assertIsNotSelected()
@@ -306,7 +318,7 @@ abstract class LapisSlabJourney(private val dark: Boolean) {
             compose.mainClock.autoAdvance = autoAdvance
         }
         compose.awaitThat("the right-column tap to open the viewer") {
-            compose.exists(hasTestTag("atlas-filmstrip"))
+            compose.exists(hasTestTag("atlas-viewer"))
         }
         systemBack()
         compose.waitForNode(hasTestTag("atlas-nav-pill"))
@@ -370,7 +382,7 @@ abstract class LapisSlabJourney(private val dark: Boolean) {
         compose.awaitThat("the tapped neighbour to become the current item") {
             compose.exists(hasTestTag(tag) and isSelected())
         }
-        compose.waitForNode(hasTestTag("atlas-filmstrip-sphere"), useUnmergedTree = true)
+        compose.waitForNode(hasTestTag("atlas-filmstrip-ring"), useUnmergedTree = true)
     }
 
     /** Slab text meets WCAG 4.5:1: white on the lapis fill, lapis on the white pill. */

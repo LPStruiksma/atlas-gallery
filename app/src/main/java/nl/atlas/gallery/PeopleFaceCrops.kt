@@ -14,9 +14,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
@@ -31,6 +34,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 
 /**
@@ -59,6 +63,22 @@ internal object FaceCropGeometry {
     const val TARGET_EDGE = 192
     /** Largest whole-image decode, so a tiny face in a huge photo stays cheap. */
     const val MAX_DECODE_EDGE = 1536
+    /** Long edge of the one large face on a page: a 228 dp square at 2.8x density. */
+    const val LARGE_EDGE = 640
+    /** Largest whole-image decode for that one face: 50 MB while it is cut, one at a time. */
+    const val LARGE_DECODE_EDGE = 4096
+
+    /**
+     * As [plan], for the one large face. The decoder reads a photo at a whole fraction of its size
+     * and never below what it is asked for, so the fraction is chosen here: a 50 or 200 megapixel
+     * photo is not read whole.
+     */
+    fun largePlan(orientedWidth: Int, orientedHeight: Int, box: IndexedFaceBox): FaceCropPlan? {
+        val long = max(orientedWidth, orientedHeight)
+        if (long <= 0) return null
+        val part = (long + LARGE_DECODE_EDGE - 1) / LARGE_DECODE_EDGE
+        return plan(orientedWidth, orientedHeight, box, targetEdge = LARGE_EDGE, maxDecodeEdge = long / part)
+    }
 
     fun plan(
         orientedWidth: Int,
@@ -110,31 +130,42 @@ internal object FaceCropGeometry {
 /** Face crops the People host keeps in memory (#119: was 32, thrashed on People). */
 internal const val FACE_CROP_CACHE_ENTRIES = 96
 
-/** A cached crop belongs to one epoch, one observation and one source revision. */
+/** Large crops kept in memory: at most 1.6 MB each, for a look back at the previous face. */
+internal const val LARGE_FACE_CROP_CACHE_ENTRIES = 4
+
+/**
+ * A cached crop belongs to one photo access ([PeopleDiscoveryHost.photoAccess]: it stays the same while
+ * photos are added), one observation and one source revision.
+ */
 internal data class FaceCropKey(
-    val epoch: String, val faceUid: String, val mediaKey: String, val revision: String
+    val access: String, val faceUid: String, val mediaKey: String, val revision: String
 )
 
 /**
- * Small in-memory LRU of review crops. Never on disk. Any key of another epoch
- * empties it first, so a crop never outlives the permission scope it was
- * decoded under; [clear] runs on revoke.
+ * Small in-memory LRU of review crops. Never on disk. Any key of another photo
+ * access empties it first, so a crop never outlives the access it was decoded
+ * under; [clear] runs on revoke.
  */
 internal class FaceCropCache<V : Any>(private val maxEntries: Int = 32) {
     init { require(maxEntries > 0) }
-    private var epoch: String? = null
+    private var access: String? = null
     private val entries = object : LinkedHashMap<FaceCropKey, V>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<FaceCropKey, V>?) =
             size > maxEntries
     }
 
-    @Synchronized fun get(key: FaceCropKey): V? { fence(key.epoch); return entries[key] }
-    @Synchronized fun put(key: FaceCropKey, value: V) { fence(key.epoch); entries[key] = value }
-    @Synchronized fun clear() { entries.clear(); epoch = null }
+    @Synchronized fun get(key: FaceCropKey): V? { fence(key.access); return entries[key] }
+    @Synchronized fun put(key: FaceCropKey, value: V) { fence(key.access); entries[key] = value }
+    @Synchronized fun clear() { entries.clear(); access = null }
     val size: Int @Synchronized get() = entries.size
 
+    /** The newest crop of a face, whatever the revision of its photo; asking does not keep it longer. */
+    @Synchronized fun last(access: String, faceUid: String): V? =
+        if (this.access != access) null
+        else entries.entries.lastOrNull { it.key.faceUid == faceUid }?.value
+
     private fun fence(next: String) {
-        if (epoch != next) { entries.clear(); epoch = next }
+        if (access != next) { entries.clear(); access = next }
     }
 }
 
@@ -149,6 +180,10 @@ internal fun interface FaceCropDecoder {
      */
     fun decodeAt(authorizedUri: String, box: IndexedFaceBox, frameMs: Long?): Bitmap? =
         if (frameMs == null) decode(authorizedUri, box) else null
+
+    /** #1898: the same face for the one large picture on a page. By default the small crop. */
+    fun decodeLarge(authorizedUri: String, box: IndexedFaceBox, frameMs: Long?): Bitmap? =
+        decodeAt(authorizedUri, box, frameMs)
 }
 
 /**
@@ -160,7 +195,18 @@ internal class MediaStoreFaceCropDecoder(private val resolver: ContentResolver) 
     override fun decode(authorizedUri: String, box: IndexedFaceBox): Bitmap? =
         decodeAt(authorizedUri, box, null)
 
-    override fun decodeAt(authorizedUri: String, box: IndexedFaceBox, frameMs: Long?): Bitmap? {
+    override fun decodeAt(authorizedUri: String, box: IndexedFaceBox, frameMs: Long?): Bitmap? =
+        decodeAt(authorizedUri, box, frameMs, large = false)
+
+    override fun decodeLarge(authorizedUri: String, box: IndexedFaceBox, frameMs: Long?): Bitmap? =
+        decodeAt(authorizedUri, box, frameMs, large = true)
+
+    private fun plan(width: Int, height: Int, box: IndexedFaceBox, large: Boolean) =
+        if (large) FaceCropGeometry.largePlan(width, height, box) else FaceCropGeometry.plan(width, height, box)
+
+    private fun decodeAt(
+        authorizedUri: String, box: IndexedFaceBox, frameMs: Long?, large: Boolean
+    ): Bitmap? {
         check(Looper.myLooper() != Looper.getMainLooper()) { "Face crop decode must never run on main" }
         val uri = Uri.parse(authorizedUri)
         if (uri.scheme != "content" || uri.authority != "media") return null
@@ -168,7 +214,7 @@ internal class MediaStoreFaceCropDecoder(private val resolver: ContentResolver) 
         // A photo never has a frame time and a video always needs one.
         if (video != (frameMs != null)) return null
         if (frameMs != null) return try {
-            decodeVideoFrame(uri, box, frameMs)
+            decodeVideoFrame(uri, box, frameMs, large)
         } catch (stopped: java.util.concurrent.CancellationException) {
             throw stopped
         } catch (_: IOException) {
@@ -178,7 +224,7 @@ internal class MediaStoreFaceCropDecoder(private val resolver: ContentResolver) 
             null
         }
         return ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
-            val plan = FaceCropGeometry.plan(info.size.width, info.size.height, box)
+            val plan = plan(info.size.width, info.size.height, box, large)
                 ?: throw IOException("Photo has no usable size")
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             decoder.setTargetSize(plan.decodeWidth, plan.decodeHeight)
@@ -190,11 +236,13 @@ internal class MediaStoreFaceCropDecoder(private val resolver: ContentResolver) 
      * VS-V1c (#468): one bounded frame at [frameMs], read the way the VS-V1a
      * keyframe sampler read it (OPTION_CLOSEST_SYNC at the same time, so the
      * same sync frame the face was found in), scaled down by the retriever to
-     * at most [FaceCropGeometry.MAX_DECODE_EDGE], then cropped. Through the
+     * at most [FaceCropGeometry.MAX_DECODE_EDGE] (LARGE_DECODE_EDGE for the large face), then cropped. Through the
      * authorized content URI's descriptor only, never a path; nothing is
      * cached on disk. Any decode failure is null: the neutral icon.
      */
-    private fun decodeVideoFrame(uri: Uri, box: IndexedFaceBox, frameMs: Long): Bitmap? {
+    private fun decodeVideoFrame(uri: Uri, box: IndexedFaceBox, frameMs: Long, large: Boolean): Bitmap? {
+        val maxDecodeEdge = if (large) FaceCropGeometry.LARGE_DECODE_EDGE else FaceCropGeometry.MAX_DECODE_EDGE
+        val targetEdge = if (large) FaceCropGeometry.LARGE_EDGE else FaceCropGeometry.TARGET_EDGE
         if (frameMs < 0L || frameMs > Long.MAX_VALUE / 1000L) return null
         val retriever = MediaMetadataRetriever()
         try {
@@ -206,22 +254,23 @@ internal class MediaStoreFaceCropDecoder(private val resolver: ContentResolver) 
                 meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH),
                 meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT),
                 meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION))
-            val request = FaceCropGeometry.frameRequest(width, height, box) ?: return null
+            val request = (if (large) FaceCropGeometry.largePlan(width, height, box)
+                else FaceCropGeometry.frameRequest(width, height, box)) ?: return null
             val frame = retriever.getScaledFrameAtTime(frameMs * 1000L,
                 MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
                 request.decodeWidth, request.decodeHeight) ?: return null
             try {
                 // A provider may ignore the requested size: never keep an oversized frame.
                 if (frame.width <= 0 || frame.height <= 0 ||
-                    maxOf(frame.width, frame.height) > FaceCropGeometry.MAX_DECODE_EDGE) return null
+                    maxOf(frame.width, frame.height) > maxDecodeEdge) return null
                 val crop = FaceCropGeometry.frameCrop(frame.width, frame.height, box) ?: return null
                 val cut = Bitmap.createBitmap(frame, crop.left, crop.top,
                     crop.right - crop.left, crop.bottom - crop.top)
                 val longEdge = maxOf(cut.width, cut.height)
-                if (longEdge <= FaceCropGeometry.TARGET_EDGE) {
+                if (longEdge <= targetEdge) {
                     return if (cut === frame) cut.copy(Bitmap.Config.ARGB_8888, false) else cut
                 }
-                val scale = FaceCropGeometry.TARGET_EDGE.toFloat() / longEdge
+                val scale = targetEdge.toFloat() / longEdge
                 val scaled = Bitmap.createScaledBitmap(cut,
                     max(1, (cut.width * scale).roundToInt()),
                     max(1, (cut.height * scale).roundToInt()), true)
@@ -237,10 +286,26 @@ internal class MediaStoreFaceCropDecoder(private val resolver: ContentResolver) 
 }
 
 /**
- * A review face crop, or the neutral icon while it loads or when the source
- * is outside the live grant. Rereads on every host change, so a revoke or a
- * new epoch drops the image.
+ * The crop of [face], or null while it loads or when its photo is outside the live grant. Read again on
+ * every host change, so a revoke drops the image. #2486: one that is still in memory is there in the first
+ * frame already; it used to come a few frames later, every time a page of People was opened again.
  */
+@Composable
+internal fun rememberFaceCrop(
+    host: PeopleDiscoveryHost, epoch: String?, face: String?, large: Boolean = false
+): ImageBitmap? {
+    val version by host.changes.collectAsState()
+    val crop = remember {
+        mutableStateOf(if (face == null) null else host.heldFaceCrop(epoch, face, large), referentialEqualityPolicy())
+    }
+    LaunchedEffect(epoch, face, version) {
+        crop.value = if (face == null) null else withContext(Dispatchers.IO) { host.faceCrop(epoch, face, large) }
+    }
+    val bitmap = crop.value ?: return null
+    return remember(bitmap) { bitmap.asImageBitmap() }
+}
+
+/** A review face crop, or the neutral icon while there is none. */
 @Composable
 internal fun FaceCropPreview(
     host: PeopleDiscoveryHost,
@@ -249,14 +314,13 @@ internal fun FaceCropPreview(
     unavailableDescription: String,
     /** Review cards use a small rounded crop; People home fills its circle. */
     imageModifier: Modifier = Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)),
+    /** #1898: the one large face on a page, sharp at that size where its photo allows it. */
+    large: Boolean = false,
     fallback: (@Composable () -> Unit)? = null
 ) {
-    val version by host.changes.collectAsState()
-    val crop by produceState<ImageBitmap?>(null, epoch, nativeFaceUid, version) {
-        value = withContext(Dispatchers.IO) { host.faceCrop(epoch, nativeFaceUid) }
-            ?.asImageBitmap()
-    }
-    val image = crop
+    val face = if (LocalPortraitOfGroup.current)
+        rememberGroupFace(host, epoch, NativeFaceObservationId(nativeFaceUid))?.localHex else nativeFaceUid
+    val image = rememberFaceCrop(host, epoch, face, large)
     if (image != null) {
         Image(image, "Face crop", imageModifier.testTag("atlas-face-crop"),
             contentScale = ContentScale.Crop)

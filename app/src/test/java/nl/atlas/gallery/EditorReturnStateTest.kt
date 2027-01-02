@@ -73,4 +73,31 @@ class EditorReturnStateTest {
         assertEquals(2L, secondReturn.revision)
         assertNull(secondReturn.pendingUri)
     }
+
+    /** EDIT-3 (#633): an in-app Save/Revert refreshes only that URI, through a new revision key. */
+    @Test fun inAppSaveRefreshesOnlyTheSavedUriWithANewMemoryKey() {
+        val target = "content://media/external/images/media/8"
+        val neighbor = "content://media/external/images/media/9"
+        val saved = EditorReturnState().savedInPlace(target)
+        assertTrue(saved.mustReload(target))
+        assertFalse(saved.mustReload(neighbor))
+        assertEquals(1L, saved.revision)
+        val again = saved.savedInPlace(target)
+        assertEquals(2L, again.revision)
+        assertNotEquals(editedPhotoMemoryKey(target, saved.revision, 1080),
+            editedPhotoMemoryKey(target, again.revision, 1080))
+        val ignored = EditorReturnState()
+        assertSame(ignored, ignored.savedInPlace("file:///sdcard/x.jpg"))
+    }
+
+    @Test
+    fun theSamePhotoEditedInTwoViewersGetsTwoKeys() {
+        val uri = "content://media/external/images/media/7"
+        val keys = List(2) {
+            val opened = EditorReturnState.forNewViewer()
+            assertFalse("nothing was edited yet", opened.mustReload(uri))
+            editedPhotoMemoryKey(uri, opened.savedInPlace(uri).revision, 2400)
+        }
+        assertNotEquals("the second edit must not show the first one's picture", keys[0], keys[1])
+    }
 }

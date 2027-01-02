@@ -13,7 +13,7 @@ import kotlin.math.sqrt
 /**
  * VS-F1 (#468): data model of "search by face". Pure Kotlin, no Android,
  * storage, network or model runtime. Only native observation IDs, media keys,
- * boxes and on-device SFace vectors; never pixels, paths or V4 face IDs.
+ * boxes and on-device SFace vectors; never pixels, paths or imported face IDs.
  */
 
 /**
@@ -332,6 +332,6 @@ class FaceSearchCorpus private constructor(
         private const val NO_FRAME = -1L
         const val DIMENSION = SFaceModel.DIMENSION
         /** Above the 150k-photo target with several faces per photo; ~64 MB of vectors. */
-        const val MAX_FACES = 500_000
+        const val MAX_FACES = 650_000
     }
 }

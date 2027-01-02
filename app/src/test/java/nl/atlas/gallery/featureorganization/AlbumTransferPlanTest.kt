@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featureorganization
 
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.MediaDateSource
 import nl.atlas.gallery.featurealbums.AlbumBucketKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -57,6 +58,46 @@ class AlbumTransferPlanTest {
         assertEquals(AlbumNameProblem.TOO_LONG, albumNameProblem("x".repeat(101), existing, "external_primary"))
         assertEquals(AlbumNameProblem.EXISTS, albumNameProblem("trip", existing, "external"))
         assertNull(albumNameProblem("Trip", existing, "1234-abcd"))
+    }
+
+    @Test fun copyDatePlanPreservesCaptureOrFallbackDate() {
+        val old = 1_577_934_245_000L
+        val source = record(1, "undated.png", "DCIM/Camera/")
+        // MediaProvider may replace DATE_TAKEN when publishing a JPEG.
+        // Its fallback must still resolve to the original visible date.
+        assertEquals(AlbumCopyDatePlan(old, old),
+            albumCopyDatePlan(source.copy(takenAtMillis = old, dateSource = MediaDateSource.TAKEN)))
+        assertEquals(AlbumCopyDatePlan(null, old),
+            albumCopyDatePlan(source.copy(takenAtMillis = old, modifiedAtSeconds = old / 1000,
+                dateSource = MediaDateSource.MODIFIED)))
+        assertEquals(AlbumCopyDatePlan(null, old),
+            albumCopyDatePlan(source.copy(takenAtMillis = old, dateSource = MediaDateSource.ADDED)))
+        assertEquals(AlbumCopyDatePlan(null, old),
+            albumCopyDatePlan(source.copy(takenAtMillis = old, dateSource = MediaDateSource.FILENAME_DATE)))
+        assertEquals(AlbumCopyDatePlan(null, null), albumCopyDatePlan(source))
+    }
+
+    @Test fun copyDateFailuresPreserveExactReasonsAndNeverPublish() {
+        val missing = albumCopyModifiedTimeFailure(null, 123L) { _, _ ->
+            error("Must not set mtime without a destination path")
+        }
+        assertEquals(AlbumCopyResult(false, failureReason =
+            "Copy date: provider did not return pending destination path"), missing)
+        val rejected = albumCopyModifiedTimeFailure("/synthetic/pending.png", 123L) { path, millis ->
+            assertEquals("/synthetic/pending.png", path)
+            assertEquals(123L, millis)
+            false
+        }
+        assertEquals(AlbumCopyResult(false, failureReason =
+            "Copy date: setting pending destination modified time failed"), rejected)
+        assertNull(albumCopyModifiedTimeFailure("/synthetic/pending.png", 123L) { _, _ -> true })
+    }
+
+    @Test fun copyWarningDoesNotTurnSuccessfulCopiesIntoFailures() {
+        assertEquals("Copied 2 items to Trip · Location may be missing from 1 copied item",
+            albumTransferMessage(AlbumTransferMode.COPY, "Trip", AlbumTransferResult(2, 0, 0, 1)))
+        assertEquals("Moved 2 items to Trip",
+            albumTransferMessage(AlbumTransferMode.MOVE, "Trip", AlbumTransferResult(2, 0, 0, 1)))
     }
 
     @Test fun resultToastSaysWhatHappened() {

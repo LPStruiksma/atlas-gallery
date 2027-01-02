@@ -1,6 +1,9 @@
 package nl.atlas.gallery
 
 import android.content.Context
+import nl.atlas.gallery.featuregrid.DayHeroes
+import nl.atlas.gallery.featureplaces.DayPlaces
+import nl.atlas.gallery.featureplaces.hasMediaLocationAccess
 
 /**
  * #435 (PERF-7b): the first Photos grid reads these app-private preference
@@ -20,7 +23,10 @@ internal object StartupPreferenceWarmup {
         "atlas_media_sort",
         "atlas_featuregrid_density",
         "atlas_people_discovery",
-        "atlas_v4_live_sync",
+        // VIDEO-AUTO (#1652): read on Main when a viewer page settles.
+        ViewerVideoAutoplay.PREFS,
+        // ONE-4 (#1213): the root theme of the first frame.
+        AtlasThemePreference.PREFS,
     )
 
     /** Blocking; call from a background thread. */
@@ -30,5 +36,9 @@ internal object StartupPreferenceWarmup {
             // Any read waits for the background load to finish.
             app.getSharedPreferences(name, Context.MODE_PRIVATE).contains("")
         }
+        // #2028: the photos that open the big days, for the rows of the first screens.
+        DayHeroes.forApp(app).load()
+        // #2569: where the days of Pictures were. Taking the permission away ends the app.
+        DayPlaces.forApp(app).run { if (hasMediaLocationAccess(app)) load() else clear() }
     }
 }

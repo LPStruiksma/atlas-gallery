@@ -5,8 +5,8 @@ const val MAX_NATIVE_REVIEW_PAGE = 50
 
 /**
  * A bounded, immutable face-detection review page. There are no identity
- * suggestions or V4 People assignments in this data structure. Do not pass
- * MediaStore or V4 rows from an uncommitted, inaccessible source.
+ * suggestions or imported People assignments in this data structure. Do not pass
+ * MediaStore or imported rows from an uncommitted, inaccessible source.
  */
 private fun freezeReviewPage(
     source: List<DetectedFaceReviewCandidate>
@@ -109,6 +109,21 @@ fun currentNativeReviewCommandWithLiveScopeOrNull(
     return currentNativeReviewCommandOrNull(
         queue, key, decision, renderedPermissionEpoch, renderedSourceGeneration
     )
+}
+
+/** #447: why the two gates here refused; call it only after one did. */
+fun nativeReviewRefusal(
+    queue: NativeFaceReviewQueue?,
+    renderedPermissionEpoch: String?,
+    renderedSourceGeneration: String?,
+    liveStateAtAction: NativeReviewActionSnapshot?
+): PeopleReviewRefusal = when {
+    queue == null || liveStateAtAction == null -> PeopleReviewRefusal.NO_LIVE
+    renderedPermissionEpoch.isNullOrBlank() || queue.permissionEpoch != renderedPermissionEpoch ||
+        liveStateAtAction.scope.permissionEpoch != renderedPermissionEpoch -> PeopleReviewRefusal.EPOCH
+    renderedSourceGeneration.isNullOrBlank() || queue.sourceGeneration != renderedSourceGeneration ||
+        liveStateAtAction.scope.sourceGeneration != renderedSourceGeneration -> PeopleReviewRefusal.GENERATION
+    else -> PeopleReviewRefusal.STALE_SNAPSHOT
 }
 
 /** Read-only pagination is equally scope sensitive; never load old pages. */

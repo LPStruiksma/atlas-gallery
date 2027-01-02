@@ -68,10 +68,10 @@ class ExternalPickerStatesEvidenceTest(private val dark: Boolean, private val fo
             AtlasGalleryTheme(dark = dark) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     ExternalPickerFrame(
-                        request = videos, hasAccess = hasAccess, albumsTab = false, error = null,
-                        chosenCount = 0, resolving = false, onAllowAccess = {}, onAlbumsTab = {},
+                        request = videos, hasAccess = hasAccess, tab = PickerTab.PICTURES, error = null,
+                        chosenCount = 0, resolving = false, onAllowAccess = {}, onTab = {},
                         onCancel = {}, onDone = {}
-                    ) { PickerEmpty(videos.filter) }
+                    ) { PickerEmpty(videos, onCancel = {}) }
                 }
             }
         }
@@ -84,7 +84,8 @@ class ExternalPickerStatesEvidenceTest(private val dark: Boolean, private val fo
 
         hasAccess = false
         compose.awaitThat("the access prompt") { compose.exists(hasTestTag(ExternalPickerTags.PERMISSION)) }
-        compose.onNodeWithTag(ExternalPickerTags.DONE).assertIsDisplayed().assertIsNotEnabled()
+        // Without access there is nothing to be done with yet: Allow access is the one action.
+        compose.onNodeWithTag(ExternalPickerTags.DONE).assertDoesNotExist()
         compose.onNodeWithTag(ExternalPickerTags.CANCEL).assertIsDisplayed()
         compose.capture("picker-573-noaccess-$suffix")
     }
@@ -110,10 +111,10 @@ class ExternalPickerLargeTextJourneyTest {
         compose.tapTile(media.second)
         compose.onNodeWithTag(ExternalPickerTags.DONE).assertIsDisplayed().assertTextEquals("Done (1)")
         compose.onNodeWithTag(ExternalPickerTags.CANCEL).assertIsDisplayed()
-        compose.onNodeWithTag(ExternalPickerTags.TOP_CANCEL).assertIsDisplayed()
         compose.capture("picker-573-largetext-multiple")
         compose.tap(hasTestTag(ExternalPickerTags.DONE))
-        assertEquals(android.app.Activity.RESULT_OK, scenario.result.resultCode)
-        assertSameItem(media.second, scenario.result.resultData!!.data)
+        val result = compose.awaitAnswer(scenario)
+        assertEquals(android.app.Activity.RESULT_OK, result.resultCode)
+        assertSameItem(media.second, result.resultData!!.data)
     }
 }

@@ -1,11 +1,23 @@
 package nl.atlas.gallery.featuresearch
 
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featurealbums.isKnownFavourite
 import nl.atlas.gallery.PersonEntry
 import nl.atlas.gallery.featurepeopleui.IndexedFaceCount
 import java.util.TimeZone
 
 enum class SearchMediaKind { ALL, PHOTOS, VIDEOS }
+
+/**
+ * FIND-COMBO-2 (#1919): how two or more picked people combine. TOGETHER =
+ * photos with all of them (the default); EITHER = photos with any of them.
+ * One mode for every picked person, reviewed and native alike, in every
+ * search bar. Albums stay OR among themselves either way; kinds AND.
+ */
+enum class SearchPeopleMode { TOGETHER, EITHER }
+
+/** SEARCH-START: exact filters for one-tap Search destinations. */
+enum class SearchQuickFacet { FAVOURITES, SCREENSHOTS, THIS_MONTH_EARLIER_YEARS, LARGEST_FILES }
 
 const val MAX_SEARCH_QUERY_CHARS = 160
 const val MAX_SEARCH_QUERY_TERMS = 12
@@ -30,7 +42,7 @@ data class SearchAlbumLocation(val volumeName: String, val relativePath: String)
 
 data class LocalSearchFacets(
     val text: String = "",
-    /** AND: every selected, separately confirmed Person must occur in a photo. */
+    /** Existing Search semantics: selected reviewed People jointly occur in the photo. */
     val confirmedPersonIds: Set<Long> = emptySet(),
     val kind: SearchMediaKind = SearchMediaKind.ALL,
     /** Actual relative paths, not folder display names. */
@@ -45,14 +57,89 @@ data class LocalSearchFacets(
      * #554: native People the user picked from a name suggestion (opaque
      * PersonKey values). AND: every picked person must be in the photo.
      */
-    val nativePersonKeys: Set<String> = emptySet()
+    val nativePersonKeys: Set<String> = emptySet(),
+    /** FIND-COMBO: picked people as alternatives, unlike legacy together/face-count. */
+    val anyConfirmedPersonIds: Set<Long> = emptySet(),
+    /** Native reviewed people as alternatives; resolved only from the current grant. */
+    val anyNativePersonKeys: Set<String> = emptySet(),
+    /**
+     * GROUPS-1C (#2519): words that each stand for several people ([PeopleGroup.id]: a shared first
+     * name, a role, an association). A photo with one of them will do; two words are two conditions.
+     */
+    val groupIds: Set<String> = emptySet(),
+    /**
+     * PLACE-SEARCH (#2553): the places a photo may be from ([LibraryPlace.id]): one of them will do.
+     * Always besides the people, also when those are alternatives.
+     */
+    val placeIds: Set<String> = emptySet(),
+    /** Reserved extension slot, empty until a real category source lands. */
+    val categoryIds: Set<String> = emptySet(),
+    /** One mutually exclusive quick destination; never emulate it with filename words. */
+    val quickFacet: SearchQuickFacet? = null,
+    /**
+     * #1919: Together/Either for [confirmedPersonIds] + [nativePersonKeys].
+     * EITHER keeps the picks in those same sets (so callers resolve native
+     * URIs exactly as before) and the engine reads them as alternatives.
+     */
+    val peopleMode: SearchPeopleMode = SearchPeopleMode.TOGETHER,
+    /** Explicit AND facet; only provider-known marked records qualify. */
+    val favouritesOnly: Boolean = false,
+    /** SAVED-1A (#2363): folders left out, by provider volume and relative folder. */
+    val excludedAlbumLocations: Set<SearchAlbumLocation> = emptySet(),
+    /** SAVED-1A (#2363): native People left out (opaque PersonKey values). */
+    val excludedNativePersonKeys: Set<String> = emptySet()
 )
+
+/** Every picked person, both catalogs, both modes. */
+fun LocalSearchFacets.pickedPeopleCount(): Int =
+    confirmedPersonIds.size + nativePersonKeys.size + groupIds.size +
+        anyConfirmedPersonIds.size + anyNativePersonKeys.size
+
+/** The switch only means something with two or more people. */
+fun LocalSearchFacets.offersPeopleModeSwitch(): Boolean = pickedPeopleCount() >= 2
+
+/**
+ * Either drops "Only these detected faces" (it counts faces for an AND of
+ * people and has no Either meaning); never leave it silently ignored.
+ */
+fun LocalSearchFacets.withPeopleMode(mode: SearchPeopleMode): LocalSearchFacets =
+    if (mode == SearchPeopleMode.EITHER) copy(peopleMode = mode, onlyTheseIndexedFaces = false)
+    else copy(peopleMode = mode)
+
+/** Below two people the mode resets, so the next pick starts as Together again. */
+fun LocalSearchFacets.normalizedPeopleMode(): LocalSearchFacets =
+    if (peopleMode == SearchPeopleMode.EITHER && pickedPeopleCount() < 2)
+        copy(peopleMode = SearchPeopleMode.TOGETHER) else this
+
+/**
+ * The engine's view: in EITHER mode the Together sets join the alternatives.
+ * Pure set moves, so the Either maths stays the one already proven in
+ * [searchWithFacets] (FIND-COMBO-1).
+ */
+internal fun LocalSearchFacets.resolvedPeopleMode(): LocalSearchFacets =
+    if (peopleMode != SearchPeopleMode.EITHER) this else copy(
+        confirmedPersonIds = emptySet(),
+        nativePersonKeys = emptySet(),
+        groupIds = emptySet(),
+        anyConfirmedPersonIds = anyConfirmedPersonIds + confirmedPersonIds,
+        anyNativePersonKeys = anyNativePersonKeys + nativePersonKeys + groupIds,
+        peopleMode = SearchPeopleMode.TOGETHER
+    )
+
+/** Folder-based screenshot evidence, not a filename guess or unbounded substring. */
+fun isScreenshotLocation(relativePath: String): Boolean =
+    relativePath.trimEnd('/').split('/').any {
+        it.equals("Screenshots", ignoreCase = true) || it.equals("Screenshot", ignoreCase = true)
+    }
 
 /** A facet is active independently of the entered lexical search words. */
 fun LocalSearchFacets.hasActiveFilterFacets(): Boolean =
     confirmedPersonIds.isNotEmpty() || kind != SearchMediaKind.ALL ||
         albumPaths.isNotEmpty() || albumLocations.isNotEmpty() ||
-        onlyTheseIndexedFaces || dateWindow != null
+        onlyTheseIndexedFaces || dateWindow != null || nativePersonKeys.isNotEmpty() ||
+        anyConfirmedPersonIds.isNotEmpty() || anyNativePersonKeys.isNotEmpty() ||
+        groupIds.isNotEmpty() || placeIds.isNotEmpty() || categoryIds.isNotEmpty() || quickFacet != null || favouritesOnly ||
+        excludedAlbumLocations.isNotEmpty() || excludedNativePersonKeys.isNotEmpty()
 
 /** Explicit date clear must keep the query and every other chosen facet. */
 fun LocalSearchFacets.clearDateFilter(): LocalSearchFacets = copy(dateWindow = null)
@@ -61,7 +148,8 @@ fun LocalSearchFacets.clearDateFilter(): LocalSearchFacets = copy(dateWindow = n
  * The user's "clear filters" command is distinct from "reset search".
  * Preserve the complete lexical query verbatim, including any invalid
  * over-limit sentinel (never truncate restrictive words into a broad match).
- * All typed album, reviewed-People, face-count, kind and date constraints go.
+ * All typed album, reviewed-People, native-People, excluded, face-count, kind
+ * and date constraints go.
  */
 fun LocalSearchFacets.clearFiltersKeepingQuery(): LocalSearchFacets =
     LocalSearchFacets(text = text)
@@ -74,7 +162,7 @@ fun searchWithFacets(
     media: List<MediaRecord>,
     people: List<PersonEntry>,
     filters: LocalSearchFacets,
-    /** URI-keyed verified counts: never copy unbound raw V4 image-path totals. */
+    /** URI-keyed verified counts: never copy unbound raw imported image-path totals. */
     verifiedFaceCountsByUri: Map<String, IndexedFaceCount> = emptyMap(),
     /** Native permission-scope generation from Lane I; null disallows face totals. */
     currentPermissionEpoch: String? = null,
@@ -86,24 +174,70 @@ fun searchWithFacets(
     /**
      * #554: authorized photo URIs per picked native person, resolved by the
      * caller under the current grant. A picked key without an entry fails
-     * closed (no results) rather than ignoring that person.
+     * closed (no results) rather than ignoring that person. #2519: a chosen group's
+     * entry is under its id, the photos of everybody in it, and a chosen place's under its own.
      */
     nativePersonUris: Map<String, Set<String>> = emptyMap(),
     /** Calendar zone for year/month words ("2019", "june"). */
-    timeZone: TimeZone = TimeZone.getDefault()
+    timeZone: TimeZone = TimeZone.getDefault(),
+    /** The largest-file shortcut is a stable top-size selection from the current grant. */
+    largestFileFloorBytes: Long? = null
 ): List<MediaRecord> {
-    val pickedPersonUris = filters.nativePersonKeys.map {
+    @Suppress("NAME_SHADOWING")
+    val filters = filters.resolvedPeopleMode()
+    // Until a category catalogue is connected, an opaque selection must not be
+    // interpreted as All photos.
+    if (filters.categoryIds.isNotEmpty()) return emptyList()
+    val placeUris = filters.placeIds.map { nativePersonUris[it] ?: return emptyList() }.let { places ->
+        if (places.size < 2) places else listOf(places.flatMapTo(HashSet()) { it }) }
+    val pickedPersonUris = ((filters.nativePersonKeys + filters.groupIds).map {
         nativePersonUris[it] ?: return emptyList()
-    }.sortedBy { it.size }
+    } + placeUris).sortedBy { it.size }
+    // Build the Either-People native union once, not once for every row in
+    // a 150k-library scan. The keys and their URI sets are already bound to
+    // the caller's current grant; missing keys still deny the selection.
+    val hasAnyNativeSelection = filters.anyNativePersonKeys.isNotEmpty()
+    val anyNativeUris = HashSet<String>()
+    filters.anyNativePersonKeys.forEachIndexed { index, key ->
+        if ((index and 31) == 0) cancellationCheckpoint()
+        val uris = nativePersonUris[key] ?: return emptyList()
+        uris.forEachIndexed { uriIndex, uri ->
+            if ((uriIndex and 511) == 0) cancellationCheckpoint()
+            anyNativeUris.add(uri)
+        }
+    }
+    // SAVED-1A (#2363): union of all left-out native people's URIs. A missing
+    // key fails closed (empty results) so that person's photos are never shown.
+    val excludedNativeUris = HashSet<String>()
+    filters.excludedNativePersonKeys.forEachIndexed { index, key ->
+        if ((index and 31) == 0) cancellationCheckpoint()
+        val uris = nativePersonUris[key] ?: return emptyList()
+        uris.forEachIndexed { uriIndex, uri ->
+            if ((uriIndex and 511) == 0) cancellationCheckpoint()
+            excludedNativeUris.add(uri)
+        }
+    }
     val personsById = people.associateBy { it.id }
     // Confirmed People IDs are identity keys, never a last-write-wins map.
     // A corrupt/imported duplicate ID must not silently redefine ownership.
     // Keep ordinary filename/album search available even with a bad roster.
     val reviewedRosterUnambiguous = personsById.size == people.size
-    if (!reviewedRosterUnambiguous && filters.confirmedPersonIds.isNotEmpty())
+    if (!reviewedRosterUnambiguous &&
+        (filters.confirmedPersonIds.isNotEmpty() || filters.anyConfirmedPersonIds.isNotEmpty()))
         return emptyList()
-    if (filters.confirmedPersonIds.any { it !in personsById }) return emptyList()
+    if (filters.confirmedPersonIds.any { it !in personsById } ||
+        filters.anyConfirmedPersonIds.any { it !in personsById }) return emptyList()
     if (filters.onlyTheseIndexedFaces && filters.confirmedPersonIds.isEmpty()) return emptyList()
+    val anyReviewedPaths = HashSet<String>()
+    filters.anyConfirmedPersonIds.forEachIndexed { index, personId ->
+        if ((index and 31) == 0) cancellationCheckpoint()
+        val paths = personsById.getValue(personId).imagePaths
+        paths.forEachIndexed { pathIndex, path ->
+            if ((pathIndex and 511) == 0) cancellationCheckpoint()
+            anyReviewedPaths.add(path)
+        }
+    }
+    val hasAnyReviewedSelection = filters.anyConfirmedPersonIds.isNotEmpty()
     val selectedPaths = filters.confirmedPersonIds
         .mapNotNull { personsById[it]?.imagePaths }
         .sortedBy { it.size }
@@ -158,6 +292,7 @@ fun searchWithFacets(
     // Ambiguity checks for confirmed People need only paths that satisfy
     // every selected identity, not the union of all their photo paths.
     selectedPathIntersection?.let { relevantPaths.addAll(it) }
+    relevantPaths.addAll(anyReviewedPaths)
     relevantPaths.addAll(personNameMaskByPath.keys)
     val firstUriByPath = HashMap<String, String>()
     val ambiguousPaths = HashSet<String>()
@@ -165,11 +300,11 @@ fun searchWithFacets(
         if ((index and 511) == 0) cancellationCheckpoint()
         val path = item.absolutePath
         // An ineligible video, removable volume, or mismatched-collection
-        // URI cannot claim a reviewed V4 image path and must not poison its
+        // URI cannot claim a reviewed imported image path and must not poison its
         // ambiguity proof. Use EXACTLY the same admission as final matching
         // and Lane I's reviewed People album. Two valid distinct image URIs
         // sharing the same primary path remain ambiguous and fail closed.
-        if (path in relevantPaths && mayAttributeReviewedV4Person(
+        if (path in relevantPaths && mayAttributeReviewedPerson(
                 item.uri, item.isVideo, mediaVolumeOf(item), path
             )) {
             val earlier = firstUriByPath.putIfAbsent(path, item.uri)
@@ -181,11 +316,47 @@ fun searchWithFacets(
     val selectedVolumesByAlbum = filters.albumLocations
         .groupBy { it.relativePath }
         .mapValues { (_, locations) -> locations.map { it.volumeName }.toHashSet() }
+    val excludedVolumesByAlbum = filters.excludedAlbumLocations
+        .groupBy { it.relativePath }
+        .mapValues { (_, locations) -> locations.map { it.volumeName }.toHashSet() }
     val output = ArrayList<MediaRecord>()
+    // A quick facet is a real AND predicate; an unsupported floor never silently
+    // turns Largest files into an unrestricted catalogue result.
+    val calendar = java.util.Calendar.getInstance(timeZone)
+    val today = java.util.Calendar.getInstance(timeZone)
+    val currentYear = today.get(java.util.Calendar.YEAR)
+    val currentMonth = today.get(java.util.Calendar.MONTH)
+    // Which words an album's name holds, one bit per word: worked out once per folder, not per photo.
+    val wordsByFolder = HashMap<String, Int>()
     media.forEachIndexed { index, item ->
         if ((index and 511) == 0) cancellationCheckpoint()
+        if (excludedNativeUris.isNotEmpty() && item.uri in excludedNativeUris) return@forEachIndexed
+        if (excludedVolumesByAlbum.isNotEmpty()) {
+            val excludedVolumes = excludedVolumesByAlbum[item.relativePath]
+            if (excludedVolumes != null) {
+                val providerVolume = mediaVolumeOf(item)
+                if (providerVolume == null || providerVolume in excludedVolumes) return@forEachIndexed
+            }
+        }
+        if (filters.favouritesOnly && !item.isKnownFavourite()) return@forEachIndexed
+        when (filters.quickFacet) {
+            SearchQuickFacet.FAVOURITES -> if (!item.isKnownFavourite()) return@forEachIndexed
+            SearchQuickFacet.SCREENSHOTS -> if (!isScreenshotLocation(item.relativePath)) return@forEachIndexed
+            SearchQuickFacet.THIS_MONTH_EARLIER_YEARS -> {
+                if (item.takenAtMillis <= 0L) return@forEachIndexed
+                calendar.timeInMillis = item.takenAtMillis
+                if (calendar.get(java.util.Calendar.MONTH) != currentMonth ||
+                    calendar.get(java.util.Calendar.YEAR) >= currentYear) return@forEachIndexed
+            }
+            SearchQuickFacet.LARGEST_FILES -> if (largestFileFloorBytes == null ||
+                item.sizeBytes < largestFileFloorBytes || item.sizeBytes <= 0L) return@forEachIndexed
+            null -> Unit
+        }
         if (!matchesSearchDateFacet(item.takenAtMillis, filters.dateWindow)) return@forEachIndexed
         if (pickedPersonUris.any { item.uri !in it }) return@forEachIndexed
+        // Either-People is one OR across reviewed and native identities, not
+        // an AND between their distinct catalogs. Unknown keys failed above.
+        val matchesEitherNative = hasAnyNativeSelection && item.uri in anyNativeUris
         if (filters.kind == SearchMediaKind.PHOTOS && item.isVideo) return@forEachIndexed
         if (filters.kind == SearchMediaKind.VIDEOS && !item.isVideo) return@forEachIndexed
         if (filters.albumPaths.isNotEmpty() || filters.albumLocations.isNotEmpty()) {
@@ -196,14 +367,19 @@ fun searchWithFacets(
                 acceptedVolumes?.contains(providerVolume) == true
             if (!legacyAllVolumes && !exactVolume) return@forEachIndexed
         }
-        val path = item.absolutePath
+        // A path is a new string for every photo: without a person in the question nobody asks for it.
+        val path = if (relevantPaths.isEmpty()) "" else item.absolutePath
         // Validate provenance only for actual candidate reviewed paths.
         // Standalone filename/album search remains available across all
         // authorized volumes, including videos; it makes no Person claims.
         val reviewedPrimaryImage =
-            path in relevantPaths && mayAttributeReviewedV4Person(
+            path in relevantPaths && mayAttributeReviewedPerson(
                 item.uri, item.isVideo, mediaVolumeOf(item), path
             )
+        val matchesEitherReviewed = hasAnyReviewedSelection &&
+            reviewedPrimaryImage && path in anyReviewedPaths && path !in ambiguousPaths
+        if ((hasAnyReviewedSelection || hasAnyNativeSelection) &&
+            !matchesEitherReviewed && !matchesEitherNative) return@forEachIndexed
         if (selectedPathIntersection != null &&
             (!reviewedPrimaryImage || path !in selectedPathIntersection ||
                 path in ambiguousPaths)) return@forEachIndexed
@@ -214,14 +390,17 @@ fun searchWithFacets(
             if (known != filters.confirmedPersonIds.size) return@forEachIndexed
         }
         if (words.isNotEmpty()) {
-            val name = plainSearchText(item.name)
-            val album = plainSearchText(item.album)
+            val folder = wordsByFolder.getOrPut(item.relativePath) {
+                val album = plainSearchText(item.album)
+                words.foldIndexed(0) { i, held, word -> if (album.contains(word)) held or (1 shl i) else held }
+            }
+            // The cheapest question first: a word that the folder or the date answers asks nothing of the name.
             if (words.indices.any { wordIndex ->
-                    val word = words[wordIndex]
-                    !name.contains(word) && !album.contains(word) &&
+                    folder and (1 shl wordIndex) == 0 &&
                         dateTokens[wordIndex].let { token ->
                             token == null || dateMatcher?.matches(token, item.takenAtMillis) != true
                         } &&
+                        !plainSearchTextContains(item.name, words[wordIndex]) &&
                         (path in ambiguousPaths || !reviewedPrimaryImage ||
                             ((personNameMaskByPath[path] ?: 0) and
                                 (1 shl wordIndex)) == 0)

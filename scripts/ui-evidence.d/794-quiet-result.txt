@@ -1,0 +1,17 @@
+# BRAND-V10 Phase A (#794): Quiet Frame v3 result message (QuietResultMessage*EvidenceTest).
+quiet-result-794-light-font100-plain
+quiet-result-794-light-font100-undo
+quiet-result-794-light-font100-failed-move-long
+quiet-result-794-light-font100-refused-trash
+quiet-result-794-dark-font100-plain
+quiet-result-794-dark-font100-undo
+quiet-result-794-dark-font100-failed-move-long
+quiet-result-794-dark-font100-refused-trash
+quiet-result-794-light-font200-plain
+quiet-result-794-light-font200-undo
+quiet-result-794-light-font200-failed-move-long
+quiet-result-794-light-font200-refused-trash
+quiet-result-794-dark-font200-plain
+quiet-result-794-dark-font200-undo
+quiet-result-794-dark-font200-failed-move-long
+quiet-result-794-dark-font200-refused-trash

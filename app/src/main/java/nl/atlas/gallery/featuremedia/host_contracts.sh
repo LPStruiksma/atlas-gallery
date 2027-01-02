@@ -152,7 +152,7 @@ fun main() {
         "same-generation pixel height change invalidates decoded cache")
     verify(key != base.copy(orientationDegrees = 180).presentationCacheKeyOrNull(400, 9),
         "same-generation orientation change invalidates decoded cache")
-    verify(key != base.presentationCacheKeyOrNull(400, 10), "access epoch")
+    verify(key != base.presentationCacheKeyOrNull(400, 10), "access generation")
     verify(base.copy(providerVersion = null).presentationCacheKeyOrNull(400, 9) == null,
         "unknown provider version fails closed")
     verify(canReuseMediaGeneration("ver1", "ver1", 77, 77, true),
@@ -294,35 +294,6 @@ fun main() {
             rendered.contains("refresh", ignoreCase = true),
             "MediaStore exception details never reach gallery UI")
     }
-    val validV4Csv = "person_id,person_name,image_path,face_id,confidence\r\n" +
-        "1,Éloïse,/storage/emulated/0/DCIM/fixture.jpg,9,0.99\r\n"
-    val v4Bytes = validV4Csv.toByteArray(Charsets.UTF_8)
-    verify(readBoundedV4Csv(java.io.ByteArrayInputStream(v4Bytes), v4Bytes.size) ==
-        validV4Csv, "bounded V4 exact Unicode-safe CSV preservation")
-    verify(runCatching { readBoundedV4Csv(
-        java.io.ByteArrayInputStream(v4Bytes), v4Bytes.size - 1) }
-        .exceptionOrNull() is IllegalArgumentException,
-        "V4 export one byte over limit fails before parsing")
-    verify(runCatching { readBoundedV4Csv(
-        java.io.ByteArrayInputStream(byteArrayOf(0xc3.toByte(), 0x28))) }
-        .exceptionOrNull() is java.nio.charset.MalformedInputException,
-        "malformed V4 UTF8 cannot silently replace Person labels")
-    val syntheticPrivateDocument =
-        "hidden_name.csv content://provider/collection/42 /storage/private/path"
-    for (operation in V4DocumentOperation.entries) {
-        for (failure in listOf(
-            SecurityException(syntheticPrivateDocument),
-            IllegalArgumentException(syntheticPrivateDocument),
-            java.io.IOException(syntheticPrivateDocument),
-            RuntimeException(syntheticPrivateDocument))) {
-            val message = v4DocumentFailureMessage(operation, failure)
-            verify(!message.contains("hidden_name") &&
-                !message.contains("content://") &&
-                !message.contains("/storage/") &&
-                message.contains("V4 export"),
-                "V4 document provider details never reach UI")
-        }
-    }
     val benchmark = summarizeThumbnailBenchmark(
         listOf(50000L) + (1L..20L).map { it * 1000L })
     verify(benchmark.firstNs == 50000L && benchmark.warmCount == 20,
@@ -367,8 +338,6 @@ kotlinc "$src/ArchiveLogic.kt" \
     "$src/featuremedia/ThumbnailBindingPolicy.kt" \
     "$src/featuremedia/ThumbnailBenchmarkStats.kt" \
     "$src/featuremedia/GalleryScanErrorMessage.kt" \
-    "$src/featuremedia/V4DocumentErrorMessage.kt" \
-    "$src/featuremedia/V4CsvReadPolicy.kt" \
     "$src/featuremedia/MediaRowIdAdmission.kt" \
     "$tmp/PersonEntryStub.kt" "$tmp/RunMediaContracts.kt" \
     -include-runtime -d "$tmp/check.jar"

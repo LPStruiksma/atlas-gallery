@@ -3,7 +3,6 @@ package nl.atlas.gallery
 import android.app.Application
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -91,16 +90,17 @@ class GalleryColdStartJourneyTest {
         sizes = listOf(120 to 90, 90 to 120), beforeLaunch = ::seedGhostCache)
     private val compose = createAndroidComposeRule<MainActivity>()
 
-    @get:Rule val chain: RuleChain = RuleChain.outerRule(fixtures).around(compose)
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(PicturesTestStopRule(null)).around(fixtures).around(compose)
 
     @Test fun coldStartOpensGridWithoutAccessBlockerAndSurvivesRevokedItem() {
-        waitFor(hasTestTag("atlas-timeline-grid"))
+        waitFor(hasTestTag("atlas-ratio-gallery"))
         compose.onNodeWithText("Updating your allowed photos…").assertDoesNotExist()
         compose.onNodeWithTag("atlas-first-scan").assertDoesNotExist()
         // The background scan lands and the grid stays mounted throughout.
-        waitFor(hasText("photos & videos", substring = true))
+        waitFor(headlineCount)
         compose.waitForIdle()
-        compose.onNodeWithTag("atlas-timeline-grid").assertExists()
+        compose.onNodeWithTag("atlas-ratio-gallery").assertExists()
+        compose.onNodeWithTag("atlas-timeline-grid").assertDoesNotExist()
     }
 
     private fun waitFor(matcher: SemanticsMatcher) = compose.waitForNode(matcher)

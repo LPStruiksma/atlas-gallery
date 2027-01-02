@@ -63,6 +63,20 @@ class GridSelectionScaleTest {
         assertTrue(PositionKeySet.of(0) { null }.isEmpty())
     }
 
+    /** Counts lookups instead of time or bytes, so every machine gives the same answer. */
+    @Test fun selectAllLooksUpEachPhotoAboutTwiceForConsecutiveAddresses() {
+        for (address in listOf("content://synthetic/media/", "content://media/external/images/media/10000")) {
+            val uris = Array(total) { address + (100_000 + it) }
+            var lookups = 0L
+            val set = PositionKeySet.of(total) { lookups++; uris[it] }
+            assertEquals(total, set.size)
+            assertTrue("$address: building made $lookups lookups for $total photos", lookups <= total * 2L)
+            lookups = 0
+            assertTrue(uris.all { it in set })
+            assertTrue("$address: asking made $lookups lookups for $total photos", lookups <= total * 2L)
+        }
+    }
+
     @Test fun overlaySnapshotsStayStableAfterLaterSteps() {
         val before = setOf(keys[5], keys[6], "external")
         val drag = requireNotNull(DragSelectRange.start(0, before, keyAt))
@@ -81,6 +95,8 @@ class GridSelectionScaleTest {
         repeat(2) { dragOverAll(old = true); dragOverAll(old = false); selectAll(true); selectAll(false) }
         val oldStep = LongArray(rounds); val newStep = LongArray(rounds)
         val oldAll = LongArray(rounds); val newAll = LongArray(rounds)
+        // Retain every sample: an outlying round was hidden by the five-round average (#1639).
+        val oldAllAlloc = LongArray(rounds); val newAllAlloc = LongArray(rounds)
         var oldStepBytes = 0L; var newStepBytes = 0L; var oldAllBytes = 0L; var newAllBytes = 0L
         repeat(rounds) { r ->
             var a = allocated(); var t = System.nanoTime()
@@ -91,10 +107,12 @@ class GridSelectionScaleTest {
             newStep[r] = (System.nanoTime() - t) / steps; newStepBytes += (allocated() - a) / steps
             a = allocated(); t = System.nanoTime()
             selectAll(true)
-            oldAll[r] = System.nanoTime() - t; oldAllBytes += allocated() - a
+            oldAll[r] = System.nanoTime() - t
+            oldAllAlloc[r] = allocated() - a; oldAllBytes += oldAllAlloc[r]
             a = allocated(); t = System.nanoTime()
             selectAll(false)
-            newAll[r] = System.nanoTime() - t; newAllBytes += allocated() - a
+            newAll[r] = System.nanoTime() - t
+            newAllAlloc[r] = allocated() - a; newAllBytes += newAllAlloc[r]
         }
         listOf(oldStep, newStep, oldAll, newAll).forEach { it.sort() }
         fun p(a: LongArray, q: Double) = a[((a.size - 1) * q).toInt()]
@@ -105,6 +123,13 @@ class GridSelectionScaleTest {
             p(newStep, .5) / 1_000, p(newStep, .95) / 1_000, newStepBytes / rounds,
             p(oldAll, .5) / 1_000_000, oldAllBytes / rounds,
             p(newAll, .5) / 1_000_000, newAllBytes / rounds))
+        // For 250k slots the load factor target is 2x, rounded up to 524288
+        // positions: 524288 * Int.SIZE_BYTES = 2097152 B, excluding array header.
+        val tableCapacity = 1 shl (32 - Integer.numberOfLeadingZeros(total * 2 - 1))
+        val tablePayloadBytes = tableCapacity.toLong() * Int.SIZE_BYTES
+        println("PERF-31 select-all allocation rounds B (ordered, after 2 warmups): " +
+            "old=${oldAllAlloc.contentToString()}; new=${newAllAlloc.contentToString()}; " +
+            "PositionKeySet capacity=$tableCapacity Int slots, payload=$tablePayloadBytes B")
         if (measured && oldStepBytes > 0) {
             assertTrue(newStepBytes * 10 < oldStepBytes)
             assertTrue(newAllBytes < oldAllBytes)

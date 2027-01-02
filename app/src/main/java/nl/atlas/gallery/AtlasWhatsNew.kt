@@ -8,40 +8,26 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import nl.atlas.gallery.featuredesign.AtlasSpace
 import org.json.JSONObject
 
 /**
@@ -115,9 +101,10 @@ internal fun whatsNewSubline(release: AtlasChangelog.Release): String? = listOfN
     release.build?.let { "build $it" }
 ).joinToString(", ").ifEmpty { null }
 
-/** Value for the Settings › About row. */
-internal fun whatsNewRowValue(changelog: AtlasChangelog?): String =
-    changelog?.releases?.firstOrNull()?.version ?: "None in this build"
+/** The line under "What's new" in Settings: this version and, in a release, its day. */
+internal fun whatsNewRowValue(changelog: AtlasChangelog?, installedVersion: String): String =
+    listOfNotNull(installedVersion, changelog?.releases?.firstOrNull { it.version == installedVersion }
+        ?.date?.format(WHATS_NEW_DATE)).joinToString(", ")
 
 @Composable
 internal fun AtlasWhatsNewScreen(
@@ -126,76 +113,36 @@ internal fun AtlasWhatsNewScreen(
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
-    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
-        .testTag("atlas-whats-new-screen")) {
-        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("atlas-whats-new-back")) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-            }
-            Spacer(Modifier.width(4.dp))
-            Text("What's new", Modifier.weight(1f).semantics { heading() },
-                style = MaterialTheme.typography.titleLarge, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
-        }
+    SettingsPage("What's new", onBack, "atlas-whats-new-list", Modifier.testTag("atlas-whats-new-screen"),
+        backTag = "atlas-whats-new-back") {
         val releases = changelog?.releases.orEmpty()
-        if (releases.isEmpty()) {
-            Text("This build has no release notes. Versions installed from Obtainium include them.",
-                Modifier.fillMaxWidth().padding(horizontal = 26.dp, vertical = 16.dp)
-                    .testTag("atlas-whats-new-empty"),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            return@Column
-        }
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp)
-                .testTag("atlas-whats-new-list"),
-            verticalArrangement = Arrangement.spacedBy(24.dp)
-        ) {
-            releases.forEach { release ->
-                WhatsNewRelease(release, installed = release.version == installedVersion)
-            }
-        }
+        if (releases.isEmpty()) SettingsText(
+            "This build has no release notes. Versions installed from Obtainium include them.",
+            "atlas-whats-new-empty")
+        releases.forEach { WhatsNewRelease(it, installed = it.version == installedVersion) }
     }
 }
 
 @Composable
 private fun WhatsNewRelease(release: AtlasChangelog.Release, installed: Boolean) {
-    Column(Modifier.fillMaxWidth().testTag("atlas-whats-new-release-${release.version}"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column(Modifier.padding(start = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (installed) {
-                    // Quiet Frame held sphere: the current item. TalkBack gets words, not colour.
-                    Box(Modifier.size(12.dp).clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
-                        .semantics { contentDescription = "Installed version" }
-                        .testTag("atlas-whats-new-installed"))
-                    Spacer(Modifier.width(10.dp))
+    SettingsGroup("Version ${release.version}", "atlas-whats-new-release-${release.version}") {
+        Column(Modifier.padding(horizontal = AtlasSpace.Gutter).padding(top = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+            Column {
+                whatsNewSubline(release)?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = quiet)
                 }
-                Text("Version ${release.version}", Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.titleLarge)
+                if (installed) Text("Installed version", Modifier.testTag("atlas-whats-new-installed"),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
-            whatsNewSubline(release)?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainer)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
             if (release.groups.isEmpty()) {
                 Text("Small fixes and maintenance.", style = MaterialTheme.typography.bodyLarge)
             }
             release.groups.forEach { group ->
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(group.title, Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary)
+                    Text(group.title, Modifier.semantics { heading() }, style = MaterialTheme.typography
+                        .bodyLarge.copy(fontWeight = FontWeight.SemiBold))
                     // Bullet centred on the first line at any font scale (#675 brief item 7).
                     val entryStyle = MaterialTheme.typography.bodyLarge
                     val bulletTop = with(LocalDensity.current) {
@@ -203,8 +150,7 @@ private fun WhatsNewRelease(release: AtlasChangelog.Release, installed: Boolean)
                     }
                     group.entries.forEach { entry ->
                         Row {
-                            Box(Modifier.padding(top = bulletTop).size(5.dp).clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.onSurfaceVariant))
+                            Box(Modifier.padding(top = bulletTop).size(5.dp).clip(CircleShape).background(quiet))
                             Spacer(Modifier.width(12.dp))
                             Text(entry, Modifier.weight(1f), style = entryStyle)
                         }

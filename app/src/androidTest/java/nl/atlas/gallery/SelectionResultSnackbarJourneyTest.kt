@@ -126,7 +126,7 @@ abstract class SelectionResultActivityJourney(private val dark: Boolean) {
         compose.tap(hasTestTag("atlas-selection-trash"))
         waitForTrashConsent().allow()
         waitForResumed()
-        compose.waitForNode(resultWithText("Moved selected items to Android Trash"))
+        compose.waitForNode(resultWithText("2 moved to Trash."))
         compose.waitForNode(hasTestTag("atlas-nav-photos"))
         compose.onNodeWithTag("atlas-selection-bottom-bar").assertDoesNotExist()
         compose.onAllNodes(hasTestTag("atlas-selection-result")).assertCountEquals(1)
@@ -257,7 +257,7 @@ abstract class SelectionResultActivityJourney(private val dark: Boolean) {
         val ids = fixtures.ids
 
         compose.waitForNode(hasTestTag("atlas-nav-albums"))
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.openAlbumsSection()
         compose.waitForNode(hasTestTag("atlas-album-grid"))
         val fixtureAlbum = hasTestTag("atlas-album-card") and hasText(folder, substring = true)
         compose.waitForNode(fixtureAlbum)

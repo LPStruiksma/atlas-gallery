@@ -27,65 +27,166 @@ data class RatioLayoutOptions(
     val contentWidthPx: Int get() = viewportWidthPx - 2 * horizontalInsetPx
 }
 
-/** One immutable visible row; indexes refer to source catalogue, never photo numeric IDs. */
+/** EDITORIAL-1 (#2028): what the lede over a day's rows says, counted once while planning. */
+data class DayGroup(
+    val photos: Int,
+    val videos: Int,
+    /** The headed day above this one is in another month. */
+    val newMonth: Boolean = false
+)
+
+/**
+ * One immutable visible row; indexes refer to source catalogue, never photo numeric IDs.
+ *
+ * [firstMediaIndex] is the row's first place in reading order. That is the photo's catalogue index
+ * too, except on a day with a hero ([heroIndex]): the hero is read first and the photos it stood
+ * behind move one place on. Ask [mediaIndexAt] for the photo in a cell.
+ */
 data class RatioRow(
     val firstMediaIndex: Int,
     val mediaCount: Int,
     val topPx: Long,
     val heightPx: Int,
     val cellWidthsPx: List<Int>,
-    val spansFullWidth: Boolean
+    val spansFullWidth: Boolean,
+    /** BRAND-L8: a day heading drawn above this row's cells, inside the same lazy item. */
+    val headerPx: Int = 0,
+    /** BRAND-L8: blank space before the first cell (a tall ORIGINAL photo is centred). */
+    val leadingPx: Int = 0,
+    /** A day group boundary, even when its heading is absent (unknown date or no band). */
+    val startsDayGroup: Boolean = false,
+    /** Counts for the day lede; only on a row with a heading. */
+    val day: DayGroup? = null,
+    /** Catalogue index of this day's hero, the only photo of the day's first row; -1 without one. */
+    val heroIndex: Int = -1
 ) {
     init {
         require(mediaCount > 0 && heightPx > 0 && cellWidthsPx.size == mediaCount)
         require(cellWidthsPx.all { it > 0 })
+        require(headerPx >= 0 && leadingPx >= 0)
+    }
+
+    /** Top of the photos, below any day heading. */
+    val cellsTopPx: Long get() = topPx + headerPx
+
+    val isHero: Boolean get() = heroIndex >= 0 && startsDayGroup
+
+    /** Catalogue index of the photo in cell [inRow]. */
+    fun mediaIndexAt(inRow: Int): Int {
+        val place = firstMediaIndex + inRow
+        return when {
+            heroIndex < 0 -> place
+            startsDayGroup -> heroIndex
+            place <= heroIndex -> place - 1
+            else -> place
+        }
     }
 }
 
 class RatioLayout(
-    val rows: List<RatioRow>,
+    rows: List<RatioRow>,
     val options: RatioLayoutOptions,
     val mediaCount: Int,
     val contentHeightPx: Long
 ) {
+    val rows: RatioRows = RatioRows.of(rows)
+
+    val hasHeroes: Boolean get() = rows.heroRows.isNotEmpty()
+
+    /** The last hero row whose day starts at or before [index], a place or a catalogue index: a day holds the same of both. */
+    private fun heroRowFor(index: Int): Int {
+        // Their days follow each other, so both lookups below can halve.
+        val heroRows = rows.heroRows
+        var low = 0
+        var high = heroRows.size - 1
+        var found = -1
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            if (rows.first(heroRows[mid]) <= index) { found = mid; low = mid + 1 } else high = mid - 1
+        }
+        return if (found < 0) -1 else heroRows[found]
+    }
+
+    /** Place of photo [mediaIndex] in reading order. */
+    fun placeOf(mediaIndex: Int): Int {
+        val row = heroRowFor(mediaIndex)
+        if (row < 0) return mediaIndex
+        val hero = rows.heroAt(row)
+        return when {
+            mediaIndex == hero -> rows.first(row)
+            mediaIndex < hero -> mediaIndex + 1
+            else -> mediaIndex
+        }
+    }
+
+    /** Catalogue index of the photo at [place] in reading order; the inverse of [placeOf]. */
+    fun mediaAtPlace(place: Int): Int {
+        val row = heroRowFor(place)
+        if (row < 0) return place
+        val hero = rows.heroAt(row)
+        return when {
+            place == rows.first(row) -> hero
+            place <= hero -> place - 1
+            else -> place
+        }
+    }
+
+    /** Whether photo [mediaIndex] is in these rows; the first screens' rows hold not all of the library. */
+    fun holds(mediaIndex: Int): Boolean = mediaIndex >= 0 && placeOf(mediaIndex) < mediaCount
+
     /** Exact position mapping without a 150k-entry reverse index. O(log number of rows). */
     fun rowIndexOf(mediaIndex: Int): Int {
-        require(mediaIndex in 0 until mediaCount)
+        val place = placeOf(mediaIndex)
+        require(mediaIndex >= 0 && place < mediaCount)
         var low = 0
         var high = rows.lastIndex
         while (low <= high) {
             val mid = (low + high) ushr 1
-            val row = rows[mid]
             when {
-                mediaIndex < row.firstMediaIndex -> high = mid - 1
-                mediaIndex >= row.firstMediaIndex + row.mediaCount -> low = mid + 1
+                place < rows.first(mid) -> high = mid - 1
+                place >= rows.end(mid) -> low = mid + 1
                 else -> return mid
             }
         }
         error("No row for current catalogue index $mediaIndex")
     }
 
-    /** Keeps the same *media* under the gesture after square-to-ratio reflow. */
-    fun scrollTarget(mediaIndex: Int, insideMediaFractionY: Float, focusYPx: Float): RatioScrollTarget {
+    /** Keeps the same *media* under the gesture after square-to-ratio reflow. [paddingPx]: the list's own, above and below. */
+    fun scrollTarget(mediaIndex: Int, insideMediaFractionY: Float, focusYPx: Float, paddingPx: Int = 0): RatioScrollTarget {
         require(focusYPx.isFinite() && insideMediaFractionY.isFinite())
         val rowIndex = rowIndexOf(mediaIndex)
-        val row = rows[rowIndex]
-        val wanted = row.topPx.toDouble() + row.heightPx.toDouble() *
+        val wanted = rows.cellsTopPx(rowIndex).toDouble() + rows.heightPx(rowIndex).toDouble() *
             insideMediaFractionY.coerceIn(0f, 1f).toDouble() - focusYPx.toDouble()
-        val maxScroll = (contentHeightPx - options.viewportHeightPx).coerceAtLeast(0)
+        val maxScroll = (contentHeightPx + paddingPx - options.viewportHeightPx).coerceAtLeast(0)
         val bounded = wanted.coerceIn(0.0, maxScroll.toDouble()).roundToLong()
+        return scrolledTo(bounded, clampedByBounds = abs(wanted - bounded) > 0.501)
+    }
+
+    /**
+     * VIEW-R2 (#2241): the scroll that puts [mediaIndex]'s photo row at [topPx],
+     * the height the user left it at. Not clamped at the end of the list: the lazy
+     * list knows its own bottom padding and corrects an overscroll itself.
+     * A row that is lower now (the phone was turned) stays half in view.
+     */
+    fun placeMedia(mediaIndex: Int, topPx: Int): RatioScrollTarget {
+        val row = rows[rowIndexOf(mediaIndex)]
+        val wanted = row.cellsTopPx - (if (topPx <= -row.heightPx) -row.heightPx / 2 else topPx)
+        return scrolledTo(wanted.coerceAtLeast(0L), clampedByBounds = wanted < 0L)
+    }
+
+    private fun scrolledTo(scrollPx: Long, clampedByBounds: Boolean): RatioScrollTarget {
         // Use the row containing the *viewport start*, not the focal row. Compose
         // LazyListState has a nonnegative first-visible-item scroll offset contract.
         var low = 0
         var high = rows.lastIndex
         while (low < high) {
             val mid = (low + high + 1) ushr 1
-            if (rows[mid].topPx <= bounded) low = mid else high = mid - 1
+            if (rows.topPx(mid) <= scrollPx) low = mid else high = mid - 1
         }
         return RatioScrollTarget(
             firstRowIndex = low,
-            firstRowScrollOffsetPx = (bounded - rows[low].topPx).toInt(),
-            clampedByBounds = abs(wanted - bounded) > 0.501
+            firstRowScrollOffsetPx = (scrollPx - rows.topPx(low)).toInt(),
+            clampedByBounds = clampedByBounds
         )
     }
 }
@@ -134,7 +235,7 @@ fun planRatioRows(
     cancellationCheckpoint: (() -> Unit)? = null
 ): RatioLayout {
     if (items.isEmpty()) return RatioLayout(emptyList(), options, 0, 0)
-    val rows = ArrayList<RatioRow>((items.size / 2).coerceAtLeast(1))
+    val rows = RatioRows.Builder(items.size / 2, items.size)
     val ratios = DoubleArray(options.maxItemsPerRow)
     var offset = 0
     var top = 0L
@@ -183,8 +284,6 @@ fun planRatioRows(
             minOf(available, (sum * height).roundToInt()).coerceAtLeast(count)
         }
         // Balanced cumulative rounding: sum(widths) is guaranteed nominalWidth.
-        // Accumulate primitive pixels first; only box once for the immutable row view.
-        // This avoids ArrayList growth and boxed-per-add writes on the hot loop.
         val widthBuffer = IntArray(count)
         var used = 0
         var cumulative = 0.0
@@ -198,11 +297,10 @@ fun planRatioRows(
             used += next
         }
         check(used == nominalWidth)
-        val widths = widthBuffer.asList()
-        rows.add(RatioRow(offset, count, top, height, widths, nominalWidth == available))
+        rows.add(offset, top, height, widthBuffer, nominalWidth == available)
         top += height.toLong() + options.gapPx
         offset += count
     }
     cancellationCheckpoint?.invoke()
-    return RatioLayout(rows, options, items.size, top - options.gapPx)
+    return RatioLayout(rows.build(), options, items.size, top - options.gapPx)
 }

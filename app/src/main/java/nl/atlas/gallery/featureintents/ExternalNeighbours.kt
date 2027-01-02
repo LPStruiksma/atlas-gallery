@@ -26,7 +26,8 @@ internal class NeighbourRow(
     val name: String,
     val relativePath: String,
     val sizeBytes: Long,
-    val durationMillis: Long
+    val durationMillis: Long,
+    val modifiedAtSeconds: Long
 )
 
 internal object ExternalNeighbourPlan {
@@ -90,6 +91,7 @@ internal object ExternalNeighbours {
                     takenAtMillis = row.takenAtMillis,
                     isVideo = row.isVideo,
                     durationMillis = row.durationMillis,
+                    modifiedAtSeconds = row.modifiedAtSeconds,
                     volumeName = hint.volume
                 )
             }
@@ -128,7 +130,8 @@ internal object ExternalNeighbours {
                     while (cursor.moveToNext()) {
                         val rowId = long(id).takeIf { it > 0L } ?: continue
                         val takenAt = long(taken).takeIf { it > 0L } ?: (long(modified) * 1000L)
-                        add(NeighbourRow(rowId, video, takenAt, text(name), text(path), long(size), long(duration)))
+                        add(NeighbourRow(rowId, video, takenAt, text(name), text(path), long(size), long(duration),
+                            long(modified)))
                     }
                 }
             }

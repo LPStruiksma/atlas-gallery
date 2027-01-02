@@ -19,7 +19,9 @@ assert.match(host, /scheduler\.start\(\)/);
 assert.match(host, /backgroundMaintenance = !manualForegroundActive/);
 assert.match(worker, /manualForeground: Boolean = false/);
 assert.match(runtime, /!conditions\.backgroundMaintenance/);
-assert.match(ui, /atlas-people-scan-now/);
+// #1221: Scan now has one home, Settings; the scan line of People keeps Stop.
+assert.doesNotMatch(ui, /atlas-people-scan-now/);
+assert.match(ui, /atlas-people-scan-stop/);
 assert.match(settings, /atlas-settings-scan-now/);
 assert.match(scheduling, /\.setRequiresCharging\(true\)/);
 assert.match(evidence, /people-61-scan-now-unplugged-light/);

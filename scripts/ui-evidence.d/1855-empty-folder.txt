@@ -1,0 +1,11 @@
+# #1855 New folder, kept while empty (EmptyFolderJourneyTest, EmptyFolderDark200JourneyTest).
+empty-folder-1855-light-menu
+empty-folder-1855-duplicate
+empty-folder-1855-light-sheet
+empty-folder-1855-light-empty
+empty-folder-1855-page-menu
+empty-folder-1855-picker
+empty-folder-1855-after-copy
+empty-folder-1855-dark200-menu
+empty-folder-1855-dark200-sheet
+empty-folder-1855-dark200-empty

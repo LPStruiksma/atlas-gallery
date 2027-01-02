@@ -10,7 +10,7 @@ class PeopleBackupCodecTest {
         PeopleBackupRow(3, 19, "Suze", "/storage/emulated/0/Pictures/scan-2.png")
     )
 
-    @Test fun deterministicRoundTripAndNoV4Confusion() {
+    @Test fun deterministicRoundTripAndNoListConfusion() {
         val first = PeopleBackupCodec.encode(sample)
         val second = PeopleBackupCodec.encode(sample.reversed())
         assertArrayEquals(first, second)

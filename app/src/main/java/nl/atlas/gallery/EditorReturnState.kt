@@ -19,9 +19,28 @@ internal data class EditorReturnState(
         if (pendingUri == null) this else
             copy(pendingUri = null, refreshedUri = pendingUri, revision = revision + 1L)
 
+    /**
+     * EDIT-3 (#633): Atlas's own editor saved or reverted [uri] in place. Same refresh as a
+     * return from the system editor: only this URI gets a new revision key.
+     */
+    fun savedInPlace(uri: String): EditorReturnState =
+        if (!uri.startsWith("content://media/")) this else
+            copy(pendingUri = null, refreshedUri = uri, revision = revision + 1L)
+
     /** Unchanged image: use Coil's normal warm cache. Only returned image opts out. */
     fun mustReload(mediaUri: String): Boolean =
         revision > 0 && refreshedUri == mediaUri
+
+    companion object {
+        private val viewers = java.util.concurrent.atomic.AtomicLong()
+
+        /**
+         * #1209: each opened viewer counts from its own number. All of them used to start
+         * at 0, so a second edit of the same photo in a later viewer had the first edit's
+         * key and could show its picture. A library change no longer hides that.
+         */
+        fun forNewViewer() = EditorReturnState(revision = viewers.incrementAndGet() shl 20)
+    }
 }
 
 

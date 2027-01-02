@@ -12,6 +12,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import nl.atlas.gallery.featurealbums.AlbumMediaFilter
+import nl.atlas.gallery.featurealbums.AlbumRoute
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import org.junit.Assert.assertEquals
@@ -37,16 +39,11 @@ class CompactHeaderTest {
                         subtitle = photosHeaderStatus(false, false, 123_456),
                         onBack = { calls += "back" },
                         backDescription = "All albums",
-                        onOpenLibraryStatus = { calls += "status" },
-                        menuItems = photosHeaderMenu(
-                            timelineSelected = true,
-                            canDeclutter = true,
-                            onToggleTimeline = { calls += "timeline" },
-                            onDeclutter = { calls += "declutter" }
-                        ),
-                        actions = {
-                            PhotosSortAction(SortOrder.RANDOM,
-                                onSort = { calls += "sort:" + it.name },
+                        menuItems = menuOfAFolder { calls += "declutter" },
+                        // SORT-UI #1797: the order line sits under the slim row.
+                        orderLine = {
+                            PhotosOrderLine(MediaSort(MediaSortKey.RANDOM, SortDirection.DESCENDING),
+                                onSort = { calls += "sort:" + it.key.name + ":" + it.direction.name },
                                 onShuffle = { calls += "shuffle" })
                         }
                     )
@@ -58,25 +55,24 @@ class CompactHeaderTest {
 
         rule.onNodeWithTag("atlas-header-back").performClick()
         rule.onNodeWithTag("atlas-photos-sort").performClick()
-        rule.onNodeWithTag("atlas-photos-sort-random").assertIsSelected()
-        rule.onNodeWithTag("atlas-photos-sort-largest").performClick()
-        rule.onNodeWithTag("atlas-photos-sort").performClick()
-        rule.onNodeWithTag("atlas-photos-reshuffle").performClick()
-        listOf("atlas-timeline-toggle",
-            "atlas-open-declutter", "atlas-library-status").forEach { tag ->
-            rule.onNodeWithTag("atlas-header-more").performClick()
-            rule.onNodeWithTag(tag).performClick()
-        }
+        rule.onNodeWithTag("atlas-media-sort-random").assertIsSelected()
+        rule.onNodeWithTag("atlas-media-sort-size").performClick()
+        rule.onNodeWithTag("atlas-photos-sort-direction").performClick()
+        rule.onNodeWithTag("atlas-header-more").performClick()
+        rule.onNodeWithTag("atlas-open-declutter").performClick()
         rule.runOnIdle {
-            assertEquals(listOf("back", "sort:LARGEST", "shuffle", "timeline",
-                "declutter", "status"), calls)
+            assertEquals(listOf("back", "sort:SIZE:DESCENDING", "shuffle", "declutter"), calls)
         }
     }
 
     @Test fun declutterOnlyAppearsWhenItCanRun() {
-        val menu = photosHeaderMenu(true, canDeclutter = false, {}, {})
-        // #494: original proportions is reached by pinching, not a menu entry.
-        assertEquals(listOf("atlas-timeline-toggle"), menu.map { it.testTag })
+        // ONE-2 (#1210): view choices live in the View sheet; the menu holds actions only.
+        assertEquals(listOf("atlas-cover-picker-open", "atlas-folder-hide", "atlas-album-pin-shortcut"),
+            menuOfAFolder(onDeclutter = null).map { it.testTag })
         assertEquals("Ordering library…", photosHeaderStatus(true, false, 3))
     }
+
+    private fun menuOfAFolder(onDeclutter: (() -> Unit)?) = folderMenu(
+        AlbumRoute("DCIM/ATLAS-TEST/", AlbumMediaFilter.ALL), null, FolderOffers.None,
+        FolderDeeds(null, {}, {}, {}, {}, {}, {}), onDeclutter = onDeclutter)
 }

@@ -15,12 +15,15 @@ import android.provider.MediaStore
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -39,6 +42,8 @@ import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
 import nl.atlas.gallery.featureface.work.runPeopleScanBatch
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
+import nl.atlas.gallery.featurepersistence.HiddenMediaStore
+import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.KeyboardAfter
 import nl.atlas.gallery.testkit.KeyboardRule
 import nl.atlas.gallery.testkit.TestKeyboard
@@ -138,10 +143,18 @@ class PeoplePrototypeJourneyTest {
         }
     }
 
+    private val display = TestRule { base, description ->
+        when (description.methodName) {
+            "hiddenCoverLight" -> DisplayPrefsRule(false).apply(base, description)
+            "hiddenCoverDark" -> DisplayPrefsRule(true).apply(base, description)
+            else -> base
+        }
+    }
+
     // #424: a person names the group on the keyboard, so the name step runs
     // with the fixed test keyboard up (docs/testing/EMULATOR_TESTS.md).
     @get:Rule val chain: RuleChain = RuleChain.outerRule(KeyboardRule(TestKeyboard.Fixed))
-        .around(S24DisplayRule()).around(setup).around(compose).around(closeKeyboard)
+        .around(S24DisplayRule()).around(display).around(setup).around(compose).around(closeKeyboard)
 
     private fun insertFaces() {
         val now = System.currentTimeMillis()
@@ -216,7 +229,7 @@ class PeoplePrototypeJourneyTest {
         PeopleDiscoveryHost.replaceAppForTest(host)
     }
 
-    @Test fun oneIdentityIsOneTileThenNamedFoundAndKeptAcrossRestart() {
+    private fun scanAndName(theme: String? = null): Pair<String, PersonKey> {
         // 1. People: explicit opt-in, then the scan runs to the end.
         openPeople()
         assertNull("no face session before opt-in", runBlocking { runPeopleScanBatch(target) { false } })
@@ -235,16 +248,15 @@ class PeoplePrototypeJourneyTest {
         assertEquals("People shows one tile for the one identity", 1,
             compose.onAllNodesWithTag("atlas-people-unnamed").fetchSemanticsNodes().size)
         compose.awaitScreenStill("prototype-people-unnamed")
-        saveUiEvidence("prototype-people-unnamed.png")
+        if (theme == null) saveUiEvidence("prototype-people-unnamed.png")
 
-        // 3. Name the group in the app's review.
+        // #1646: open the specific unnamed group's person page, then name it.
         compose.tap(hasTestTag("atlas-people-unnamed"))
-        // #424: a person types the name on the keyboard, so Create is tapped
-        // once the keyboard is up and still and the screen has brought the
-        // name form above it. tap() refuses a Create that is cut off or under
-        // the keyboard instead of losing the touch (#411).
-        compose.typeText(hasTestTag("atlas-group-name"), NAME, KeyboardAfter.Shown)
-        compose.tap(hasTestTag("atlas-group-create-person") and isEnabled())
+        compose.waitForNode(hasTestTag("atlas-person-page"), WAIT_MS, useUnmergedTree = true)
+        compose.tap(hasTestTag("atlas-person-name"))
+        compose.waitForNode(hasTestTag("atlas-person-name-field"), WAIT_MS, useUnmergedTree = true)
+        compose.typeText(hasTestTag("atlas-person-name-field"), NAME, KeyboardAfter.Shown)
+        compose.tap(hasTestTag("atlas-person-name-save") and isEnabled())
         compose.awaitThat("the name is stored", WAIT_MS) {
             store.peopleReview(epoch1)?.names?.containsValue(NAME) == true
         }
@@ -252,17 +264,74 @@ class PeoplePrototypeJourneyTest {
         val person: PersonKey = store.peopleReview(epoch1)!!.names.entries.single { it.value == NAME }.key
         assertEquals("every photo of the identity belongs to the named person",
             specs.size, store.personMedia(epoch1, person).size)
-        compose.onNodeWithTag("atlas-unknown-face-review-screen")
-            .performScrollToNode(hasText("Back to People"))
-        compose.tap(hasText("Back to People"))
+        // ONE-6A (#1806): the shared page header's back arrow, fixed above the list.
+        compose.tap(hasTestTag("atlas-header-back"))
         compose.waitForNode(hasTestTag("atlas-native-person-album"), WAIT_MS, useUnmergedTree = true)
         assertEquals("one named tile", 1,
             compose.onAllNodesWithTag("atlas-native-person-album").fetchSemanticsNodes().size)
         assertTrue("no unnamed tile left over",
             compose.onAllNodesWithTag("atlas-people-unnamed").fetchSemanticsNodes().isEmpty())
         compose.awaitScreenStill("prototype-people-named")
-        saveUiEvidence("prototype-people-named.png")
+        if (theme == null) saveUiEvidence("prototype-people-named.png")
 
+        return epoch1 to person
+    }
+
+    @Test fun hiddenCoverLight() = hiddenCover("light")
+    @Test fun hiddenCoverDark() = hiddenCover("dark")
+
+    private fun hiddenCover(theme: String) {
+        val (epoch, person) = scanAndName(theme)
+        val before = requireNotNull(store.peopleHome(epoch)).people.getValue(person)
+        val key = store.faceMedia(epoch, listOf(before.coverFaceUid)).getValue(before.coverFaceUid).key
+        val id = specs.keys.single { key in hiddenFaceMediaKeys(setOf("external_primary/$it")) }
+        val tile = hasTestTag("atlas-timeline-media-$id")
+        fun capture(stage: String, hidden: Boolean) {
+            compose.awaitThat("People cover and count $stage", WAIT_MS) {
+                val row = host.liveHomePeople(store.activeEpoch())?.people?.get(person)
+                row != null && row.mediaCount == (if (hidden) PHOTOS - 1 else PHOTOS) &&
+                    (row.coverFaceUid != before.coverFaceUid) == hidden &&
+                    compose.exists(hasTestTag("atlas-native-person-album"))
+            }
+            compose.awaitScreenStill("people-891-$stage-$theme")
+            saveUiEvidence("people-891-$stage-$theme.png")
+        }
+        capture("before", false)
+        try {
+            compose.tap(hasTestTag("atlas-nav-photos"))
+            compose.waitForNode(hasTestTag("atlas-timeline-grid"), WAIT_MS)
+            compose.onNodeWithTag("atlas-timeline-grid").performScrollToNode(tile)
+            compose.tap(tile)
+            compose.tap(hasTestTag("atlas-viewer-more"))
+            compose.tap(hasTestTag("atlas-viewer-hide"))
+            compose.waitForNode(hasTestTag("atlas-hidden-result-undo"), WAIT_MS)
+            compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.waitForNode(hasTestTag("atlas-timeline-grid"), WAIT_MS)
+            openPeople()
+            capture("hidden", true)
+
+            compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.waitForNode(hasTestTag("atlas-collections-list"), WAIT_MS)
+            val hiddenRow = hasTestTag("atlas-albums-hidden-row")
+            compose.onNodeWithTag("atlas-collections-list").performScrollToNode(hiddenRow)
+            // The rows by type above it come in a moment later, and the list runs under the pill.
+            compose.awaitScreenStill("the Hidden row")
+            compose.liftAboveNavPill(hiddenRow, "atlas-collections-list")
+            compose.tap(hiddenRow)
+            compose.waitForNode(hasTestTag("atlas-hidden-tile"), WAIT_MS)
+            compose.onNodeWithTag("atlas-hidden-tile").performTouchInput { longClick() }
+            compose.tap(hasTestTag("atlas-hidden-unhide"))
+            compose.waitForNode(hasTestTag("atlas-hidden-empty"), WAIT_MS)
+            compose.tap(hasTestTag("atlas-header-back"))
+            compose.openCollectionsCategory("people", hasTestTag("atlas-people-home"), WAIT_MS)
+            capture("restored", false)
+        } finally {
+            HiddenMediaStore(target).use { check(it.unhide(listOf("external_primary/$id"))) }
+        }
+    }
+
+    @Test fun oneIdentityIsOneTileThenNamedFoundAndKeptAcrossRestart() {
+        val (epoch1, person) = scanAndName()
         // 3b. #39: a scan adds a face. Until the next publication the cluster
         // generation is dirty, exactly as completeEmbeddings leaves it after
         // a photo (dirty=1, pending+1). People keeps the last published person,
@@ -290,7 +359,7 @@ class PeoplePrototypeJourneyTest {
         compose.waitForNode(hasTestTag("atlas-native-person-album"), WAIT_MS, useUnmergedTree = true)
 
         // 5. Search by the name finds exactly those photos.
-        compose.tap(hasTestTag("atlas-nav-search"))
+        compose.openGlobalSearch()
         compose.typeText(hasTestTag("atlas-search-field"), NAME.take(4))
         compose.waitForNode(hasTestTag("atlas-search-person-suggestion"), WAIT_MS, useUnmergedTree = true)
         compose.tap(firstOf(hasTestTag("atlas-search-person-suggestion")))
@@ -346,9 +415,8 @@ class PeoplePrototypeJourneyTest {
             compose.tap(firstOf(hasText("Discover faces")), timeoutMs = WAIT_MS) { scanShown() }
             return
         }
-        compose.tap(hasTestTag("atlas-header-more"))
-        // The menu is a popup window: wait for its first item (rule 5).
-        compose.awaitThat("People ⋮ menu with Discover faces") {
+        // ONE-6A (#1806): with people on the page, Turn on sits on the scan line.
+        compose.awaitThat("People scan line with Turn on") {
             compose.exists(hasTestTag("atlas-people-start"), useUnmergedTree = true)
         }
         compose.tap(hasTestTag("atlas-people-start"), timeoutMs = WAIT_MS) { scanShown() }

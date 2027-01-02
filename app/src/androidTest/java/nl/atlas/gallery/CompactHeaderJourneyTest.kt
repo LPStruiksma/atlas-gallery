@@ -7,7 +7,8 @@ import android.graphics.Color
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.unit.dp
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -52,7 +54,7 @@ class CompactHeaderJourneyTest {
         compose.waitForIdle()
         saveUiEvidence("header-photos.png")
         compose.onNodeWithTag("atlas-nav-albums").performClick()
-        waitFor(hasTestTag("atlas-header-more"))
+        waitFor(hasTestTag("atlas-collections-landing"))
         compose.waitForIdle()
         saveUiEvidence("header-albums.png")
     }
@@ -63,50 +65,63 @@ class CompactHeaderJourneyTest {
         waitFor(hasText("photos & videos", substring = true))
         assertSlimHeader()
 
-        // Sort is one icon; its menu marks the current order and offers Reshuffle for Random.
+        // SORT-UI #1797: the order line's dropdown marks the current key;
+        // Random reads "Shuffled" on the line and reshuffles from there.
         openPopup("atlas-photos-sort", "atlas-media-sort-date_created")
         compose.onNodeWithTag("atlas-media-sort-date_created").assertIsSelected()
         compose.tap(hasTestTag("atlas-media-sort-random"))
-        awaitClosed("atlas-photos-sort-sheet")
+        awaitClosed("atlas-photos-sort-menu")
         // A new order is computed off Main and republishes the Photos header
         // when it lands; a menu opened before that is closed with it. Wait for
         // "Ordering library…" to settle, as a user would see it (#530).
         waitForSortSettled()
         openPopup("atlas-photos-sort", "atlas-media-sort-random")
         compose.onNodeWithTag("atlas-media-sort-random").assertIsSelected()
-        compose.onNodeWithTag("atlas-photos-reshuffle").assertExists()
         compose.tap(hasTestTag("atlas-media-sort-date_created"))
-        awaitClosed("atlas-photos-sort-sheet")
+        awaitClosed("atlas-photos-sort-menu")
         waitForSortSettled()
 
-        // Former chip row + settings gear now live in the overflow menu.
-        openPopup("atlas-header-more", "atlas-timeline-toggle")
-        compose.onNodeWithTag("atlas-timeline-toggle").assertIsSelected()
-        // #494: no "Original proportions" entry; pinching reaches that view.
+        // ONE-2 (#1210): one icon opens the View sheet; its "Show dates" switch
+        // (the former "Timeline & dates" menu entry) applies at once and the
+        // sheet stays open. The overflow menu keeps actions only.
+        openPopup("atlas-photos-view", "atlas-timeline-toggle")
+        compose.onNodeWithTag("atlas-timeline-toggle").assertIsOn()
+        compose.onNodeWithTag("atlas-view-original").assertExists()
+        compose.onNodeWithTag("atlas-view-year").assertExists()
+        saveUiEvidence("one2-pictures-view-timeline.png")
+        // #494's pinch-only Original proportions entry stays out of the menu.
         compose.onNodeWithTag("atlas-original-proportions").assertDoesNotExist()
-        compose.onNodeWithTag("atlas-library-status").assertExists()
+        compose.tap(hasTestTag("atlas-timeline-toggle"))
+        compose.awaitThat("timeline off") { compose.exists(hasTestTag("atlas-feature-grid")) }
+        compose.onNodeWithTag("atlas-timeline-toggle").assertIsOff()
+        // The plain grid has no month or year overview, so the sheet offers none.
+        compose.onNodeWithTag("atlas-view-year").assertDoesNotExist()
+        saveUiEvidence("one2-pictures-view-plain.png")
+        compose.tap(hasTestTag("atlas-timeline-toggle"))
+        compose.awaitThat("timeline on") { compose.exists(hasTestTag("atlas-timeline-grid")) }
+        compose.onNodeWithTag("atlas-timeline-toggle").assertIsOn()
+        compose.tap(hasTestTag("one2-view-close"))
+        awaitClosed("atlas-timeline-toggle")
+        openPopup("atlas-header-more", "atlas-photos-select")
+        compose.onNodeWithTag("atlas-timeline-toggle").assertDoesNotExist()
         compose.waitForIdle()
         saveUiEvidence("header-photos-menu.png")
-        // Each menu item closes the menu; wait for that before opening it again,
-        // so the next lookup cannot find the closing menu's item.
-        compose.tap(hasTestTag("atlas-timeline-toggle"))
-        awaitClosed("atlas-timeline-toggle")
-        openPopup("atlas-header-more", "atlas-timeline-toggle")
-        compose.onNodeWithTag("atlas-timeline-toggle").assertIsNotSelected()
-        compose.tap(hasTestTag("atlas-timeline-toggle"))
-        awaitClosed("atlas-timeline-toggle")
-        openPopup("atlas-header-more", "atlas-timeline-toggle")
-        compose.onNodeWithTag("atlas-timeline-toggle").assertIsSelected()
-        compose.tap(hasTestTag("atlas-library-status"))
+        // ONE-3 (#1212): a place is never in the menu, and Select starts with nothing chosen.
+        compose.onNodeWithText("Settings").assertDoesNotExist()
+        compose.tap(hasTestTag("atlas-photos-select"))
+        waitFor(hasTestTag("atlas-selection-count") and hasText("Select items"))
+        saveUiEvidence("one3-pictures-select.png")
+        dismissWithBack(compose, hasTestTag("atlas-selection-bottom-bar"))
 
-        // Settings gets a Back arrow in the same slim bar.
+        // Settings, from the gear of Collections, gets a Back arrow in the same slim bar.
+        compose.openSettingsFromCollections()
         waitFor(hasTestTag("atlas-header-title") and hasText("Settings"))
         assertSlimHeader()
         compose.onNodeWithTag("atlas-header-back").performClick()
-        waitFor(hasTestTag("atlas-header-title") and hasText("Pictures"))
+        waitFor(hasTestTag("atlas-collections-landing"))
 
         // Albums: slim header, an opened album shows its name with Back to All albums.
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.openAlbumsSection()
         waitFor(hasTestTag("atlas-header-more"))
         assertSlimHeader()
         waitFor(hasTestTag("atlas-album-card") and hasText("ATLAS-Header-Fixture", substring = true))
@@ -118,13 +133,14 @@ class CompactHeaderJourneyTest {
         waitFor(hasTestTag("atlas-header-more"))
 
         // #644: Search is one field with its own ⋮ and no title bar (Samsung).
-        compose.onNodeWithTag("atlas-nav-search").performClick()
+        compose.openGlobalSearch()
         waitFor(hasTestTag("atlas-search-field"))
         compose.onNodeWithTag("atlas-header").assertDoesNotExist()
-        openPopup("atlas-search-overflow", "atlas-library-status")
-        compose.tap(hasTestTag("atlas-library-status"))
-        waitFor(hasTestTag("atlas-header-title") and hasText("Settings"))
-        compose.onNodeWithTag("atlas-header-back").performClick()
+        openPopup("atlas-search-overflow", "atlas-search-more-filters")
+        // Nothing is found yet, so there is nothing to select.
+        compose.onNodeWithTag("atlas-search-select").assertDoesNotExist()
+        compose.onNodeWithText("Settings").assertDoesNotExist()
+        compose.tap(hasTestTag("atlas-search-more-filters"))
         waitFor(hasTestTag("atlas-search-field"))
     }
 
@@ -234,7 +250,8 @@ internal fun saveUiEvidence(filename: String, beforeLook: (() -> Unit)? = null) 
 }
 
 /** Invalidates every resumed activity's window so the next screenshot sees a fresh frame. */
-private fun redrawResumedWindows() {
+/** #570: ask resumed windows to draw again after the emulator GPU dropped a buffer. */
+internal fun redrawResumedWindows() {
     InstrumentationRegistry.getInstrumentation().runOnMainSync {
         androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
             .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
@@ -274,6 +291,12 @@ internal fun writeUiEvidenceFile(name: String, bytes: ByteArray) {
     check(size == bytes.size.toString()) {
         "UI evidence $name: wrote ${bytes.size} bytes, device has '$size'"
     }
+}
+
+/** The scanner can drop DATE_TAKEN on a PNG. Keep the same local time in Atlas's filename hint (#2354). */
+internal fun datedPngName(taken: Long, suffix: String): String {
+    val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.ROOT).format(java.util.Date(taken))
+    return "IMG_${stamp}_$suffix.png"
 }
 
 /** Six invented, locally drawn images in one folder; never real photos. */

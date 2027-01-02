@@ -9,18 +9,28 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.provider.MediaStore
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.featureaiedit.engine.AiEditRequestRecord
@@ -47,6 +57,7 @@ import nl.atlas.gallery.featureaiedit.ui.AiEditWorkingStore
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.testkit.KeyboardRule
 import nl.atlas.gallery.testkit.TestKeyboard
+import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.typeText
 import org.junit.Assert.assertEquals
@@ -55,6 +66,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -74,7 +86,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 class AiEditServiceJourneyTest {
     private val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val chain: RuleChain = RuleChain.outerRule(KeyboardRule(TestKeyboard.Fixed))
-        .around(S24DisplayRule()).around(compose)
+        .around(TestRule { base, description ->
+            val display = if (description.methodName == "uncertainCopyLandscape130")
+                S24DisplayRule(landscape = true) else S24DisplayRule()
+            display.apply(base, description)
+        }).around(compose)
 
     /** Scripted fal queue for request id req-1; records every call it sees. */
     private class FakeFal : FalExchange {
@@ -118,16 +134,66 @@ class AiEditServiceJourneyTest {
     private fun shown(matcher: SemanticsMatcher) = compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
 
     /** Answers every confirmation (first use, unknown price) the way the user would. */
-    private fun confirmGates() {
+    private fun confirmGates(expectedTerminalTag: String? = null) {
+        fun present(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
         repeat(3) {
-            compose.waitForIdle()
-            val gate = compose.onAllNodes(hasTestTag("atlas-ai-edit-gate-confirm")).fetchSemanticsNodes()
-            if (gate.isEmpty()) return
+            // The next gate opens only after the off-main price check, which waitForIdle does not
+            // track: wait for a gate, or for the request to have started, before deciding.
+            compose.waitUntil(15_000L) {
+                gateObservationSatisfied(::present, expectedTerminalTag)
+            }
+            if (!present("atlas-ai-edit-gate-confirm")) return
             compose.onNodeWithTag("atlas-ai-edit-gate-confirm").performClick()
+            compose.waitForIdle()
         }
     }
 
-    @Test fun generateSaveCancelAndRestoreAgainstAFakeService() {
+    @Test fun confirmGatesAcceptsExpectedFastDeclineAndRejectsUnexpectedTerminal() {
+        val expectedDecline = "atlas-ai-edit-issue-DECLINED_MAY_HAVE_CHARGED"
+        fun tags(vararg active: String): (String) -> Boolean = { it in active }
+
+        // Already-arrived expected decline succeeds only when explicitly expected.
+        assertTrue(gateObservationSatisfied(tags("atlas-ai-edit-slab", expectedDecline), expectedDecline))
+        assertFalse(gateObservationSatisfied(tags("atlas-ai-edit-slab", expectedDecline), null))
+
+        // Unexpected terminal states do not masquerade as success.
+        for (unexpected in listOf(
+            "atlas-ai-edit-issue-UNKNOWN_NONRECOVERABLE",
+            "atlas-ai-edit-issue-DECLINED",
+            "atlas-ai-edit-failed",
+        )) {
+            assertFalse(
+                "unexpected terminal $unexpected must not satisfy expectedDecline",
+                gateObservationSatisfied(tags("atlas-ai-edit-slab", unexpected), expectedDecline),
+            )
+            assertFalse(
+                "unexpected terminal $unexpected must not satisfy default observation",
+                gateObservationSatisfied(tags("atlas-ai-edit-slab", unexpected), null),
+            )
+        }
+
+        // Normal gate/cancel/accept/slab-absent states remain satisfied.
+        assertTrue(gateObservationSatisfied(tags("atlas-ai-edit-slab", "atlas-ai-edit-gate-confirm")))
+        assertTrue(gateObservationSatisfied(tags("atlas-ai-edit-slab", "atlas-ai-edit-cancel")))
+        assertTrue(gateObservationSatisfied(tags("atlas-ai-edit-slab", "atlas-ai-edit-accept")))
+        assertTrue(gateObservationSatisfied(tags()))
+
+        // Compose-level deterministic verification: already-arrived decline returns without timeout.
+        compose.setContent {
+            Column {
+                Box(Modifier.testTag(expectedDecline))
+                Box(Modifier.testTag("atlas-ai-edit-slab"))
+            }
+        }
+        confirmGates(expectedTerminalTag = expectedDecline)
+        compose.onNodeWithTag(expectedDecline).assertExists()
+    }
+
+    @Test fun generateSaveCancelAndRestoreAgainstAFakeService() = generateSaveJourney(false)
+
+    @Test fun uncertainCopyLandscape130() = generateSaveJourney(true)
+
+    private fun generateSaveJourney(landscape: Boolean) {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         automation.grantRuntimePermission(app.packageName, Manifest.permission.READ_MEDIA_IMAGES)
@@ -150,6 +216,9 @@ class AiEditServiceJourneyTest {
         val sessions = mutableListOf<String>()
         var session by mutableStateOf("aie20-$tag-a")
         var savedUri: Uri? = null
+        var dark by mutableStateOf(true)
+        var fontScale by mutableStateOf(if (landscape) 1.3f else 1f)
+        val folder = "Pictures/ATLAS-AIE20-Fixture-$tag/"
         try {
             settings.save(profile)
             settings.setDefault(profile.id)
@@ -160,16 +229,24 @@ class AiEditServiceJourneyTest {
                     apiKey = inputs.apiKey, images = inputs.images, outputDirectory = inputs.outputDirectory,
                     exchange = fake, timing = FalTiming(pollWaitMs = 20, statusIntervalMs = 20))
             }
-            val source = insertPng(app, "AIE20_SYNTHETIC_SOURCE_$tag.png").also { inserted += it }
-            compose.setContent {
-                CompositionLocalProvider(LocalContext provides synthetic) {
-                    AtlasGalleryTheme(dark = true) {
+            val source = insertPng(app, "AIE20_SYNTHETIC_SOURCE_$tag.png", folder).also { inserted += it }
+            val editor: @Composable () -> Unit = {
+                val base = LocalDensity.current
+                CompositionLocalProvider(LocalContext provides synthetic,
+                    LocalDensity provides Density(base.density, fontScale)) {
+                    AtlasGalleryTheme(dark = dark) {
                         key(session) {
                             AiEditScreen(sourceUri = source, sessionId = session, onRefresh = {},
-                                onSaved = { savedUri = it }, onExit = {})
+                                onSaved = { savedUri = it }, onView = {}, onExit = {})
                         }
                     }
                 }
+            }
+            compose.setContent(editor)
+            // What Android does when the phone turns: a new Activity with the saved state.
+            fun recreate() {
+                compose.activityRule.scenario.recreate()
+                compose.activityRule.scenario.onActivity { it.setContent(content = editor) }
             }
             sessions += session
 
@@ -191,14 +268,60 @@ class AiEditServiceJourneyTest {
             assertTrue("photo sent inline, never a device path", body.contains("data:image/") && !body.contains("content://"))
             assertFalse("no request journal after a stored result",
                 File(AiEditWorkingStore(synthetic, session).sessionDirectory(), "request.json").exists())
+            // A retained legacy record in the same isolated folder challenges the
+            // real saver. It must survive cancellation and explicit confirmation.
+            val journalStore = AiEditLineageStore(synthetic)
+            val volume = app.contentResolver.query(source, arrayOf(MediaStore.Images.Media.VOLUME_NAME),
+                null, null, null)!!.use { cursor ->
+                check(cursor.moveToFirst())
+                cursor.getString(0)
+            }
+            val legacyId = "legacy-$tag"
+            journalStore.registerIntent(legacyId, volume, folder, "legacy-$tag.jpg")
+            val legacy = journalStore.pending().single()
+            fun countRows() = app.contentResolver.query(
+                MediaStore.setIncludePending(MediaStore.Images.Media.getContentUri(volume)),
+                arrayOf(MediaStore.Images.Media._ID),
+                MediaStore.Images.Media.RELATIVE_PATH + " = ?", arrayOf(folder), null
+            )!!.use { it.count }
+            val initialRows = countRows()
+            fun uncertain() {
+                compose.awaitThat("uncertain copy warning", 30_000L) {
+                    shown(hasTestTag("atlas-ai-edit-save-uncertain"))
+                }
+                compose.onNodeWithTag("atlas-ai-edit-save-uncertain").assertIsDisplayed()
+                compose.onNodeWithTag("atlas-ai-edit-save-uncertain-cancel").assertIsDisplayed()
+                compose.onNodeWithTag("atlas-ai-edit-save-another").assertIsDisplayed()
+            }
+            val orientation = if (landscape) "landscape" else "portrait"
             compose.onNodeWithTag("atlas-ai-edit-accept").performClick()
+            uncertain()
+            saveUiEvidence("edit3c1-ai-uncertain-dark-$orientation.png")
+            compose.onNodeWithTag("atlas-ai-edit-save-uncertain-cancel").performClick()
+            compose.awaitThat("cancel returns to the selected result", 30_000L) {
+                shown(hasTestTag("atlas-ai-edit-accept"))
+            }
+            assertEquals(initialRows, countRows())
+            assertEquals(legacy, journalStore.pending().single())
+            assertEquals(null, savedUri)
+            saveUiEvidence("edit3c1-ai-cancel-dark-$orientation.png")
+            compose.runOnIdle { dark = false; fontScale = 1.3f }
+            compose.onNodeWithTag("atlas-ai-edit-accept").performClick()
+            uncertain()
+            saveUiEvidence("edit3c1-ai-uncertain-light-130-$orientation.png")
+            compose.onNodeWithTag("atlas-ai-edit-save-another").performClick()
             compose.awaitThat("saved", 30_000L) { shown(hasTestTag("atlas-ai-edit-saved")) }
             val saved = requireNotNull(savedUri) { "Save copy reported no uri" }
             inserted += saved
+            assertEquals(initialRows + 1, countRows())
+            assertEquals(legacy.copy(legacyAcknowledged = true), journalStore.pending().single())
+            saveUiEvidence("edit3c1-ai-confirm-light-130-$orientation.png")
             val lineage = AiEditLineageStore(synthetic).all().single { it.editedUri == saved.toString() }
             assertEquals(source.toString(), lineage.originalUri)
             assertEquals("fal.ai", lineage.provider)
             assertEquals("Brighten the sky", lineage.prompt)
+            if (landscape) return
+            compose.runOnIdle { dark = true; fontScale = 1f }
 
             // 3. Cancel while the submit is in flight: the toast says it may still charge, nothing is replayed.
             val hold = CountDownLatch(1)
@@ -267,6 +390,10 @@ class AiEditServiceJourneyTest {
             // 8. Connect a service from there: back in the editor, Generate uses the new service.
             compose.onNodeWithTag("atlas-ai-edit-connect").performClick()
             compose.awaitThat("settings", 30_000L) { shown(hasTestTag("aie-settings-screen")) }
+            recreate()
+            compose.awaitThat("settings after a rotation", 30_000L) { shown(hasTestTag("aie-settings-screen")) }
+            compose.awaitScreenStill("one14b-settings-over-editor")
+            saveUiEvidence("one14b-settings-over-editor.png")
             settings.save(profile)
             settings.setDefault(profile.id)
             vault.put(profile.id, key)
@@ -277,6 +404,28 @@ class AiEditServiceJourneyTest {
             }
             val postsBeforeConnect = fake.posts()
             compose.typeText(hasTestTag("atlas-ai-edit-prompt"), "Soften the shadows")
+
+            // ONE-14B: a visit to Prompts, a rotation there, Clear history and Back keep the prompt.
+            compose.awaitThat("composer", 30_000L) { shown(hasTestTag("atlas-ai-edit-recent")) }
+            compose.onNodeWithTag("atlas-ai-edit-recent").performClick()
+            compose.awaitThat("Prompts", 30_000L) { shown(hasTestTag("atlas-ai-edit-history-sheet")) }
+            recreate()
+            compose.awaitThat("Prompts after a rotation", 30_000L) { shown(hasTestTag("atlas-ai-edit-history-sheet")) }
+            compose.awaitScreenStill("one14b-prompts-over-editor")
+            saveUiEvidence("one14b-prompts-over-editor.png")
+            compose.onNodeWithTag("atlas-ai-edit-clear-history").performClick()
+            compose.onNodeWithTag("atlas-ai-edit-clear-confirm").performClick()
+            compose.awaitThat("history cleared", 30_000L) {
+                compose.onNodeWithTag("atlas-ai-edit-clear-history").fetchSemanticsNode()
+                    .config.contains(androidx.compose.ui.semantics.SemanticsProperties.Disabled)
+            }
+            assertTrue("Clear history keeps the page", shown(hasTestTag("atlas-ai-edit-history-sheet")))
+            compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.awaitThat("the editor after Back", 30_000L) {
+                !shown(hasTestTag("atlas-ai-edit-history-sheet")) && shown(hasText("Soften the shadows"))
+            }
+            assertFalse("Back from Prompts never asks to discard", shown(hasTestTag("atlas-ai-edit-discard-confirm")))
+            assertEquals("nothing sent by visiting Prompts", postsBeforeConnect, fake.posts())
             compose.onNodeWithTag("atlas-ai-edit-generate").performClick()
             confirmGates()
             compose.awaitThat("result from the newly connected service", 30_000L) {
@@ -290,11 +439,13 @@ class AiEditServiceJourneyTest {
             sessions += session
             compose.awaitThat("decline composer", 30_000L) { shown(hasTestTag("atlas-ai-edit-prompt")) }
             compose.typeText(hasTestTag("atlas-ai-edit-prompt"), "Make it night")
+            val postsBeforeDecline = fake.posts()
             compose.onNodeWithTag("atlas-ai-edit-generate").performClick()
-            confirmGates()
+            confirmGates(expectedTerminalTag = "atlas-ai-edit-issue-DECLINED_MAY_HAVE_CHARGED")
             compose.awaitThat("declined, may have charged", 30_000L) {
                 shown(hasTestTag("atlas-ai-edit-issue-DECLINED_MAY_HAVE_CHARGED"))
             }
+            assertEquals("decline journey sent exactly one request", postsBeforeDecline + 1, fake.posts())
             fake.flagNsfw = false
             val postsAfterDecline = fake.posts()
             compose.onNodeWithTag("atlas-ai-edit-action-CHANGE_PROMPT").performClick()
@@ -325,11 +476,11 @@ class AiEditServiceJourneyTest {
         }
     }
 
-    private fun insertPng(context: Context, name: String): Uri {
+    private fun insertPng(context: Context, name: String, folder: String): Uri {
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, name)
             put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/ATLAS-AIE20-Fixture/")
+            put(MediaStore.Images.Media.RELATIVE_PATH, folder)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val uri = requireNotNull(context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values))
@@ -350,3 +501,14 @@ class AiEditServiceJourneyTest {
         }
     }
 }
+
+internal fun gateObservationSatisfied(
+    present: (String) -> Boolean,
+    expectedTerminalTag: String? = null,
+): Boolean =
+    present("atlas-ai-edit-gate-confirm") ||
+        present("atlas-ai-edit-cancel") ||
+        present("atlas-ai-edit-accept") ||
+        (expectedTerminalTag != null && present(expectedTerminalTag)) ||
+        !present("atlas-ai-edit-slab")
+

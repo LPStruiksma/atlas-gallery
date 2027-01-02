@@ -20,7 +20,7 @@ import java.io.FileOutputStream
 
 /**
  * The tested production composables, not mock UIs:
- * reviewed Search -> Person album -> exact B&W folder -> GalleryViewer
+ * reviewed Search -> Person album -> GalleryViewer
  * -> viewer Back -> album Back -> same Search results.
  * Synthetic photo URIs live ONLY inside disposable emulator app cache.
  */
@@ -42,7 +42,7 @@ class UnifiedPeopleJourneyTest {
                 bmp.recycle()
             }
         }
-        // URI points at a synthetic app-cache file. Folder and native V4
+        // URI points at a synthetic app-cache file. Folder and imported
         // memberships are also fictional and only used for pure path joins.
         return MediaRecord(
             id = id,
@@ -68,7 +68,6 @@ class UnifiedPeopleJourneyTest {
         )
         rule.setContent {
             var selectedPerson by remember { mutableStateOf<Long?>(null) }
-            var bwOnly by remember { mutableStateOf(false) }
             var viewerUri by remember { mutableStateOf<String?>(null) }
             var viewerItems by remember { mutableStateOf<List<MediaRecord>?>(null) }
             val personGridState = rememberLazyGridState()
@@ -83,14 +82,13 @@ class UnifiedPeopleJourneyTest {
                     }
                 } else if (selectedPerson != null) {
                     val identity = people.single { it.id == selectedPerson }
-                    val visible = selectPersonPhotos(archive, identity.imagePaths, bwOnly)
+                    val visible = selectPersonPhotos(archive, identity.imagePaths)
                     PeopleAlbumContent(
                         visible = visible,
+                        sort = rememberPageSorts().importedPerson(identity.id),
                         gridState = personGridState,
                         busy = false,
-                        blackAndWhiteFolderOnly = bwOnly,
                         onBack = { selectedPerson = null },
-                        onToggleBlackAndWhite = { bwOnly = !bwOnly },
                         onOpen = { photo ->
                             viewerItems = visible
                             viewerUri = photo.uri
@@ -99,7 +97,6 @@ class UnifiedPeopleJourneyTest {
                 } else {
                     PeopleSearchShortcuts(people, "alex") {
                         selectedPerson = it
-                        bwOnly = false
                     }
                 }
             }
@@ -113,20 +110,16 @@ class UnifiedPeopleJourneyTest {
         rule.onNodeWithTag("atlas-grid-media-702-photo").assertExists()
         rule.onNodeWithTag("atlas-grid-media-703-photo").assertDoesNotExist()
 
-        // B&W is an *exact folder* filter, never an inferred AI property.
-        rule.onNodeWithTag("atlas-person-album-bw").performClick()
-        rule.onNodeWithTag("atlas-person-album-count")
-            .assertTextEquals("1 linked B&W-folder photos")
         rule.onNodeWithTag("atlas-grid-media-701-photo").performClick()
 
         // Same full-screen viewer and filmstrip used elsewhere in ATLAS.
-        rule.onNodeWithTag("atlas-photo-counter").assertTextEquals("1 of 1")
+        rule.onNodeWithTag("atlas-photo-counter").assertTextEquals("1 of 2")
         rule.onNodeWithTag("atlas-filmstrip").assertExists()
         rule.onNodeWithTag("atlas-back").performClick()
 
-        // Back restores the previously active B&W filter, then Search.
+        // Back shows the same album, then Search.
         rule.onNodeWithTag("atlas-person-album-count")
-            .assertTextEquals("1 linked B&W-folder photos")
+            .assertTextEquals("2 linked photos and videos")
         rule.onNodeWithTag("atlas-person-album-back").performClick()
         rule.onNodeWithTag("atlas-search-person-77").assertExists()
         rule.onNodeWithTag("atlas-search-person-41").assertExists()

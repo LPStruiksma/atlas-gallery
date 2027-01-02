@@ -32,6 +32,8 @@ import nl.atlas.gallery.S24DisplayRule
 import nl.atlas.gallery.clearGalleryInventoryCacheForTest
 import nl.atlas.gallery.saveUiEvidence
 import nl.atlas.gallery.testkit.DisplayPrefsRule
+import nl.atlas.gallery.testkit.awaitInputBuffer
+import nl.atlas.gallery.testkit.closeTestClip
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
@@ -158,11 +160,11 @@ abstract class SwapPersonEntryJourney(private val dark: Boolean, private val fon
     @Test fun swapPersonEntryPoints() {
         compose.waitForNode(hasTestTag("atlas-nav-photos"))
 
-        // Selection More, one supported still photo: Favourite, AI Edit, Swap person, Copy, Move.
+        // Selection More, one supported still photo: AI Edit, Swap person, Copy, Move.
         select(fixtures.photos[0])
         openMore()
         compose.waitForNode(hasTestTag("atlas-selection-swap-person"), 20_000L)
-        assertRows("atlas-selection-more-favourite", "atlas-selection-ai-edit", "atlas-selection-swap-person",
+        assertRows("atlas-selection-ai-edit", "atlas-selection-swap-person",
             "atlas-selection-copy-to-album", "atlas-selection-move-to-album")
         shot("selection-more")
         clearSelection()
@@ -326,21 +328,16 @@ private class SwapEntryFixtures : TestRule {
             encoder.start()
             encoderStarted = true
             for (frame in 0 until frames) {
-                var input = encoder.dequeueInputBuffer(100_000L)
-                while (input < 0) { drain(false); input = encoder.dequeueInputBuffer(100_000L) }
+                val input = encoder.awaitInputBuffer("frame $frame") { drain(false) }
                 requireNotNull(encoder.getInputImage(input)).use { fillYuv(it) }
                 encoder.queueInputBuffer(input, 0, SIDE * SIDE * 3 / 2, frame.toLong() * 1_000_000L / fps, 0)
                 drain(false)
             }
-            var input = encoder.dequeueInputBuffer(100_000L)
-            while (input < 0) { drain(false); input = encoder.dequeueInputBuffer(100_000L) }
+            val input = encoder.awaitInputBuffer("end of stream") { drain(false) }
             encoder.queueInputBuffer(input, 0, 0, frames.toLong() * 1_000_000L / fps, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             drain(true)
         } finally {
-            if (muxerStarted) muxer.stop()
-            muxer.release()
-            if (encoderStarted) encoder.stop()
-            encoder.release()
+            closeTestClip(muxer, muxerStarted, encoder, encoderStarted)
         }
     }
 

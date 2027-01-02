@@ -1,0 +1,23 @@
+# #1596 CREATE-1: collage and GIF from selected photos.
+# Journey (real Activity, light 100 %): CreateCollageGifJourneyTest
+create-1596-sheet
+create-1596-collage
+create-1596-collage-drag
+create-1596-collage-layout
+create-1596-no-space
+create-1596-free-space
+create-1596-saving
+create-1596-collage-saved
+create-1596-sheet-gif
+create-1596-gif
+create-1596-gif-speed
+create-1596-gif-saved
+# Pages (CreatePagesEvidenceTest): dark 100 %, light and dark 200 %
+create-1596-collage-dark-100
+create-1596-gif-dark-100
+create-1596-collage-light-200
+create-1596-no-space-light-200
+create-1596-gif-light-200
+create-1596-collage-dark-200
+create-1596-no-space-dark-200
+create-1596-gif-dark-200

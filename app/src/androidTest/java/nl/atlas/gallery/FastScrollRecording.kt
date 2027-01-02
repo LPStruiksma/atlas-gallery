@@ -17,7 +17,10 @@ import java.util.zip.CRC32
  * their timestamps (some viewers show only an APNG's first frame). Both are
  * ordinary .png files, so the existing evidence publishing carries them.
  */
-internal class FastScrollRecorder(private val scale: Float = 1f / 3f) {
+internal class FastScrollRecorder(
+    private val scale: Float = 1f / 3f,
+    private val description: String = "ATLAS #657 fast-scroll recording"
+) {
     private val frames = mutableListOf<Bitmap>()
     private val times = mutableListOf<Long>()
     private var start = -1L
@@ -47,7 +50,7 @@ internal class FastScrollRecorder(private val scale: Float = 1f / 3f) {
         val pngs = frames.map { it.toPng() }
         val delays = times.zipWithNext { a, b -> (b - a).coerceIn(1L, 65_535L).toInt() } + 1_000
         val apng = encodeApng(pngs, delays,
-            "ATLAS #657 fast-scroll recording; frame ms since first: ${times.joinToString(",")}")
+            "$description; frame ms since first: ${times.joinToString(",")}")
         check(apngFrameCount(apng) == frames.size) { "$name: APNG frame count mismatch" }
         writeUiEvidenceFile(uiEvidenceDisplayName("$name.png"), apng)
         writeUiEvidenceFile(uiEvidenceDisplayName("$name-sheet.png"), contactSheet().toPng())

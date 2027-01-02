@@ -9,18 +9,27 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import android.os.CancellationSignal
 import android.os.OperationCanceledException
+import android.os.Process
 import android.os.StatFs
 import android.util.Size as AndroidSize
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.clearViewerMetadataCache
+import nl.atlas.gallery.decodedImageFence
+import nl.atlas.gallery.featureperf.GridFramePath
 import nl.atlas.gallery.presentationCacheKeyOrNull
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
 import kotlin.math.max
@@ -45,8 +54,8 @@ internal object MicroThumbnails {
     @Volatile var store: MicroThumbnailStore? = null
         private set
     @Volatile private var allowed = false
-    @Volatile private var grantKnown = false
     @Volatile private var resolver: ContentResolver? = null
+    private var access: KeptCopiesAccess? = null
 
     /** Reads stay cheap; four at once keeps up with a 30k px/s fling. */
     val readDispatcher = Dispatchers.IO.limitedParallelism(4)
@@ -62,56 +71,153 @@ internal object MicroThumbnails {
      */
     val memory = MicroThumbnailMemory(MICRO_MEMORY_BYTES)
 
+    /**
+     * #1913: the same photos at [TINY_PIXELS], for the year's cells of about 30 px.
+     * One year screen is ~1,700 photos; at micro size (~44 KB) that is more than
+     * [memory] holds, so warming it pushed out its own first photos and the screen
+     * the user was on. At ~3 KB each several year screens fit. Read from the micro
+     * copy on disk, never stored themselves.
+     */
+    val tiny = MicroThumbnailMemory(TINY_MEMORY_BYTES)
+
     fun install(context: Context) {
         if (store != null) return
+        decodedImageFence.emptyOnLoss {
+            memory.clear()
+            tiny.clear()
+        }
         resolver = context.applicationContext.contentResolver
-        val total = runCatching { StatFs(context.filesDir.absolutePath).totalBytes }.getOrDefault(0L)
-        // Survive Android cache eviction between launches. The existing byte budget
-        // still caps this app-private tier, and applyGrant clears it on revoke.
-        store = MicroThumbnailStore(File(context.noBackupFilesDir, "atlas-micro-v1"),
-            microThumbnailDiskBudgetBytes(total))
+        // Existing grant-correct reads are available immediately. Do not use the
+        // provisional fallback to admit writes or evict entries before refinement.
+        val microStore = MicroThumbnailStore(
+            File(context.noBackupFilesDir, "atlas-micro-v1"),
+            microThumbnailDiskBudgetBytes(0L), budgetPending = true,
+            freeBytes = context.noBackupFilesDir.let { folder -> { freeBytesAt(folder) } }
+        )
+        store = microStore
+        val sharp = SharpThumbnails.install(context)
+        access = KeptCopiesAccess(context.noBackupFilesDir, listOf(microStore.root, sharp.root))
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            microStore.deleteLeftovers()
+            sharp.deleteLeftovers()
+            val total = runCatching { StatFs(context.filesDir.absolutePath).totalBytes }.getOrDefault(0L)
+            microStore.updateBudget(microThumbnailDiskBudgetBytes(total))
+        }
     }
 
     /**
-     * Called with every Android grant read. Without full access the copies
-     * are deleted (once per transition) and nothing new is kept or shown.
+     * Called with every Android grant read. Without full access nothing is kept or shown.
+     * One rule for the small and the sharp copies (#1229): when access to photos or to
+     * videos narrows, becomes a selection or ends, both folders are emptied, once per
+     * change. Nothing is read from them from that moment, and nothing made before it is
+     * added, also when access is back before they are empty ([MicroThumbnailStore.bar]).
      */
     fun applyGrant(images: Boolean, videos: Boolean, selected: Boolean) {
+        decodedImageFence.observe(nl.atlas.gallery.GalleryMediaGrant(images, videos, selected))
         // Permission rechecks also invalidate process-only Details EXIF cached
         // across media-grant epochs; never display stale metadata after revoke.
         clearViewerMetadataCache()
         val now = microThumbnailsAllowed(images, videos, selected)
-        val wasAllowed = allowed
-        val first = !grantKnown
+        val kinds = if (!now) 0 else (if (images) KeptCopiesAccess.PHOTOS else 0) or
+            (if (videos) KeptCopiesAccess.VIDEOS else 0)
+        val access = access
+        val lost = access?.observe(kinds) ?: 0
+        val stores = if (lost == 0) emptyList() else listOfNotNull(store, SharpThumbnails.store?.files)
+        for (kept in stores) kept.bar()
         allowed = now
-        grantKnown = true
-        if (!now) memory.clear()
-        if (!now && (wasAllowed || first)) {
-            val current = store ?: return
-            Thread({ current.clear() }, "atlas-micro-clear").start()
+        if (!now || lost != 0) {
+            memory.clear()
+            tiny.clear()
+            SharpThumbnails.dropWaiting()
         }
+        if (lost != 0) Thread({
+            for (kept in stores) kept.clear()
+            SharpThumbnails.filled?.forget()
+            access?.emptied(lost)
+        }, "atlas-micro-clear").start()
     }
 
-    val active: Boolean get() = ThumbnailPipeline.enabled && allowed && store != null
+    /** #1209: a live read that shows less access counts at once, before the screen's [applyGrant] follows. */
+    val active: Boolean get() = ThumbnailPipeline.enabled && allowed && store != null &&
+        decodedImageFence.lastGrant?.let { microThumbnailsAllowed(it.images, it.videos, it.selected) } != false
 
-    /** The decoded micro thumbnail if it is already in memory (main-thread safe). */
-    fun cached(memoryKey: String): Bitmap? = memory.get(memoryKey)
+    /** The largest copy already in memory: micro, else tiny (main-thread safe). */
+    fun cached(memoryKey: String): Bitmap? = memory.get(memoryKey) ?: tiny.get(memoryKey)
+
+    /** [cached] for a photo whose key nobody has yet: what a tapped cell showed. Null without access or a known revision. */
+    fun cachedCopyOf(media: MediaRecord, epoch: Long): Bitmap? =
+        if (!active) null else microThumbnailMemoryKey(media, epoch)?.let(::cached)?.takeIf { !it.isRecycled }
+
+    /** Is [copy] what a tile asking for [requestPixels] waits with, or only better than nothing? */
+    fun fits(copy: Bitmap?, requestPixels: Int): Boolean = copy != null && !copy.isRecycled &&
+        (requestPixels <= TINY_REQUEST_PIXELS || min(copy.width, copy.height) > TINY_PIXELS * 5 / 4)
+
+    /**
+     * Is any copy all that a square cell of [cellPixels] can show? Then the photo itself is not decoded for
+     * it: the year's 1,700 cells of about 2 mm each asked for that, on top of the copy they already had.
+     */
+    fun enoughFor(cellPixels: Int): Boolean = active && cellPixels in 1..TINY_PIXELS * 4 / 3
+
+    /**
+     * How many more photos may be warmed for tiles asking for [requestPixels]
+     * before the first ones, or what is on screen, would be pushed out again.
+     */
+    fun warmRoom(requestPixels: Int): Int =
+        if (requestPixels <= TINY_REQUEST_PIXELS) warmRoom(TINY_MEMORY_BYTES, TINY_PIXELS)
+        else warmRoom(MICRO_MEMORY_BYTES, ThumbnailPipeline.MICRO_PIXELS)
+
+    /** The copy that suits a tile asking for [requestPixels]: tiny for the year's cells, else micro. */
+    suspend fun loadFor(media: MediaRecord, epoch: Long, requestPixels: Int, generate: Boolean = true): Bitmap? =
+        load(media, epoch, generate, small = requestPixels <= TINY_REQUEST_PIXELS)
 
     /**
      * Memory, then disk ([readDispatcher]), then made from the photo
      * ([generateDispatcher]) and stored. Null when the tier is off, the
      * revision is unknown or the photo cannot be read. Cancellable.
+     * [small]: the [tiny] copy instead of the micro one.
      */
-    suspend fun load(media: MediaRecord, epoch: Long, generate: Boolean = true): Bitmap? {
+    suspend fun load(
+        media: MediaRecord, epoch: Long, generate: Boolean = true, small: Boolean = false
+    ): Bitmap? {
         if (!active) return null
         val memoryKey = microThumbnailMemoryKey(media, epoch) ?: return null
+        return load(media, memoryKey, generate, small)
+    }
+
+    /**
+     * Keep the epoch-scoped key from the prefetch probe through the queued load. Null when a copy
+     * that suits a tile asking for [requestPixels] is in memory already.
+     */
+    fun prefetchWork(media: MediaRecord, epoch: Long, requestPixels: Int): (suspend () -> Unit)? {
+        val key = microThumbnailMemoryKey(media, epoch) ?: return null
+        if (fits(cached(key), requestPixels)) return null
+        return { load(media, key, generate = true, small = requestPixels <= TINY_REQUEST_PIXELS) }
+    }
+
+    /**
+     * #603: the stored copies of [pictures], the ones a start opens on, in memory before their tiles of
+     * [requestPixels] are made, so that Atlas' first frame has photos. A tile asks for its own copy only
+     * after it was drawn without.
+     */
+    fun readFirst(pictures: List<MediaRecord>, requestPixels: Int): Job =
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            val grant = decodedImageFence.generation.value
+            for (media in pictures) launch { loadFor(media, grant, requestPixels, generate = false) }
+        }
+
+    private suspend fun load(media: MediaRecord, memoryKey: String, generate: Boolean, small: Boolean): Bitmap? {
+        // Grant and memory can change between planning and execution.
+        if (!active) return null
+        val memory = if (small) tiny else this.memory
         memory.get(memoryKey)?.let { return it }
         val diskKey = microThumbnailDiskKey(media) ?: return null
         val currentStore = store ?: return null
         val stats = ThumbnailPipeline.stats
         try {
             val started = System.nanoTime()
-            val cached = withContext(readDispatcher) { readCached(currentStore, diskKey) }
+            val cached = withContext(readDispatcher) {
+                GridFramePath.measure(GridFramePath.MICRO_READ) { readCached(currentStore, diskKey, small) }
+            }
             if (cached != null) {
                 stats.diskHits.incrementAndGet()
                 stats.diskHitNanos.addAndGet(System.nanoTime() - started)
@@ -120,42 +226,99 @@ internal object MicroThumbnails {
             }
             if (!generate) return null
             val currentResolver = resolver ?: return null
-            val generatedAt = System.nanoTime()
-            val made = withContext(generateDispatcher) {
-                coroutineContext.ensureActive()
-                // Coroutine cancel (tile scrolled away) → CancellationSignal
-                // for the provider's video thumbnail call (Samsung T7).
-                val signal = CancellationSignal()
-                val handle = coroutineContext[Job]?.invokeOnCompletion { if (it != null) signal.cancel() }
-                try {
-                    makeAndStore(currentResolver, currentStore, MicroThumbnailData(media, diskKey), signal)
-                } finally {
-                    handle?.dispose()
+            return withContext(generateDispatcher) {
+                makers.run(memoryKey) {
+                    // The tile and the prefetcher often want the same photo at once (#2323).
+                    memory.get(memoryKey)?.let { return@run it }
+                    coroutineContext.ensureActive()
+                    val generatedAt = System.nanoTime()
+                    // Coroutine cancel (tile scrolled away) → CancellationSignal for the
+                    // provider's video thumbnail call (Samsung T7). A job's completion
+                    // handler runs only after this block has ended, so it stopped nothing.
+                    val signal = CancellationSignal()
+                    val watch = watchMicroWarmCancellation(Dispatchers.IO) { signal.cancel() }
+                    val made = try {
+                        belowFrameThreads {
+                            GridFramePath.measure(GridFramePath.MICRO_MAKE) {
+                                makeAndStore(currentResolver, currentStore, MicroThumbnailData(media, diskKey), signal)
+                                    ?.let { if (small) scaleToMicro(it, TINY_PIXELS) else it }
+                            }
+                        }
+                    } finally {
+                        watch.cancel()
+                    }
+                    // Also when nobody waits any more: the tile that replaces a load ahead does.
+                    if (made == null) stats.failures.incrementAndGet()
+                    else {
+                        stats.generated.incrementAndGet()
+                        stats.generateNanos.addAndGet(System.nanoTime() - generatedAt)
+                        memory.put(memoryKey, made)
+                    }
+                    made
                 }
             }
-            if (made == null) {
-                stats.failures.incrementAndGet()
-                return null
-            }
-            stats.generated.incrementAndGet()
-            stats.generateNanos.addAndGet(System.nanoTime() - generatedAt)
-            memory.put(memoryKey, made)
-            return made
         } catch (e: CancellationException) {
             stats.cancels.incrementAndGet()
             throw e
         }
     }
 
-    private fun readCached(store: MicroThumbnailStore, diskKey: String): Bitmap? {
+    private val makers = OneAtATime()
+
+    /**
+     * Making a thumbnail decodes a whole photo on a shared worker thread. During a fling that
+     * runs beside the threads that draw the frames, so it runs below them (#2323), but not in
+     * Android's background group, which would make the grey tile wait several times longer.
+     */
+    private inline fun <T> belowFrameThreads(block: () -> T): T {
+        val thread = Process.myTid()
+        val before = Process.getThreadPriority(thread)
+        Process.setThreadPriority(maxOf(before, MAKE_THREAD_PRIORITY))
+        try {
+            return block()
+        } finally {
+            Process.setThreadPriority(before)
+        }
+    }
+
+    private fun readCached(store: MicroThumbnailStore, diskKey: String, small: Boolean): Bitmap? {
         val bytes = store.read(diskKey) ?: return null
-        val bitmap = decodeMicro(bytes)
+        val bitmap = GridFramePath.measure(GridFramePath.DECODE) { decodeMicro(bytes, if (small) TINY_PIXELS else null) }
         if (bitmap == null) store.remove(diskKey) // corrupt: make it again
         return bitmap
     }
 
+    private const val MAKE_THREAD_PRIORITY =
+        Process.THREAD_PRIORITY_DEFAULT + 5 * Process.THREAD_PRIORITY_LESS_FAVORABLE
+
     /** ~1,000 micro thumbnails of ~44 KB (RGB_565): a few screens of a fast fling. */
     private const val MICRO_MEMORY_BYTES = 48 * 1024 * 1024
+
+    /** Shortest side of a [tiny] copy: a quarter of a micro one. */
+    const val TINY_PIXELS = 32
+
+    /** Tiles asking for this much or less (cells up to 64 px: the year) take the [tiny] copy. */
+    const val TINY_REQUEST_PIXELS = 96
+
+    /** Over 4,700 tiny copies of ~3 KB: a year screen above and one below the photo under the fingers. */
+    private const val TINY_MEMORY_BYTES = 16 * 1024 * 1024
+
+    /** Three quarters of a memory, in 4:3 photos of [shortestSide] pixels (RGB_565). */
+    private fun warmRoom(memoryBytes: Int, shortestSide: Int): Int =
+        memoryBytes / 4 * 3 / (shortestSide * (shortestSide * 4 / 3) * 2)
+}
+
+/** Work on the same key takes turns; whoever waited looks for the first one's result before repeating it. */
+internal class OneAtATime {
+    private val busy = ConcurrentHashMap<String, Mutex>()
+    val waitingFor: Int get() = busy.size
+
+    suspend fun <T> run(key: String, work: suspend () -> T): T {
+        val turn = busy.computeIfAbsent(key) { Mutex() }
+        return turn.withLock {
+            try { work() } finally { busy.remove(key, turn) }
+        }
+    }
 }
 
 /** Byte-bounded LRU of decoded micro thumbnails. */
@@ -166,48 +329,74 @@ internal class MicroThumbnailMemory(maxBytes: Int) {
     fun get(key: String): Bitmap? = lru.get(key)
     fun put(key: String, bitmap: Bitmap) { lru.put(key, bitmap) }
     fun clear() = lru.evictAll()
+    /** Bytes held now (SPEED-TEST-4 heap peak breakdown). */
+    fun sizeBytes(): Long = lru.size().toLong()
 }
 
 /**
- * Durable key of one photo revision: the presentation key without the
- * session's catalogue epoch (which changes on every re-read), so a copy
- * survives restarts but not an edit, rotation, resize or provider reset.
+ * Durable key of one photo revision: the presentation key without this
+ * process's grant generation, so a copy survives restarts but not an edit,
+ * rotation, resize or provider reset. The files themselves are deleted when
+ * full access ends ([MicroThumbnails.applyGrant]).
  */
 internal fun microThumbnailDiskKey(media: MediaRecord): String? =
-    media.presentationCacheKeyOrNull(ThumbnailPipeline.MICRO_PIXELS, catalogueEpoch = 0L)
+    media.presentationCacheKeyOrNull(ThumbnailPipeline.MICRO_PIXELS, grantGeneration = 0L)
         ?.let { "atlas-micro-v1|$it" }
 
-/** In-memory key: scoped to the current catalogue publication, like every tile. */
+/** In-memory key: scoped to the current media grant ([DecodedImageFence]), like every tile. */
 internal fun microThumbnailMemoryKey(media: MediaRecord, epoch: Long): String? =
     media.presentationCacheKeyOrNull(ThumbnailPipeline.MICRO_PIXELS, epoch)?.let { "atlas-micro|$it" }
 
 /** One micro thumbnail to make: the photo and its durable key. */
 internal data class MicroThumbnailData(val media: MediaRecord, val diskKey: String)
 
-private fun decodeMicro(bytes: ByteArray): Bitmap? = BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
-    BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 })
+/** [shortest]: about this many pixels on the short side, which JPEG decodes to directly; null keeps all. */
+private fun decodeMicro(bytes: ByteArray, shortest: Int?): Bitmap? {
+    val options = BitmapFactory.Options()
+    if (shortest != null) {
+        options.inJustDecodeBounds = true
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        options.inSampleSize = microSampleSize(options.outWidth, options.outHeight, shortest)
+        options.inJustDecodeBounds = false
+    }
+    options.inPreferredConfig = Bitmap.Config.RGB_565
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+}
 
 /**
- * Makes one micro thumbnail and stores it while the budget allows. Shared by
+ * Makes one micro thumbnail and stores it while the store takes it. Shared by
  * the tile fetcher and the background warmer. Returns null if the photo
- * cannot be read (revoked, deleted, unsupported).
+ * cannot be read (revoked, deleted, unsupported) or access ended meanwhile.
+ *
+ * [signal] stops it before a photo is decoded, or during a provider call. A photo
+ * that is decoded is kept: rows change from "ahead" to "on screen" while their
+ * thumbnails are made, and dropping them there made every one twice (#2323).
  */
 internal fun makeAndStore(
     resolver: ContentResolver, store: MicroThumbnailStore, data: MicroThumbnailData,
-    signal: CancellationSignal? = null
+    signal: CancellationSignal? = null, allowed: () -> Boolean = { MicroThumbnails.active }
 ): Bitmap? {
+    val since = store.epoch
     val bitmap = try {
-        makeMicroThumbnail(resolver, data.media, signal)
+        GridFramePath.measure(GridFramePath.DECODE) { makeMicroThumbnail(resolver, data.media, signal) }
     } catch (e: OperationCanceledException) {
         throw CancellationException("micro thumbnail cancelled")
     } catch (e: Exception) {
         null
     } ?: return null
-    if (!store.full()) {
+    if (!allowed()) return null
+    if (store.budgetReady && store.keepsBrowsed()) {
         val bytes = ByteArrayOutputStream(4096).use { out ->
             if (bitmap.compress(Bitmap.CompressFormat.JPEG, MICRO_JPEG_QUALITY, out)) out.toByteArray() else null
         }
-        if (bytes != null) store.write(data.diskKey, bytes)
+        if (bytes != null && store.write(data.diskKey, bytes, since)) {
+            // Access that ends turns [allowed] off first and then empties the folder.
+            if (!allowed()) {
+                store.remove(data.diskKey)
+                return null
+            }
+            ThumbnailPipeline.stats.kept.incrementAndGet()
+        }
     }
     return bitmap
 }
@@ -230,7 +419,6 @@ private fun makeMicroThumbnail(resolver: ContentResolver, media: MediaRecord, si
             }
         }
     }
-    signal?.throwIfCanceled()
     return scaleToMicro(raw, micro)
 }
 

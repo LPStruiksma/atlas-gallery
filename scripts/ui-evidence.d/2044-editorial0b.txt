@@ -1,0 +1,13 @@
+# #2044 EDITORIAL-0B: Editorial headline on Pictures, Search start, Stories (52 sp) and a 32 sp sub-screen, light, dark and light at 200 % (Editorial0bEvidenceTest).
+editorial0b-2044-pictures-light
+editorial0b-2044-search-start-light
+editorial0b-2044-stories-light
+editorial0b-2044-sub-hide-albums-light
+editorial0b-2044-pictures-dark
+editorial0b-2044-search-start-dark
+editorial0b-2044-stories-dark
+editorial0b-2044-sub-hide-albums-dark
+editorial0b-2044-pictures-light-200
+editorial0b-2044-search-start-light-200
+editorial0b-2044-stories-light-200
+editorial0b-2044-sub-hide-albums-light-200

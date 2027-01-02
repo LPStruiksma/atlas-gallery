@@ -17,8 +17,8 @@ class CleanupCopyTest {
         assertEquals("Similar photos · 3 pairs", PhotoDnaCopy.similarHeader(3))
         assertEquals("Checked 1 file", PhotoDnaCopy.checked(1, 0))
         assertEquals("Checked 2 files · 5 more next time", PhotoDnaCopy.checked(2, 5))
-        assertEquals("2 copies · up to 1 KB to free", PhotoDnaCopy.groupHeader(2, 323, us))
-        assertEquals("1 copy · up to 0 KB to free", PhotoDnaCopy.groupHeader(1, 0, us))
+        assertEquals("2 copies, up to 1 KB to free", PhotoDnaCopy.groupHeader(2, 323, us))
+        assertEquals("1 copy, nothing to clear", PhotoDnaCopy.groupHeader(1, 0, us))
     }
 
     @Test fun sizesReadLikeThePhoneShowsThem() {

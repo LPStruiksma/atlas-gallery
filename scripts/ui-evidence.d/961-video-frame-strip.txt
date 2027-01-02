@@ -1,0 +1,17 @@
+# VIDEO-V2/V3 (#961): video frame strip and Save frame; invented local H.264 only.
+# ViewerVideoChromeJourneyTest.saveFrameWritesFullSizePhotoBesideTheVideo; the strip itself is in 12-viewer-video (seek = frame-strip drag).
+viewer-video-save-frame-ready
+# Rev 4 (Samsung seeker): ViewerVideoSeekerEvidenceTest.hevc1080pScrubShowsANewFrameForEverySmallStep,
+# invented 1080p HEVC ramp (one key frame). Open in both themes, mid-scrub, folded by a tap on the
+# picture, and the slot growing into the seeker on the test clock (frames 0..6, 48 ms apart).
+viewer-961-seeker-open-dark
+viewer-961-seeker-open-light
+viewer-961-seeker-mid-scrub
+viewer-961-seeker-folded-tap-outside
+viewer-961-seeker-opening-0
+viewer-961-seeker-opening-1
+viewer-961-seeker-opening-2
+viewer-961-seeker-opening-3
+viewer-961-seeker-opening-4
+viewer-961-seeker-opening-5
+viewer-961-seeker-opening-6

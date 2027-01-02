@@ -1,0 +1,53 @@
+{
+  "boards": {
+    "org2_1568": {
+      "file": "org2-1568.png",
+      "size": [
+        3480,
+        11191
+      ],
+      "sha256": "7a3c02f449edc06eb4190178a81e32bf58403239368c8d2191ac8a85e0b9ffc4",
+      "device_frames": 28,
+      "device_frame_px": [
+        1080,
+        2340
+      ],
+      "panels": [
+        "H1",
+        "H2",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "C1",
+        "C2",
+        "C3",
+        "C4",
+        "C5",
+        "C6",
+        "C7",
+        "C8",
+        "D1",
+        "D2",
+        "D3",
+        "D4",
+        "D5",
+        "D6"
+      ],
+      "generator": "tools/design/org2_preflight.py",
+      "unit": "https://github.com/LPStruiksma/atlas-gallery/issues/1568",
+      "goal": "https://github.com/LPStruiksma/atlas-gallery/issues/1564",
+      "source_pointers_main": "ad20afc",
+      "binary_status": "rendered with Funnel Display + Funnel Sans (OFL), variable weight; Pillow 13.0.0",
+      "synthetic_only": true
+    }
+  }
+}

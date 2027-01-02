@@ -9,6 +9,7 @@ import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -53,6 +54,40 @@ class PeopleClusterReviewStateTest {
         val undone = changed(merged, PeopleReviewAction.Undo)
         assertEquals(setOf(alice, bob), undone.names.keys)
         assertEquals(b.clusters.reviews, undone.clusters.reviews)
+    }
+
+    /** #2736: Undo holds the state before each answer, and a large library says a lot that an answer is not about. */
+    @Test fun whatAnAnswerIsNotAboutIsTheSameObjectAfterIt() {
+        val s0 = start(*Array(12) { face(it + 1, if (it < 6) 1f else 0f, if (it < 6) 0f else 1f) })
+        val a = changed(s0, PeopleReviewAction.NameCluster(
+            s0.clusters.unknownClusters.first { id(1) in it.members }.id, alice, "Alice"))
+        val no = changed(a, PeopleReviewAction.SeparateClusterFromPerson(a.clusters.unknownClusters.single().id, alice))
+        val before = no.clusters.reviews
+        val after = changed(no, PeopleReviewAction.NameCluster(
+            no.clusters.unknownClusters.single().id, bob, "Bob")).clusters.reviews
+        assertEquals((1..12).associate { id(it) to if (it <= 6) alice else bob }, after.confirmed)
+        assertEquals((1..6).associate { id(it) to alice }, before.confirmed)
+        assertSame(before.rejectedPeople, after.rejectedPeople)
+        assertSame(before.sameUnknown, after.sameUnknown)
+        assertSame(before.mixedGroups, after.mixedGroups)
+        assertSame(before.placed, after.placed)
+        assertSame(before.unsure, after.unsure)
+        assertSame(before.splitApart, after.splitApart)
+        assertSame(a.clusters.reviews.confirmed, before.confirmed)
+    }
+
+    /** Else the two facts contradict each other and Alice can never be split (#233). */
+    @Test fun mergeEndsAnEarlierNotThisPersonAboutTheMergedFaces() {
+        val s0 = start(face(1, 1f, 0f), face(2, 1f, 0f), face(3, 0f, 1f), face(4, 0f, 1f))
+        val a = changed(s0, PeopleReviewAction.NameCluster(
+            s0.clusters.unknownClusters.first { id(1) in it.members }.id, alice, "Alice"))
+        val no = changed(a, PeopleReviewAction.SeparateClusterFromPerson(
+            a.clusters.unknownClusters.single().id, alice))
+        assertEquals(2, no.clusters.reviews.rejectedPeople.size)
+        val b = changed(no, PeopleReviewAction.NameCluster(no.clusters.unknownClusters.single().id, bob, "Bob"))
+        val merged = changed(b, PeopleReviewAction.MergePeople(bob, alice))
+        assertEquals(4, merged.clusters.reviews.confirmed.values.count { it == alice })
+        assertTrue(merged.clusters.reviews.rejectedPeople.isEmpty())
     }
 
     @Test fun splitUnknownAndSplitNamedAreBothUndoable() {
@@ -134,6 +169,37 @@ class PeopleClusterReviewStateTest {
             state, action, "grant-1", "revision-1", state))
     }
 
+    /** #447: the logged reason; it exists exactly when the gate refuses. */
+    @Test fun aRefusedCommandHasAReason() {
+        val state = start(face(1, 1f, 0f))
+        val action = PeopleReviewAction.NameCluster(
+            state.clusters.unknownClusters.single().id, alice, "Alice")
+        val states = listOf(state, state.copy(), state.copy(permissionEpoch = "grant-2"),
+            state.copy(sourceGeneration = "revision-2"), null)
+        for (rendered in states) for (live in states)
+            for (epoch in listOf("grant-1", "grant-2", "", null))
+                for (generation in listOf("revision-1", "revision-2", " ", null))
+                    assertEquals("$rendered $live $epoch $generation",
+                        currentPeopleReviewActionOrNull(rendered, action, epoch, generation, live) == null,
+                        peopleReviewRefusal(rendered, epoch, generation, live) != null)
+
+        fun reason(live: PeopleClusterReviewState?, epoch: String? = "grant-1") =
+            peopleReviewRefusal(state, epoch, "revision-1", live)?.reason
+        assertEquals("no-live", reason(null))
+        assertEquals("stale-snapshot", reason(state.copy()))
+        assertEquals("generation", reason(state.copy(sourceGeneration = "revision-2")))
+        assertEquals("epoch", reason(state.copy(permissionEpoch = "grant-2", sourceGeneration = "revision-2")))
+        assertEquals("epoch", reason(state, epoch = null))
+
+        fun host(code: String, live: PeopleClusterReviewState? = state) =
+            nl.atlas.gallery.hostRefusalReason(state, live, code)
+        assertEquals("epoch", host("SCOPE_REPLACED"))
+        assertEquals("generation", host("COMMIT_STALE"))
+        assertEquals("no-live", host("STALE_SNAPSHOT", live = null))
+        assertEquals("stale-snapshot", host("STALE_SNAPSHOT", live = state.copy()))
+        assertEquals("invalid-action", host("INVALID_ACTION"))
+    }
+
     @Test fun queuedReviewCommandMustMatchTheExactLiveTransactionState() {
         val s0 = start(face(1, 1f, 0f))
         val action = PeopleReviewAction.NameCluster(
@@ -173,5 +239,19 @@ class PeopleClusterReviewStateTest {
             peopleSearchForGrant(named, "grant-1", "revision-1", "ali").map { it.name })
         assertTrue(peopleSearchForGrant(named, "grant-1", "revision-1", "bob").isEmpty())
         assertTrue(peopleSearchForGrant(named, "grant-1", "other", "ali").isEmpty())
+    }
+
+    /** #2349: each step holds the groups of the whole library, so a long row of answers must not keep them all. */
+    @Test fun aRowOfAnswersKeepsOnlyTheLastFewForUndo() {
+        val initial = start(face(1, 1f, 0f), face(2, 1f, 0f))
+        var state = changed(initial, PeopleReviewAction.NameCluster(
+            initial.clusters.unknownClusters.single().id, alice, "Name 0"))
+        for (n in 1..20) state = changed(state, PeopleReviewAction.RenamePerson(alice, "Name $n"))
+        assertEquals(MAX_UNDO_STEPS, state.undoHistory.size)
+        for (n in 1..MAX_UNDO_STEPS) {
+            state = changed(state, PeopleReviewAction.Undo)
+            assertEquals("Name ${20 - n}", state.names[alice])
+        }
+        assertNull(reviewPeopleCluster(state, PeopleReviewAction.Undo))
     }
 }

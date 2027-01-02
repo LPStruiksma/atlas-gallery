@@ -317,7 +317,7 @@ class PeopleVisualStatusDeleteRetentionTest {
     private fun restage(label: String, oldGrant: String, newGrant: String,
                         inventory: List<FaceVisibleMedia>): Gaps {
         val before = faces.activeEpoch()
-        var held = shownPeopleStatus(host, null, host.status(oldGrant))
+        var held = shownPeopleStatus(host, null, host.status(oldGrant), oldGrant)
         assertTrue("$label: named before the change", named(held))
         val gaps = Gaps()
         val marker = mark(label)
@@ -325,7 +325,7 @@ class PeopleVisualStatusDeleteRetentionTest {
             val active = faces.activeEpoch()
             val panel = host.status(newGrant)
             val direct = active?.let { host.visualStatus(it) }
-            if (host.serves(newGrant)) held = shownPeopleStatus(host, held, panel)
+            if (host.serves(newGrant)) held = shownPeopleStatus(host, held, panel, newGrant)
             gaps.samples++
             val commit = active != before
             if (commit) gaps.afterCommit++
@@ -346,7 +346,7 @@ class PeopleVisualStatusDeleteRetentionTest {
         } finally {
             probe = null
         }
-        held = shownPeopleStatus(host, held, host.status(newGrant))
+        held = shownPeopleStatus(host, held, host.status(newGrant), newGrant)
         val lines = hostLines(marker)
         val mode = carryMode(lines)
         Log.i(TAG, "case=$label carry=$mode $gaps host=$lines")

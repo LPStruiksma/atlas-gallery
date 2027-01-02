@@ -45,10 +45,13 @@ internal fun shouldRetryFailedGalleryScan(
  * after the pause, never rely on the pre-delay result.
  */
 internal suspend fun awaitGallerySnapshotRetrySettle(
-    wait: suspend (Long) -> Unit = { millis -> delay(millis) },
+    wait: (suspend (Long) -> Unit)? = null,
     stillEligible: () -> Boolean
 ): Boolean {
-    wait(GALLERY_SNAPSHOT_SETTLE_MILLIS)
+    // Keep the suspend call in the function body. A suspend default argument
+    // here can fail Kotlin's continuation lowering on a clean Android build.
+    if (wait == null) delay(GALLERY_SNAPSHOT_SETTLE_MILLIS)
+    else wait(GALLERY_SNAPSHOT_SETTLE_MILLIS)
     return stillEligible()
 }
 

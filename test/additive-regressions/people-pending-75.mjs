@@ -10,10 +10,10 @@ const main = read('app/src/main/java/nl/atlas/gallery/MainActivity.kt');
 
 // #75: served-but-pending people restore, never decide "No people".
 assert.match(host, /access && optedIn && \(status == null \|\| status\.peoplePending\)/);
-assert.match(host, /val peoplePending = people == null && try \{ store\.hasPublishedMembership\(scoped\.epoch\) \}/);
+assert.match(host, /val peoplePending = people == null && \(home != null \|\|\s*try \{ store\.hasPublishedMembership\(scoped\.epoch\) \}/);
 // The UI keeps the people it showed for the same epoch while the next read is pending.
 assert.match(host, /previous\?\.people\?\.takeIf \{ it\.permissionEpoch == next\.displayEpoch \}/);
-assert.match(host, /value = shownPeopleStatus\(host, value, published\)/);
+assert.match(host, /value = shownPeopleStatus\(host, value, published, galleryGrant\)/);
 assert.match(main, /restoring = peopleHomeRestoring\(access,/);
 
 console.log('people-pending-75: source contracts pass');

@@ -20,6 +20,7 @@ import nl.atlas.gallery.featurealbums.customAlbumOrder
 import nl.atlas.gallery.featurealbums.AlbumMediaFilter
 import nl.atlas.gallery.featurealbums.AlbumRoute
 import nl.atlas.gallery.featurealbums.AlbumSort
+import nl.atlas.gallery.featurealbums.AlbumSortKey
 import nl.atlas.gallery.featurealbums.AlbumSummary
 import nl.atlas.gallery.featurealbums.AtlasAlbumsScreen
 import nl.atlas.gallery.featurealbums.naturalAlbumCompare
@@ -58,14 +59,18 @@ fun AtlasDesignSyntheticShowcase(dark: Boolean = true) {
                         mediaCount = album.videoCount, photoCount = 0, coverIsVideo = true)
             }
         }
-        when (sort) {
-            AlbumSort.RECENT -> filtered.sortedWith(compareBy<AlbumSummary> { albumPinRank(it.title) }.thenByDescending { it.latestAtMillis })
-            AlbumSort.NAME -> filtered.sortedWith(compareBy<AlbumSummary> { albumPinRank(it.title) }.thenComparator { a, b -> naturalAlbumCompare(a.title, b.title) })
-            AlbumSort.COUNT -> filtered.sortedWith(compareBy<AlbumSummary> { albumPinRank(it.title) }.thenByDescending { it.mediaCount })
-            AlbumSort.CUSTOM -> filtered.sortedWith(compareBy<AlbumSummary> { albumPinRank(it.title) }.thenBy { album ->
+        val byKey: Comparator<AlbumSummary> = when (sort.key) {
+            AlbumSortKey.RECENT -> compareBy { it.latestAtMillis }
+            AlbumSortKey.NAME -> Comparator { a, b -> naturalAlbumCompare(a.title, b.title) }
+            AlbumSortKey.COUNT -> compareBy { it.mediaCount }
+            AlbumSortKey.SIZE -> compareBy { it.sizeBytes }
+            AlbumSortKey.RANDOM -> compareBy { it.title.hashCode() }
+            AlbumSortKey.CUSTOM -> compareByDescending { album ->
                 customOrder.indexOf(AlbumBucketKey(album.volumeName, album.relativePath)).let { if (it < 0) Int.MAX_VALUE else it }
-            })
+            }
         }
+        filtered.sortedWith(compareBy<AlbumSummary> { albumPinRank(it.title) }
+            .then(if (sort.descending) byKey.reversed() else byKey))
     }
 
     AtlasGalleryTheme(dark = dark) {
@@ -116,9 +121,7 @@ fun AtlasDesignSyntheticShowcase(dark: Boolean = true) {
                     )
                     destination == AtlasDestination.PHOTOS -> {
                         AtlasGalleryHeader(
-                            "Photos", subtitle = "Your timeline", onOpenLibraryStatus = {
-                                showStatus = true
-                            }
+                            "Photos", subtitle = "Your timeline"
                         )
                         AtlasEmptyState(
                             title = "Your moments, in one place",
@@ -128,16 +131,15 @@ fun AtlasDesignSyntheticShowcase(dark: Boolean = true) {
                         )
                     }
                     destination == AtlasDestination.PEOPLE -> {
-                        AtlasGalleryHeader("People", onOpenLibraryStatus = { showStatus = true })
+                        AtlasGalleryHeader("People")
                         AtlasEmptyState(
                             title = "People you have reviewed",
-                            explanation = "Native face discovery is not yet available. " +
-                                "Confirmed V4 People can be connected separately.",
+                            explanation = "Native face discovery is not yet available.",
                             icon = Icons.Filled.People
                         )
                     }
                     else -> {
-                        AtlasGalleryHeader("Search", onOpenLibraryStatus = { showStatus = true })
+                        AtlasGalleryHeader("Search")
                         AtlasEmptyState(
                             title = "Find a moment",
                             explanation = "This synthetic screen does not search. " +

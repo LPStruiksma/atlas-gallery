@@ -32,6 +32,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
+import nl.atlas.gallery.testkit.MemoryBoundaryObservation
 import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
@@ -61,7 +62,9 @@ class ViewerFullResZoomTest {
     private data class Arm(val sharpness: Double, val zoom8: Float, val zoom12: Float,
         val tilesAt8: Int, val trace: Trace)
 
-    @Test fun fiftyMegapixelPhotoShowsFullResolutionDetailAtEightTimesZoom() {
+    @Test fun fiftyMegapixelPhotoShowsFullResolutionDetailAtEightTimesZoom() = MemoryBoundaryObservation.observe(
+        "nl.atlas.gallery.ViewerFullResZoomTest#fiftyMegapixelPhotoShowsFullResolutionDetailAtEightTimesZoom"
+    ) {
         val photo = syntheticFiftyMegapixelPhoto()
         var arm by mutableIntStateOf(0)
         rule.setContent {

@@ -3,57 +3,35 @@ package nl.atlas.gallery.featureaiedit.settings
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
-import android.view.View
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Cloud
-import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,27 +44,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.core.view.WindowCompat
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import nl.atlas.gallery.featuredesign.LocalAtlasDark
-import java.util.UUID
+import nl.atlas.gallery.SettingsActionRow
+import nl.atlas.gallery.SettingsGroup
+import nl.atlas.gallery.SettingsMetricRow
+import nl.atlas.gallery.SettingsNote
+import nl.atlas.gallery.SettingsPage
+import nl.atlas.gallery.SettingsPageRow
+import nl.atlas.gallery.SettingsPickRow
+import nl.atlas.gallery.SettingsSwitchRow
+import nl.atlas.gallery.SettingsText
+import nl.atlas.gallery.featureaiedit.engine.AiEditStateCopy
+import nl.atlas.gallery.featureaiedit.provider.selfhost.RunPodWire
+import nl.atlas.gallery.featureaiedit.provider.selfhost.RunPodWorkflowCatalog
+import nl.atlas.gallery.featuredesign.AtlasConfirm
+import nl.atlas.gallery.featuredesign.AtlasQuietAction
+import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featuredesign.AtlasTokens
 
 /** Which kinds this build can use. Evidence tests provide a registry with every preset. */
 val LocalProviderRegistry = staticCompositionLocalOf { ProviderRegistry.DEFAULT }
@@ -104,14 +88,18 @@ internal object AiEditCopy {
         ?: "Charged by $service per edit."
 
     fun status(profile: ProviderProfile): String = when (profile.keyStatus) {
-        KeyStatus.WORKS -> if (profile.authType == ProviderAuthType.NONE) "Works" else "Key works"
+        KeyStatus.WORKS -> when {
+            profile.kind == ProviderKind.RUNPOD -> "Connected"
+            profile.authType == ProviderAuthType.NONE -> "Works"
+            else -> "Key works"
+        }
         KeyStatus.UNCHECKED -> "Not checked yet"
         KeyStatus.REJECTED -> "This key was not accepted"
         KeyStatus.NO_CHECK -> "Saved. Checked on your first edit."
     }
 
-    fun outcome(outcome: KeyCheckOutcome, service: String): String = when (outcome) {
-        KeyCheckOutcome.WORKS -> "Key works"
+    fun outcome(outcome: KeyCheckOutcome, service: String, kind: ProviderKind? = null): String = when (outcome) {
+        KeyCheckOutcome.WORKS -> if (kind == ProviderKind.RUNPOD) "Connected" else "Key works"
         KeyCheckOutcome.REJECTED -> "This key was not accepted"
         KeyCheckOutcome.NO_CONNECTION -> "Couldn't check. No connection."
         KeyCheckOutcome.NOT_RESPONDING -> "Couldn't check. $service didn't respond."
@@ -122,6 +110,9 @@ internal object AiEditCopy {
         if (newDefault == null) "$service removed." else "$service removed. $newDefault is now the default."
 
     const val UNAVAILABLE = "Not available in this version"
+
+    /** #1472: the new key is stored but its check result could not be; status stays unverified. */
+    const val KEY_CHANGED_STATUS_NOT_SAVED = "Key changed, but its check result couldn't be saved. Not checked yet."
 }
 
 /**
@@ -131,48 +122,28 @@ internal object AiEditCopy {
 internal fun orderedServices(profiles: List<ProviderProfile>, defaultId: String?): List<ProviderProfile> =
     profiles.filter { it.id == defaultId } + profiles.filter { it.id != defaultId }
 
-/** Settings row that opens the AI Edit sub-screen (full screen, own top bar and insets). */
+/**
+ * ONE-14B (#1899): AI Edit settings as a page of the screen that opens it (Settings, or over the
+ * editor), with its own header and insets.
+ */
 @Composable
-fun AiEditSettingsDialog(onClose: () -> Unit) {
-    val dark = LocalAtlasDark.current
-    // A dialog's composition re-provides LocalContext from its own window, so the store and
-    // vault are bound here, to the caller's context (tests pass an isolated one).
+fun AiEditSettingsPage(onClose: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val store = remember(context) { ProviderSettingsStore(context) }
     val vault = remember(context) { ProviderCredentialVault(context) }
-    Dialog(
-        onDismissRequest = onClose,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false
-        )
-    ) {
-        DialogSystemBars(LocalView.current, dark)
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background,
-            contentColor = MaterialTheme.colorScheme.onBackground) {
-            AiEditSettingsScreen(onClose, store, vault)
-        }
-    }
-}
-
-@Composable
-private fun DialogSystemBars(view: View, dark: Boolean) {
-    LaunchedEffect(view, dark) {
-        val window = (view.parent as? DialogWindowProvider)?.window ?: return@LaunchedEffect
-        WindowCompat.getInsetsController(window, view).apply {
-            isAppearanceLightStatusBars = !dark
-            isAppearanceLightNavigationBars = !dark
-        }
+    Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground) {
+        AiEditSettingsScreen(onClose, store, vault)
     }
 }
 
 private const val SERVICES = "services"
 private const val ADD = "add"
 private const val CUSTOM = "custom"
+private const val SENT = "sent"
 private const val NEW = "new:"
 private const val SERVICE = "service:"
+private const val CHANGE = "change:"
 
 /**
  * Settings → AI Edit (#430 brief rev 2): services as rows, "Add service" with presets, and a
@@ -195,12 +166,16 @@ fun AiEditSettingsScreen(
     var lastMessage by remember { mutableStateOf<Pair<String, String>?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    var showExplanation by remember { mutableStateOf(false) }
+    // #1472: true while a Change key commit writes. Back waits for it (milliseconds), so no
+    // other page can edit or remove the service in the middle of the replacement.
+    var committing by remember { mutableStateOf(false) }
 
     fun back() {
+        if (committing) return
         page = when {
             page == SERVICES -> { onClose(); SERVICES }
             page.startsWith(NEW) || page == CUSTOM -> ADD
+            page.startsWith(CHANGE) -> SERVICE + page.removePrefix(CHANGE)
             else -> SERVICES
         }
     }
@@ -215,8 +190,12 @@ fun AiEditSettingsScreen(
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
         .testTag("aie-settings-screen")) {
         when {
+            page == SENT -> SentPage(acknowledged = store.firstUseAcknowledged, onBack = ::back) {
+                store.firstUseAcknowledged = true
+                page = SERVICES
+            }
             page == ADD -> AddServicePage(registry, onBack = ::back) { preset ->
-                page = if (preset.baseUrl == null) CUSTOM else NEW + preset.kind.name
+                page = if (preset.kind == ProviderKind.ATLAS_PROTOCOL) CUSTOM else NEW + preset.kind.name
             }
             page == CUSTOM -> NewServicePage(registry.preset(ProviderKind.ATLAS_PROTOCOL),
                 store, vault, onBack = ::back) { id, message ->
@@ -244,6 +223,7 @@ fun AiEditSettingsScreen(
                         message = lastMessage?.takeIf { it.first == id }?.second,
                         store = store, vault = vault, onBack = ::back, onChanged = changed,
                         onMessage = { lastMessage = id to it },
+                        onChangeKey = { page = CHANGE + id },
                         onRemove = { next -> onRemoved(profile.name, next) },
                         eligible = { registry.supports(it.kind) })
                     profile != null || stranger != null -> UnavailablePage(
@@ -252,6 +232,21 @@ fun AiEditSettingsScreen(
                         eligible = { registry.supports(it.kind) })
                     else -> LaunchedEffect(id) { page = SERVICES }
                 }
+            }
+            page.startsWith(CHANGE) -> {
+                val id = page.removePrefix(CHANGE)
+                val profile = profiles.firstOrNull { it.id == id }
+                if (profile != null && registry.supports(profile.kind) &&
+                    profile.authType != ProviderAuthType.NONE) {
+                    ChangeKeyPage(profile, registry.preset(profile.kind), store, vault,
+                        onBack = ::back, isOpen = { page == CHANGE + id },
+                        onCommitting = { committing = it }) { message ->
+                        // The check result for the new key replaces any earlier message.
+                        lastMessage = id to message
+                        changed()
+                        if (page == CHANGE + id) page = SERVICE + id
+                    }
+                } else LaunchedEffect(id) { page = SERVICE + id }
             }
             else -> ServicesPage(
                 services = orderedServices(profiles.filter { registry.supports(it.kind) }, defaultId),
@@ -262,112 +257,20 @@ fun AiEditSettingsScreen(
                 onKeepLocation = { store.keepLocationInUploads = it; changed() },
                 onOpen = { page = SERVICE + it },
                 onAdd = { page = ADD },
-                onWhatIsSent = { showExplanation = true },
+                onWhatIsSent = { page = SENT },
                 onBack = ::back
             )
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
     }
-
-    if (showExplanation) {
-        AlertDialog(onDismissRequest = { showExplanation = false },
-            title = { Text("Before your first AI Edit") },
-            text = { Text("Only the image you explicitly select, your edit instruction and any " +
-                "optional mask or reference images are sent to the provider you choose. " +
-                "Location metadata is removed by default. Your gallery is never scanned " +
-                "or uploaded automatically. The remote provider may retain data or charge for a request. " +
-                "You can cancel a job; that may not refund remote processing.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    store.firstUseAcknowledged = true
-                    showExplanation = false
-                }, modifier = Modifier.testTag("aie-consent-acknowledge")) { Text("I understand") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showExplanation = false }) { Text("Not now") }
-            })
-    }
 }
 
+/** #795: one page of the services, in the look of Settings. Back keeps its own tag. */
 @Composable
-private fun TopBar(title: String, onBack: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack, modifier = Modifier.testTag("aie-back")) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-        }
-        Spacer(Modifier.width(4.dp))
-        Text(title, Modifier.weight(1f).testTag("aie-title").semantics { heading() },
-            style = MaterialTheme.typography.titleLarge, maxLines = 1,
-            overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-private fun GroupHeader(text: String) {
-    Text(text, Modifier.fillMaxWidth().heightIn(min = 40.dp)
-        .padding(start = 26.dp, top = 16.dp, bottom = 6.dp).semantics { heading() },
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary)
-}
-
-@Composable
-private fun GroupCard(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-        .clip(RoundedCornerShape(20.dp))
-        .background(MaterialTheme.colorScheme.surfaceContainer), content = content)
-}
-
-@Composable
-private fun SettingRow(
-    title: String,
-    tag: String,
-    subtitle: String? = null,
-    icon: ImageVector? = null,
-    badge: String? = null,
-    enabled: Boolean = true,
-    chevron: Boolean = true,
-    onClick: (() -> Unit)?
-) {
-    val alpha = if (enabled) 1f else 0.5f
-    Row(Modifier.fillMaxWidth().heightIn(min = if (subtitle == null) 56.dp else 72.dp)
-        .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick)
-            else Modifier)
-        .padding(horizontal = 16.dp, vertical = 10.dp).testTag(tag),
-        verticalAlignment = Alignment.CenterVertically) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, Modifier.size(24.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha))
-            Spacer(Modifier.width(16.dp))
-        }
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, Modifier.weight(1f, fill = false),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha))
-                if (badge != null) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(badge, Modifier.testTag("aie-default-badge")
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.secondaryContainer)
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer)
-                }
-            }
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha))
-        }
-        if (chevron && onClick != null) {
-            Spacer(Modifier.width(8.dp))
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-private fun iconFor(kind: ProviderKind?): ImageVector =
-    if (kind == ProviderKind.ATLAS_PROTOCOL) Icons.Outlined.Dns else Icons.Outlined.Cloud
+private fun ServicesPaper(
+    title: String, onBack: () -> Unit, listTag: String, modifier: Modifier = Modifier,
+    foot: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit
+) = SettingsPage(title, onBack, listTag, modifier, backTag = "aie-back", foot = foot, content = content)
 
 @Composable
 private fun ServicesPage(
@@ -380,70 +283,43 @@ private fun ServicesPage(
     onAdd: () -> Unit,
     onWhatIsSent: () -> Unit,
     onBack: () -> Unit
-) {
-    Column(Modifier.fillMaxSize()) {
-        TopBar("AI Edit", onBack)
-        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
-            .testTag("aie-services")) {
-            if (services.isEmpty() && unavailable.isEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .heightIn(min = 120.dp).padding(20.dp).testTag("aie-services-empty"),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("No service connected", style = MaterialTheme.typography.titleMedium)
-                    Text("AI Edit needs a service to make edits. You pay the service per edit. " +
-                        "There is no subscription.", style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Spacer(Modifier.height(16.dp))
-                Button(onClick = onAdd, modifier = Modifier.fillMaxWidth()
-                    .padding(horizontal = 16.dp).height(48.dp).testTag("aie-add-service")) {
-                    Text("Add service")
-                }
-            } else {
-                GroupHeader("Services")
-                GroupCard {
-                    for (profile in services) {
-                        SettingRow(profile.name, "aie-service-row-" + profile.id,
-                            subtitle = AiEditCopy.status(profile), icon = iconFor(profile.kind),
-                            badge = if (profile.id == defaultId) "Default" else null,
-                            onClick = { onOpen(profile.id) })
-                    }
-                    for (item in unavailable) {
-                        SettingRow(item.name, "aie-unavailable-" + item.id,
-                            subtitle = AiEditCopy.UNAVAILABLE, icon = Icons.Outlined.Cloud,
-                            enabled = false, onClick = { onOpen(item.id) })
-                    }
-                    SettingRow("Add service", "aie-add-service", icon = Icons.Outlined.Add,
-                        chevron = false, onClick = onAdd)
-                }
-            }
-            GroupHeader("Privacy")
-            GroupCard {
-                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp)
-                    .toggleable(keepLocation, role = Role.Switch, onValueChange = onKeepLocation)
-                    .padding(horizontal = 16.dp, vertical = 10.dp).testTag("aie-keep-location"),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Keep location in photos you send",
-                            style = MaterialTheme.typography.bodyLarge)
-                        Text("Off by default: the photo is re-encoded from its pixels to remove " +
-                            "location and other metadata. Turning this on may share them with " +
-                            "your chosen service.", style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    // The whole row is the toggle (one TalkBack stop); the switch only draws it.
-                    Switch(checked = keepLocation, onCheckedChange = null)
-                }
-                SettingRow("What is sent?", "aie-what-is-sent", onClick = onWhatIsSent)
-            }
-            Spacer(Modifier.height(88.dp))
+) = ServicesPaper("AI edit services", onBack, "aie-services") {
+    if (services.isEmpty() && unavailable.isEmpty()) {
+        Column(Modifier.testTag("aie-services-empty")) {
+            SettingsText("AI Edit needs a service to make edits. You pay the service per edit. " +
+                "There is no subscription.", "aie-services-none")
         }
+        AtlasQuietAction("Add service", onAdd, Modifier.fillMaxWidth()
+            .padding(horizontal = AtlasSpace.Gutter, vertical = 8.dp), tag = "aie-add-service")
+    } else {
+        for (profile in services) SettingsPageRow(profile.name, "aie-service-row-" + profile.id,
+            { onOpen(profile.id) }, AiEditCopy.status(profile),
+            mark = if (profile.id == defaultId) { { DefaultMark() } } else null)
+        for (item in unavailable) SettingsPageRow(item.name, "aie-unavailable-" + item.id,
+            { onOpen(item.id) }, AiEditCopy.UNAVAILABLE)
+        SettingsActionRow("Add service", "aie-add-service", onAdd)
+    }
+    SettingsGroup("Privacy", "aie-privacy") {
+        SettingsSwitchRow("Keep location in photos you send", "aie-keep-location", keepLocation, onKeepLocation,
+            if (keepLocation) "The service also gets the location and other details in the photo."
+            else "The photo goes without its location and other details.")
+        SettingsPageRow("What is sent", "aie-what-is-sent", onWhatIsSent)
     }
 }
+
+/** Lapis marks the service that edits unless another one is chosen. */
+@Composable
+private fun DefaultMark() = Text("Default", Modifier.testTag("aie-default-badge"),
+    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+
+/** The same words as the question before the first edit; agreeing here answers that question. */
+@Composable
+private fun SentPage(acknowledged: Boolean, onBack: () -> Unit, onAcknowledge: () -> Unit) =
+    ServicesPaper("What is sent", onBack, "aie-sent") {
+        SettingsText(AiEditStateCopy.FIRST_USE_TEXT, "aie-sent-words")
+        if (!acknowledged) AtlasQuietAction("I understand", onAcknowledge, Modifier.fillMaxWidth()
+            .padding(horizontal = AtlasSpace.Gutter, vertical = 8.dp), tag = "aie-consent-acknowledge")
+    }
 
 @Composable
 private fun AddServicePage(
@@ -451,72 +327,56 @@ private fun AddServicePage(
     onBack: () -> Unit,
     onPick: (ProviderPreset) -> Unit
 ) {
-    val presets = registry.offeredPresets()
-    Column(Modifier.fillMaxSize()) {
-        TopBar("Add service", onBack)
-        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
-            val hosted = presets.filterNot { it.advanced }
-            if (hosted.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                GroupCard {
-                    for (preset in hosted) SettingRow(preset.title, "aie-preset-" + preset.kind.name,
-                        subtitle = preset.summary, icon = iconFor(preset.kind),
-                        onClick = { onPick(preset) })
-                }
-            }
-            val advanced = presets.filter { it.advanced }
-            if (advanced.isNotEmpty()) {
-                GroupHeader("Advanced")
-                GroupCard {
-                    for (preset in advanced) SettingRow(preset.title, "aie-preset-" + preset.kind.name,
-                        subtitle = preset.summary, icon = iconFor(preset.kind),
-                        onClick = { onPick(preset) })
-                }
-            }
+    val (advanced, hosted) = registry.offeredPresets().partition { it.advanced }
+    ServicesPaper("Add service", onBack, "aie-add") {
+        for (preset in hosted) PresetRow(preset, onPick)
+        if (advanced.isNotEmpty()) SettingsGroup("Advanced", "aie-add-advanced") {
+            for (preset in advanced) PresetRow(preset, onPick)
         }
     }
 }
 
 @Composable
-private fun GetKeyLine(preset: ProviderPreset, service: String) {
+private fun PresetRow(preset: ProviderPreset, onPick: (ProviderPreset) -> Unit) = SettingsPageRow(
+    preset.title, "aie-preset-" + preset.kind.name, { onPick(preset) }, preset.summary)
+
+/** What an edit costs, and where the service gives out its keys. */
+@Composable
+private fun GetKeyRow(preset: ProviderPreset, service: String) {
     val context = LocalContext.current
-    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Text(AiEditCopy.costLine(preset, service), Modifier.weight(1f).testTag("aie-cost-line"),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        val url = preset.getKeyUrl
-        if (url != null) TextButton(onClick = {
-            try {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            } catch (_: ActivityNotFoundException) { }
-        }, modifier = Modifier.testTag("aie-get-key")) {
-            Text("Get a key")
-            Spacer(Modifier.width(4.dp))
-            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null,
-                Modifier.size(16.dp))
+    val cost = AiEditCopy.costLine(preset, service)
+    val url = preset.getKeyUrl ?: return SettingsNote(cost, "aie-cost-line")
+    SettingsActionRow("Get a key", "aie-get-key", {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (failure: ActivityNotFoundException) {
+            Log.w(TAG, "Get a key: no app opens the page of ${preset.kind}", failure)
         }
-    }
+    }, cost)
 }
 
 @Composable
-private fun SaveButton(label: String, checking: Boolean, onClick: () -> Unit) {
+private fun SaveButton(checking: Boolean, onClick: () -> Unit) {
     Button(onClick = onClick, enabled = !checking,
-        modifier = Modifier.fillMaxWidth().padding(16.dp).height(48.dp)
-            .testTag("aie-save")) {
+        modifier = Modifier.fillMaxWidth().padding(AtlasSpace.Gutter).heightIn(min = AtlasSpace.MinimumTarget)
+            .testTag("aie-save"),
+        shape = RoundedCornerShape(AtlasTokens.Radii.Slab),
+        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
         if (checking) CircularProgressIndicator(Modifier.size(20.dp).testTag("aie-checking"),
             strokeWidth = 2.dp)
-        else Text(label)
+        else Text("Save", style = MaterialTheme.typography.labelLarge)
     }
 }
+
+/** A field as wide as the rows. */
+private val Field = Modifier.fillMaxWidth().padding(horizontal = AtlasSpace.Gutter, vertical = 4.dp)
 
 @Composable
 private fun KeyField(state: TextFieldState, service: String, error: String?, enabled: Boolean) {
     OutlinedSecureTextField(
         state = state,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-            .testTag("aie-key-field").semantics { contentDescription = "Key for $service" },
+        modifier = Field.testTag("aie-key-field").semantics { contentDescription = "Key for $service" },
         enabled = enabled,
         placeholder = { Text("Paste your key") },
         isError = error != null,
@@ -544,11 +404,13 @@ private fun NewServicePage(
 ) {
     val checker = LocalKeyCheck.current
     val scope = rememberCoroutineScope()
-    val custom = preset.baseUrl == null
+    val custom = preset.kind == ProviderKind.ATLAS_PROTOCOL
+    val runpod = preset.kind == ProviderKind.RUNPOD
     // Not rememberSaveable: a key must never reach saved-instance state.
     val keyState = remember { TextFieldState() }
     var name by rememberSaveable { mutableStateOf("") }
     var url by rememberSaveable { mutableStateOf("") }
+    var endpointId by rememberSaveable { mutableStateOf("") }
     var authType by rememberSaveable { mutableStateOf(ProviderAuthType.BEARER) }
     var headerName by rememberSaveable { mutableStateOf("X-Atlas-Token") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -558,6 +420,18 @@ private fun NewServicePage(
     fun save() {
         error = null
         val needsKey = !custom || authType != ProviderAuthType.NONE
+        val resolvedBaseUrl = when {
+            custom -> url.trim()
+            runpod -> {
+                val base = RunPodWire.baseUrl(endpointId.trim())
+                if (base == null) {
+                    error = "Check the Endpoint ID."
+                    return
+                }
+                base
+            }
+            else -> requireNotNull(preset.baseUrl)
+        }
         val key = if (needsKey) ProviderKeyChecker.normalizeKey(keyState.text.toString()) else null
         if (needsKey && key == null) {
             error = "This key was not accepted"
@@ -566,7 +440,7 @@ private fun NewServicePage(
         val profile = ProviderProfile(
             id = UUID.randomUUID().toString(),
             name = if (custom) name.trim() else preset.title,
-            baseUrl = if (custom) url.trim() else requireNotNull(preset.baseUrl),
+            baseUrl = resolvedBaseUrl,
             authType = if (custom) authType else preset.authType,
             headerName = if (custom) headerName.trim() else preset.headerName,
             kind = preset.kind,
@@ -584,7 +458,7 @@ private fun NewServicePage(
             }
             if (outcome == KeyCheckOutcome.REJECTED) {
                 checking = false
-                error = AiEditCopy.outcome(outcome, service)
+                error = AiEditCopy.outcome(outcome, service, preset.kind)
                 return@launch
             }
             val saved = withContext(Dispatchers.IO) {
@@ -603,68 +477,147 @@ private fun NewServicePage(
             }
             keyState.clearText()
             val showOutcome = outcome == KeyCheckOutcome.NO_CONNECTION ||
-                outcome == KeyCheckOutcome.NOT_RESPONDING
-            onSaved(profile.id, if (showOutcome) AiEditCopy.outcome(outcome, service) else null)
+                outcome == KeyCheckOutcome.NOT_RESPONDING ||
+                (runpod && outcome == KeyCheckOutcome.WORKS)
+            onSaved(profile.id, if (showOutcome) AiEditCopy.outcome(outcome, service, preset.kind) else null)
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        TopBar(preset.title, onBack)
-        Column(Modifier.fillMaxWidth().weight(1f)
-            .then(if (custom) Modifier.verticalScroll(rememberScrollState()) else Modifier)) {
-            Spacer(Modifier.height(8.dp))
-            Text(AiEditCopy.privacyLine(service), Modifier.fillMaxWidth()
-                .padding(horizontal = 16.dp).testTag("aie-privacy-line"),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(12.dp))
-            if (custom) {
-                OutlinedTextField(name, { name = it }, modifier = Modifier.fillMaxWidth()
-                    .padding(horizontal = 16.dp).testTag("aie-custom-name"), singleLine = true,
-                    enabled = !checking, label = { Text("Name") })
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(url, { url = it }, modifier = Modifier.fillMaxWidth()
-                    .padding(horizontal = 16.dp).testTag("aie-custom-url"), singleLine = true,
-                    enabled = !checking,
-                    label = { Text("HTTPS address ending in / (e.g. https://host/v1/)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri,
-                        autoCorrectEnabled = false))
-                Spacer(Modifier.height(8.dp))
-                Row(Modifier.padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (type in ProviderAuthType.CUSTOM_SERVER) {
-                        FilterChip(selected = type == authType, onClick = { authType = type },
-                            modifier = Modifier.testTag("aie-custom-auth-" + type.name),
-                            label = { Text(when (type) {
-                                ProviderAuthType.NONE -> "No key"
-                                ProviderAuthType.BEARER -> "Bearer key"
-                                ProviderAuthType.CUSTOM_HEADER -> "Key in header"
-                                ProviderAuthType.KEY_SCHEME -> "fal key"
-                            }) })
-                    }
-                }
-                if (authType == ProviderAuthType.CUSTOM_HEADER) {
-                    OutlinedTextField(headerName, { headerName = it }, modifier = Modifier
-                        .fillMaxWidth().padding(horizontal = 16.dp).testTag("aie-custom-header"),
-                        singleLine = true, enabled = !checking, label = { Text("Header name") })
-                }
-                Spacer(Modifier.height(8.dp))
+    ServicesPaper(preset.title, onBack, "aie-new", foot = { SaveButton(checking, ::save) }) {
+        SettingsText(AiEditCopy.privacyLine(service), "aie-privacy-line")
+        if (runpod) OutlinedTextField(endpointId, { endpointId = it },
+            modifier = Field.testTag("aie-runpod-endpoint-id"), singleLine = true,
+            enabled = !checking, label = { Text("Endpoint ID") },
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false))
+        if (custom) {
+            OutlinedTextField(name, { name = it }, modifier = Field.testTag("aie-custom-name"),
+                singleLine = true, enabled = !checking, label = { Text("Name") })
+            OutlinedTextField(url, { url = it }, modifier = Field.testTag("aie-custom-url"),
+                singleLine = true, enabled = !checking, label = { Text("Address") },
+                supportingText = { Text("Starts with https:// and ends with /") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
+            SettingsGroup("Key", "aie-custom-auth") {
+                for (type in ProviderAuthType.CUSTOM_SERVER) SettingsPickRow(when (type) {
+                    ProviderAuthType.NONE -> "No key"
+                    ProviderAuthType.BEARER -> "Bearer key"
+                    ProviderAuthType.CUSTOM_HEADER -> "Key in header"
+                    ProviderAuthType.KEY_SCHEME -> "fal key"
+                }, "aie-custom-auth-" + type.name, type == authType, { authType = type }, enabled = !checking)
             }
-            if (!custom || authType != ProviderAuthType.NONE) {
-                KeyField(keyState, service, error, enabled = true)
-            } else if (error != null) {
-                Text(error!!, Modifier.padding(horizontal = 16.dp).testTag("aie-key-message"),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall)
-            }
-            Spacer(Modifier.height(8.dp))
-            if (!custom) GetKeyLine(preset, service)
+            if (authType == ProviderAuthType.CUSTOM_HEADER) OutlinedTextField(headerName, { headerName = it },
+                modifier = Field.testTag("aie-custom-header"), singleLine = true, enabled = !checking,
+                label = { Text("Header name") })
         }
-        SaveButton("Save", checking, ::save)
+        if (!custom || authType != ProviderAuthType.NONE) KeyField(keyState, service, error, enabled = !checking)
+        else error?.let { SettingsNote(it, "aie-key-message", problem = true) }
+        if (!custom) GetKeyRow(preset, service)
     }
 }
 
-/** An existing service: "Key saved ••••" (never the key), Check key, Make default, Remove. */
+/**
+ * Change key (#1472, brief rev 1): the Add form's secure field for one saved service. It starts
+ * blank (the old key is never read back or shown). Save checks the candidate with the preset's
+ * own rule first; a refused, rejected or cancelled candidate writes nothing, so the old key and
+ * its status stay. Once the check passes, [ProviderSettingsStore.replaceKey] commits the key and
+ * the new status (never the old key's result). Back during the check cancels it before any
+ * write; during the commit itself Back waits until it ends (see `committing`).
+ */
+@Composable
+private fun ChangeKeyPage(
+    profile: ProviderProfile,
+    preset: ProviderPreset,
+    store: ProviderSettingsStore,
+    vault: ProviderCredentialVault,
+    onBack: () -> Unit,
+    isOpen: () -> Boolean,
+    onCommitting: (Boolean) -> Unit,
+    onChanged: (String) -> Unit
+) {
+    val checker = LocalKeyCheck.current
+    val scope = rememberCoroutineScope()
+    // Not rememberSaveable: a key must never reach saved-instance state.
+    val keyState = remember { TextFieldState() }
+    var error by remember { mutableStateOf<String?>(null) }
+    var checking by remember { mutableStateOf(false) }
+
+    fun save() {
+        if (checking) return
+        error = null
+        val key = ProviderKeyChecker.normalizeKey(keyState.text.toString())
+        if (key == null) {
+            error = "This key was not accepted"
+            return
+        }
+        checking = true
+        scope.launch {
+            // The latest stored copy, so a model chosen meanwhile is kept.
+            val current = store.profiles().firstOrNull { it.id == profile.id } ?: profile
+            val outcome = withContext(Dispatchers.IO) {
+                try { checker.check(current, key, preset.keyCheck) }
+                catch (failure: Exception) {
+                    Log.w(TAG, "Change key: check failed for ${current.kind} service " +
+                        current.id, failure)
+                    KeyCheckOutcome.NOT_RESPONDING
+                }
+            }
+            if (outcome == KeyCheckOutcome.REJECTED) {
+                checking = false
+                error = AiEditCopy.outcome(outcome, current.name, current.kind)
+                return@launch
+            }
+            // Back during the check: the page may not have left composition yet, so check on the
+            // main thread (where Back also runs) and write nothing if it was left.
+            if (!isOpen()) {
+                checking = false
+                return@launch
+            }
+            // From here the change commits to the end; Back waits for it (no half-written state).
+            onCommitting(true)
+            withContext(NonCancellable) {
+                var keyCommitted = false
+                val failure = try { withContext(Dispatchers.IO) {
+                    try {
+                        store.replaceKey(current.id, outcome.toStatus()) {
+                            vault.put(current.id, key)
+                            keyCommitted = true
+                        }
+                        null
+                    } catch (failure: Exception) {
+                        Log.w(TAG, "Change key: save failed for ${current.kind} service " +
+                            "${current.id} keyCommitted=$keyCommitted", failure)
+                        failure
+                    }
+                } } finally { onCommitting(false) }
+                checking = false
+                when {
+                    failure == null -> {
+                        keyState.clearText()
+                        onChanged(AiEditCopy.outcome(outcome, current.name, current.kind))
+                    }
+                    // The new key is stored; its result could not be: say so, never "works".
+                    keyCommitted -> {
+                        keyState.clearText()
+                        onChanged(AiEditCopy.KEY_CHANGED_STATUS_NOT_SAVED)
+                    }
+                    else -> error = "Couldn't save. Your old key is still saved. Try again."
+                }
+                Unit
+            }
+        }
+    }
+
+    ServicesPaper("Change key", onBack, "aie-change-key-list", Modifier.testTag("aie-change-key-form"),
+        foot = { SaveButton(checking, ::save) }) {
+        SettingsText(profile.name, "aie-change-key-service")
+        KeyField(keyState, profile.name, error, enabled = !checking)
+        if (profile.kind != ProviderKind.ATLAS_PROTOCOL) GetKeyRow(preset, profile.name)
+    }
+}
+
+private const val TAG = "AtlasAiEditSettings"
+private const val WORKFLOW_SAVED = "Workflow saved"
+
+/** An existing service: "Key saved ••••" (never the key), Change key, Check key, Make default, Remove. */
 @Composable
 private fun ServicePage(
     profile: ProviderProfile,
@@ -676,6 +629,7 @@ private fun ServicePage(
     onBack: () -> Unit,
     onChanged: () -> Unit,
     onMessage: (String) -> Unit,
+    onChangeKey: () -> Unit,
     onRemove: (String?) -> Unit,
     eligible: (ProviderProfile) -> Boolean
 ) {
@@ -683,67 +637,84 @@ private fun ServicePage(
     val scope = rememberCoroutineScope()
     var checking by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
+    var customWorkflowText by remember(profile.id) {
+        mutableStateOf(if (profile.kind == ProviderKind.RUNPOD) store.customWorkflow(profile.id) ?: "" else "")
+    }
+    var workflowStatus by remember(profile.id) { mutableStateOf<String?>(null) }
     val rule = preset.keyCheck
 
-    Column(Modifier.fillMaxSize()) {
-        TopBar(profile.name, onBack)
-        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
-            Spacer(Modifier.height(8.dp))
-            Text(AiEditCopy.privacyLine(profile.name), Modifier.fillMaxWidth()
-                .padding(horizontal = 16.dp).testTag("aie-privacy-line"),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(12.dp))
-            GroupCard {
-                SettingRow(if (profile.authType == ProviderAuthType.NONE) "No key needed"
-                    else "Key saved ••••", "aie-key-saved",
-                    subtitle = message ?: AiEditCopy.status(profile), chevron = false,
-                    onClick = null)
+    ServicesPaper(profile.name, onBack, "aie-service") {
+        SettingsText(AiEditCopy.privacyLine(profile.name), "aie-privacy-line")
+        SettingsGroup("Key", "aie-service-key") {
+            if (profile.kind == ProviderKind.RUNPOD) RunPodWire.endpointFromBase(profile.baseUrl)?.let {
+                SettingsMetricRow("Endpoint ID", it, "aie-runpod-endpoint-saved")
             }
-            Spacer(Modifier.height(8.dp))
-            if (profile.kind != ProviderKind.ATLAS_PROTOCOL) GetKeyLine(preset, profile.name)
-            if (preset.models.size > 1) {
-                GroupHeader("Model")
-                GroupCard {
-                    val selected = profile.modelId ?: preset.models.first().id
-                    for (model in preset.models) {
-                        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                            .selectable(model.id == selected, role = Role.RadioButton) {
-                                store.save(profile.copy(modelId = model.id)); onChanged()
-                            }.padding(horizontal = 16.dp).testTag("aie-model-" + model.id),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Text(model.label, Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodyLarge)
-                            RadioButton(selected = model.id == selected, onClick = null)
+            SettingsMetricRow(if (profile.authType == ProviderAuthType.NONE) "No key needed"
+                else "Key saved ••••", message ?: AiEditCopy.status(profile), "aie-key-saved")
+            if (rule != null) SettingsActionRow(if (checking) "Checking…" else "Check key", "aie-check-key",
+                onClick = if (checking) null else ({
+                    checking = true
+                    scope.launch {
+                        val outcome = withContext(Dispatchers.IO) {
+                            try { checker.check(profile, vault.get(profile.id), rule) }
+                            catch (failure: Exception) {
+                                Log.w(TAG, "Check key: check failed for ${profile.kind} service ${profile.id}", failure)
+                                KeyCheckOutcome.NOT_RESPONDING
+                            }
+                        }
+                        withContext(Dispatchers.IO) {
+                            store.setKeyStatus(profile.id, outcome.toStatus())
+                        }
+                        checking = false
+                        onMessage(AiEditCopy.outcome(outcome, profile.name, profile.kind))
+                        onChanged()
+                    }
+                }))
+            // #1472: replace the key in place. Not while "Check key" runs on the old key.
+            if (profile.authType != ProviderAuthType.NONE) SettingsPageRow("Change key", "aie-change-key",
+                onChangeKey, enabled = !checking)
+            if (profile.kind != ProviderKind.ATLAS_PROTOCOL) GetKeyRow(preset, profile.name)
+        }
+        if (preset.models.size > 1) SettingsGroup("Model", "aie-models") {
+            val selected = profile.modelId ?: preset.models.first().id
+            for (model in preset.models) SettingsPickRow(model.label, "aie-model-" + model.id, model.id == selected, {
+                store.save(profile.copy(modelId = model.id)); onChanged()
+            })
+            if (profile.kind == ProviderKind.RUNPOD && selected == RunPodWorkflowCatalog.CUSTOM_WORKFLOW.id) {
+                OutlinedTextField(
+                    value = customWorkflowText,
+                    onValueChange = { customWorkflowText = it; workflowStatus = null },
+                    modifier = Field.testTag("aie-runpod-custom-workflow"),
+                    minLines = 3, maxLines = 8,
+                    label = { Text("ComfyUI API JSON") },
+                    supportingText = { Text("With {{image}} and {{prompt}}") },
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false)
+                )
+                workflowStatus?.let {
+                    SettingsNote(it, "aie-runpod-custom-workflow-status", problem = it != WORKFLOW_SAVED)
+                }
+                AtlasQuietAction("Save workflow", {
+                    val problem = RunPodWire.validateWorkflowTemplate(customWorkflowText.trim())
+                    if (problem != null) {
+                        workflowStatus = problem
+                    } else {
+                        try {
+                            store.saveCustomWorkflow(profile.id, customWorkflowText.trim())
+                            workflowStatus = WORKFLOW_SAVED
+                            onChanged()
+                        } catch (failure: Exception) {
+                            Log.w(TAG, "Save workflow failed for service ${profile.id}", failure)
+                            workflowStatus = failure.message ?: "Couldn't save workflow. $failure"
                         }
                     }
-                }
+                }, Modifier.fillMaxWidth().padding(horizontal = AtlasSpace.Gutter, vertical = 8.dp),
+                    tag = "aie-runpod-save-workflow")
             }
-            Spacer(Modifier.height(8.dp))
-            GroupCard {
-                if (rule != null) SettingRow(if (checking) "Checking…" else "Check key",
-                    "aie-check-key", chevron = false, enabled = !checking,
-                    onClick = if (checking) null else ({
-                        checking = true
-                        scope.launch {
-                            val outcome = withContext(Dispatchers.IO) {
-                                try { checker.check(profile, vault.get(profile.id), rule) }
-                                catch (_: Exception) { KeyCheckOutcome.NOT_RESPONDING }
-                            }
-                            withContext(Dispatchers.IO) {
-                                store.setKeyStatus(profile.id, outcome.toStatus())
-                            }
-                            checking = false
-                            onMessage(AiEditCopy.outcome(outcome, profile.name))
-                            onChanged()
-                        }
-                    }))
-                SettingRow(if (isDefault) "Default service" else "Make default", "aie-make-default",
-                    chevron = false, enabled = !isDefault,
-                    onClick = if (isDefault) null else ({ store.setDefault(profile.id); onChanged() }))
-                SettingRow("Remove", "aie-remove", chevron = false,
-                    onClick = { confirmRemove = true })
-            }
+        }
+        SettingsGroup("This service", "aie-service-this") {
+            SettingsActionRow(if (isDefault) "Default service" else "Make default", "aie-make-default",
+                if (isDefault) null else ({ store.setDefault(profile.id); onChanged() }))
+            SettingsActionRow("Remove", "aie-remove", { confirmRemove = true })
         }
     }
     if (confirmRemove) RemoveDialog(profile.name, onDismiss = { confirmRemove = false }) {
@@ -763,17 +734,10 @@ private fun UnavailablePage(
     eligible: (ProviderProfile) -> Boolean
 ) {
     var confirmRemove by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize()) {
-        TopBar(name, onBack)
-        Spacer(Modifier.height(8.dp))
-        Text("${AiEditCopy.UNAVAILABLE}. It is kept on this phone and never used. " +
-            "Remove it, or update ATLAS to use it again.",
-            Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(12.dp))
-        GroupCard {
-            SettingRow("Remove", "aie-remove", chevron = false, onClick = { confirmRemove = true })
-        }
+    ServicesPaper(name, onBack, "aie-unavailable") {
+        SettingsText("${AiEditCopy.UNAVAILABLE}. It is kept on this phone and never used. " +
+            "Remove it, or update ATLAS to use it again.", "aie-unavailable-words")
+        SettingsActionRow("Remove", "aie-remove", { confirmRemove = true })
     }
     if (confirmRemove) RemoveDialog(name, onDismiss = { confirmRemove = false }) {
         confirmRemove = false
@@ -782,14 +746,8 @@ private fun UnavailablePage(
 }
 
 @Composable
-private fun RemoveDialog(service: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
-    AlertDialog(onDismissRequest = onDismiss,
-        title = { Text("Remove $service?") },
-        text = { Text("Its key is deleted from this phone.") },
-        confirmButton = {
-            TextButton(onClick = onConfirm, modifier = Modifier.testTag("aie-remove-confirm")) {
-                Text("Remove")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
-}
+private fun RemoveDialog(service: String, onDismiss: () -> Unit, onConfirm: () -> Unit) = AtlasConfirm(
+    question = "Remove $service?",
+    consequence = "Its key is deleted from this phone.",
+    actionLabel = "Remove",
+    onConfirm = onConfirm, onDismiss = onDismiss, confirmTag = "aie-remove-confirm")

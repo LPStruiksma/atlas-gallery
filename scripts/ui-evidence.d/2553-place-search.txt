@@ -1,0 +1,9 @@
+# PLACE-SEARCH (#2553): the places Search opens with, a place while it is typed, a family and Paris as chips, and a place in the bar of Pictures; light and dark, invented people and trips.
+2553-place-search-start-light
+2553-place-search-start-dark
+2553-place-search-typing-light
+2553-place-search-typing-dark
+2553-place-search-chips-light
+2553-place-search-chips-dark
+2553-place-search-in-pictures-light
+2553-place-search-in-pictures-dark

@@ -214,6 +214,213 @@ class GalleryInventoryCacheTest {
         }
     }
 
+    /** #603: every start of Atlas asks this on Main while the kept library is being read. */
+    @Test fun beginRestoreWaitsForNoRead() = whileBusy(
+        busy = { cache, hold -> assertEquals(listOf(record(1)), cache.read(hold)!!.items) },
+        meanwhile = { cache -> cache.beginRestore(full) },
+        afterwards = { cache, file ->
+            cache.settle()
+            assertTrue("the trusted bytes stay", file.isFile)
+            assertEquals(listOf(record(1)), cache.read()!!.items)
+        })
+
+    /** Access lost and given again while the library of before is being written: it is not published. */
+    @Test fun whatWasBeingWrittenBeforeAccessWasLostStaysAway() = whileBusy(
+        busy = { cache, hold -> cache.write(full, listOf(record(2)), checkActive = hold) },
+        meanwhile = { cache -> cache.invalidate(); cache.beginRestore(full) },
+        afterwards = { cache, file ->
+            assertEquals("still the older one, until the clean-up", listOf(record(1)),
+                GalleryInventoryCacheFile(file).read()!!.items)
+            cache.settle()
+            assertFalse(file.exists())
+            assertFalse(java.io.File(file.path + ".tmp").exists())
+            cache.write(full, listOf(record(3)))
+            assertEquals(listOf(record(3)), cache.read()!!.items)
+        })
+
+    /** Runs [meanwhile] while another is half way [busy], holding the file. */
+    private fun whileBusy(
+        busy: (GalleryInventoryCacheFile, hold: () -> Unit) -> Unit,
+        meanwhile: (GalleryInventoryCacheFile) -> Unit,
+        afterwards: (GalleryInventoryCacheFile, java.io.File) -> Unit
+    ) {
+        val dir = Files.createTempDirectory("atlas-cache-busy-").toFile()
+        val letGo = CountDownLatch(1)
+        try {
+            val file = java.io.File(dir, "inventory.bin")
+            val cache = GalleryInventoryCacheFile(file)
+            cache.write(full, listOf(record(1)))
+            val halfWay = CountDownLatch(1)
+            val failure = AtomicReference<Throwable?>()
+            val other = Thread {
+                try {
+                    busy(cache) { halfWay.countDown(); check(letGo.await(20, TimeUnit.SECONDS)) { "never let go" } }
+                } catch (t: Throwable) { failure.set(t) }
+            }.apply { start() }
+            assertTrue("never half way", halfWay.await(5, TimeUnit.SECONDS))
+            val done = CountDownLatch(1)
+            Thread { meanwhile(cache); done.countDown() }.start()
+            assertTrue("waited for the file", done.await(5, TimeUnit.SECONDS))
+            letGo.countDown()
+            other.join(5_000)
+            assertFalse("still busy", other.isAlive)
+            assertNull(failure.get())
+            afterwards(cache, file)
+        } finally {
+            letGo.countDown()
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun identicalSuccessfullyPersistedSnapshotSkipsRewriteButChangesPersist() {
+        val dir = Files.createTempDirectory("atlas-cache-dedup-").toFile()
+        try {
+            val destination = java.io.File(dir, "inventory.bin")
+            val cache = GalleryInventoryCacheFile(destination)
+            val items = listOf(record(1), record(2))
+            val checkpoint = GalleryMediaCheckpoint(
+                mapOf("external_primary" to "version-1"), mapOf("external_primary" to 3L))
+            val newerCheckpoint = GalleryMediaCheckpoint(
+                mapOf("external_primary" to "version-1"), mapOf("external_primary" to 4L))
+            cache.write(full, items, checkpoint)
+            val bytes = destination.readBytes()
+            assertEquals(1L, cache.successfulWritesForTest())
+            cache.write(full, items.toList(), checkpoint)
+            assertEquals(1L, cache.successfulWritesForTest())
+            assertTrue(bytes.contentEquals(destination.readBytes()))
+            cache.write(full, items, newerCheckpoint)
+            assertEquals(2L, cache.successfulWritesForTest())
+            assertEquals(newerCheckpoint, cache.read()!!.checkpoint)
+            cache.write(full, items + record(3), newerCheckpoint)
+            assertEquals(3L, cache.successfulWritesForTest())
+            assertEquals(3, cache.read()!!.items.size)
+            cache.write(GalleryMediaGrant(true, false, false), items, newerCheckpoint)
+            assertEquals(4L, cache.successfulWritesForTest())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun failedOrClearedPersistenceNeverSuppressesRetry() {
+        val dir = Files.createTempDirectory("atlas-cache-retry-").toFile()
+        try {
+            val destination = java.io.File(dir, "inventory.bin")
+            val cache = GalleryInventoryCacheFile(destination)
+            val items = listOf(record(1))
+            cache.write(full, items) { throw IllegalStateException("synthetic write failure") }
+            assertEquals(0L, cache.successfulWritesForTest())
+            cache.write(full, items)
+            assertEquals(1L, cache.successfulWritesForTest())
+            cache.write(full, items) { throw AssertionError("equal snapshot must skip encoding") }
+            assertEquals(1L, cache.successfulWritesForTest())
+            cache.invalidate()
+            cache.restore(full)
+            cache.write(full, items)
+            assertEquals(2L, cache.successfulWritesForTest())
+            cache.restore(selected)
+            cache.write(full, items)
+            assertEquals(3L, cache.successfulWritesForTest())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+
+    /**
+     * #1233 spec rev 2. CI prints real elapsed write times and bytes for a
+     * synthetic 250,000-row list. The legacy baseline repeats exactly the old
+     * encode + atomic rename on every publication. The optimized path uses the
+     * production file wrapper; neither path uses real media or provider data.
+     *
+     * Nine publications: seed, unchanged cold scan, five successive one-row
+     * deltas, and two checkpoint-only updates. Each persisted publication is
+     * read back in order, and bytes are compared across both implementations.
+     * Disk read assertions are outside the measured write duration.
+     */
+    @Test fun synthetic250kBeforeAfterWritesBytesTimingsAndPublicationOrdering() {
+        val dir = Files.createTempDirectory("atlas-cache-250k-").toFile()
+        try {
+            val rows = (1L..250_000L).map { record(it) }
+            val checkpoint10 = GalleryMediaCheckpoint(
+                mapOf("external_primary" to "version-1"),
+                mapOf("external_primary" to 10L))
+            val checkpoint11 = GalleryMediaCheckpoint(
+                mapOf("external_primary" to "version-1"),
+                mapOf("external_primary" to 11L))
+            val checkpoint12 = GalleryMediaCheckpoint(
+                mapOf("external_primary" to "version-1"),
+                mapOf("external_primary" to 12L))
+            val publications = ArrayList<Pair<List<MediaRecord>, GalleryMediaCheckpoint>>()
+            publications.add(rows to checkpoint10)
+            publications.add(rows to checkpoint10) // unchanged cold scan
+            var latest = rows
+            for (delta in 1..5) {
+                val changed = ArrayList(latest)
+                val index = 249_995 + delta - 1
+                changed[index] = changed[index].copy(
+                    generationModified = 500_000L + delta)
+                latest = changed
+                publications.add(latest to checkpoint10)
+            }
+            publications.add(latest to checkpoint11)
+            publications.add(latest to checkpoint12)
+
+            data class Sample(val writes: Long, val bytes: Long, val nanos: Long)
+            fun run(mode: String, optimized: Boolean): List<Sample> {
+                val destination = java.io.File(dir, "$mode.bin")
+                val cache = GalleryInventoryCacheFile(destination)
+                val samples = ArrayList<Sample>()
+                for ((step, publication) in publications.withIndex()) {
+                    val (items, checkpoint) = publication
+                    val before = cache.successfulWritesForTest()
+                    val started = System.nanoTime()
+                    if (optimized) {
+                        cache.write(full, items, checkpoint)
+                    } else {
+                        // This is the pre-optimization unconditional write path,
+                        // including the same codec, flush and rename semantics.
+                        val temp = java.io.File(dir, "$mode.tmp")
+                        temp.outputStream().use {
+                            GalleryInventoryCacheCodec.encode(it, full, items,
+                                checkpoint = checkpoint)
+                        }
+                        assertTrue("baseline atomic rename", temp.renameTo(destination))
+                    }
+                    val nanos = System.nanoTime() - started
+                    val writes = if (optimized)
+                        cache.successfulWritesForTest() - before else 1L
+                    val bytes = if (writes > 0) destination.length() else 0L
+                    val persisted = destination.inputStream().use {
+                        GalleryInventoryCacheCodec.decode(it)!!
+                    }
+                    // Every publication must leave exactly its contents and
+                    // checkpoint on disk, including the last changed row.
+                    assertEquals("row count step $step", items.size, persisted.items.size)
+                    assertEquals("last row step $step", items.last(), persisted.items.last())
+                    assertEquals("checkpoint step $step", checkpoint, persisted.checkpoint)
+                    assertEquals("first row step $step", items.first(), persisted.items.first())
+                    println("PERF_CACHE_250K mode=$mode step=$step rows=250000 " +
+                        "writes=$writes bytes=$bytes write_nanos=$nanos")
+                    samples.add(Sample(writes, bytes, nanos))
+                }
+                return samples
+            }
+            val before = run("before", false)
+            val after = run("after", true)
+            assertEquals(9L, before.sumOf { it.writes })
+            assertEquals(8L, after.sumOf { it.writes })
+            assertEquals(0L, after[1].writes)
+            assertEquals(0L, after[1].bytes)
+            for (step in 2 until publications.size) {
+                assertEquals("delta/checkpoint must persist at step $step",
+                    1L, after[step].writes)
+            }
+            assertTrue(after.sumOf { it.bytes } < before.sumOf { it.bytes })
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     @Test fun everyFieldSurvivesRoundTrip() {
         val items = (1L..40L).map { record(it, video = it % 7 == 0L) } +
             record(41).copy(uri = "content://odd/uri/without-id")
@@ -350,5 +557,66 @@ class GalleryInventoryCacheTest {
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    /** #603: more rows than one part holds, and every kind of row that takes another way through the reader. */
+    private val manyRows = (1L..20_000L).map { id ->
+        val row = record(id, video = id % 7 == 0L)
+        when {
+            id % 977 == 0L -> row.copy(uri = "content://odd/uri/without-id-$id")
+            id % 971 == 0L -> row.copy(name = "Caf\u00e9 \u6771\u4eac \uD83C\uDF05 $id\u0000.jpg")
+            id % 967 == 0L -> row.copy(name = "a".repeat(40_000) + id)
+            id % 953 == 0L -> row.copy(id = -id, uri = "content://media/external_primary/images/media/-$id")
+            else -> row
+        }
+    }
+
+    @Test fun aLargeLibraryIsReadInPartsAndComesBackInItsOrder() {
+        val dir = Files.createTempDirectory("atlas-cache-parts-").toFile()
+        try {
+            val file = java.io.File(dir, "inventory.bin").apply { writeBytes(roundTrip(full, manyRows)) }
+            val fromFile = GalleryInventoryCacheCodec.decode(file)!!
+            assertEquals(full, fromFile.grant)
+            assertEquals(manyRows, fromFile.items)
+            assertEquals(manyRows.map { it.uri }, fromFile.items.map { it.uri })
+            assertEquals(manyRows, GalleryInventoryCacheCodec.decode(file.inputStream())!!.items)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun aFileOfTheVersionBeforeIsReadOnceMore() {
+        // v3: the same rows in one go, without parts.
+        val version4 = roundTrip(full, manyRows.take(300))
+        val version3 = ByteArrayOutputStream().also { out ->
+            val part = java.nio.ByteBuffer.wrap(version4)
+            // The only part starts where its length tells exactly what is left of the file.
+            val start = (version4.size - 4 downTo 8).first { part.getInt(it) == version4.size - it - 4 }
+            out.write(version4, 0, start)
+            out.write(version4, start + 4, version4.size - start - 4)
+        }.toByteArray().also { it[7] = 3 }
+        assertEquals(manyRows.take(300), GalleryInventoryCacheCodec.decode(ByteArrayInputStream(version3))!!.items)
+        assertNull(GalleryInventoryCacheCodec.decode(ByteArrayInputStream(version3 + byteArrayOf(1))))
+        assertNull(GalleryInventoryCacheCodec.decode(ByteArrayInputStream(version3.copyOf(version3.size - 1))))
+    }
+
+    @Test fun damageInsideAnyPartRejectsTheWholeFile() {
+        val bytes = roundTrip(full, manyRows)
+        for (cut in listOf(1, 1_000, bytes.size / 2, bytes.size - 20))
+            assertNull("cut by $cut", GalleryInventoryCacheCodec.decode(ByteArrayInputStream(bytes.copyOf(bytes.size - cut))))
+        // The folder of the last row points past the table: 66 bytes follow its name.
+        val broken = bytes.copyOf().also { it[it.size - 66] = 0x7f }
+        assertNull(GalleryInventoryCacheCodec.decode(ByteArrayInputStream(broken)))
+    }
+
+    @Test fun readingStopsWhenItIsNoLongerWanted() {
+        val bytes = roundTrip(full, manyRows)
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        val stopped = runCatching {
+            GalleryInventoryCacheCodec.decode(ByteArrayInputStream(bytes)) {
+                if (asked.incrementAndGet() == 3) throw java.util.concurrent.CancellationException("no longer wanted")
+            }
+        }.exceptionOrNull()
+        assertTrue("$stopped", stopped is java.util.concurrent.CancellationException)
     }
 }

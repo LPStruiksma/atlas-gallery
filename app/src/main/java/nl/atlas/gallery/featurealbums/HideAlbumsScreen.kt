@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.selection.toggleable
@@ -38,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
+import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasSpace
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
 import nl.atlas.gallery.featuresearch.AtlasSearch
@@ -63,10 +63,14 @@ fun HideAlbumsScreen(
     BackHandler(onBack = onClose)
     var searchText by remember { mutableStateOf("") }
     val visibleAlbums = albums?.let { scopedNamedMatches(it, searchText) { album -> album.title } }
+    val hiddenHere = albums.orEmpty().count { AlbumBucketKey(it.volumeName, it.relativePath) in hidden }
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
         .testTag("atlas-hide-albums")) {
-        AtlasGalleryHeader(title = "Hide albums", onBack = onClose, actions = {
+        AtlasGalleryHeader(title = "Hide albums", onBack = onClose, headline = AtlasHeadline.Sub,
+            secondary = hiddenHere.takeIf { it > 0 }?.let { "$it hidden" }, actions = {
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
+                barNoMatchText = if (visibleAlbums?.isEmpty() == true && !albums.isNullOrEmpty())
+                    "No albums match “${searchText.trim()}”" else null,
                 onScopeChange = { scope ->
                     if (scope == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                 })
@@ -76,7 +80,7 @@ fun HideAlbumsScreen(
             return@Column
         }
         LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
+            columns = folderColumns(),
             contentPadding = PaddingValues(start = AtlasSpace.Gutter, end = AtlasSpace.Gutter,
                 top = 8.dp, bottom = AtlasSpace.Section),
             horizontalArrangement = Arrangement.spacedBy(AtlasSpace.TileGap),
@@ -108,9 +112,9 @@ fun HideAlbumsScreen(
                         }
                         SelectionCheckCircle(isHidden, Modifier.align(Alignment.TopStart).padding(8.dp))
                     }
-                    Spacer(Modifier.height(10.dp))
-                    Text(album.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 3.dp))
+                    Spacer(Modifier.height(8.dp))
+                    Text(album.title, style = MaterialTheme.typography.titleSmall, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 2.dp))
                     if (album.locationLabel != null) {
                         Text(album.locationLabel, style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,

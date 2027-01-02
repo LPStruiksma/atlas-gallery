@@ -28,7 +28,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -86,7 +85,14 @@ class SelectionMoreJourneyTest {
         waitFor(hasText(TARGET_ALBUM))
         compose.waitForIdle()
         saveUiEvidence("more-568-picker.png")
+        nl.atlas.gallery.featurealbums.HiddenAlbums.preferences(
+            InstrumentationRegistry.getInstrumentation().targetContext
+        ).edit().remove("mediaLocationAsked").commit()
         compose.onNodeWithText(TARGET_ALBUM).performClick()
+        waitFor(hasTestTag("atlas-copy-location-not-now"))
+        assertEquals(1, fixtures.namesIn(TARGET_PATH).size)
+        saveUiEvidence("media-location-1460-consent.png")
+        compose.tap(hasTestTag("atlas-copy-location-not-now"))
 
         // The two copies land in the target; the originals are untouched.
         waitUntil("two copies in $TARGET_ALBUM") { fixtures.namesIn(TARGET_PATH).size == 3 }
@@ -116,15 +122,15 @@ class SelectionMoreJourneyTest {
         compose.onNodeWithTag("atlas-selection-move-to-album").performClick()
         waitFor(hasTestTag("atlas-album-picker-create"))
         compose.onNodeWithTag("atlas-album-picker-create").performClick()
-        waitFor(hasTestTag("atlas-create-album-name"))
-        compose.typeText(hasTestTag("atlas-create-album-name"), NEW_ALBUM, KeyboardAfter.Shown)
+        waitFor(hasTestTag("atlas-album-name-field"))
+        compose.typeText(hasTestTag("atlas-album-name-field"), NEW_ALBUM, KeyboardAfter.Shown)
         compose.waitForIdle()
         saveUiEvidence("more-568-create-album.png")
         logMoveBoundary("before-confirm")
         // The shared tap checks that Create is visible above the shown keyboard
         // and performs one pointer tap; no accessibility-action shortcut or retry.
-        compose.onNodeWithTag("atlas-create-album-confirm").assertIsEnabled()
-        compose.tap(hasTestTag("atlas-create-album-confirm"))
+        compose.onNodeWithTag("atlas-album-name-confirm").assertIsEnabled()
+        compose.tap(hasTestTag("atlas-album-name-confirm"))
         logMoveBoundary("after-confirm")
         // MediaProvider's genuine permission Activity can now own the foreground.
         // Handle its Allow action and the completed MediaStore move before
@@ -136,7 +142,7 @@ class SelectionMoreJourneyTest {
         }
         compose.waitForIdle()
         waitUntil("new album dialog dismisses") {
-            compose.onAllNodes(hasTestTag("atlas-create-album-confirm"))
+            compose.onAllNodes(hasTestTag("atlas-album-name-confirm"))
                 .fetchSemanticsNodes().isEmpty()
         }
         logMoveBoundary("dialog-dismissed")
@@ -144,20 +150,17 @@ class SelectionMoreJourneyTest {
         assertEquals(fixtures.nameOf(2), fixtures.displayNameOf(ids[2]))
         waitFor(hasTestTag("atlas-nav-photos"))
 
-        // 4. Albums ⋮ → Hide albums: the fixture album leaves Photos, then returns.
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
-        waitFor(hasText(FIXTURE_ALBUM))
-        compose.onNodeWithTag("atlas-header-more").performClick()
-        waitFor(hasTestTag("atlas-albums-menu-hide"))
-        compose.onNodeWithTag("atlas-albums-menu-hide").performClick()
-        waitFor(hasTestTag("atlas-hide-albums-grid"))
+        // 4. Collections → Hidden → Hide albums: the fixture album leaves Photos, then returns.
+        compose.openHideAlbums()
         waitFor(hasText(FIXTURE_ALBUM))
         compose.onNodeWithText(FIXTURE_ALBUM).assertIsOff().performClick()
         compose.onNodeWithText(FIXTURE_ALBUM).assertIsOn()
         compose.waitForIdle()
         saveUiEvidence("hide-568-albums.png")
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        waitFor(hasTestTag("atlas-album-grid"))
+        // Hidden names the album and brings it back; Albums no longer has it.
+        waitFor(hasTestTag("atlas-hidden-album"))
+        compose.openAlbumsSection()
         compose.onNodeWithText(FIXTURE_ALBUM).assertDoesNotExist()
         compose.onNodeWithTag("atlas-nav-photos").performClick()
         // Copies in the target album stay; the fixture album's own items go.
@@ -169,11 +172,7 @@ class SelectionMoreJourneyTest {
         compose.waitForIdle()
         saveUiEvidence("hide-568-photos.png")
 
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
-        waitFor(hasTestTag("atlas-header-more"))
-        compose.onNodeWithTag("atlas-header-more").performClick()
-        waitFor(hasTestTag("atlas-albums-menu-hide"))
-        compose.onNodeWithTag("atlas-albums-menu-hide").performClick()
+        compose.openHideAlbums()
         waitFor(hasText(FIXTURE_ALBUM))
         compose.onNodeWithText(FIXTURE_ALBUM).performClick()
         compose.onNodeWithText(FIXTURE_ALBUM).assertIsOff()
@@ -330,7 +329,7 @@ class SelectionMoreJourneyTest {
                     .eachCount().toSortedMap()
         }.getOrElse { "error=" + it.javaClass.simpleName }
         val composeNodes = runCatching {
-            compose.onAllNodes(hasTestTag("atlas-create-album-confirm"))
+            compose.onAllNodes(hasTestTag("atlas-album-name-confirm"))
                 .fetchSemanticsNodes().size.toString()
         }.getOrElse { "error=" + it.javaClass.simpleName }
         val lifecycle = runCatching { compose.activityRule.scenario.state.name }

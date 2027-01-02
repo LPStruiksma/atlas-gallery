@@ -8,6 +8,8 @@ import android.net.Uri
 import android.provider.MediaStore
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -27,8 +29,8 @@ import java.io.ByteArrayOutputStream
 
 /**
  * E2b (#442) end to end in the real Activity: two byte-identical invented PNGs
- * and one different PNG. Albums → Photo DNA → identical group → open a copy in
- * the viewer → Back to Photo DNA → system Back to Albums. Nothing is trashed.
+ * and one different PNG. Collections → Clean up → Exact copies → identical group → open a copy in
+ * the viewer → Back to Exact copies → system Back to Clean up, then Collections. Nothing is trashed.
  * Fixtures are inserted by this app, emulator only, and deleted afterwards.
  */
 @RunWith(AndroidJUnit4::class)
@@ -44,13 +46,10 @@ class PhotoDnaJourneyTest {
     @Test fun albumsPhotoDnaEntryShowsIdenticalCopiesOpensViewerAndBackReturnsToAlbums() {
         // The gallery shell is hidden until the first scan for the grant publishes.
         waitFor(hasTestTag("atlas-nav-albums"))
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
-        compose.onNodeWithTag("atlas-header-more").performClick()
-        waitFor(hasTestTag("atlas-albums-menu-photo-dna"))
-        compose.onNodeWithTag("atlas-albums-menu-photo-dna").performClick()
+        compose.openPhotoDna()
 
         waitFor(hasTestTag("photo-dna-exact-group"))
-        waitFor(hasTestTag("atlas-photo-dna-title") and hasText("Photo DNA"))
+        waitFor(hasTestTag("atlas-header-title") and hasText("Exact copies"))
         waitFor(hasText(SyntheticDuplicateFixtures.COPY_A))
         waitFor(hasText(SyntheticDuplicateFixtures.COPY_B))
         // #657 audit: Photo DNA had no render in the parity audit.
@@ -65,16 +64,32 @@ class PhotoDnaJourneyTest {
         waitFor(hasTestTag("photo-dna-exact-group"))
         compose.onNodeWithTag("atlas-photo-counter").assertDoesNotExist()
         // #663: plain copy, rendered after the round trip through the viewer.
-        waitFor(hasText("Duplicates · ", substring = true))
+        waitFor(hasText("2 copies, up to ", substring = true))
         check(compose.onAllNodes(hasText("None selected")).fetchSemanticsNodes().isEmpty())
         compose.waitForIdle()
         saveUiEvidence("photo-dna-663.png")
         saveUiEvidence("photo-dna-681.png")
 
+        // BRAND-V06 (#790): a staged copy shows the shared held sphere, as on every selection surface.
+        val stage = hasTestTag("photo-dna-stage") and isEnabled()
+        compose.onAllNodes(stage and hasStateDescription("Not selected")).onFirst().performClick()
+        waitFor(stage and hasStateDescription("Selected"))
+        compose.waitForIdle()
+        saveUiEvidence("audit-657-photo-dna-selected.png")
+        compose.onAllNodes(stage and hasStateDescription("Selected")).onFirst().performClick()
+        waitFor(stage and hasStateDescription("Not selected"))
+        check(compose.onAllNodes(stage and hasStateDescription("Selected")).fetchSemanticsNodes().isEmpty())
+
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        waitFor(hasTestTag("atlas-header-more"))
+        waitFor(hasTestTag("atlas-clean-up"))
+        // The row says what there is to gain.
+        waitFor(hasTestTag("atlas-clean-up-exact") and hasText("extra cop", substring = true))
+        compose.waitForIdle()
+        saveUiEvidence("clean-up-1222-checked.png")
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        waitFor(hasTestTag("atlas-collections-landing"))
         compose.onNodeWithTag("atlas-photo-dna").assertDoesNotExist()
-        compose.onNodeWithTag("atlas-header-more").assertExists()
+        compose.onNodeWithTag("atlas-collections-settings").assertExists()
     }
 
     private fun waitFor(matcher: SemanticsMatcher) = compose.waitForNode(matcher)

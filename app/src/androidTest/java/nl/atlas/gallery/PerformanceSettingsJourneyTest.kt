@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,7 +23,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
@@ -47,7 +47,7 @@ class PerformanceSettingsJourneyTest {
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(compose)
 
-    private val overviewTags = listOf("cold_start_ms", "viewer_ms", "grid_frame_ms",
+    private val overviewTags = listOf("cold_start_ms", "grid_frame_ms",
         "face_photos_min", "visual_photos_min", "heap_fraction").map { "atlas-perf-$it" }
 
     @Test fun performanceReportStateMatrix() {
@@ -62,14 +62,14 @@ class PerformanceSettingsJourneyTest {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background,
                         contentColor = MaterialTheme.colorScheme.onBackground) {
                         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-                            // A new generation starts collapsed, like a fresh Settings visit.
+                            // A new generation starts at the top, like a fresh visit.
                             key(generation) {
                                 AtlasSettingsScreen(
-                                    scanPhase = null, onPauseScan = null, onResumeScan = null,
-                                    visualIndexOn = null, showPhotoDetails = false,
+                                    state = remember { AtlasSettingsState(SettingsPlace.SPEED) },
+                                    scan = null, onPauseScan = null, onResumeScan = null,
+                                    visualIndexOn = null,
                                     versionName = "0.0.0-test", onVisualIndex = {},
-                                    onPeopleNumbers = {}, onPhotoDetails = {}, onImportV4 = {},
-                                    onLinkV4 = {}, onDiagnostics = {}, performance = data)
+                                    onDiagnostics = {}, performance = data)
                             }
                         }
                     }
@@ -88,9 +88,9 @@ class PerformanceSettingsJourneyTest {
                 val theme = if (isDark) "dark" else "light"
                 val state = if (populated) "populated" else "empty"
 
-                // One viewport from the Performance heading shows all six headline rows.
+                // One viewport from the Performance heading shows all five headline rows.
                 scrollToTop("atlas-settings-performance")
-                val viewportBottom = compose.onNodeWithTag("atlas-settings-screen")
+                val viewportBottom = compose.onNodeWithTag("atlas-settings-speed-screen")
                     .fetchSemanticsNode().boundsInRoot.bottom
                 overviewTags.forEach { tag ->
                     compose.onNodeWithTag(tag).assertIsDisplayed()
@@ -99,10 +99,19 @@ class PerformanceSettingsJourneyTest {
                         bottom <= viewportBottom + 1f)
                 }
                 if (!populated) {
-                    assertEquals(6 + PerformanceReport.INSTRUMENTED_ACTIONS,
+                    // SWAP-L1 (#1531): the five "Swap person: …" rows follow the actions;
+                    // PERF-FLING-2 (#2158): then the grid scroll cost rows.
+                    assertEquals(6 + PerformanceReport.INSTRUMENTED_ACTIONS - 4 +
+                        PerformanceAggregates.SWAP_KEYS.size +
+                        PerformanceReport.gridScroll(PerformanceAggregates()).size,
                         compose.onAllNodesWithText(PerformanceReport.NO_DATA)
                             .fetchSemanticsNodes().size)
                 }
+                assertEquals(11, compose.onAllNodesWithText(PerformanceReport.NOT_MEASURED).fetchSemanticsNodes().size)
+                listOf("viewer_ms", "action_a1_ms", "action_a2_ms", "action_a5_ms", "action_a8_ms").forEach { tag ->
+                    compose.onNodeWithTag("atlas-perf-$tag").assertDoesNotExist()
+                }
+                compose.onNodeWithTag("atlas-perf-warm_resume_ms").assertExists()
                 saveUiEvidence("perf-0-overview-$theme-$state.png")
 
                 scrollToTop("atlas-perf-actions-heading")
@@ -128,10 +137,7 @@ class PerformanceSettingsJourneyTest {
     }
 
     private fun openReport() {
-        compose.waitForNode(hasTestTag("atlas-settings-advanced"))
-        compose.onNodeWithTag("atlas-settings-advanced").performScrollTo().performClick()
         compose.waitForNode(hasTestTag("atlas-settings-performance"))
-        compose.onNodeWithTag("atlas-settings-performance").performScrollTo().performClick()
         compose.waitForNode(hasTestTag("atlas-perf-cold_start_ms"))
     }
 
@@ -139,10 +145,10 @@ class PerformanceSettingsJourneyTest {
     private fun scrollToTop(tag: String) {
         compose.onNodeWithTag(tag).performScrollTo()
         compose.waitForIdle()
-        val screenTop = compose.onNodeWithTag("atlas-settings-screen")
+        val screenTop = compose.onNodeWithTag("atlas-settings-speed-screen")
             .fetchSemanticsNode().boundsInRoot.top
         val nodeTop = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top
-        compose.onNodeWithTag("atlas-settings-screen")
+        compose.onNodeWithTag("atlas-settings-speed-screen")
             .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, nodeTop - screenTop) }
         compose.waitForIdle()
     }

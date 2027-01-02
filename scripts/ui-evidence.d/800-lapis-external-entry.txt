@@ -1,0 +1,12 @@
+# Issue #800 · BRAND-V14: Lapis chrome for the external picker and the external
+# viewer's "Can't open this item" state. Galaxy S24+ 1080x2340; synthetic values.
+# Picker frame with Albums open, two chosen and the unusable-items message;
+# viewer failure with its Back slab. Light, dark, and font scale 2 (-200).
+v14-picker-chrome-light
+v14-picker-chrome-dark
+v14-picker-chrome-light-200
+v14-picker-chrome-dark-200
+v14-viewer-error-light
+v14-viewer-error-dark
+v14-viewer-error-light-200
+v14-viewer-error-dark-200

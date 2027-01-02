@@ -1,0 +1,2 @@
+# FEEL-1-PHONE (#1861): Settings after a real Speed test run with the five smoothness rows (SpeedTestSmoothnessJourneyTest).
+feel1-phone-speed-test-done

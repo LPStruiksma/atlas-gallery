@@ -79,6 +79,11 @@ interface VisualTagStorePort {
     fun tagsFor(mediaKey: String, revision: String? = null): List<StoredTag>
     /** Media keys with [tagId], best margin first. */
     fun mediaForTag(tagId: String, scope: TagScope = TagScope.Library, limit: Int = 500): List<String>
+    /**
+     * STORY-3 (#2533): every media item with [tagId] and the revision it was scored at, in key
+     * order; empty when the rows are of another matrix than [fence].
+     */
+    fun revisionsWithTag(tagId: String, fence: String): Map<String, String>
     fun counts(): TagStoreCounts
     /** The visual index was deleted, or its model no longer matches the tags. */
     fun deleteAll()
@@ -140,6 +145,10 @@ class VisualTagger(
     private val wallClockMs: () -> Long,
 ) {
     val fence: String get() = scorer.matrix.fence
+
+    /** The media items with each of [tags], by media key with their revision. Reads only. */
+    fun taggedMedia(tags: Collection<String>): Map<String, Map<String, String>> =
+        tags.associateWith { store.revisionsWithTag(it, fence) }
 
     private fun score(vector: FloatArray, model: String): List<TagHit> = scorer.score(vector, model, policy)
 

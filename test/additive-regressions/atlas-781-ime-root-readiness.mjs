@@ -20,8 +20,12 @@ test('landscape evidence waits for a stable IME and never skips frame-L control 
   assert.match(landscape, /TYPE_INPUT_METHOD/);
   assert.match(landscape, /rootWindowInsets\?\.getInsets\(WindowInsets\.Type\.ime\(\)\)/);
   assert.match(landscape, /assertIsDisplayed\(\)[\s\S]*?assertTagsAboveIme\(controls\)/);
-  assert.match(landscape, /assertTextContains\("Move 3 to Android Trash/);
-  assert.match(landscape, /saveUiEvidence\("declutter-341-L-landscape-keyboard-\$theme\.png"\)/);
+  assert.match(landscape, /assertTextContains\("Delete 3"\)/);
+  assert.match(landscape, /saveUiEvidence\("declutter-341-L-landscape-keyboard\$captureSuffix-\$theme\.png"\)/);
+  // #1318: both soft-input modes run the same journey; the unresized one restores the mode.
+  assert.match(landscape, /SOFT_INPUT_ADJUST_RESIZE, captureSuffix = ""\)/);
+  assert.match(landscape, /SOFT_INPUT_ADJUST_NOTHING,\s*captureSuffix = "-unresized"\)/);
+  assert.match(landscape, /finally \{\s*previousSoftInputMode\?\.let/);
 });
 
 test('viewer resumes and attaches its pager before the original swipe-up', () => {

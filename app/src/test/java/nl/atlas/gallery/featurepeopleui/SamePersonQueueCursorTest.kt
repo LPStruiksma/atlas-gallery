@@ -1,5 +1,9 @@
 package nl.atlas.gallery.featurepeopleui
 
+import androidx.compose.runtime.derivedStateOf
+import kotlinx.coroutines.runBlocking
+import nl.atlas.gallery.SamePersonCount
+import nl.atlas.gallery.samePersonCount
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeople.cluster.ClusterPolicy
 import nl.atlas.gallery.featurepeople.cluster.ClusterReviewFacts
@@ -132,6 +136,31 @@ class SamePersonQueueCursorTest {
         assertEquals(5, limited.count { it.subject is PersonPageTarget.Named })
     }
 
+    /** #1221: the number on People. A page that asked before it was known hears of it. */
+    @Test fun whoAskedForTheNumberTooEarlyStillHearsIt() {
+        val s = state()
+        val open = SamePersonQueueCursor(s).readAll().items.size
+        val count = SamePersonCount()
+        val page = derivedStateOf { count.of(s, "access") }
+        assertEquals(0, page.value)
+        runBlocking { count.follow(s, "access") }
+        assertEquals(open, page.value)
+        assertEquals("nothing is read twice", true, s.questions?.done)
+    }
+
+    /** While the people change the last number stays; the first question of all shows without one. */
+    @Test fun theNumberIsNeverAGuess() {
+        val s = state()
+        val reading = SamePersonQueueCursor(s)
+        assertEquals("nothing found yet", 0, samePersonCount(reading, before = 0))
+        while (reading.items.isEmpty()) reading.step()
+        assertFalse(reading.done)
+        assertEquals("there is one, how many is not known", null, samePersonCount(reading, before = 0))
+        assertEquals("the number of a moment ago", 3, samePersonCount(reading, before = 3))
+        reading.readAll()
+        assertEquals(reading.items.size, samePersonCount(reading, before = 3))
+    }
+
     @Test fun hiddenPeopleAskNothing() {
         val all = state()
         val first = all.names.keys.first()
@@ -178,5 +207,25 @@ class SamePersonQueueCursorTest {
         val person = (named.subject as PersonPageTarget.Named).person
         assertFalse(samePersonQueueStillAsks(s.copy(hidden = setOf(person)), named))
         assertFalse(samePersonQueueStillAsks(s.copy(names = s.names - person), named))
+    }
+
+    /** Skips stored by earlier versions must keep counting: the token as it was made before #2349. */
+    @Test fun skipTokensAreTheOnesStoredBefore() {
+        val s = state()
+        val items = SamePersonQueueCursor(s).readAll().items
+        val tokens = SamePersonSkipTokens(s, "scope")
+        for (item in items) {
+            fun group(id: FaceClusterId) = s.clusters.unknownClusters.single { it.id == id }.members
+            val subject = when (val side = item.subject) {
+                is PersonPageTarget.Unnamed -> group(side.cluster)
+                is PersonPageTarget.Named -> s.clusters.reviews.confirmed.filterValues { it == side.person }.keys
+            }
+            fun members(ids: Collection<NativeFaceObservationId>) = ids.map { it.localHex }.sorted().joinToString(",")
+            val text = "same-person-skip-v1|scope|${item.key}|subject:${members(subject)}|other:${members(group(item.other))}"
+            assertEquals(java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
+                .joinToString("") { "%02x".format(it) }, tokens.of(item))
+        }
+        assertTrue(items.any { it.subject is PersonPageTarget.Named } && items.any { it.subject is PersonPageTarget.Unnamed })
+        assertEquals(null, tokens.of(items.first().copy(otherFaces = 999)))
     }
 }

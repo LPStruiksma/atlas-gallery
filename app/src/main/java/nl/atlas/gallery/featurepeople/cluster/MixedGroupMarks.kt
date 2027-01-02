@@ -52,6 +52,25 @@ object MixedGroupMarks {
         return out
     }
 
+    /**
+     * #2702: the people of [state] whose confirmed faces one of its mixed facts names, with those faces. A fact's
+     * anchor is the smallest of them, so it says whose they can be: nobody else's are gathered and fingerprinted.
+     */
+    fun markedPeople(state: FaceClusterState): Map<PersonKey, List<NativeFaceObservationId>> =
+        markedPeople(state, MixedGroup::of)
+
+    internal fun markedPeople(
+        state: FaceClusterState, fact: (Collection<NativeFaceObservationId>) -> MixedGroup
+    ): Map<PersonKey, List<NativeFaceObservationId>> {
+        val facts = state.reviews.mixedGroups
+        val confirmed = state.reviews.confirmed
+        val faces = HashMap<PersonKey, MutableList<NativeFaceObservationId>>()
+        for (named in facts) confirmed[named.anchor]?.let { faces[it] = ArrayList() }
+        if (faces.isEmpty()) return faces
+        for ((face, person) in confirmed) faces[person]?.let { if (face in state) it += face }
+        return faces.filterValues { it.size in MixedGroup.MIN_MEMBERS..MixedGroup.MAX_MEMBERS && fact(it) in facts }
+    }
+
     /** |a ∩ b| / |a ∪ b|; 0 for two empty sets. */
     fun jaccard(a: Set<NativeFaceObservationId>, b: Set<NativeFaceObservationId>): Double {
         if (a.isEmpty() && b.isEmpty()) return 0.0
@@ -78,8 +97,12 @@ object MixedGroupMarks {
         val afterById = after.unknownClusters.associateBy { it.id }
         val carried = LinkedHashSet<MixedGroup>()
         for (fact in facts) {
-            val old = byAnchor[fact.anchor]?.takeIf { fact.matches(it.members) }
-            if (old == null) { carried += fact; continue }
+            val old = byAnchor[fact.anchor]
+            // No group of that name, or one that kept exactly its faces: either way the fact stays as it is.
+            if (old == null || afterById[old.id]?.members == old.members || !fact.matches(old.members)) {
+                carried += fact
+                continue
+            }
             val oldSet = old.members.toHashSet()
             var best: UnknownFaceCluster? = null
             var bestScore = -1.0
@@ -107,7 +130,7 @@ object MixedGroupMarks {
 internal fun FaceClusterState.withMixedGroups(groups: Set<MixedGroup>): FaceClusterState =
     if (groups == reviews.mixedGroups) this
     else FaceClusterState(modelVersion, dimension, policy, faces, unknownClusters,
-        reviews.copy(mixedGroups = groups), matched)
+        reviews.copy(mixedGroups = groups), matched, settled)
 
 /**
  * The same grouping with [reviews] that differ from the current ones only in

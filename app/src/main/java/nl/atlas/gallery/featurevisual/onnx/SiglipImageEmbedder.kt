@@ -56,7 +56,7 @@ class SiglipModelIntegrityFailure(message: String) : IOException(message)
 
 /**
  * Joins the model's asset parts into one file under [dir], verifying the whole-file SHA-256
- * on every open. Fail closed: on any mismatch the file is deleted and
+ * on every open (unless the caller opts into reusing this process's verification). Fail closed: on any mismatch the file is deleted and
  * [SiglipModelIntegrityFailure] is thrown, so a bad file never reaches the runtime.
  * Pure `java.io`, so it runs in JVM tests with injected part streams.
  */
@@ -73,10 +73,23 @@ object SiglipModelFile {
         sha256: String = SiglipModel.SHA256,
         sizeBytes: Long = SiglipModel.SIZE_BYTES,
         fileName: String = SiglipModel.FILE_NAME,
+        /**
+         * PERF-SEARCH-1 (#2155): skip the whole-file re-hash when this process already
+         * verified this exact file (same path, size and modification time) against
+         * [sha256]. Off by default; the scene text tower opts in because it opens the
+         * 290 MB model once per warm window, not once per process.
+         */
+        reuseVerifiedInProcess: Boolean = false,
     ): File = synchronized(lock) {
         val target = File(dir, fileName)
         if (target.isFile) {
-            if (target.length() == sizeBytes && sha256Hex(target) == sha256) return target
+            val identity = Verified(target.absolutePath, target.length(), target.lastModified(), sha256)
+            if (reuseVerifiedInProcess && identity in verified && target.length() == sizeBytes) return target
+            if (target.length() == sizeBytes && sha256Hex(target) == sha256) {
+                verified += identity
+                return target
+            }
+            verified.removeAll { it.path == identity.path }
             target.delete()
         }
         if (!dir.isDirectory && !dir.mkdirs()) throw IOException("Cannot create model directory $dir")
@@ -107,6 +120,8 @@ object SiglipModelFile {
                 throw SiglipModelIntegrityFailure("Bundled image embedder does not match its SHA-256 pin")
             }
             if (!tmp.renameTo(target)) throw IOException("Cannot move model file into place at $target")
+            verified.removeAll { it.path == target.absolutePath }
+            verified += Verified(target.absolutePath, target.length(), target.lastModified(), sha256)
             return target
         } catch (error: Throwable) {
             tmp.delete()
@@ -117,10 +132,21 @@ object SiglipModelFile {
 
     /** Removes [dir] and the joined model in it, under the same lock as [materialize]. */
     fun delete(dir: File): Boolean = synchronized(lock) {
+        val prefix = dir.absolutePath + File.separator
+        verified.removeAll { it.path.startsWith(prefix) }
         dir.deleteRecursively() || !dir.exists()
     }
 
+    /** One file this process hashed and found equal to its pin; guarded by [lock]. */
+    private data class Verified(val path: String, val length: Long, val modified: Long, val sha256: String)
+    private val verified = HashSet<Verified>()
+
+    /** Number of whole-file hashes [materialize] ran in this process (tests and diagnostics). */
+    @Volatile var hashesRun: Int = 0
+        private set
+
     fun sha256Hex(file: File): String {
+        hashesRun++
         val digest = MessageDigest.getInstance("SHA-256")
         FileInputStream(file).use { input ->
             val buffer = ByteArray(1 shl 16)
@@ -151,6 +177,7 @@ class SiglipImageEmbedder private constructor(
     private val env: OrtEnvironment,
     private val session: OrtSession,
     private val options: OrtSession.SessionOptions,
+    private val ran: (ns: Long) -> Unit,
 ) : Closeable, ImageEmbedder {
     private val lock = Any()
     private var closed = false
@@ -166,16 +193,17 @@ class SiglipImageEmbedder private constructor(
     override fun embed(bitmap: Bitmap): FloatArray {
         check(!bitmap.isRecycled) { "Image already released" }
         val w = bitmap.width
-        val h = bitmap.height
-        val pixels = IntArray(w * h)
-        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-        return embedArgb(pixels, w, h)
+        return embed { SiglipPreprocess.preprocessInto(w, bitmap.height,
+            { y, rows, into -> bitmap.getPixels(into, 0, w, 0, y, w, rows) }, input) }
     }
 
     /** Embeds one upright ARGB frame (row-major, [width]×[height]). */
-    fun embedArgb(argb: IntArray, width: Int, height: Int): FloatArray = synchronized(lock) {
+    fun embedArgb(argb: IntArray, width: Int, height: Int): FloatArray =
+        embed { SiglipPreprocess.preprocessInto(argb, width, height, input) }
+
+    private inline fun embed(prepare: () -> Unit): FloatArray = synchronized(lock) {
         check(!closed) { "Image embedder closed" }
-        SiglipPreprocess.preprocessInto(argb, width, height, input)
+        prepare()
         requireUnit(run(input))
     }
 
@@ -188,7 +216,9 @@ class SiglipImageEmbedder private constructor(
     private fun run(pixels: FloatArray): FloatArray {
         val size = SiglipPreprocess.INPUT_SIZE.toLong()
         OnnxTensor.createTensor(env, FloatBuffer.wrap(pixels), longArrayOf(1, 3, size, size)).use { tensor ->
+            val from = System.nanoTime()
             session.run(mapOf(SiglipModel.INPUT_NAME to tensor)).use { result ->
+                ran(System.nanoTime() - from)
                 val value = result.get(SiglipModel.OUTPUT_NAME)
                     .orElseThrow { IllegalStateException("Embedder output ${SiglipModel.OUTPUT_NAME} missing") }
                 val buffer = (value as OnnxTensor).floatBuffer
@@ -222,16 +252,17 @@ class SiglipImageEmbedder private constructor(
          * no-backup storage; every later open re-hashes it), then opens an ORT session.
          * Throws [SiglipModelIntegrityFailure] when the bundled bytes do not match the pin.
          */
-        fun open(context: Context, threads: Int = 2): SiglipImageEmbedder {
-            val file = materializeFromAssets(context.assets, File(context.noBackupFilesDir, MODEL_DIR))
-            return fromModelFile(file, threads)
-        }
+        fun open(context: Context, threads: Int = 2): SiglipImageEmbedder = fromModelFile(modelFile(context), threads)
+
+        /** The joined and verified model file, for [fromModelFile]. */
+        fun modelFile(context: Context): File =
+            materializeFromAssets(context.assets, File(context.noBackupFilesDir, MODEL_DIR))
 
         fun materializeFromAssets(assets: AssetManager, dir: File): File =
             SiglipModelFile.materialize(dir, SiglipModel.PART_ASSETS.map { path -> { assets.open(path) } })
 
-        /** Opens a session on an already verified model file. */
-        fun fromModelFile(file: File, threads: Int = 2): SiglipImageEmbedder {
+        /** Opens a session on an already verified model file. [ran] hears how long the model took for each image. */
+        fun fromModelFile(file: File, threads: Int = 2, ran: (ns: Long) -> Unit = {}): SiglipImageEmbedder {
             val env = OrtEnvironment.getEnvironment()
             val options = OrtSession.SessionOptions().apply {
                 setIntraOpNumThreads(threads)
@@ -246,7 +277,7 @@ class SiglipImageEmbedder private constructor(
                 try { session.close() } finally { options.close() }
                 throw error
             }
-            return SiglipImageEmbedder(env, session, options)
+            return SiglipImageEmbedder(env, session, options, ran)
         }
 
         /**

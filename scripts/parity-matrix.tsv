@@ -33,9 +33,9 @@ photo-dna	light	yes	theme-662-photo-dna-light.png	SystemLightThemeJourneyTest / 
 photo-dna	dark	yes	theme-662-photo-dna-dark.png	SystemLightThemeJourneyTest / SystemDarkThemeJourneyTest	
 declutter	light	yes	declutter-678-deck-light.png	DeclutterThemeEvidenceTest	
 declutter	dark	yes	declutter-678-deck-dark.png	DeclutterThemeEvidenceTest	
-settings	light	yes	settings-664-photos-light.png	SystemLightThemeJourneyTest / SystemDarkThemeJourneyTest	
-settings	dark	yes	settings-664-photos-dark.png	SystemLightThemeJourneyTest / SystemDarkThemeJourneyTest	
+settings	light	yes	settings-664-albums-light.png	SystemLightThemeJourneyTest / SystemDarkThemeJourneyTest	
+settings	dark	yes	settings-664-albums-dark.png	SystemLightThemeJourneyTest / SystemDarkThemeJourneyTest	
 search-overview	light	yes	theme-662-search-light.png	SystemLightThemeJourneyTest / SystemDarkThemeJourneyTest	
 search-overview	dark	yes	theme-662-search-dark.png	SystemLightThemeJourneyTest / SystemDarkThemeJourneyTest	
-dialog-photo-details	light	yes	photo-details-34-after-light.png	PhotoDetailsDialogEvidenceTest	
-dialog-photo-details	dark	yes	photo-details-34-after-dark.png	PhotoDetailsDialogEvidenceTest	
+dialog-photo-details	light	yes	photo-details-34-after-light.png	PhotoDetailsPageEvidenceTest	
+dialog-photo-details	dark	yes	photo-details-34-after-dark.png	PhotoDetailsPageEvidenceTest	

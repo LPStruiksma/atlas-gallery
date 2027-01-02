@@ -1,0 +1,7 @@
+# BENCH-PHONE-0 (#1533): Run speed test row in Settings, synthetic report (SpeedTestSettingsEvidenceTest).
+speed-test-idle-light
+speed-test-running-light
+speed-test-done-light
+speed-test-idle-dark
+speed-test-running-dark
+speed-test-done-dark

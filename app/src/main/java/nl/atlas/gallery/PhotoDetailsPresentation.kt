@@ -31,9 +31,9 @@ internal fun photoDetailsContent(
 ): PhotoDetailsContent {
     val count = NumberFormat.getIntegerInstance(locale)
     val observed = checked.coerceAtLeast(0)
-    val summary = "Photos checked: ${count.format(observed)} · " +
-        "missing some details: ${count.format(partial.coerceAtLeast(0))} · " +
-        "skipped: ${count.format(skipped.coerceAtLeast(0))}"
+    val summary = "Photos checked: ${count.format(observed)}\n" +
+        "Missing some details: ${count.format(partial.coerceAtLeast(0))}\n" +
+        "Skipped: ${count.format(skipped.coerceAtLeast(0))}"
     fun row(label: String, value: Int, note: String): PhotoDetailRow {
         val percent = if (observed > 0) value * 100.0 / observed else 0.0
         return PhotoDetailRow(label,

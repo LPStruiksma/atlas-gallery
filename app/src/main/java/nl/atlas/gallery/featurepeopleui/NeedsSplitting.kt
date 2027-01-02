@@ -2,7 +2,6 @@ package nl.atlas.gallery.featurepeopleui
 
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
-import nl.atlas.gallery.featurepeople.cluster.MixedGroup
 import nl.atlas.gallery.featurepeople.cluster.MixedGroupMarks
 
 /**
@@ -22,7 +21,7 @@ data class NeedsSplittingGroup(
 }
 
 /**
- * Every unnamed group of [state] that a "not one person" fact still names,
+ * Every unnamed group of [state] that a "not one person" fact still names and that is not ignored,
  * largest first, then by anchor, so the list keeps its order between reads.
  * Empty without a state. Pure; no vectors are read.
  */
@@ -30,7 +29,7 @@ fun needsSplitting(state: PeopleClusterReviewState?): List<NeedsSplittingGroup> 
     if (state == null) return emptyList()
     val marked = MixedGroupMarks.marked(state.clusters)
     if (marked.isEmpty()) return emptyList()
-    return state.clusters.unknownClusters.asSequence().filter { it.id in marked }
+    return state.shownGroups.asSequence().filter { it.id in marked }
         .map { NeedsSplittingGroup(it.id, it.members.size, it.id.anchor) }
         .sortedWith(compareByDescending<NeedsSplittingGroup> { it.faces }
             .thenBy { it.cluster.anchor.localHex })
@@ -64,14 +63,10 @@ fun needsSplittingLists(state: PeopleClusterReviewState?): NeedsSplittingLists {
     val unnamed = needsSplitting(state).map {
         NeedsSplittingRow(it.target, null, it.faces, it.cover)
     }
-    val facts = state.clusters.reviews.mixedGroups
-    val named = state.clusters.reviews.confirmed.entries
-        .filter { it.key in state.clusters && it.value in state.names }
-        .groupBy({ it.value }, { it.key })
-        .mapNotNull { (person, members) ->
-            if (members.size !in MixedGroup.MIN_MEMBERS..MixedGroup.MAX_MEMBERS ||
-                MixedGroup.of(members) !in facts) null
-            else NeedsSplittingRow(PersonPageTarget.Named(person), state.names[person],
+    val named = MixedGroupMarks.markedPeople(state.clusters)
+        .filterKeys { it in state.names && it !in state.ignored }
+        .map { (person, members) ->
+            NeedsSplittingRow(PersonPageTarget.Named(person), state.names[person],
                 members.size, members.minBy { it.localHex })
         }
     val order = compareByDescending<NeedsSplittingRow> { it.faces }.thenBy { it.key }

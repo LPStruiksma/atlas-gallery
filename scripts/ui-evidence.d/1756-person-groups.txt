@@ -1,0 +1,11 @@
+# PEOPLE-GROUPS (#1756): the role and association sheet empty, with the keyboard and with choices, the words under the name, and Undo; light and dark, invented people.
+1756-person-groups-sheet-empty-light
+1756-person-groups-sheet-empty-dark
+1756-person-groups-sheet-typing-light
+1756-person-groups-sheet-typing-dark
+1756-person-groups-under-the-name-light
+1756-person-groups-under-the-name-dark
+1756-person-groups-sheet-chosen-light
+1756-person-groups-sheet-chosen-dark
+1756-person-groups-undo-light
+1756-person-groups-undo-dark

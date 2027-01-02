@@ -1,0 +1,26 @@
+# SORT-UI #1797: the shared order line (one quiet line under the headline,
+# anchored dropdown of keys, direction flips on the line). S24+ 1080x2340 / 2340x1080.
+sort-1797-pictures-closed-light
+sort-1797-pictures-closed-dark
+sort-1797-pictures-closed-light-font200
+sort-1797-pictures-closed-dark-font200
+sort-1797-pictures-open-light
+sort-1797-pictures-open-dark
+sort-1797-pictures-open-light-font200
+sort-1797-pictures-open-dark-font200
+sort-1797-people-closed-light
+sort-1797-people-closed-dark
+sort-1797-people-closed-light-font200
+sort-1797-people-closed-dark-font200
+sort-1797-people-open-light
+sort-1797-people-open-dark
+sort-1797-people-open-light-font200
+sort-1797-people-open-dark-font200
+sort-1797-pictures-landscape-closed-light
+sort-1797-pictures-landscape-closed-dark
+sort-1797-pictures-landscape-open-light
+sort-1797-pictures-landscape-open-dark
+sort-1797-line-random-light
+sort-1797-line-random-dark
+sort-1797-line-date-light
+sort-1797-line-date-dark

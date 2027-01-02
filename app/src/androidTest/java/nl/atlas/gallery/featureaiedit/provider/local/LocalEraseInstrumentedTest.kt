@@ -29,6 +29,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
+import nl.atlas.gallery.testkit.MemoryBoundaryObservation
+import nl.atlas.gallery.testkit.MemoryBoundaryObservation.Boundary
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -71,7 +73,9 @@ class LocalEraseInstrumentedTest {
     })!!
 
     @Test
-    fun bundledPartsJoinToThePinnedModelAndCorruptionFailsClosed() {
+    fun bundledPartsJoinToThePinnedModelAndCorruptionFailsClosed() = MemoryBoundaryObservation.observe(
+        "nl.atlas.gallery.featureaiedit.provider.local.LocalEraseInstrumentedTest#bundledPartsJoinToThePinnedModelAndCorruptionFailsClosed"
+    ) {
         val dir = File(work, "model")
         val file = OnnxLamaInpainter.materializeFromAssets(context.assets, dir)
         assertEquals(LamaModel.SIZE_BYTES, file.length())
@@ -83,6 +87,7 @@ class LocalEraseInstrumentedTest {
         }
         try { LamaModelFile.materialize(bad, parts); fail("expected integrity failure") } catch (_: LamaModelIntegrityFailure) {}
         assertFalse(File(bad, LamaModel.FILE_NAME).exists())
+        MemoryBoundaryObservation.assertV1Contract()
     }
 
     @Test
@@ -150,39 +155,59 @@ class LocalEraseInstrumentedTest {
     }
 
     @Test
-    fun fiftyMegapixelSourceCompletesWithoutCrashing() {
+    fun fiftyMegapixelSourceCompletesWithoutCrashing() = MemoryBoundaryObservation.observe(
+        "nl.atlas.gallery.featureaiedit.provider.local.LocalEraseInstrumentedTest#fiftyMegapixelSourceCompletesWithoutCrashing"
+    ) { memory ->
         val w = 8192; val h = 6144 // 50.3 MP
         val sourceFile = File(work, "big.jpg")
         val maskFile = File(work, "big-mask.png")
-        Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { bmp ->
+        memory.mark(Boundary.before_source_alloc)
+        Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565).also { bmp ->
+            memory.mark(Boundary.after_source_alloc)
             Canvas(bmp).drawPaint(Paint().apply {
                 shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), Color.rgb(30, 90, 160), Color.rgb(220, 180, 60), Shader.TileMode.CLAMP)
             })
             Canvas(bmp).drawCircle(6000f, 4000f, 300f, Paint().apply { color = Color.MAGENTA })
             FileOutputStream(sourceFile).use { assertTrue(bmp.compress(Bitmap.CompressFormat.JPEG, 90, it)) }
+            memory.mark(Boundary.after_source_encode)
             bmp.recycle()
+            memory.mark(Boundary.after_source_recycle)
         }
-        Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { bmp ->
+        memory.mark(Boundary.before_mask_alloc)
+        Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565).also { bmp ->
+            memory.mark(Boundary.after_mask_alloc)
             bmp.eraseColor(Color.BLACK)
             Canvas(bmp).drawCircle(6000f, 4000f, 340f, Paint().apply { color = Color.WHITE; isAntiAlias = false })
             writePng(bmp, maskFile)
+            memory.mark(Boundary.after_mask_encode)
             bmp.recycle()
+            memory.mark(Boundary.after_mask_recycle)
         }
+        memory.mark(Boundary.before_provider)
         val provider = localEraseProvider(context, File(work, "out"))
+        memory.mark(Boundary.after_provider)
+        memory.mark(Boundary.before_submit)
         val t = SystemClock.elapsedRealtime()
-        val outcome = provider.submit(ImageEditRequest(
+        val submitted = provider.submit(ImageEditRequest(
             source = EditImage(sourceFile.absolutePath, w, h, ImageFormat.JPEG),
             instruction = "",
             mask = EditImage(maskFile.absolutePath, w, h, ImageFormat.PNG),
             output = OutputSpec(w, h, ImageFormat.PNG),
-        )).await(maxPolls = 1200)
+        ))
+        memory.mark(Boundary.after_submit)
+        memory.mark(Boundary.before_await)
+        val outcome = submitted.await(maxPolls = 1200)
         val totalMs = SystemClock.elapsedRealtime() - t
+        memory.mark(Boundary.after_await)
         assertTrue("50 MP erase failed: $outcome", outcome is EditOutcome.Success)
         outcome as EditOutcome.Success
         val out = File(outcome.images.single().handle)
 
         // Compare against the decoded source in bands; the output is decoded once.
+        memory.mark(Boundary.before_output_decode)
         val result = decodeExact(out)
+        memory.mark(Boundary.after_output_decode)
+        memory.mark(Boundary.before_verification)
         assertEquals(w, result.width); assertEquals(h, result.height)
         @Suppress("DEPRECATION")
         val sourceDecoder = BitmapRegionDecoder.newInstance(sourceFile.path, false)
@@ -205,9 +230,11 @@ class LocalEraseInstrumentedTest {
             y += rows
         }
         sourceDecoder.recycle(); maskDecoder.recycle(); result.recycle()
+        memory.mark(Boundary.after_verification)
         Log.i("ATLAS_SCALE", "{\"test\":\"aie22_erase_50mp\",\"inference_ms\":${outcome.metadata["inference_ms"]}," +
             "\"model_scale\":${outcome.metadata["model_scale"]},\"total_ms\":$totalMs,\"peak_rss_kb\":${peakRssKb()}}")
         assertEquals("pixels outside the mask changed", 0L, outsideDiff)
         assertTrue("the masked disc was filled", changedInside > 300_000)
+        memory.mark(Boundary.completion)
     }
 }

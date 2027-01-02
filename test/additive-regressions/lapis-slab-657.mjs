@@ -29,10 +29,11 @@ test('the slab holds two places and the search sphere, no People place', () => {
   assert.doesNotMatch(activity, /atlasCaptureTabBackdrop/);
 });
 
-test('People and Stories keep a home as Collections sections', () => {
+test('People, Albums and Stories open from their row in Collections', () => {
   assert.match(design, /ALBUMS\("Albums"\), PEOPLE\("People"\), STORIES\("Stories"\)/);
-  assert.match(activity, /AtlasCollectionsSections\(AtlasCollectionsSection\.ALBUMS, onSelectCollectionsSection\)/);
-  assert.match(activity, /AtlasCollectionsSections\(AtlasCollectionsSection\.PEOPLE, onSelectCollectionsSection\)/);
+  // #1221, #1227: each opens from its row in Collections and has an arrow back, not a row of chips.
+  assert.doesNotMatch(activity + design, /AtlasCollectionsSections\(/);
+  assert.match(activity, /AtlasCollectionsSection\.PEOPLE -> \{/);
   assert.match(activity, /AtlasCollectionsSection\.STORIES -> \{ tab = 1; storiesOpen = true \}/);
   assert.match(design, /if \(destination == AtlasDestination\.PEOPLE\) AtlasDestination\.ALBUMS else destination/);
 });
@@ -44,7 +45,8 @@ test('the held sphere marks fast scroll, selection, filmstrip and loading', () =
   assert.match(scrub, /sphereLabel/);
   assert.match(selection, /AtlasSelectionSphere\(modifier, size\.dp, order\)/);
   assert.match(sphere, /border\(AtlasTokens\.Sphere\.Halo, Color\.White, CircleShape\)/);
-  assert.match(viewer, /atlas-filmstrip-sphere/);
+  // #961 (Lukas 2026-12-10, "I prefer the outline"): the ring alone marks the current strip item.
+  assert.doesNotMatch(viewer, /atlas-filmstrip-sphere/);
   assert.match(viewer, /atlas-filmstrip-ring/);
   assert.match(viewer, /private val STRIP_ITEM_WIDTH = 48\.dp/);
   assert.match(people, /AtlasLoadingArc\(progress, size = 28\.dp, tag = "atlas-people-progress"\)/);
@@ -58,7 +60,8 @@ test('the held sphere marks fast scroll, selection, filmstrip and loading', () =
 
 test('viewer actions sit on an opaque #3448E0 slab', () => {
   assert.match(tokens, /val ActionPill = Dark\.BrandFill\n/);
-  assert.match(viewer, /RoundedCornerShape\(AtlasTokens\.Radii\.Slab\)\)\.background\(AtlasTokens\.Colors\.Viewer\.ActionPill\)/);
+  const actions = read('app/src/main/java/nl/atlas/gallery/ViewerActions.kt');
+  assert.match(actions, /RoundedCornerShape\(AtlasTokens\.Radii\.Slab\)\)\s*\.background\(AtlasTokens\.Colors\.Viewer\.ActionPill\)/);
 });
 
 test('every brief state is declared as S24+ evidence in both themes', () => {
@@ -75,12 +78,26 @@ test('every brief state is declared as S24+ evidence in both themes', () => {
     assert.match(declared, new RegExp(`^l4-657-fastscroll-recording-${mode}-sheet$`, 'm'));
   }
   assert.match(declared, /^l4-657-pictures-font200-dark$/m);
+  for (const mode of ['light', 'dark', 'font200-dark']) {
+    assert.match(declared, new RegExp(`^l5-658-collections-${mode}$`, 'm'));
+  }
 });
 
 test('the journey uses real pointer taps and waits for a still screen', () => {
   const journey = read('app/src/androidTest/java/nl/atlas/gallery/LapisSlabJourneyTest.kt');
   assert.doesNotMatch(journey, /performClick/);
-  assert.match(journey, /compose\.tap\(hasTestTag\("atlas-collections-stories"\)\)/);
+  // L5 opens the category from the actual unified landing, below the named rows.
+  const waits = read('app/src/androidTest/java/nl/atlas/gallery/UiWaits.kt');
+  const categoryHelper = waits.slice(waits.indexOf('fun ComposeTestRule.openCollectionsCategory('));
+  assert.match(journey, /compose\.openCollectionsCategory\("stories",/);
+  assert.match(journey, /compose\.openCollectionsCategory\("albums", hasTestTag\("atlas-album-grid"\)\)/);
+  assert.match(journey, /compose\.openCollectionsCategory\("people", hasTestTag\("atlas-people-home"\)\)/);
+  assert.match(categoryHelper, /tapInList\(category, "atlas-collections-list", timeoutMillis\) \{ exists\(destination\) \}/);
+  const listHelper = categoryHelper.slice(categoryHelper.indexOf('fun ComposeTestRule.tapInList('));
+  assert.match(listHelper, /tap\(row, timeoutMs = timeoutMillis, clearOf = hasTestTag\("atlas-nav-pill"\), bringIn = \{/);
+  assert.match(listHelper, /onNodeWithTag\(listTag\)\.performScrollToNode\(row\)/);
+  assert.match(categoryHelper, /waitForNode\(destination, timeoutMillis\)/);
+  assert.doesNotMatch(categoryHelper, /performClick/);
   assert.match(journey, /typeText\(hasTestTag\("atlas-search-field"\), "a", KeyboardAfter\.Shown\)/);
   assert.match(journey, /assertAboveKeyboard\(hasTestTag\("atlas-search-field"\)\)/);
   assert.match(journey, /private fun tapNeighbouringFilmstripItem\(\)/);

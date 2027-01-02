@@ -1,0 +1,27 @@
+# SORT-1T (#2139): Trash on the shared order line. S24+ 1080x2340, light, dark and 200% font: Days left (default), menu open, Size, File name, limited access, empty; plus the journey on real trashed rows (reopened in Size, one restored).
+trash-2139-days-left-light
+trash-2139-menu-light
+trash-2139-size-light
+trash-2139-name-light
+trash-2139-limited-light
+trash-2139-empty-light
+trash-2139-days-left-dark
+trash-2139-menu-dark
+trash-2139-size-dark
+trash-2139-name-dark
+trash-2139-limited-dark
+trash-2139-empty-dark
+trash-2139-days-left-light-font200
+trash-2139-menu-light-font200
+trash-2139-size-light-font200
+trash-2139-name-light-font200
+trash-2139-limited-light-font200
+trash-2139-empty-light-font200
+trash-2139-days-left-dark-font200
+trash-2139-menu-dark-font200
+trash-2139-size-dark-font200
+trash-2139-name-dark-font200
+trash-2139-limited-dark-font200
+trash-2139-empty-dark-font200
+trash-2139-reopened-light
+trash-2139-restored-light
