@@ -29,8 +29,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -44,6 +47,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.displayAspectRatioOrNull
+import kotlin.math.roundToInt
 
 /** What stands beside Albums or People and pets: how many there are, and up to three photos from them. */
 internal data class CollectionCategoryFacts(val countLabel: String?, val photos: List<MediaRecord>)
@@ -193,10 +197,9 @@ internal fun PageHero(
         // The dark under the words grows with them, so a bright sky never lies behind large text.
         FlowRow(Modifier.fillMaxWidth().drawBehind {
             val words = (HERO_FADE.toPx() / size.height).coerceAtMost(1f)
-            fun dark(alpha: Float) = Color.Black.copy(alpha = alpha)
             // Slow at both ends: a straight fade shows its edge on a plain sky.
-            drawRect(Brush.verticalGradient(0f to Color.Transparent, words * .25f to dark(.06f),
-                words * .5f to dark(.22f), words * .75f to dark(.42f), words to dark(.54f), 1f to dark(.72f)))
+            drawDarkInParts(0f to 0f, words * .25f to .06f, words * .5f to .22f, words * .75f to .42f,
+                words to .54f, 1f to .72f)
         }.padding(start = 16.dp, top = HERO_FADE, end = 16.dp, bottom = 16.dp),
             horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.Bottom) {
             Column(Modifier.padding(end = 12.dp)) {
@@ -214,6 +217,25 @@ internal fun PageHero(
 
 /** From clear photo to the dark that white words need. */
 private val HERO_FADE = 80.dp
+
+/**
+ * Black from stop to stop (place to darkness, top to bottom). Each part is its own gradient of two
+ * colours on whole pixel rows: Skia looks the colours of a gradient with more than two parts up in an
+ * array, and that lookup crashes the graphics of the emulator our tests run on (#2684). It looks like
+ * one gradient (HeroDarkJvmTest).
+ */
+internal fun DrawScope.drawDarkInParts(vararg stops: Pair<Float, Float>) {
+    for (i in 1 until stops.size) {
+        val (from, dark) = stops[i - 1]
+        val (to, darker) = stops[i]
+        val top = (from * size.height).roundToInt().toFloat()
+        val bottom = (to * size.height).roundToInt().toFloat()
+        if (bottom > top) drawRect(
+            Brush.verticalGradient(listOf(Color.Black.copy(alpha = dark), Color.Black.copy(alpha = darker)),
+                startY = from * size.height, endY = to * size.height),
+            Offset(0f, top), Size(size.width, bottom - top))
+    }
+}
 
 /** The hero's place while the library is still being read, so the rows do not move down when it comes. */
 @Composable
