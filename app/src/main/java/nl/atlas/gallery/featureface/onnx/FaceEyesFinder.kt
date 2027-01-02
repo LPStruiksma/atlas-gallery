@@ -39,7 +39,7 @@ class FaceCloseUp(val centreX: Float, val centreY: Float, val scale: Float, val 
  * nearly level. Measured on public portraits turned by 20 degrees: 2 to 4 degrees for faces up to 96 of its 640
  * pixels, 8 to 13 at 128, 16 to 18 at 192 and more. Looking again at the face alone, [FACE_PX]
  * large and turned by what the look before it said, comes within 1 degree for tilts up to 30 after
- * three looks (faces of 60 pixels and more in the photo; 2 to 4 degrees at 20 to 30 pixels).
+ * three looks (faces of 40 pixels and more in the photo; 1 to 3 degrees at 20 to 30 pixels).
  */
 class FaceEyesFinder(private val detect: (FaceCloseUp) -> List<YuNetFace>) {
     /** The eyes of the one face at [box] in a photo of [width] x [height]. */
