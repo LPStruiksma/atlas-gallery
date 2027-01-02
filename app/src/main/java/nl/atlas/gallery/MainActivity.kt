@@ -3518,9 +3518,12 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     // #2303: while photos are imported the open folder keeps the ones it has until its new list is there.
     val folderScope = folderPhotosScope(albumRoute, grants, hiddenKeys, sort, albumOrder, publishedGallery)
     // A library that is still being sorted is no list of photos: its empty folder is not a new one either.
-    val selectedAlbum = rememberLastLoaded(folderScope,
-        (if (albumOrder == null) albumSelection?.selected else albumOrder.orderAlbum(albumSelection?.selected))
-            .takeUnless { sortPending })
+    val selectedNow = (if (albumOrder == null) albumSelection?.selected else albumOrder.orderAlbum(albumSelection?.selected))
+        .takeUnless { sortPending }
+    val unsortedPending = living.unsorted.isPending(albumRoute, selectedNow, albumSelection?.inAlbums)
+    val selectedAlbum = rememberLastLoaded(folderScope, selectedNow)
+        // #2401: that everything is in an album is only said when every album is read.
+        .takeUnless { unsortedPending && it?.isEmpty() == true }
     val albumItems = if (albumRoute == null) photosShown.orEmpty() else selectedAlbum.orEmpty()
     val albumSelectionPending =
         (albumRoute != null && sorted.isNotEmpty() && selectedAlbum == null) ||
@@ -7097,7 +7100,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             val filledPage = if (tab == 0) filledPageTitle(albumRoute) else null
             // Settled on none: the last heart went. A library still being read is not empty yet.
             val filledEmpty = rememberFavouritesEmpty(filledPage != null, selectedAlbum,
-                settled = media.isNotEmpty() || !busy, filled.scope) ||
+                settled = media.isNotEmpty() || !busy, filled.scope) && !unsortedPending ||
                 tab == 0 && albumRoute == UnsortedRoute.album && living.unsorted.failed
             // The last heart can go in another app while photos are selected: nothing is left to select.
             LaunchedEffect(filledEmpty) {
@@ -7213,6 +7216,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             // C1/C5: count in words, then one quiet note for members not on this phone.
                             listOfNotNull(albumDetailCount,
                                 albumNotHereLine(openListAlbum.notHere)).joinToString(". ")
+                        else if (unsortedPending) photosHeaderStatus(false, true, 0)
                         else if (albumDetailOpen && !sortPending && !albumSelectionPending)
                             // BRAND-V16 (#802, Quiet Frame v3 Type): folder albums say the
                             // same plain count as list albums, "12,305 photos and 45 videos".

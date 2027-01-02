@@ -23,6 +23,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import nl.atlas.gallery.featurecollections.LivingRule
+import nl.atlas.gallery.featurecollections.LivingRulePerson
 import nl.atlas.gallery.featurepersistence.HiddenMediaStore
 import nl.atlas.gallery.featuresearch.SearchDateWindow
 import org.junit.Assert.assertEquals
@@ -161,6 +162,35 @@ internal class UnsortedCollectionJvmTest : SortedPagesDriver() {
         assertFalse(exists(TITLE))
     }
 
+    /** An album of somebody whose photos are not read yet: nobody knows what it holds. */
+    @Test fun anOpenPageSaysItLoadsWhileAnAlbumIsNotRead() {
+        makeAlbum("Summer", IN_ALBUM)
+        openAlbums()
+        openUnsorted()
+        awaitGrid("before", newest(LEFT))
+        waitFor("the count") { exists(hasText("${LEFT.size} photos")) }
+        albumNotRead()
+        waitFor("that it loads") { exists(hasText(LOADING)) }
+        assertFalse("no number", exists(hasText("${LEFT.size} photos")))
+        awaitGrid("the photos of a moment ago stay in place", newest(LEFT))
+        assertTrue("and it still says so", exists(hasText(LOADING)))
+    }
+
+    @Test fun anEmptyPageDoesNotSayThatAllIsInAlbumsWhileOneIsNotRead() {
+        makeAlbum("Everything", SHOWN)
+        openAlbums()
+        row("0 photos not in any album")
+        openUnsorted(photos = false)
+        emptyPage()
+        albumNotRead()
+        waitFor("that it loads") { exists(hasText(LOADING)) && !exists(hasTestTag("atlas-unsorted-empty")) }
+    }
+
+    private fun albumNotRead() = runBlocking {
+        model.collections.edit { it.createLiving("Mila",
+            LivingRule(people = listOf(LivingRulePerson("not-read-yet", "Mila"))), 1L) }
+    }
+
     @Test fun rendersLight() = renders("light-100")
     @Test fun rendersDark() = renders("dark-100", night = true)
     @Test fun rendersLightAt200Percent() = renders("light-200", font = 2f)
@@ -231,6 +261,7 @@ internal class UnsortedCollectionJvmTest : SortedPagesDriver() {
     private companion object {
         const val GRID = "atlas-album-grid"
         const val HIDDEN = 60
+        const val LOADING = "Loading\u2026"
         /** The bar has one place for what the page can do with an album. */
         val ALBUM_ACTION = hasTestTag("atlas-selection-transfer")
         val ROW = hasTestTag("atlas-albums-unsorted")

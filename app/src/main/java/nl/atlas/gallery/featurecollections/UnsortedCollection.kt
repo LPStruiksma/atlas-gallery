@@ -77,6 +77,16 @@ internal fun albumsRead(
     return if (failed) AlbumsRead.FAILED else AlbumsRead.KNOWN
 }
 
+/**
+ * Who is in [albums]. A living album is published a second time with what was added lately and the same
+ * photos in it: that is the same membership, and nothing is counted again for it.
+ */
+internal class AlbumMembership(val albums: List<AlbumEntry>) {
+    override fun equals(other: Any?): Boolean = other is AlbumMembership && (other.albums === albums ||
+        other.albums.size == albums.size && albums.indices.all { albums[it].shown === other.albums[it].shown })
+    override fun hashCode(): Int = albums.fold(albums.size) { hash, album -> hash * 31 + System.identityHashCode(album.shown) }
+}
+
 /** What is in an album. Compared by identity: it can hold the whole library. */
 internal class PhotosInAlbums(albums: List<AlbumEntry>, checkActive: () -> Unit = {}) {
     private val keys = HashSet<MediaKey>()
@@ -116,6 +126,14 @@ internal class UnsortedCollection(
     /** An album could not be read, so nothing can be said to be in none. */
     val failed: Boolean
 ) {
+    /**
+     * Whether the page at [route] waits for the albums or for its photos. [selected] are the photos it
+     * would show now, which leave out [without]. Photos of a moment ago may stay meanwhile, as in a living
+     * album that is updating, under a header that says Loading; that nothing is left may not.
+     */
+    fun isPending(route: AlbumRoute?, selected: List<MediaRecord>?, without: PhotosInAlbums?): Boolean =
+        route == UnsortedRoute.album && !failed && (selected == null || inAlbums == null || without !== inAlbums)
+
     @Composable
     fun Row(onOpen: () -> Unit, preview: @Composable (MediaRecord, Modifier) -> Unit) = CollectionMixedRow(
         CollectionLandingMember(name = UnsortedRoute.TITLE, countLabel = countLabel.orEmpty(), latestDateLabel = null,
@@ -124,31 +142,32 @@ internal class UnsortedCollection(
 }
 
 private class CountedUnsorted(
-    val source: List<MediaRecord>, val albums: List<AlbumEntry>, val scope: FavouritesScope?,
+    val source: List<MediaRecord>, val members: AlbumMembership, val scope: FavouritesScope?,
     val inAlbums: PhotosInAlbums, val countLabel: String, val recent: List<MediaRecord>
 )
 
 /**
  * Counts [source] (what Pictures may show; null while that is not known) off the main thread: once per
- * library, and once more when an album changed. Without a [scope] nothing counted before may stay on screen.
+ * library, and once more when what is in an album changed. Without a [scope] nothing counted before may stay on screen.
  */
 @Composable
 internal fun rememberUnsorted(
     source: List<MediaRecord>?, albums: List<AlbumEntry>, read: AlbumsRead, scope: FavouritesScope?
 ): UnsortedCollection {
     var counted by remember { mutableStateOf<CountedUnsorted?>(null, referentialEqualityPolicy()) }
+    val members = remember(CatalogSourceKey(albums)) { AlbumMembership(albums) }
     val ready = source != null && read == AlbumsRead.KNOWN
-    LaunchedEffect(source?.let { CatalogSourceKey(it) }, CatalogSourceKey(albums), ready) {
+    LaunchedEffect(source?.let { CatalogSourceKey(it) }, members, ready) {
         if (!ready || source == null ||
-            counted?.let { it.source === source && it.albums === albums } == true) return@LaunchedEffect
+            counted?.let { it.source === source && it.members == members } == true) return@LaunchedEffect
         counted = withContext(Dispatchers.Default) {
             val inAlbums = PhotosInAlbums(albums) { ensureActive() }
             val row = tallyUnsorted(source, inAlbums) { ensureActive() }
-            CountedUnsorted(source, albums, scope, inAlbums,
+            CountedUnsorted(source, members, scope, inAlbums,
                 unsortedCountWords(row.photoCount, row.videoCount), row.recent.toList())
         }
     }
-    val now = counted?.takeIf { ready && it.source === source && it.albums === albums }
+    val now = counted?.takeIf { ready && it.source === source && it.members == members }
     return UnsortedCollection(now?.inAlbums, now?.countLabel,
         (now ?: counted?.takeIf { scope != null && it.scope == scope })?.recent.orEmpty(),
         failed = read == AlbumsRead.FAILED)

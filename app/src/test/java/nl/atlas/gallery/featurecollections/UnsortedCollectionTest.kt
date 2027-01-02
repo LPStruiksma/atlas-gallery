@@ -160,6 +160,11 @@ class UnsortedCollectionTest {
         compose.runOnIdle { read = AlbumsRead.KNOWN }
         compose.runOnIdle { assertSame(first, now.inAlbums) }
 
+        // Nor when the same photos come in a new list, as a living album does after its bookkeeping.
+        compose.runOnIdle { albums = albums.map { AlbumEntry(it.collection, it.shown, it.shownRefIds, it.notHere) } }
+        compose.runOnIdle { assertSame(first, now.inAlbums) }
+        compose.runOnIdle { assertEquals("9 photos not in any album", now.countLabel); assertSame(first, now.inAlbums) }
+
         compose.runOnIdle { albums = listOf(album(1, library[9], library[8])) }
         compose.runOnIdle { assertNotEquals("9 photos not in any album", now.countLabel) }
         says("8 photos not in any album")
@@ -168,6 +173,20 @@ class UnsortedCollectionTest {
         compose.runOnIdle { assertTrue(now.failed); assertNull(now.countLabel) }
         compose.runOnIdle { source = null; under = null; read = AlbumsRead.KNOWN }
         compose.runOnIdle { assertNull(now.countLabel); assertFalse(now.failed) }
+    }
+
+    @Test fun thePageWaitsForTheAlbumsAndForItsOwnPhotos() {
+        val known = PhotosInAlbums(emptyList())
+        val page = UnsortedCollection(known, "10 photos not in any album", emptyList(), failed = false)
+        assertFalse(page.isPending(UnsortedRoute.album, library, known))
+        assertFalse("nothing left is an answer too", page.isPending(UnsortedRoute.album, emptyList(), known))
+        assertTrue("not ordered yet", page.isPending(UnsortedRoute.album, null, known))
+        assertTrue("still by the albums before", page.isPending(UnsortedRoute.album, library, PhotosInAlbums(emptyList())))
+        assertFalse("another page", page.isPending(null, null, null))
+        val reading = UnsortedCollection(null, null, emptyList(), failed = false)
+        assertTrue(reading.isPending(UnsortedRoute.album, library, known))
+        assertFalse("failed says so itself", UnsortedCollection(null, null, emptyList(), failed = true)
+            .isPending(UnsortedRoute.album, library, known))
     }
 
     // ---- A very large library --------------------------------------------------
