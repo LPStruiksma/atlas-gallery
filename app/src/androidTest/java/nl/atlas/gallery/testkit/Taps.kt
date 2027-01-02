@@ -3,6 +3,7 @@ package nl.atlas.gallery.testkit
 import android.os.SystemClock
 import android.util.Log
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.ViewRootForTest
@@ -94,10 +95,11 @@ private fun ComposeTestRule.pointerTap(
         // The click advances the Compose clock by one frame between DOWN and UP. Hold the clock
         // otherwise, from the last look on: a line that arrives above the node meanwhile waits, and the
         // position read after UP is the one the pointer met and not yet the result of the click itself.
+        val before = target.fetchSemanticsNode("tap(): the node disappeared").wholeInRoot()
         mainClock.autoAdvance = false
         try {
-            val before = target.fetchSemanticsNode("tap(): the node disappeared").wholeInRoot()
-            if (before == checked) {
+            if (before != checked) Log.i(TEST_KIT_LOG_TAG, "old press: moved and not noticed")
+            if (before.center.isSpecified) {
                 target.performTouchInput { click() }
                 val after = runCatching { target.fetchSemanticsNode().wholeInRoot() }.getOrNull()
                 if (after != null && after != before) {
