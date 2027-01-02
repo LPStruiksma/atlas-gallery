@@ -105,7 +105,7 @@ data class SamePersonQueue(val items: List<SamePersonQueueItem>, val open: Int)
  * HUB-1B (#211): a question one of whose sides is marked "not one person"
  * ([MixedGroupMarks.marked]) is no question at all: it is left out of both
  * the items and the [SamePersonQueue.open] count, and every other question
- * stays as it was.
+ * stays as it was. An ignored group (#2343) is asked about by none either.
  *
  * Reads every unnamed group's vectors; call it off the main thread. The
  * screen reads the same list through [SamePersonQueueCursor], which stops
@@ -155,8 +155,8 @@ class SamePersonQueueCursor(
 
     private val clusters = state.clusters
     private val groups = clusters.unknownClusters
-    /** HUB-1B (#211): groups marked "not one person" are asked about by no question. */
-    private val mixed: Set<FaceClusterId> = MixedGroupMarks.marked(clusters)
+    /** HUB-1B (#211): groups marked "not one person" are asked about by no question, nor are ignored ones (#2343). */
+    private val unasked: Set<FaceClusterId> = MixedGroupMarks.marked(clusters) + state.ignoredGroups
     /** A confirmed named person can also be mixed; never ask about that side until its actual membership changes. */
     private var mixedPeople: Set<PersonKey> = emptySet()
     private var ready = false
@@ -213,7 +213,7 @@ class SamePersonQueueCursor(
         while (at < groups.size && groups[at].members.size == size) {
             checkpoint()
             val group = groups[at]
-            if (group.id in mixed) { at++; continue }
+            if (group.id in unasked) { at++; continue }
             people?.let { index ->
                 named.clear()
                 index.forGroup(group, named)
@@ -230,7 +230,7 @@ class SamePersonQueueCursor(
                     unnamed.clear()
                     index.pairsWithSecond(at, unnamed)
                     for (q in unnamed) {
-                        if (q.first in mixed) continue
+                        if (q.first in unasked) continue
                         val first = byId[q.first] ?: continue
                         bucket += Scored(SamePersonQueueItem(PersonPageTarget.Unnamed(q.first),
                             null, first.members.size, sample(first.members),
@@ -326,12 +326,12 @@ const val SAME_PERSON_QUEUE_NAMED_LIMIT = 10_000
 
 /**
  * True while [live] still asks [item] exactly as it was shown: both sides
- * exist with the same number of faces and a named side is still named and
- * shown. The queue screen sends an answer only then, so an answer tapped
+ * exist with the same number of faces, a named side is still named and
+ * neither is ignored or hidden. The queue screen sends an answer only then, so an answer tapped
  * from an older list never acts on a group that changed meanwhile.
  */
 fun samePersonQueueStillAsks(live: PeopleClusterReviewState, item: SamePersonQueueItem): Boolean {
-    val sizes = live.clusters.unknownClusters.associate { it.id to it.members.size }
+    val sizes = live.shownGroups.associate { it.id to it.members.size }
     if (sizes[item.other] != item.otherFaces) return false
     return when (val subject = item.subject) {
         is PersonPageTarget.Named -> live.asksAbout(subject.person)

@@ -426,7 +426,7 @@ internal fun peopleWithPresentFaces(
     return if (names.size == state.names.size) state
     else PeopleClusterReviewState(state.permissionEpoch, state.sourceGeneration,
         state.clusters, names, hidden = state.hidden.filterTo(HashSet()) { it in names },
-        ignored = state.ignored, birthDates = state.birthDates)
+        ignored = state.ignored, birthDates = state.birthDates, ignoredFaces = state.ignoredFaces)
 }
 
 /**
@@ -3150,7 +3150,8 @@ internal class PeopleDiscoveryHost(
             copied = !stored.followed && store.libraryReadCopied)
         LiveReview(PeopleClusterReviewState(epoch, "$epoch|${stored.generation}",
             stored.clusters, stored.names, hidden = stored.hidden,
-            ignored = stored.ignored, birthDates = stored.birthDates), stored.generation)
+            ignored = stored.ignored, birthDates = stored.birthDates,
+            ignoredFaces = stored.ignoredFaces), stored.generation)
             .also { liveReview = it; reviewServedAt = signalled; if (live) servedReview = it }
             // #1756, #2555: a change in People that the labels and what is left out of Stories did not follow before Atlas was closed.
             .also { if (live) it.state.names.keyValues().let { names -> personGroups.settle(names); storyChoices.settle(names) } }
@@ -3257,7 +3258,8 @@ internal class PeopleDiscoveryHost(
                 merged?.source?.value, merged?.target?.value, pending?.id)
             val generation = try {
                 store.commitPeopleReview(epoch, live.storeGeneration, next.clusters,
-                    next.names, next.hidden, originalTally, pendingUndo = pending, from = live.state.clusters)
+                    next.names, next.hidden, originalTally, pendingUndo = pending, from = live.state.clusters,
+                    restoredIgnored = ignoredAgain(live.state, next))
             } catch (error: Exception) {
                 Log.e("PeopleDiscoveryHost", "People review commit failed", error)
                 return@synchronized PeopleReviewOutcome.Refused(
@@ -3295,6 +3297,10 @@ internal class PeopleDiscoveryHost(
         changed()
         return result
     }
+
+    /** #2343: the faces that an Undo takes back from somebody with a name, and that were ignored before. */
+    private fun ignoredAgain(before: PeopleClusterReviewState, after: PeopleClusterReviewState): Set<String> =
+        (after.ignoredFaces - before.ignoredFaces).mapTo(HashSet()) { it.localHex }
 
     /** Null while [scopeCurrent]; otherwise the refusal with the part that is missing. */
     private fun scopeRefusal(epoch: String): PeopleReviewOutcome.Refused? {
@@ -3384,7 +3390,8 @@ internal class PeopleDiscoveryHost(
             val generation = try {
                 store.commitPeopleReview(token.epoch, live.storeGeneration,
                     restored.clusters, restored.names, restored.hidden, tally,
-                    requiredUndoId = token.id, restoredCovers = saved.delta.covers, from = live.state.clusters)
+                    requiredUndoId = token.id, restoredCovers = saved.delta.covers, from = live.state.clusters,
+                    restoredIgnored = ignoredAgain(live.state, restored))
             } catch (error: Exception) {
                 Log.e("PeopleDiscoveryHost", "People Undo commit failed", error)
                 return@synchronized PeopleReviewOutcome.Refused(
@@ -3456,6 +3463,21 @@ internal class PeopleDiscoveryHost(
         editPerson("Ignore", { store.setPersonIgnored(it, person, ignored) }) {
             it.copy(ignored = if (ignored) it.ignored + person else it.ignored - person)
         }
+
+    /**
+     * #2343: "Ignore this person" for a group without a name, or no longer. [faces] are its faces as the page
+     * shows them, and [FacesIgnored.faces] the ones that changed: an Undo is this again with those. IO only.
+     */
+    internal fun setFacesIgnored(faces: Set<NativeFaceObservationId>, ignored: Boolean): FacesIgnored {
+        var changed = emptySet<NativeFaceObservationId>()
+        val refused = editPerson("Ignore group", { epoch ->
+            store.setFacesIgnored(epoch, faces, ignored)?.also { changed = it.faces }?.edit
+        }) { it.copy(ignoredFaces = if (ignored) it.ignoredFaces + changed else it.ignoredFaces - changed) }
+        return FacesIgnored(changed, refused)
+    }
+
+    /** What [setFacesIgnored] did; [refused] says why it did nothing. */
+    internal class FacesIgnored(val faces: Set<NativeFaceObservationId>, val refused: PeopleReviewOutcome.Refused?)
 
     /** YEARS-1 (#586): the birth date the owner typed, or null to clear it. As [setPersonIgnored]. */
     fun setPersonBirthDate(person: PersonKey, born: LocalDate?): PeopleReviewOutcome.Refused? =
@@ -3569,7 +3591,7 @@ internal class PeopleDiscoveryHost(
             try {
                 val edit = write(epoch) ?: stagingEpoch?.takeIf(::committedBehind)?.let(write)
                     ?: return@synchronized PeopleReviewOutcome.Refused("STALE_SNAPSHOT",
-                        "Store refused at epoch $epoch: a replaced catalogue, no readable groups, or nobody with this name")
+                        "Store refused at epoch $epoch: a replaced catalogue, no readable groups, or nobody it is about")
                 liveReview = liveReview?.takeIf {
                     it.state.permissionEpoch == epoch && it.storeGeneration == edit.previous
                 }?.let {

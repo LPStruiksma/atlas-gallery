@@ -464,6 +464,7 @@ class FaceIndexStore(
         createPeopleUndoTable(db)
         createPeopleMatchedTable(db)
         faceSums.create(db)
+        ignoredFaces.create(db)
         reviewCopy.create(db)
         createPersonMediaIndexes(db)
         createModelCarryTable(db)
@@ -686,6 +687,34 @@ class FaceIndexStore(
     }
 
     /**
+     * #2343 "Ignore this person" for a group without a name, and back: [faces] are its faces. Gives back
+     * which of them that changed, so that an Undo brings back exactly what there was. Faces that went to
+     * somebody meanwhile stay as they are. Null, with nothing written, as in [editPerson] or when nothing changes.
+     */
+    fun setFacesIgnored(epoch: String, faces: Collection<NativeFaceObservationId>, ignored: Boolean): StoredFacesEdit? {
+        validEpoch(epoch)
+        return write { db ->
+            val version = storedEmbedderVersion(db)
+            if (currentEpoch(db) != epoch || version == null || !servable(db)) return@write null
+            val without = HashSet<String>()
+            inParts(faces.mapTo(LinkedHashSet()) { it.localHex }) { marks, part ->
+                db.rawQuery("""SELECT m.face_uid FROM cluster_members m WHERE m.face_uid IN ($marks)
+                    AND NOT EXISTS(SELECT 1 FROM people_matched p WHERE p.face_uid=m.face_uid)""", part).use { c ->
+                    while (c.moveToNext()) without += c.getString(0)
+                }
+            }
+            val already = ignoredFaces.faces(db).toSet()
+            val changed = without.filterTo(HashSet()) { (it in already) != ignored }
+            if (changed.isEmpty()) return@write null
+            val revision = reviewRevision(db)
+            ignoredFaces.set(db, changed, ignored)
+            moveWithoutFaces(db, version, revision, null)
+            StoredFacesEdit(StoredPersonEdit(PeopleReviewRecords.generation(revision),
+                PeopleReviewRecords.generation(reviewRevision(db))), changed.mapTo(HashSet(), ::NativeFaceObservationId))
+        }
+    }
+
+    /**
      * #48: model-change journal is app-private metadata, not a vector or media
      * backup. It is intentionally independent of faces so the old observation
      * can be deleted atomically while its confirmation waits for re-embedding.
@@ -807,6 +836,7 @@ class FaceIndexStore(
         if (storedPolicyFingerprint(db) == current) return
         meteredStatements += 2
         db.delete("cluster_members", null, null)
+        ignoredFaces.groupedAnew(db)
         db.execSQL("UPDATE cluster_policy SET fingerprint=? WHERE singleton=1", arrayOf(current))
     }
 
@@ -1054,11 +1084,11 @@ class FaceIndexStore(
             arrayOf(media.key)).use { it.moveToFirst() }
     }
 
-    /** The review moves on from [revision] for something said about [person] that changes nobody's faces. */
-    private fun moveWithoutFaces(db: SQLiteDatabase, version: String, revision: Long, person: PersonKey) {
+    /** The review moves on from [revision] for something said about [person], or a group, that changes nobody's faces. */
+    private fun moveWithoutFaces(db: SQLiteDatabase, version: String, revision: Long, person: PersonKey?) {
         val homeStands = peopleHomeRevision(db) == revision && peopleFacesCurrent(db)
         bumpReviewRevision(db, revision, groupsStand = true)
-        if (homeStands) changePeopleHome(db, version, emptySet(), setOf(person.value)) else refreshPeopleHome(db, version)
+        if (homeStands) changePeopleHome(db, version, emptySet(), setOfNotNull(person?.value)) else refreshPeopleHome(db, version)
         markMatchedCurrent(db)
     }
 
@@ -1788,6 +1818,7 @@ class FaceIndexStore(
                 // catalog rows with a matching source embedding revision.
                 // Both original face rows and confirmations still exist here.
                 captureModelCarry(db)
+                ignoredFaces.groupedAnew(db)
                 // Model/alignment bump or v1 migration: force re-embed before displaying clusters.
                 db.execSQL("""UPDATE catalog SET state='queued', attempts=0, skip_reason=NULL,
                     lease=NULL, lease_epoch=NULL, lease_deadline=NULL""")
@@ -1806,7 +1837,7 @@ class FaceIndexStore(
                         WHERE c.detector_version!=? AND c.revision=s.revision
                         LIMIT 1""", arrayOf(detectorVersion)
                 ).use { it.moveToFirst() }
-                if (detectorChanged) captureModelCarry(db)
+                if (detectorChanged) { captureModelCarry(db); ignoredFaces.groupedAnew(db) }
             }
             // Changed media or detector invalidates all prior boxes/review decisions.
             db.execSQL("""UPDATE catalog SET
@@ -1830,6 +1861,9 @@ class FaceIndexStore(
                 (SELECT 1 FROM catalog c WHERE c.media_key=people_cover_override.media_key
                     AND c.revision=people_cover_override.source_revision)""")
             val pruned = modelChanged || changesBesidesCounts(db) - beforePrune != catalogueChanges
+            db.execSQL("""DELETE FROM people_ignored_face WHERE NOT EXISTS
+                (SELECT 1 FROM catalog c WHERE c.media_key=people_ignored_face.media_key
+                    AND c.revision=people_ignored_face.revision)""")
             // Even identical media may have an in-flight old-epoch lease.
             db.execSQL("""UPDATE catalog SET state='queued',
                 attempts=MAX(0, attempts-1),
@@ -1963,8 +1997,8 @@ class FaceIndexStore(
                             val before = totalChanges(db)
                             db.execSQL("""UPDATE embeddings SET source_revision=? WHERE face_uid IN
                                 (SELECT face_uid FROM faces WHERE media_key=?) AND source_revision=?""", args)
-                            db.execSQL("""UPDATE people_model_carry SET revision=?
-                                WHERE media_key=? AND revision=?""", args)
+                            for (table in listOf("people_model_carry", "people_ignored_face"))
+                                db.execSQL("UPDATE $table SET revision=? WHERE media_key=? AND revision=?", args)
                             db.execSQL("""UPDATE people_cover_override SET source_revision=?
                                 WHERE media_key=? AND source_revision=?""", args)
                             // Carried, not pruned: the faces stay as they were published.
@@ -2075,7 +2109,7 @@ class FaceIndexStore(
     private fun dropFaceDecisions(db: SQLiteDatabase, key: String, revision: String?) {
         val args = if (revision == null) arrayOf(key) else arrayOf(key, revision)
         fun other(column: String) = "media_key=?" + if (revision == null) "" else " AND $column!=?"
-        db.delete("people_model_carry", other("revision"), args)
+        for (table in listOf("people_model_carry", "people_ignored_face")) db.delete(table, other("revision"), args)
         db.delete("people_cover_override", other("source_revision"), args)
     }
 
@@ -2116,12 +2150,12 @@ class FaceIndexStore(
                     JOIN stage s ON s.media_key=c.media_key
                     WHERE f.face_uid=embeddings.face_uid AND $carried
                     AND embeddings.source_revision=c.revision)""")
-            db.execSQL("""UPDATE people_model_carry SET revision=(
+            for (table in listOf("people_model_carry", "people_ignored_face")) db.execSQL("""UPDATE $table SET revision=(
                     SELECT s.revision FROM catalog c JOIN stage s ON s.media_key=c.media_key
-                    WHERE c.media_key=people_model_carry.media_key AND $carried)
+                    WHERE c.media_key=$table.media_key AND $carried)
                 WHERE EXISTS (SELECT 1 FROM catalog c JOIN stage s ON s.media_key=c.media_key
-                    WHERE c.media_key=people_model_carry.media_key AND $carried
-                    AND people_model_carry.revision=c.revision)""")
+                    WHERE c.media_key=$table.media_key AND $carried
+                    AND $table.revision=c.revision)""")
             db.execSQL("""UPDATE people_cover_override SET source_revision=(
                     SELECT s.revision FROM catalog c JOIN stage s ON s.media_key=c.media_key
                     WHERE c.media_key=people_cover_override.media_key AND $carried)
@@ -2231,6 +2265,7 @@ class FaceIndexStore(
                     putQuality(this, qualityScores, index)
                 })
             }
+            ignoredFaces.found(db, lease.media)
             db.execSQL("""UPDATE catalog SET state='processed',
                 lease=NULL,lease_epoch=NULL,lease_deadline=NULL WHERE media_key=?""",
                 arrayOf(lease.media.key))
@@ -2291,6 +2326,7 @@ class FaceIndexStore(
             }
             // Rescanned media cannot claim an old decision again.
             db.delete("people_model_carry", "media_key=?", arrayOf(lease.media.key))
+            ignoredFaces.found(db, lease.media)
             // D2-5p: never read or rewrite other photos' clusters here; the
             // work above and below is bounded by this photo's (<=32) faces.
             // Until a batch publishes, clusterState is unavailable.
@@ -2560,6 +2596,7 @@ class FaceIndexStore(
 
     private val sharedFaces = SharedClusterFaces()
     private val faceSums = PeopleFaceSums({ meteredStatements++ }, { meteredRowsRead++ })
+    private val ignoredFaces = IgnoredFaces({ meteredStatements++ }, { meteredRowsRead++ })
     private val peopleCounts = PeopleCounts({ meteredStatements++ }, { meteredRowsRead++ })
     private val faceCounts = FaceCounts({ meteredStatements++ }, { meteredRowsRead++ })
 
@@ -2942,6 +2979,7 @@ class FaceIndexStore(
             else writeMatchedDelta(db,
                 PeopleReviewRecords.matchedRows(cached.state), matched)
             writeMixedGroups(db, PeopleReviewRecords.rows(state.reviews).mixedGroups)
+            ignoredFaces.settle(db, pending.size, last = !more) { it !in old }
             closeGeneration(db, more, expected.size)
             bumpReviewRevision(db, reviewRevision(db))
             refreshPeopleHome(db, version)
@@ -3030,6 +3068,8 @@ class FaceIndexStore(
         writeMatchedDelta(db, emptyMap(), matched)
         if (placed.after.reviews.mixedGroups != facts.mixedGroups)
             writeMixedGroups(db, PeopleReviewRecords.rows(placed.after.reviews).mixedGroups)
+        val fresh = new.mapTo(HashSet()) { it.observation.localHex }
+        ignoredFaces.settle(db, new.size, last = true, fresh::contains)
         faceSums.writeSome(db, placed.after, delta.upsert.keys.mapNotNullTo(HashSet()) { before[it] } +
             delta.upsert.values)
         closeGeneration(db, more = false, published = gen.published + new.size)
@@ -3242,7 +3282,8 @@ class FaceIndexStore(
                     hiddenPeople(db).mapTo(HashSet()) { PersonKey(it) }.filterTo(HashSet()) {
                         it in names
                     }, ignoredPeople(db).mapTo(HashSet()) { PersonKey(it) },
-                    birthDates(db).mapKeys { PersonKey(it.key) }, followed != null)
+                    birthDates(db).mapKeys { PersonKey(it.key) }, followed != null,
+                    ignoredFaces.faces(db).mapTo(HashSet(), ::NativeFaceObservationId))
             }
         }
 
@@ -3301,7 +3342,8 @@ class FaceIndexStore(
                 }.toMap(),
                 pairs("SELECT anchor_uid,fingerprint FROM people_mixed_group"),
                 ignored = ignoredPeople(db).filterTo(HashSet()) { it in names },
-                birthDates = birthDates(db).filterKeys { it in names })
+                birthDates = birthDates(db).filterKeys { it in names },
+                ignoredFaces = ignoredFaces.faces(db).toSet())
         }
 
     /**
@@ -3461,6 +3503,14 @@ class FaceIndexStore(
                     }, SQLiteDatabase.CONFLICT_REPLACE) != -1L)
                 applied++
             }
+            // #2343: of somebody with a name it says nothing, here or in the backup.
+            val ignorable = incoming.ignoredFaces.filterTo(HashSet()) {
+                it in faces && it !in mergedConfirmed
+            }
+            ignoredFaces.set(db, ignorable, true)
+            ignoredFaces.leaveNamed(db)
+            applied += ignorable.size
+            skipped += incoming.ignoredFaces.size - ignorable.size
             for ((person, uid) in incoming.coverOverrides) {
                 if (storePersonCover(db, version, person, uid)) applied++ else skipped++
             }
@@ -3625,8 +3675,14 @@ class FaceIndexStore(
         return people
     }
 
-    /** The largest groups. While the library is at rest their sums know how many faces they have (#2392). */
+    /** The largest groups that are not ignored. While the library is at rest their sums know how many faces they have (#2392). */
     private fun unnamedHome(db: SQLiteDatabase, version: String, limit: Int): List<StoredUnnamedGroup> {
+        val ignored = ignoredFaces.groups(db)
+        val groups = largestGroups(db, version, limit + ignored.size)
+        return if (ignored.isEmpty()) groups else groups.filter { it.anchorUid !in ignored }.take(limit)
+    }
+
+    private fun largestGroups(db: SQLiteDatabase, version: String, limit: Int): List<StoredUnnamedGroup> {
         if (faceSums.atRest(db, version, reviewRevision(db))) return faceSums.largest(db, PEOPLE_HOME_MIN_GROUP, limit)
         val unnamed = ArrayList<StoredUnnamedGroup>()
         meteredStatements++
@@ -3813,6 +3869,8 @@ class FaceIndexStore(
      * rolled-back commit counts nothing; an undo also takes the undone tap
      * off its kind. With [pendingUndo] the chosen covers this commit drops are
      * added to the Undo journal; an Undo hands them back as [restoredCovers].
+     * A face that goes to somebody with a name is ignored no longer (#2343); an
+     * Undo hands those that were back as [restoredIgnored].
      * [from] (#2392): the state the command was given on. When that is what the
      * rows still say, only the rows in which [clusters] differs are touched.
      */
@@ -3824,7 +3882,8 @@ class FaceIndexStore(
         pendingUndo: PendingPeopleUndo? = null,
         requiredUndoId: String? = null,
         restoredCovers: Map<String, String> = emptyMap(),
-        from: FaceClusterState? = null
+        from: FaceClusterState? = null,
+        restoredIgnored: Set<String> = emptySet()
     ): String? {
         require(requiredUndoId == null || pendingUndo == null) {
             "Undo cannot create another Undo token"
@@ -3919,6 +3978,8 @@ class FaceIndexStore(
             val rematched = if (part == null) writeMatched(db, PeopleReviewRecords.matchedRows(clusters))
                 else writeMatchedDelta(db, part.matchedBefore, part.matchedAfter)
             check(hiddenPeople(db) == hiddenRows) { "Hidden people were not persisted" }
+            ignoredFaces.set(db, restoredIgnored, true)
+            ignoredFaces.leaveNamed(db)
             db.execSQL("UPDATE cluster_generation SET published=? WHERE singleton=1", arrayOf<Any>(
                 membership?.size ?: (generation(db).published + part!!.membersAfter.size - part.membersBefore.size)))
             val homeStands = part != null && peopleHomeRevision(db) == revision && peopleFacesCurrent(db)
@@ -4623,13 +4684,15 @@ class FaceIndexStore(
     }
 
     /**
-     * How many faces wait in Unknown, without those that were answered already. An old epoch returns null,
+     * How many faces wait in Unknown, without those that were answered already or ignored. An old epoch returns null,
      * never a cached or stale person's count. [IndexedFaceProgress.observations] remains the raw total.
      */
     fun reviewCounts(epoch: String): IndexedFaceReviewCounts? {
         validEpoch(epoch)
-        return faceCounts.read(readableDatabase, epoch)?.run {
-            IndexedFaceReviewCounts(shown, shown - later - rejected, later, rejected)
+        val db = readableDatabase
+        val leftOut = ignoredFaces.unanswered(db)
+        return faceCounts.read(db, epoch)?.run {
+            IndexedFaceReviewCounts(shown, maxOf(0, shown - later - rejected - leftOut), later, rejected)
         }
     }
 
@@ -4673,7 +4736,7 @@ class FaceIndexStore(
                 JOIN catalog m ON m.media_key=f.media_key AND m.state='processed'
                 JOIN control c ON c.singleton=1 AND c.active_epoch=?
                 LEFT JOIN face_reviews r ON r.media_key=f.media_key AND r.ordinal=f.ordinal
-                WHERE r.decision IS NULL AND
+                WHERE r.decision IS NULL AND f.face_uid NOT IN (${IgnoredFaces.LEFT_OUT}) AND
                     (f.media_key,f.ordinal)>(?,?)
                 ORDER BY f.media_key,f.ordinal LIMIT ?""",
             arrayOf(epoch, startKey, startOrdinal.toString(), limit.toString())
