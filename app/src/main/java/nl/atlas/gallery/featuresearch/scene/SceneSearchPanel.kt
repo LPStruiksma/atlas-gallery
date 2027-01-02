@@ -1,17 +1,23 @@
 package nl.atlas.gallery.featuresearch.scene
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -25,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -191,21 +198,27 @@ private fun LanguageFileCard(
 
 private const val OFFER = "Search by what\u2019s in your photos"
 
-/** The offer's name and its two ways on. What it costs and where it comes from is one tap away, before any download. */
+/**
+ * The offer on one line, for every line more pushes the photos found towards the search bar (#2643): its name
+ * opens the whole of it, with what it costs and where it comes from, before any download.
+ */
 @Composable
 private fun ShortOffer(modifier: Modifier, onNotNow: () -> Unit, onMore: () -> Unit) {
     Surface(modifier.widthIn(max = 600.dp).testTag("atlas-scene-language-offer"), shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface) {
-        // One row where it fits, else the buttons under the name.
-        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            itemVerticalAlignment = Alignment.CenterVertically) {
-            Text(OFFER, Modifier.padding(vertical = 4.dp), style = MaterialTheme.typography.titleMedium)
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
-                TextButton(onNotNow, Modifier.heightIn(min = AtlasSpace.MinimumTarget)) { Text("Not now") }
-                TextButton(onMore, Modifier.heightIn(min = AtlasSpace.MinimumTarget)
-                    .semantics { contentDescription = "More about search by what\u2019s in your photos" }) { Text("More") }
+        Row(Modifier.fillMaxWidth().padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).heightIn(min = AtlasSpace.MinimumTarget)
+                .clickable(role = Role.Button, onClick = onMore)
+                .semantics { contentDescription = "More about search by what\u2019s in your photos" }
+                .padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(OFFER, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge)
+                Icon(Icons.Filled.ExpandMore, contentDescription = null, Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            TextButton(onNotNow, Modifier.heightIn(min = AtlasSpace.MinimumTarget),
+                contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Not now") }
         }
     }
 }

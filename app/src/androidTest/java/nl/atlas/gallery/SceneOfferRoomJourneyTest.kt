@@ -25,7 +25,7 @@ import org.junit.runner.RunWith
 /**
  * #2643 on the S24 screen in the real app: face search is on, the language file is not there, and a search
  * on Pictures finds six photos by name. The offer of the file is short over them, so their first row stands
- * whole above the open search bar; "More" opens the whole offer, and "Not now" still refuses it.
+ * whole above the open search bar; a tap on the offer opens the whole of it, and "Not now" still refuses it.
  */
 @RunWith(AndroidJUnit4::class)
 class SceneOfferRoomLightJourneyTest : SceneOfferRoomJourney(dark = false, fontScale = 1f)
@@ -51,7 +51,7 @@ abstract class SceneOfferRoomJourney(dark: Boolean, private val fontScale: Float
         compose.typeText(FIELD, "details1802", KeyboardAfter.Hidden)
         compose.onNodeWithTag("atlas-scoped-search-field").performImeAction()
         compose.waitForNode(SHORT, 30_000L, useUnmergedTree = true)
-        compose.awaitThat("exactly the six photos") { photos().size == ids.size }
+        compose.awaitThat("exactly the six photos", condition = ::foundSix)
         frame("found")
 
         // With large text one row does not fit beside the offer; #180's own test holds what does.
@@ -73,8 +73,12 @@ abstract class SceneOfferRoomJourney(dark: Boolean, private val fontScale: Float
         frame("offer-opened")
         compose.tap(hasText("Not now")) { !compose.exists(WHOLE, useUnmergedTree = true) }
         assertTrue("refused is refused", !compose.exists(SHORT, useUnmergedTree = true))
-        compose.awaitThat("the six photos alone") { photos().size == ids.size }
+        compose.awaitThat("the six photos alone", condition = ::foundSix)
     }
+
+    /** With large text the photos can be below the screen, where the grid does not make them: the header counts them. */
+    private fun foundSix() = compose.exists(headlineCount and hasText("${ids.size} photos & videos")) &&
+        (fontScale > 1f || photos().size == ids.size)
 
     private fun photos() = compose.onAllNodes(PHOTO, useUnmergedTree = true).fetchSemanticsNodes()
         .filter { it.layoutInfo.isPlaced }
