@@ -1,5 +1,7 @@
 package nl.atlas.gallery.featureidentity.ui
 
+import android.content.ContentValues
+import android.provider.MediaStore
 import android.util.Log
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -12,9 +14,11 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import nl.atlas.gallery.MainActivity
 import nl.atlas.gallery.S24DisplayRule
+import nl.atlas.gallery.datedPngName
 import nl.atlas.gallery.saveUiEvidence
 import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.KeyboardAfter
@@ -30,7 +34,9 @@ import org.json.JSONObject
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
 import org.junit.runner.RunWith
+import org.junit.runners.model.Statement
 
 /**
  * #1204, Done 1: what Swap person does today with the four findings, in the real MainActivity with
@@ -42,8 +48,30 @@ class SwapPersonManageJourneyTest {
     private val people = SwapManyPeople(List(66) { "Person %02d".format(it + 1) })
     private val compose = createAndroidComposeRule<MainActivity>()
     @get:Rule val chain: RuleChain = RuleChain.outerRule(KeyboardRule(TestKeyboard.Fixed))
-        .around(S24DisplayRule()).around(DisplayPrefsRule(dark = false, fontScale = 1f)).around(people).around(compose)
+        .around(S24DisplayRule()).around(DisplayPrefsRule(dark = false, fontScale = 1f)).around(people)
+        .around(TestRule { base, _ ->
+            object : Statement() {
+                override fun evaluate() {
+                    dateTheNames()
+                    base.evaluate()
+                }
+            }
+        }).around(compose)
     private val report = JSONObject()
+
+    /**
+     * The scanner drops DATE_TAKEN of a picture without EXIF, so all of them got the second in which they
+     * were written and the newest stood last. The name says the time they were given, a minute apart.
+     */
+    private fun dateTheNames() {
+        val newest = System.currentTimeMillis() + 4 * 86_400_000L
+        val resolver = InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
+        people.photos.forEachIndexed { i, uri ->
+            val name = datedPngName(newest - i * 60_000L, "SWAP1204_$i").removeSuffix(".png") + ".jpg"
+            check(resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, name) },
+                null, null) == 1) { "photo $i did not get the name $name" }
+        }
+    }
 
     private fun shot(name: String) {
         compose.awaitScreenStill(name)
