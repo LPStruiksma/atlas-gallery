@@ -16,7 +16,7 @@ class MainThreadWatchTest {
     private val main = Thread({
         try { while (true) work.take().run() } catch (_: InterruptedException) { }
     }, "a main thread").apply { isDaemon = true; start() }
-    private val watch = MainThreadWatch(main, work::put)
+    private val watch = MainThreadWatch(main, ask = work::put)
 
     @After fun tearDown() {
         watch.stop()
@@ -71,6 +71,25 @@ class MainThreadWatchTest {
         repeat(20) { onMain { Thread.sleep(5) } }
         assertNull(MainThreadWatch.describe(watch.stop().filter { it.ms > 400 }))
         assertEquals("none was running", emptyList<MainThreadWatch.Hold>(), watch.stop())
+    }
+
+    /** #2689: the watch over normal use tells each hold once, when it is over, and rests while nobody uses Atlas. */
+    @Test fun aWatchThatFollowsTellsEveryHoldOnceAndKeepsNone() {
+        val told = LinkedBlockingQueue<String>()
+        var inUse = false
+        watch.follow({ inUse }) { told.put("noticed"); { hold -> told.put(MainThreadWatch.places(hold)) } }
+        onMain { aSlowRead() }
+        assertNull("nobody uses Atlas", told.poll())
+        inUse = true
+        // It looks up from its rest twice a second.
+        Thread.sleep(700)
+        repeat(2) {
+            onMain { aSlowRead() }
+            assertEquals("noticed", told.poll(20, TimeUnit.SECONDS))
+            val said = told.poll(20, TimeUnit.SECONDS)!!
+            assertTrue(said, "MainThreadWatchTest.aSlowRead" in said)
+        }
+        assertEquals(emptyList<MainThreadWatch.Hold>(), watch.stop())
     }
 
     private fun at(function: String, line: Int = -1) =
