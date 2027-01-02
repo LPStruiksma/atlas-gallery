@@ -1,6 +1,7 @@
 package nl.atlas.gallery
 
 import android.content.Context
+import android.util.Log
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -271,14 +272,17 @@ class PinchAllPeopleLandscapeEvidenceTest {
             compose.waitForIdle()
             val root = compose.onNode(isRoot()).fetchSemanticsNode().boundsInRoot
             assertTrue("laid out in landscape ($root)", root.width > root.height)
-            // Review note on frame 12: at least the first row's names above the fold.
-            val first = bounds(compose.onNodeWithTag("atlas-people-profile-1"))
-            val grid = bounds(compose.onNodeWithTag("atlas-people-home"))
-            assertTrue("first row's name and count visible (tile $first, list $grid)", first.bottom <= grid.bottom)
-            val across = compose.onAllNodesWithTag("atlas-people-compact-cover", useUnmergedTree = true)
-                .fetchSemanticsNodes()
-                .map { it.boundsInRoot.top }.count { abs(it - first.top) < 2f }
-            assertTrue("more than two across in landscape ($across)", across > 2)
+            // Review note on frame 12: at least the first row's names above the fold. Every look reads all the
+            // places again: in run 53240539291 the page moved between the first tile and the covers (0 across).
+            compose.awaitThat("the first row's name and count visible, and more than two across in landscape") {
+                val first = bounds(compose.onNodeWithTag("atlas-people-profile-1"))
+                val grid = bounds(compose.onNodeWithTag("atlas-people-home"))
+                val across = compose.onAllNodesWithTag("atlas-people-compact-cover", useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .map { it.boundsInRoot.top }.count { abs(it - first.top) < 2f }
+                Log.i("ATLAS_1643", "landscape: tile $first, list $grid, $across across")
+                first.bottom <= grid.bottom && across > 2
+            }
             saveUiEvidence("pinch-1643-people-landscape-compact-${if (theme) "dark" else "light"}.png")
         }
     }
