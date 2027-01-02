@@ -75,10 +75,26 @@ internal fun AtlasAppState.ReadLibraryTotals(media: List<MediaRecord>, wanted: B
     }
 }
 
+private fun dayIn(zone: ZoneId) = { at: Long -> Math.floorDiv(
+    at + zone.rules.getOffset(java.time.Instant.ofEpochMilli(at)).totalSeconds * 1000L, 86_400_000L) }
+
+/** Whether [newestOfThreeDays] will find three. It stops at the third day, so at the top of nearly every library. */
+internal fun hasPhotosOfThreeDays(media: List<MediaRecord>, zone: ZoneId = ZoneId.systemDefault()): Boolean {
+    val dayOf = dayIn(zone)
+    val days = ArrayList<Long>(2)
+    for (record in media) {
+        if (record.isVideo || record.takenAtMillis <= 0L) continue
+        val day = dayOf(record.takenAtMillis)
+        if (day in days) continue
+        if (days.size == 2) return true
+        days += day
+    }
+    return false
+}
+
 /** A burst or a day out would fill the strip with one scene. */
 internal fun newestOfThreeDays(media: List<MediaRecord>, zone: ZoneId = ZoneId.systemDefault()): List<MediaRecord> {
-    val offset = { at: Long -> Math.floorDiv(at + zone.rules.getOffset(java.time.Instant.ofEpochMilli(at))
-        .totalSeconds * 1000L, 86_400_000L) }
+    val offset = dayIn(zone)
     val chosen = ArrayList<MediaRecord>(3)
     repeat(3) {
         val days = chosen.map { offset(it.takenAtMillis) }
@@ -122,7 +138,12 @@ internal fun copiesCheck(
     /** False when only videos may be seen: there are no photos to compare. */
     photos: Boolean
 ): CopiesCheck {
-    if (!settled) return CopiesCheck(CopiesPhase.WAITING)
+    // #2744: what the page will show is said from the start, so nothing comes in above the rows later.
+    if (!settled) return CopiesCheck(when (wanted) {
+        true -> CopiesPhase.RUNNING
+        false -> CopiesPhase.UNSTARTED
+        null -> CopiesPhase.WAITING
+    })
     val checked = progress?.checked ?: 0
     val total = progress?.total ?: 0
     if (result == null) return CopiesCheck(when {
@@ -187,7 +208,9 @@ internal fun AtlasAppState.CleanUpRoute(
             check = copiesCheck(settled = tokens != null, currentPhotoDna(planning.result, tokens),
                 planning.running, planning.failed, planning.pairsFailed, planning.progress,
                 wanted = if (planning.asked) true else planning.checkedBefore, photos = grants.somePhotos),
-            strip = insightsResult?.strip.orEmpty()),
+            strip = insightsResult?.strip.orEmpty(),
+            // No photos yet says nothing while the library is still being read.
+            stripComes = remember(CatalogSourceKey(records)) { records.isEmpty() || hasPhotosOfThreeDays(records) }),
         CleanUpActions(
             onBack = onBack, onPart = onPart,
             onLargest = { insights?.largest?.let(onOpenRow) },

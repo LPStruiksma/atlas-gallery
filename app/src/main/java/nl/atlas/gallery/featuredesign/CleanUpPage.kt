@@ -2,6 +2,8 @@ package nl.atlas.gallery.featuredesign
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -38,7 +40,7 @@ import nl.atlas.gallery.featurecuration.PhotoDnaPart
 import nl.atlas.gallery.featurecuration.cleanupSize
 import nl.atlas.gallery.featureinsights.spokenSize
 
-/** How far the look for copies and pairs is. [WAITING]: the library itself is not there yet. */
+/** How far the look for copies and pairs is. [WAITING]: not known yet whether there was one before. */
 internal enum class CopiesPhase { WAITING, UNSTARTED, RUNNING, PARTIAL, DONE, FAILED }
 
 /** What is known about copies and pairs. Null: that part has no answer yet. */
@@ -60,17 +62,23 @@ internal data class CopiesCheck(
         phase == CopiesPhase.WAITING -> null
         phase == CopiesPhase.UNSTARTED -> NOT_CHECKED
         phase == CopiesPhase.FAILED -> CHECK_FAILED
-        else -> "Checking copies…"
+        else -> countLine(locale) ?: "Checking copies…"
     }
 
     fun pairsLine(locale: Locale = Locale.getDefault()): String? = when (phase) {
         CopiesPhase.WAITING -> null
         CopiesPhase.UNSTARTED -> NOT_CHECKED
         CopiesPhase.FAILED -> CHECK_FAILED
-        CopiesPhase.RUNNING -> "Checking pairs…"
+        CopiesPhase.RUNNING -> countLine(locale)?.takeIf { extraCopies != null } ?: "Checking pairs…"
         CopiesPhase.PARTIAL -> numbered(pairs ?: 0, "pair", "pairs", locale) + " so far"
         CopiesPhase.DONE -> if (pairs == null) PhotoDnaCopy.PAIRS_NO_PHOTOS else numbered(pairs, "pair", "pairs", locale)
     }
+
+    /** How many photos the running look has seen. It stands in the first row without an answer. */
+    private fun countLine(locale: Locale): String? = if (phase != CopiesPhase.RUNNING || total <= 0) null
+        else NumberFormat.getIntegerInstance(locale).let { "Checking ${it.format(checked)} of ${it.format(total)} photos" }
+
+    val progress: Float? get() = if (total > 0) checked.toFloat() / total else null
 
     private companion object {
         const val NOT_CHECKED = "Not checked yet"
@@ -103,7 +111,9 @@ internal class CleanUpState(
     /** Up to three of the newest photos. */
     val strip: List<MediaRecord> = emptyList(),
     /** False while [totals] are those of an earlier library: shown, and said so once adding up again failed. */
-    val totalsCurrent: Boolean = true
+    val totalsCurrent: Boolean = true,
+    /** Whether [strip] will have its three photos: known before the library is added up. */
+    val stripComes: Boolean = true
 )
 
 /** What the page can do; every one of them opens something or starts a look, none deletes. */
@@ -135,7 +145,7 @@ internal fun CleanUpPage(
     preview: @Composable (MediaRecord, Modifier) -> Unit
 ) {
     // One contact strip where there is room; large text and a phone on its side need it for the rows.
-    val roomForPhotos = LocalDensity.current.fontScale < COLLECTION_ROW_STACKS_AT &&
+    val roomForPhotos = state.access == CollectionAccess.FULL && LocalDensity.current.fontScale < COLLECTION_ROW_STACKS_AT &&
         !atlasShortWindow(LocalConfiguration.current.screenHeightDp)
     AtlasToolPage("Clean up", actions.onBack, listState, "atlas-clean-up-list",
         modifier.testTag("atlas-clean-up"), AtlasHeadline.Page, "Back to Collections") {
@@ -152,6 +162,9 @@ internal fun CleanUpPage(
         val needsCheck = check.phase == CopiesPhase.UNSTARTED || check.phase == CopiesPhase.PARTIAL ||
             check.phase == CopiesPhase.FAILED
         val empty = state.totals?.empty == true
+        // #2744: the rows stand under the same height from the first frame on, whatever comes in there: a finger on
+        // its way to one of them met the one above it.
+        val photosPlace = roomForPhotos && if (state.totals == null) state.stripComes else state.strip.size == STRIP.size
         if (state.access == CollectionAccess.PARTIAL) item(key = "limited") {
             Text("Selected access only", Modifier.padding(horizontal = AtlasSpace.Gutter).padding(bottom = 4.dp)
                 .testTag("atlas-clean-up-limited"),
@@ -161,10 +174,11 @@ internal fun CleanUpPage(
         item(key = "totals-rule") { AtlasToolRule() }
         if (state.access == CollectionAccess.PARTIAL) item(key = "manage") {
             // One filled button at most: the look for copies comes first.
-            if (needsCheck && !empty) TextButton(onClick = actions.onManageAccess,
-                Modifier.padding(start = 4.dp).heightIn(min = AtlasSpace.MinimumTarget)
-                    .testTag("atlas-clean-up-manage-access")) { Text("Manage access") }
-            else AtlasToolPrimary("Manage access", "atlas-clean-up-manage-access", actions.onManageAccess)
+            if (needsCheck && !empty) Box(Modifier.heightIn(min = PRIMARY_PLACE), Alignment.CenterStart) {
+                TextButton(onClick = actions.onManageAccess,
+                    Modifier.padding(start = 4.dp).heightIn(min = AtlasSpace.MinimumTarget)
+                        .testTag("atlas-clean-up-manage-access")) { Text("Manage access") }
+            } else AtlasToolPrimary("Manage access", "atlas-clean-up-manage-access", actions.onManageAccess)
         }
         if (empty) {
             item(key = "empty") {
@@ -173,28 +187,63 @@ internal fun CleanUpPage(
             }
             return@AtlasToolPage
         }
-        checkLine(check, actions)
-        if (check.phase == CopiesPhase.DONE && state.strip.size == STRIP.size && roomForPhotos &&
-            state.access == CollectionAccess.FULL) item(key = "strip") { Strip(state.strip, preview) }
-        tool("exact", "Exact copies", check.copiesLine(), { actions.onPart(PhotoDnaPart.EXACT) })
-        tool("similar", "Similar photos", check.pairsLine(), { actions.onPart(PhotoDnaPart.SIMILAR) })
+        if (photosPlace || needsCheck) item(key = "look") {
+            Box(Modifier.fillMaxWidth().heightIn(min = if (photosPlace) PHOTOS_PLACE else 0.dp), Alignment.CenterStart) {
+                if (needsCheck) CheckAction(check, actions) else Strip(state.strip, preview)
+            }
+        }
+        // What is being looked for says so in its own row, where the answer comes.
+        val looking = AtlasToolProgress(check.progress, "atlas-clean-up-checking")
+            .takeIf { check.phase == CopiesPhase.RUNNING }
+        tool("exact", "Exact copies", check.copiesLine(), { actions.onPart(PhotoDnaPart.EXACT) },
+            progress = looking.takeIf { check.extraCopies == null }, room = LONG_COPIES.copiesLine())
+        tool("similar", "Similar photos", check.pairsLine(), { actions.onPart(PhotoDnaPart.SIMILAR) },
+            progress = looking.takeIf { check.extraCopies != null }, room = LONG_PAIRS.pairsLine())
         if (state.totals?.largest != 0) tool("largest", "Largest files", state.totals?.largestLine(),
             // Its list ends at a size of this library, so an earlier one opens nothing.
-            actions.onLargest, enabled = state.totals != null && state.totalsCurrent)
+            actions.onLargest, enabled = state.totals != null && state.totalsCurrent, room = LONG_TOTALS.largestLine())
         tool("one-by-one", "Keep or delete, one by one", "Go through an album or a month", actions.onOneByOne)
-        tool("storage", "Storage", state.totals?.storageLine(), actions.onStorage)
+        tool("storage", "Storage", state.totals?.storageLine(), actions.onStorage, room = LONG_TOTALS.storageLine())
     }
 }
 
-private fun LazyListScope.tool(tag: String, name: String, result: String?, onClick: () -> Unit, enabled: Boolean = true) =
-    item(key = tag) { AtlasToolRow(name, result, onClick, Modifier.testTag("atlas-clean-up-$tag"), enabled = enabled) }
+/** As high as the strip of photos with the space around it. */
+private val PHOTOS_PLACE = 140.dp
+
+/** As high as [AtlasToolPrimary]. */
+private val PRIMARY_PLACE = AtlasSpace.MinimumTarget + 24.dp
+
+// About the longest answers, for the lines they take in large letters.
+private val LONG_COPIES = CopiesCheck(CopiesPhase.DONE, extraCopies = 9_999, freeableBytes = 99_900_000_000L)
+private val LONG_PAIRS = CopiesCheck(CopiesPhase.RUNNING, extraCopies = 0, checked = 99_999, total = 99_999)
+private val LONG_TOTALS = CleanUpTotals(photos = 9_999, photoBytes = 99_000_000_000L, videos = 999,
+    videoBytes = 900_000_000L, largest = 50, largestBytes = 99_900_000_000L)
+
+private fun LazyListScope.tool(tag: String, name: String, result: String?, onClick: () -> Unit, enabled: Boolean = true,
+    progress: AtlasToolProgress? = null, room: String? = null) = item(key = tag) {
+    AtlasToolRow(name, result, onClick, Modifier.testTag("atlas-clean-up-$tag"), enabled = enabled,
+        progress = progress, resultRoom = room)
+}
+
+@Composable
+private fun Totals(totals: CleanUpTotals) {
+    val size = cleanupSize(totals.photoBytes + totals.videoBytes)
+    AtlasToolTotals(size, totals.countWords, "${spokenSize(size)}, ${totals.countWords}", "atlas-clean-up")
+}
 
 private fun LazyListScope.totals(state: CleanUpState, actions: CleanUpActions) = item(key = "totals") {
     val totals = state.totals
-    if (totals != null) {
-        val size = cleanupSize(totals.photoBytes + totals.videoBytes)
-        AtlasToolTotals(size, totals.countWords, "${spokenSize(size)}, ${totals.countWords}", "atlas-clean-up")
+    if (totals == null) AtlasToolRoom({ Totals(LONG_TOTALS) }) { NoTotals(state, actions) }
+    else Column {
+        Totals(totals)
+        NoTotals(state, actions)
     }
+}
+
+/** Instead of the numbers, or under those of an earlier library: that they are being added up, or could not be. */
+@Composable
+private fun NoTotals(state: CleanUpState, actions: CleanUpActions) {
+    val totals = state.totals
     if (state.totalsFailed) Row(Modifier.fillMaxWidth().padding(start = AtlasSpace.Gutter, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text("Atlas couldn't add up the sizes." + if (totals == null) "" else " These are the last known numbers.",
@@ -205,25 +254,18 @@ private fun LazyListScope.totals(state: CleanUpState, actions: CleanUpActions) =
     } else if (totals == null) AtlasToolWorking("Adding up the sizes", null, "atlas-clean-up-totals-checking")
 }
 
-private fun LazyListScope.checkLine(check: CopiesCheck, actions: CleanUpActions) {
-    val count = NumberFormat.getIntegerInstance()
+/** The one thing to do about the look: begin it, go on with it or try it again. */
+@Composable
+private fun CheckAction(check: CopiesCheck, actions: CleanUpActions) = Column {
     when (check.phase) {
-        CopiesPhase.WAITING, CopiesPhase.DONE -> Unit
-        CopiesPhase.UNSTARTED -> item(key = "check") {
-            AtlasToolPrimary("Start checking", "atlas-clean-up-start", actions.onStartCheck)
-        }
-        CopiesPhase.RUNNING -> item(key = "check") {
-            val known = check.total > 0
-            AtlasToolWorking(if (known) "Checking ${count.format(check.checked)} of ${count.format(check.total)} photos"
-                else "Checking for copies", if (known) check.checked.toFloat() / check.total else null,
-                "atlas-clean-up-checking")
-        }
-        CopiesPhase.PARTIAL -> item(key = "check") {
+        CopiesPhase.WAITING, CopiesPhase.RUNNING, CopiesPhase.DONE -> Unit
+        CopiesPhase.UNSTARTED -> AtlasToolPrimary("Start checking", "atlas-clean-up-start", actions.onStartCheck)
+        CopiesPhase.PARTIAL -> {
             AtlasToolNote("${numbered(check.checked, "photo", "photos", Locale.getDefault())} checked, " +
-                "${count.format(check.total - check.checked)} left", "atlas-clean-up-partial")
+                "${NumberFormat.getIntegerInstance().format(check.total - check.checked)} left", "atlas-clean-up-partial")
             AtlasToolPrimary("Continue checking", "atlas-clean-up-continue", actions.onContinueCheck)
         }
-        CopiesPhase.FAILED -> item(key = "check") {
+        CopiesPhase.FAILED -> {
             AtlasToolNote(if (check.extraCopies == null) "Atlas couldn't check for copies or pairs."
                 else "Atlas couldn't check for pairs.", "atlas-clean-up-failed")
             AtlasToolPrimary("Try again", "atlas-clean-up-retry", actions.onContinueCheck)
@@ -234,15 +276,17 @@ private fun LazyListScope.checkLine(check: CopiesCheck, actions: CleanUpActions)
 /** The widths of the three photos, the first one widest. */
 private val STRIP = listOf(1.84f, 1.12f, 1f)
 
+/** The newest photos, or their places while the library is still being added up. */
 @Composable
 private fun Strip(photos: List<MediaRecord>, preview: @Composable (MediaRecord, Modifier) -> Unit) = Row(
     Modifier.fillMaxWidth().padding(horizontal = AtlasSpace.Gutter).padding(top = 12.dp, bottom = 8.dp)
-        .height(120.dp).clearAndSetSemantics { testTag = "atlas-clean-up-strip" },
+        .height(120.dp).clearAndSetSemantics { testTag = "atlas-clean-up-strip" + if (photos.isEmpty()) "-place" else "" },
     horizontalArrangement = Arrangement.spacedBy(2.dp)
 ) {
-    photos.forEachIndexed { index, photo ->
-        preview(photo, Modifier.weight(STRIP[index]).fillMaxHeight()
-            .clip(RoundedCornerShape(AtlasTokens.Radii.PhotoTile))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh))
+    STRIP.forEachIndexed { index, width ->
+        val tile = Modifier.weight(width).fillMaxHeight().clip(RoundedCornerShape(AtlasTokens.Radii.PhotoTile))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        val photo = photos.getOrNull(index)
+        if (photo != null) preview(photo, tile) else Box(tile)
     }
 }
