@@ -12,9 +12,15 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
+import android.view.SurfaceView
+import android.view.TextureView
+import android.view.View
+import android.widget.FrameLayout
+import androidx.activity.ComponentActivity
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -79,12 +85,14 @@ class CodecStall2467Probe {
         val own = android.os.Process.myPid().toString()
         val server = shell("pidof mediaserver").trim()
         say("RECORD codec=$pid own=$own mediaserver=$server uptime=${shell("cat /proc/uptime").trim()}")
-        for ((name, of) in listOf("codec" to pid, "own" to own, "mediaserver" to server))
+        val vendor = shell("ps -A -o PID,NAME").lineSequence().firstOrNull { "media.c2" in it }?.trim()?.substringBefore(' ').orEmpty()
+        say("vendor codec=$vendor " + shell("ps -A -o PID,NAME").lineSequence().filter { "c2" in it || "codec" in it }.joinToString())
+        for ((name, of) in listOf("codec" to pid, "own" to own, "mediaserver" to server, "vendor" to vendor))
             say("$name files=${shell("su 0 ls /proc/$of/fd").lines().size} threads=${shell("su 0 ls /proc/$of/task").lines().size}")
         say("TOP\n" + shell("top -H -b -n 1 -m 15"))
         say("LOG\n$log")
         repeat(2) { round ->
-            for ((name, of) in listOf("codec" to pid, "own" to own, "mediaserver" to server))
+            for ((name, of) in listOf("own" to own, "vendor" to vendor, "codec" to pid, "mediaserver" to server))
                 say("STACKS ${round + 1} $name\n" + shell("su 0 debuggerd -b $of"))
             SystemClock.sleep(3_000L)
         }
@@ -203,5 +211,70 @@ class CodecStall2467Probe {
             screen.close()
         }
         say("DONE players rounds=$rounds")
+    }
+
+    /** The player and a real view that arrives while the decoder starts, in turns a SurfaceView and a TextureView. */
+    private fun views(name: String) {
+        val context = instrumentation.targetContext.applicationContext
+        val clip = File(dir, "codec2467.mp4")
+        ViewerVideoChromeJourneyTest().encodeSolidColourVideo(clip)
+        val until = SystemClock.elapsedRealtime() + 390_000L
+        val random = java.util.Random()
+        var rounds = 0
+        val busy = java.util.concurrent.atomic.AtomicBoolean(true)
+        val stills = Thread {
+            while (busy.get()) runCatching {
+                android.media.MediaMetadataRetriever().use { it.setDataSource(clip.path); it.getFrameAtTime(0L) }
+                SystemClock.sleep(random.nextInt(150).toLong())
+            }
+        }.apply { start() }
+        say("START $name own=${android.os.Process.myPid()}")
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            lateinit var frame: FrameLayout
+            scenario.onActivity { frame = FrameLayout(it); it.setContentView(frame) }
+            try {
+                while (SystemClock.elapsedRealtime() < until) {
+                    rounds++
+                    val shown = CountDownLatch(1)
+                    lateinit var player: ExoPlayer
+                    lateinit var view: View
+                    val texture = rounds % 2 == 0
+                    val first = random.nextInt(3)
+                    val wait = random.nextInt(70).toLong()
+                    val prepare = {
+                        player = viewerVideoPlayer(context)
+                        player.addListener(object : Player.Listener { override fun onRenderedFirstFrame() = shown.countDown() })
+                        player.setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(clip)))
+                        player.playWhenReady = true
+                        player.prepare()
+                    }
+                    val attach = {
+                        if (texture) { view = TextureView(frame.context); player.setVideoTextureView(view as TextureView) }
+                        else { view = SurfaceView(frame.context); player.setVideoSurfaceView(view as SurfaceView) }
+                        frame.addView(view, FrameLayout.LayoutParams(600, 450))
+                    }
+                    // The view in the same turn of the main thread as the player, or a moment later.
+                    instrumentation.runOnMainSync { prepare(); if (first == 0) attach() }
+                    if (first != 0) { SystemClock.sleep(wait); instrumentation.runOnMainSync { attach() } }
+                    if (!shown.await(12, TimeUnit.SECONDS)) {
+                        say("STALL $name in round $rounds, texture=$texture, order=$first wait=$wait")
+                        record()
+                        say("a fresh encoder in this process works: ${encodes(48, 8_000L, false)}")
+                        throw AssertionError("no picture in round $rounds")
+                    }
+                    instrumentation.runOnMainSync { frame.removeAllViews(); player.release() }
+                }
+            } finally { busy.set(false) }
+        }
+        say("DONE $name rounds=$rounds")
+    }
+
+    @Test fun views() = views("views")
+
+    @Test fun viewsWithMoreAnswerThreads() {
+        Class.forName("android.os.HwBinder")
+            .getMethod("configureRpcThreadpool", Long::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+            .invoke(null, 8L, false)
+        views("viewsWithMoreAnswerThreads")
     }
 }
