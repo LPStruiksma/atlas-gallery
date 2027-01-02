@@ -143,6 +143,25 @@ class LibraryStoriesTest {
         assertEquals(9, card.items.size)
     }
 
+    @Test fun onTheDayTheClockChangesEveryPhotoHasItsOwnHour() {
+        val f = StoryFixture()
+        f.atHome()
+        // The clock goes from two to three in the night: a photo before it, and one after it.
+        for (date in listOf(LocalDate.of(2023, 3, 26), LocalDate.of(2024, 3, 31), LocalDate.of(2025, 3, 30))) {
+            f.add(date.atTime(0, 30), place = f.home)
+            f.add(date.atTime(7, 20), place = f.home)
+        }
+        // And back from three to two.
+        for (date in listOf(LocalDate.of(2023, 10, 29), LocalDate.of(2024, 10, 27), LocalDate.of(2025, 10, 26))) {
+            f.add(date.atTime(0, 40), place = f.home)
+            f.add(date.atTime(6, 40), place = f.home)
+        }
+        repeat(6) { f.add(LocalDate.of(2024, 6, 1).plusDays(it * 3L).atTime(6, 10), place = f.home) }
+        val early = f.find(TimeOfDayStories).single { it.key == "early" }
+        assertEquals("the three of October and the six of June", 9, early.items.size)
+        assertTrue(early.items.all { java.time.Instant.ofEpochMilli(it.takenAtMillis).atZone(f.zone).hour == 6 })
+    }
+
     @Test fun videosOfOneYearNeedSeveralDays() {
         val f = StoryFixture()
         f.day(LocalDate.of(2023, 4, 1), 9, video = true)
