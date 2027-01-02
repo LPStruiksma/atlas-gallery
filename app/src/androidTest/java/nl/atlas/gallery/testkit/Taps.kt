@@ -106,6 +106,12 @@ private fun ComposeTestRule.pointerTap(
         }
         fun place() = runCatching { target.fetchSemanticsNode().wholeInRoot() }.getOrNull()
         val checked = node.wholeInRoot()
+        // Read now: a node that the page throws away has no root any more.
+        val root = node.root
+        fun stands() = root != null && node.root === root && node.wholeInRoot() == checked
+        fun gone() = place().let { now ->
+            if (now == checked) "it was made anew at ${checked.px()}" else "it moved from ${checked.px()} to ${now?.px() ?: "nowhere"}"
+        }
         val over = clearOf?.let { bar -> onAllNodes(bar).fetchSemanticsNodes(atLeastOneRootRequired = false) }
             ?.firstOrNull { it.boundsInRoot.contains(checked.center) }
         if (over != null) {
@@ -117,30 +123,30 @@ private fun ComposeTestRule.pointerTap(
         // in meanwhile. The clock is held otherwise, so a row that comes in does so before the UP or after
         // the tap. A lazy list moves its rows without that clock: so both looks are inside the gesture.
         // The pointer belongs to the page, because the node can go and the pointer must not stay down.
-        val page = isRoot() and SemanticsMatcher("the page of the node") { it.root === node.root }
+        val page = isRoot() and SemanticsMatcher("the page of the node") { it.root === root }
         mainClock.autoAdvance = false
         try {
             var touched = false
-            onNode(page).performTouchInput {
-                touched = node.wholeInRoot() == checked
+            if (root != null) onNode(page).performTouchInput {
+                touched = stands()
                 if (touched) {
                     down(checked.center)
                     move()
                 }
             }
             if (!touched) {
-                again += "it moved from ${checked.px()} to ${place()?.px() ?: "nowhere"} before the touch"
+                again += "${gone()} before the touch"
                 continue
             }
             // A card can close on the DOWN itself; whether that was right is for the effect to say.
             val closed = bringIn == null && place() == null
             var lifted = closed
             if (exists(page)) onNode(page).performTouchInput {
-                lifted = closed || node.wholeInRoot() == checked
+                lifted = closed || stands()
                 if (lifted) up() else cancel()
             }
             if (!lifted) {
-                again += "it moved from ${checked.px()} to ${place()?.px() ?: "nowhere"} while the pointer was down"
+                again += "${gone()} while the pointer was down"
                 continue
             }
             val after = place()
