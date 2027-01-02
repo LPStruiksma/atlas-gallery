@@ -160,11 +160,11 @@ abstract class SwapPersonEntryJourney(private val dark: Boolean, private val fon
     @Test fun swapPersonEntryPoints() {
         compose.waitForNode(hasTestTag("atlas-nav-photos"))
 
-        // Selection More, one supported still photo: Favourite, AI Edit, Swap person, Copy, Move.
+        // Selection More, one supported still photo: AI Edit, Swap person, Copy, Move.
         select(fixtures.photos[0])
         openMore()
         compose.waitForNode(hasTestTag("atlas-selection-swap-person"), 20_000L)
-        assertRows("atlas-selection-more-favourite", "atlas-selection-ai-edit", "atlas-selection-swap-person",
+        assertRows("atlas-selection-ai-edit", "atlas-selection-swap-person",
             "atlas-selection-copy-to-album", "atlas-selection-move-to-album")
         shot("selection-more")
         clearSelection()

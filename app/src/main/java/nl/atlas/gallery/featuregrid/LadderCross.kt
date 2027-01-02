@@ -5,7 +5,6 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -20,13 +19,13 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.zIndex
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.MediaSort
 import nl.atlas.gallery.MediaSortKey
+import nl.atlas.gallery.albumTimelineIndex
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import java.time.LocalDate
 import java.time.ZoneId
@@ -59,11 +58,6 @@ internal fun MediaSort.dateMillisOf(): ((MediaRecord) -> Long)? = when (key) {
     else -> null
 }
 
-/** Height of a day heading band over the rows; 0 in an order without dates. */
-internal fun dayHeadingPx(density: Density, dated: Boolean): Int = if (!dated) 0 else with(density) {
-    DAY_HEADING_LINE_SP.sp.roundToPx() + DAY_HEADING_PADDING_DP.dp.roundToPx()
-}
-
 internal const val SQUARE_GAP_DP = 3
 internal const val SQUARE_HEADING_DP = 42
 
@@ -73,6 +67,9 @@ internal fun planSquareStop(
     bounds: GridViewportGeometry, headerHeightPx: Int, zone: ZoneId, locale: Locale,
     mergeSparseDays: Boolean = false, checkpoint: () -> Unit
 ): TimelineGridGeometry {
+    // #2530: under the names of the albums at every tile size.
+    if (mediaSort?.key == MediaSortKey.ALBUM)
+        return planTimelineVisualRows(albumTimelineIndex(items, checkpoint), columns, bounds, headerHeightPx, checkpoint)
     // PERF-6 (#127): slots read dates and keys from `items` on demand.
     val dateOf = if (mediaSort?.key == MediaSortKey.DATE_MODIFIED) modifiedMillis else takenMillis
     val index = buildGridTimelineIndex(items.size, { dateOf(items[it]) }, { items[it].uri }, sort, level, zone,
@@ -82,8 +79,15 @@ internal fun planSquareStop(
 
 /** A stop's complete layout with the scroll it opens at. */
 internal sealed interface StopPlan {
-    class Day(val layout: RatioLayout, val target: RatioScrollTarget) : StopPlan
-    class Squares(val geometry: TimelineGridGeometry, val target: TimelineScrollTarget) : StopPlan
+    /** It opens at the very top of the page. */
+    val atTop: Boolean
+
+    class Day(val layout: RatioLayout, val target: RatioScrollTarget) : StopPlan {
+        override val atTop get() = target.firstRowIndex == 0 && target.firstRowScrollOffsetPx == 0
+    }
+    class Squares(val geometry: TimelineGridGeometry, val target: TimelineScrollTarget) : StopPlan {
+        override val atTop get() = target.firstSlotIndex == 0 && target.firstSlotScrollOffsetPx == 0
+    }
 }
 
 /** A stop as a still pinch layer: what its own screen would show with the pinched photo under the fingers. */
@@ -202,33 +206,39 @@ internal fun LadderGhostLayer(
     onTop: Boolean,
     motion: () -> Float,
     headingAlpha: () -> Float,
+    /** Day rows: the page's headline says the month of the first day. */
+    monthInHeadline: Boolean = false,
+    /** See AtlasTimelineGallery: the numbers of an ordered choice. */
+    pickNumbers: Map<String, Int>? = null,
     place: GraphicsLayerScope.() -> Unit
 ) {
     val dateCurrent by rememberUpdatedState(dateOf)
     val mediaAt = remember(ghost, items) { { slot: Int -> ghost.mediaIndexAt(slot)?.let { items.getOrNull(it) } } }
-    val headerAt = remember(ghost, items) { { slot: Int ->
+    val headerAt = remember(ghost, items, monthInHeadline) { { slot: Int ->
         when (val plan = ghost.plan) {
             is StopPlan.Squares -> (plan.geometry.timeline.slots.getOrNull(slot) as? TimelineSlot.Header)?.toCrossHeader()
             is StopPlan.Day -> plan.layout.rows.getOrNull(slot)?.takeIf { it.headerPx > 0 }?.let { row ->
                 val zone = ZoneId.systemDefault()
-                val label = items.getOrNull(row.firstMediaIndex)?.let { dateCurrent?.invoke(it) }
-                    ?.let { epochDayOrNull(it, zone) }
-                    ?.let { dayHeadingLabel(it, LocalDate.now(zone), Locale.getDefault()) }.orEmpty()
+                val lede = row.day?.let { group -> items.getOrNull(row.firstMediaIndex)
+                    ?.let { dateCurrent?.invoke(it) }?.let { epochDayOrNull(it, zone) }
+                    ?.let { dayLedeText(it, group, group.newMonth || !monthInHeadline, LocalDate.now(zone), Locale.getDefault()) } }
                 val range = plan.layout.dayMediaRange(slot)
-                CrossHeader(label, range.first, range.last - range.first + 1)
+                CrossHeader(lede?.spoken.orEmpty(), range.first, range.last - range.first + 1, lede = lede)
             }
         }
     } }
     val day = ghost.plan is StopPlan.Day
-    val dayStyle = MaterialTheme.typography.titleSmall.copy(
-        fontSize = DAY_HEADING_TEXT_SP.sp, lineHeight = DAY_HEADING_LINE_SP.sp)
+    val context = LocalContext.current
+    val heroes = remember(context) { DayHeroes.forApp(context) }
+    val dayInsetPx = (ghost.plan as? StopPlan.Day)?.layout?.options?.horizontalInsetPx ?: 0
     Box(Modifier.zIndex(if (onTop) 1f else 0f).fillMaxSize().clipToBounds()) {
         PinchCrossLayer(ghost.cells, mediaAt, headerAt, candidatePixels, selectedMediaUris, selecting,
             motion = motion,
+            pickNumbers = pickNumbers,
             mediaUriAt = { items.getOrNull(it)?.uri },
-            headerStyleOverride = if (day) dayStyle else null,
-            headerInsetDp = if (day) 16f else 8f,
-            cornerDp = if (day) 0f else 3f,
+            ledeInsetPx = dayInsetPx,
+            cornerDp = if (day) DAY_CORNER_DP else 3f,
+            focusOf = { if (day) heroes.focusOf(it) else null },
             photoLayer = Modifier.graphicsLayer(place),
             headingLayer = Modifier.graphicsLayer {
                 place()

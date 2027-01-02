@@ -19,6 +19,7 @@ import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepeopleui.PersonPageTarget
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
+import nl.atlas.gallery.testkit.awaitStoreReaders
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -71,6 +72,9 @@ class PersonPageTargetGoneTest {
     private var request by mutableStateOf<NativePersonAlbumRequest?>(null)
 
     @After fun cleanup() {
+        request = null
+        compose.waitForIdle()
+        awaitStoreReaders()
         host.pause()
         PeopleScanWorkRuntime.clear()
         store.close()

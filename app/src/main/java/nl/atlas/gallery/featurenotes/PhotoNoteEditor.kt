@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -81,7 +82,10 @@ internal fun PhotoMemorySlot(memories: PhotoMemories, record: MediaRecord, place
                 .testTag("atlas-memory-add")) {
             Text("Add memory", style = MaterialTheme.typography.labelLarge)
         }
-        known?.forEach { memory -> PhotoMemoryText(memory.text) { memories.write(record, place, memory) } }
+        // Keyed by the photo: a memory opened in full is not open on the next one.
+        known?.forEach { memory ->
+            key(record.uri) { PhotoMemoryText(memory.text) { memories.write(record, place, memory) } }
+        }
     }
 }
 

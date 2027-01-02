@@ -1,13 +1,11 @@
 package nl.atlas.gallery
 
-import androidx.activity.OnBackPressedDispatcher
-import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.activity.compose.BackHandler
 import androidx.compose.material3.Button
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
@@ -23,8 +21,9 @@ import nl.atlas.gallery.featurealbums.AlbumRoute
 import nl.atlas.gallery.featurealbums.AlbumSort
 import nl.atlas.gallery.featurealbums.AlbumSummary
 import nl.atlas.gallery.featurealbums.AtlasAlbumsScreen
-import nl.atlas.gallery.featureorganization.AtlasBatchSelectionBar
 import nl.atlas.gallery.featureorganization.GalleryBatchSelection
+import nl.atlas.gallery.featureorganization.SamsungSelectionBottomBar
+import nl.atlas.gallery.featureorganization.SamsungSelectionTopBar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -33,7 +32,7 @@ import org.junit.runner.RunWith
 
 /**
  * Purely synthetic metadata, with an in-memory Albums-to-selection host.
- * Exercises the real Albums screen and shared batch bar/policy, not MediaStore
+ * Exercises the real Albums screen and shared selection bar, not MediaStore
  * operations, OS permission requests or an installed device. The app host owns
  * publication checks and Android consent in production.
  */
@@ -65,11 +64,8 @@ class AlbumBatchJourneyTest {
         var shareRequests = 0
         var consentRequests = 0
         var mediaWrites = 0
-        var dispatcher: OnBackPressedDispatcher? = null
 
         rule.setContent {
-            val owner = LocalOnBackPressedDispatcherOwner.current
-            SideEffect { dispatcher = owner?.onBackPressedDispatcher }
             val route = active
             val current = if (route?.relativePath == "Fiction/B/") b else a
             // A source publication change or lost grant invalidates the
@@ -93,14 +89,15 @@ class AlbumBatchJourneyTest {
                     Column {
                         Text(route.relativePath, modifier = Modifier.testTag("active-album"))
                         selected?.let { session ->
-                            AtlasBatchSelectionBar(
-                                state = session.uiState(current, 7L, granted, operating),
-                                onExit = { selected = null },
-                                onShare = { shareRequests++ },
-                                // Fake OS consent request; no physical mutation.
-                                onTrash = { consentRequests++ },
-                                modifier = Modifier.testTag("atlas-batch-selection-bar")
-                            )
+                            BackHandler { selected = null }
+                            Column(Modifier.testTag("atlas-batch-selection-bar")) {
+                                SamsungSelectionTopBar(session.count, session.count == current.size,
+                                    onToggleAll = {}, enabled = !operating)
+                                SamsungSelectionBottomBar(session.count, enabled = !operating,
+                                    allFavourite = false, onShare = { shareRequests++ },
+                                    // Fake OS consent request; no physical mutation.
+                                    onTrash = { consentRequests++ }, onFavourite = null)
+                            }
                         }
                         Button(onClick = {
                             val session = selected
@@ -136,7 +133,6 @@ class AlbumBatchJourneyTest {
         rule.onNodeWithTag("atlas-selection-count").assertTextEquals("1 selected")
         rule.onNodeWithTag("atlas-selection-share").assertIsEnabled()
         rule.onNodeWithTag("atlas-selection-trash").assertIsEnabled()
-        rule.onNodeWithTag("atlas-selection-consent").assertExists()
 
         rule.onNodeWithTag("atlas-selection-trash").performClick()
         rule.runOnIdle {
@@ -156,7 +152,7 @@ class AlbumBatchJourneyTest {
         rule.onNodeWithTag("atlas-selection-share").assertIsNotEnabled()
         rule.onNodeWithTag("atlas-selection-trash").assertIsNotEnabled()
         rule.onNodeWithTag("toggle-busy").performClick()
-        rule.runOnIdle { requireNotNull(dispatcher).onBackPressed() }
+        rule.onNodeWithTag("atlas-selection-close").performClick()
         rule.onNodeWithTag("atlas-batch-selection-bar").assertDoesNotExist()
         rule.onNodeWithTag("active-album").assertTextEquals("Fiction/A/")
 

@@ -48,7 +48,7 @@ test('Back after the keyboard closes the bar as FIND-5 does; route changes close
   assert.match(search, /AtlasBottomSearchRegistration\([\s\S]*?onClose = close,/);
   // Another page or another photo grant resets the query too; the selection bar only hides the bar.
   assert.match(host, /val place = page to grants[\s\S]*?LaunchedEffect\(place\)[\s\S]*?state\.dismissForRoute\(\)/);
-  assert.match(activity, /rememberBottomSearch\(vm\.rotation,\s*"\$overviewRoute:\$\{navigation\.depth\}:\$\{navigation\.current\.page\}:\$trashOpen:\$\{storyPlayback\.route\?\.storyKey\}",\s*grants, photoOpen = viewerUri != null\)/);
+  assert.match(activity, /rememberBottomSearch\(vm\.rotation,\s*"\$overviewRoute:\$\{navigation\.depth\}:\$\{navigation\.current\.page\}:\$trashOpen:\$\{storyPlayback\.openPage\}",\s*grants, photoOpen = viewerUri != null\)/);
   // A rotation keeps the text (ROT-1), so it keeps the bar that shows it.
   assert.match(host, /AtlasBottomSearchState\(reopen = rotation\.bottomSearchOpen\)/);
 });

@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featuresearch.scene
 
+import android.util.Log
 import java.util.Locale
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicLong
@@ -44,6 +45,10 @@ interface SceneSearchPort {
 
     /** The canonical index key of [record], or null when it has no durable key. Pure. */
     fun mediaKey(record: MediaRecord): String?
+
+    /** What a query may find: [records], by their index keys. [checkpoint] throws once nobody waits for it. */
+    fun allowed(scope: String, records: List<MediaRecord>, checkpoint: () -> Unit): AllowedScenes =
+        HashedAllowedScenes(records, checkpoint, ::mediaKey)
 
     /** The current-grant URI of [media] (key and revision; frame ignored), or null. */
     fun authorizedUri(scope: String, media: VisualMedia): String?
@@ -164,6 +169,27 @@ class SceneSearchSession(
         else withContext(worker) { revalidate() }
     }
 
+    /**
+     * #2322: while the words are being typed, load the text model that a search for them would wait for. Not
+     * where such a search has nothing to do, and nothing on screen changes. What goes wrong here goes
+     * wrong again in the search, which shows it; the log has it for a search that never comes.
+     */
+    suspend fun prepare() = withContext(worker) {
+        val context = currentCoroutineContext()
+        try {
+            val scope = port.liveScope()
+            if (scope != null && port.tokenizerReady() && port.source(scope) != null)
+                port.encoder.prepare { !context.isActive }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Log.w(TAG, "The text model was not loaded ahead of a search", failure)
+        } catch (broken: LinkageError) {
+            Log.w(TAG, "The text model was not loaded ahead of a search", broken)
+        }
+        Unit
+    }
+
     /** Blocking (call on a worker): drop results once their photo access is not the current one. */
     fun revalidate(): Boolean {
         val current = mutableState.value as? SceneSearchState.Results ?: return true
@@ -211,15 +237,9 @@ class SceneSearchSession(
         }
         val context = currentCoroutineContext()
         val cancelled = { !context.isActive || generation.get() != request }
-        // Records by canonical key: the allowed set for ranking and the
-        // resolution table back to the gallery's own rows.
-        val byKey = ScenePhaseTimings.timed(ScenePhaseTimings.ALLOWED) {
-            HashMap<String, MediaRecord>(allowed.size * 2).also { byKey ->
-                allowed.forEachIndexed { index, record ->
-                    if ((index and 1023) == 0 && cancelled()) throw CancellationException("Scene search superseded")
-                    port.mediaKey(record)?.let { byKey.putIfAbsent(it, record) }
-                }
-            }
+        // The allowed set for ranking, and the way back to the gallery's own rows.
+        val scenes = ScenePhaseTimings.timed(ScenePhaseTimings.ALLOWED) {
+            port.allowed(scope, allowed) { if (cancelled()) throw CancellationException("Scene search superseded") }
         }
         var attempts = 0
         while (true) {
@@ -232,7 +252,7 @@ class SceneSearchSession(
             val result = engine.searchScene(query, locale, port.encoder,
                 observedCounts = port::observedCounts,
                 limit = SCENE_TOP_K, isCancelled = cancelled,
-                allowedMediaKeys = byKey.keys)
+                allowedMediaKeys = scenes.keys)
             when (result) {
                 is SceneSearchResult.Rejected -> return SceneSearchState.Rejected(query, result.reason)
                 is SceneSearchResult.Stopped -> when (result.reason) {
@@ -248,7 +268,7 @@ class SceneSearchSession(
                     if (result.scanned == 0) {
                         return SceneSearchState.Unavailable(query, SceneSearchProblem.INDEX_NOT_READY)
                     }
-                    val tiles = resolve(scope, result, byKey, limit)
+                    val tiles = resolve(scope, result, scenes, limit)
                     if (!port.scopeCurrent(scope)) return SceneSearchState.Stopped(query, "REVOKED")
                     return SceneSearchState.Results(scope, query, tiles, result.scanned, access ?: scope)
                 }
@@ -257,14 +277,14 @@ class SceneSearchSession(
     }
 
     private fun resolve(scope: String, result: SceneSearchResult.Ranked,
-                        byKey: Map<String, MediaRecord>, limit: Int): List<SceneTile> {
+                        scenes: AllowedScenes, limit: Int): List<SceneTile> {
         val seen = HashSet<String>()
         val tiles = ArrayList<SceneTile>()
         for (hit in result.hits) {
             if (tiles.size >= limit) break
             // Moments arrive per frame; the first one of a video is its best.
             if (!seen.add(hit.media.key)) continue
-            val record = byKey[hit.media.key] ?: continue
+            val record = scenes.record(hit.media.key) ?: continue
             // A keyframe hit must land on a video row, an image hit on a photo.
             if (record.isVideo != (hit.media.frameMs != null)) continue
             val uri = port.authorizedUri(scope, hit.media) ?: continue
@@ -277,6 +297,7 @@ class SceneSearchSession(
     companion object {
         /** Tiles shown; the engine ranks its full top K inside the allowed set first. */
         const val DEFAULT_LIMIT = 60
+        private const val TAG = "ATLAS_SCENE_SEARCH"
         private const val SCENE_TOP_K = 100
         const val MAX_STALE_RETRIES = 1
     }

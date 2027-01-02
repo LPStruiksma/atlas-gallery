@@ -607,7 +607,7 @@ class PersonSceneSearchEntrancesJourneyTest {
             compose.exists(hasText("Discover faces"), useUnmergedTree = true)) {
             compose.tap(hasText("Discover faces"), timeoutMs = WAIT_MS) { scanShown() }
         } else {
-            compose.tap(hasTestTag("atlas-header-more")) {
+            compose.awaitThat("People scan line with Turn on") {
                 compose.exists(hasTestTag("atlas-people-start"), useUnmergedTree = true)
             }
             compose.tap(hasTestTag("atlas-people-start"), timeoutMs = WAIT_MS) { scanShown() }

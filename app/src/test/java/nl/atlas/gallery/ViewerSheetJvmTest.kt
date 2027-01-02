@@ -35,13 +35,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import coil3.ImageLoader
-import coil3.SingletonImageLoader
 import coil3.asImage
 import coil3.decode.DataSource
 import coil3.request.SuccessResult
@@ -51,6 +51,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
 import java.util.Calendar
 import java.util.Locale
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import nl.atlas.gallery.featuredesign.AtlasDarkRoute
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
@@ -119,7 +120,7 @@ class ViewerSheetJvmTest {
 
     @Before fun images() {
         Locale.setDefault(Locale.UK)
-        SingletonImageLoader.setUnsafe(ImageLoader.Builder(RuntimeEnvironment.getApplication()).components {
+        TestPictures.use(ImageLoader.Builder(RuntimeEnvironment.getApplication()).components {
             add(coil3.intercept.Interceptor { chain ->
                 val id = Uri.parse(chain.request.data.toString()).lastPathSegment!!.toInt()
                 SuccessResult((shapes[id] ?: bitmaps[id % bitmaps.size]).asImage(), chain.request, DataSource.MEMORY)
@@ -129,7 +130,7 @@ class ViewerSheetJvmTest {
 
     @After fun restore() {
         Locale.setDefault(oldLocale)
-        SingletonImageLoader.reset()
+        TestPictures.restore()
     }
 
     private fun evening(minute: Int, day: Int = 20) = Calendar.getInstance().apply {
@@ -154,6 +155,7 @@ class ViewerSheetJvmTest {
 
     private fun show(list: List<MediaRecord> = library(), start: Int = 2, sheetFirst: Boolean = true,
         withPeople: Boolean = true, access: ViewerAccess = ViewerAccess.LIBRARY, restoredOpen: Boolean = false,
+        port: ViewerPhotoPeople? = people.takeIf { withPeople },
         threeButtons: Boolean = false, window: Modifier = Modifier.fillMaxSize()) {
         insets(threeButtons)
         items = list; entry = list[start].uri; hostSheetOpen = restoredOpen
@@ -173,7 +175,7 @@ class ViewerSheetJvmTest {
                             GalleryViewer(items, entry, onEdit = { true }, onAiEdit = {},
                                 onPrint = {}, onTrashed = {}, onHideToggle = {}, access = access,
                                 findSimilar = ViewerFindSimilar { _, _ -> actions += "find similar" },
-                                photoPeople = people.takeIf { withPeople },
+                                photoPeople = port,
                                 albums = ViewerAlbums({ emptyList() }, { actions += "album ${it.id}" }, {}),
                                 sheetFirst = sheetFirst, restoredDetailsOpen = hostSheetOpen,
                                 onDetailsOpenChanged = { sheetOpen = it; hostSheetOpen = it },
@@ -478,6 +480,63 @@ class ViewerSheetJvmTest {
         nextPhoto()
         assertEquals("6 of 12", counter())
         assertFalse("hidden stays hidden after the video", sheetIsOpen())
+    }
+
+    private fun id(tag: String) = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().id
+    private fun value(row: String) = rule.onNodeWithTag("atlas-details-value-$row", useUnmergedTree = true)
+        .fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString("") { it.text }
+
+    /** #2592: built again for every photo, the rows were most of the frame in which the next photo arrives. */
+    @Test fun theRowsStayFromPhotoToPhotoAndNameTheNextOne() {
+        show()
+        val kept = listOf("atlas-details-content", "atlas-details-capture-date", "atlas-viewer-sheet-actions",
+            "atlas-viewer-same-time", "atlas-viewer-same-time-0", "atlas-viewer-same-time-1", "atlas-viewer-same-time-4",
+            "atlas-details-value-Name", "atlas-details-value-Size", "atlas-details-value-Resolution",
+            "atlas-details-value-Type", "atlas-details-value-Album")
+        val before = kept.associateWith(::id)
+        assertEquals("IMG_20261122.jpg", value("Name"))
+        nextPhoto()
+        assertEquals("4 of 12", counter())
+        assertEquals(before, kept.associateWith(::id))
+        assertEquals("IMG_20261123.jpg", value("Name"))
+        assertEquals("${bitmaps[3].width} × ${bitmaps[3].height}", value("Resolution"))
+        rule.onNodeWithText(java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+            .format(java.util.Date(items[3].takenAtMillis)), substring = true, useUnmergedTree = true).assertIsDisplayed()
+        // The photo itself is not among the others of its evening, and the one before it is.
+        rule.onAllNodesWithTag("atlas-viewer-same-time-3").assertCountEquals(0)
+        rule.onAllNodesWithTag("atlas-viewer-same-time-2").assertCountEquals(1)
+    }
+
+    @Test fun theNextPhotoStartsAtTheTopOfItsRows() {
+        show()
+        // The sheet itself stands under each photo's own shape.
+        fun headline() = bounds("atlas-details-capture-date").top - bounds("atlas-viewer-sheet-handle").bottom
+        val top = headline()
+        val first = bounds("atlas-viewer-same-time-0").left
+        rule.onNodeWithTag("atlas-viewer-same-time").performTouchInput { swipeLeft() }
+        rule.onNodeWithTag("atlas-details-value-Album").performScrollTo()
+        assertTrue(headline() < top)
+        nextPhoto()
+        assertEquals("4 of 12", counter())
+        assertEquals(top, headline(), 1f)
+        assertEquals(first, bounds("atlas-viewer-same-time-0").left, 1f)
+    }
+
+    /** Who is in the next photo takes a moment; until then it names nobody, and never somebody of the last one. */
+    @Test fun nobodyOfTheLastPhotoIsNamedUnderTheNext() {
+        val later = CompletableDeferred<List<PhotoPerson>>()
+        fun person(name: String) = PhotoPerson.Named("e", name, PersonKey(name), name)
+        show(port = ViewerPhotoPeople(MutableStateFlow(0L),
+            load = { if (it.id == 2L) listOf(person("Anna")) else later.await() },
+            crop = { null }, onOpen = {}, onName = { _, _ -> true }))
+        rule.onNodeWithText("Anna").assertExists()
+        nextPhoto()
+        assertEquals("4 of 12", counter())
+        rule.onAllNodesWithText("Anna").assertCountEquals(0)
+        later.complete(listOf(person("Bram")))
+        rule.waitForIdle()
+        rule.onNodeWithText("Bram").assertExists()
+        rule.onAllNodesWithText("Anna").assertCountEquals(0)
     }
 
     /** Paged to with the sheet open, a video is full screen with its player; the next photo has its sheet. */
@@ -918,5 +977,72 @@ class ViewerSheetJvmTest {
             rule.onNodeWithTag(tag).performScrollTo()
             assertTrue(tag, bounds(tag).height >= 56 * dp - 1 && bounds(tag).width > 300 * dp)
         }
+    }
+
+    private fun exists(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+
+    /** #2605: the title in the frame in which the finger moves, the rest in the next ones, while none of it shows. */
+    @Test fun aSwipeUpBuildsTheSheetOverAFewFrames() {
+        show(sheetFirst = false)
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("atlas-viewer").performTouchInput { down(Offset(centerX, height * .6f)) }
+        var frame = 0
+        while (!exists("atlas-details-drag-preview")) {
+            assertTrue("the sheet follows the finger", frame++ < 10)
+            rule.onNodeWithTag("atlas-viewer").performTouchInput { moveBy(Offset(0f, -12f)) }
+            rule.mainClock.advanceTimeByFrame()
+        }
+        // The buttons of the controls are still there too.
+        val parts = mapOf("title" to { exists("atlas-details-capture-date") },
+            "buttons" to { rule.onAllNodesWithTag("atlas-viewer-more").fetchSemanticsNodes().size == 2 },
+            "same time" to { exists("atlas-viewer-same-time") },
+            "file" to { rule.onAllNodesWithText("Resolution").fetchSemanticsNodes().isNotEmpty() },
+            "type" to { rule.onAllNodesWithText("Type").fetchSemanticsNodes().isNotEmpty() })
+        val first = parts.mapValues { Int.MAX_VALUE }.toMutableMap()
+        for (n in 0..6) {
+            for ((part, here) in parts) if (first[part] == Int.MAX_VALUE && here()) first[part] = n
+            rule.mainClock.advanceTimeByFrame()
+        }
+        assertEquals("the title is there at once", 0, first["title"])
+        assertEquals("each part has its own frame: $first", first.values.sorted().distinct(), first.values.toList())
+        assertTrue("whole within a tenth of a second: $first", first.values.all { it <= 5 })
+        rule.onNodeWithTag("atlas-viewer").performTouchInput { up() }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+    }
+
+    /** #2605: the buttons and the strip used to come in one frame. */
+    @Test fun afterTheSheetTheStripFollowsTheButtonsByAFrame() {
+        show()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("atlas-viewer-sheet-handle").performClick()
+        var frame = 0
+        while (!exists("atlas-viewer-action-slab")) {
+            assertTrue("the buttons come back", frame++ < 60)
+            rule.mainClock.advanceTimeByFrame()
+        }
+        val place = bounds("atlas-viewer-action-slab")
+        assertFalse("the strip waits a frame", exists("atlas-filmstrip"))
+        rule.mainClock.advanceTimeByFrame()
+        rule.mainClock.advanceTimeByFrame()
+        assertTrue("then it is there", exists("atlas-filmstrip"))
+        assertEquals("and the buttons stay where they are", place, bounds("atlas-viewer-action-slab"))
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+    }
+
+    /** #2605: built in steps, a sheet that comes back scrolled would be too short for its place for a moment. */
+    @Test fun aSheetThatComesBackScrolledKeepsItsPlace() {
+        val scroll = androidx.compose.foundation.ScrollState(600)
+        rule.setContent {
+            AtlasGalleryTheme(dark = false) {
+                Box(Modifier.size(384.dp, 300.dp)) {
+                    ViewerDetailsContent(library()[2], loadMetadata = false, scrollState = scroll,
+                        sameTime = { Box(Modifier.size(200.dp)) })
+                }
+            }
+        }
+        rule.waitForIdle()
+        assertEquals(600, scroll.value)
     }
 }

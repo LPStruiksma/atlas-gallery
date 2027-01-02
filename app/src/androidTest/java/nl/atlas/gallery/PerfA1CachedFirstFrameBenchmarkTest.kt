@@ -18,8 +18,8 @@ import androidx.compose.ui.test.pinch
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performClick
@@ -63,6 +63,14 @@ class PerfA1CachedFirstFrameBenchmarkTest {
     private val fixtureCount: Int
         get() = (InstrumentationRegistry.getArguments().getString("atlasPerfA1FixtureCount") ?: "6")
             .toInt().also { require(it in setOf(6, 150_000, PERF_BUCKET_FIXTURE_ROWS)) { "Unknown PERF-A1A fixture count: $it" } }
+    private val bucketLayout: Boolean
+        get() = (InstrumentationRegistry.getArguments().getString("atlasPerfA1FixtureLayout") == "bucket" ||
+            InstrumentationRegistry.getArguments().getString("atlasPerfA1Preseeded") == "1")
+            .also {
+                if (it) require(fixtureCount == PERF_BUCKET_FIXTURE_ROWS) {
+                    "PERF-BUCKET layout requires $PERF_BUCKET_FIXTURE_ROWS rows, got $fixtureCount"
+                }
+            }
 
     private fun phase(expected: String) {
         assumeTrue(
@@ -143,7 +151,6 @@ class PerfA1CachedFirstFrameBenchmarkTest {
                 }
             } finally { bitmap.recycle() }
         }
-        android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "insert begin rows=$fixtureCount")
         for (index in 1..fixtureCount) {
             val uri = requireNotNull(target.contentResolver.insert(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
@@ -151,30 +158,13 @@ class PerfA1CachedFirstFrameBenchmarkTest {
                     put(MediaStore.Images.Media.MIME_TYPE, "image/png")
                     put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/$folder/")
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
-                    scaleTakenMillis(index)?.let { put(MediaStore.Images.Media.DATE_TAKEN, it) }
                 }))
             try {
                 requireNotNull(target.contentResolver.openOutputStream(uri)).use {
                     it.write(pngs[(index - 1) % pngs.size])
                 }
-                scaleTakenMillis(index)?.let { millis ->
-                    // DATE_TAKEN alone does not survive the publish scan of an
-                    // EXIF-less PNG (run 48246448286: every row read back as the
-                    // file time). Set the pending file's mtime too, as
-                    // MediaStoreAlbumTransfer does, so DATE_MODIFIED carries it.
-                    val path = target.contentResolver.query(uri,
-                        arrayOf(MediaStore.MediaColumns.DATA), null, null, null)
-                        ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
-                    assertNotNull("Pending fixture has no DATA path: $uri", path)
-                    assertTrue("Cannot set fixture mtime $millis on $path",
-                        java.io.File(requireNotNull(path)).setLastModified(millis))
-                }
-                // The publish-time scan replaces an insert-time DATE_TAKEN with its
-                // own fallback for these EXIF-less PNGs (run 48226523224: all 150k
-                // rows landed on one day); supply it again here as well as the mtime.
                 assertEquals(1, target.contentResolver.update(uri, ContentValues().apply {
                     put(MediaStore.MediaColumns.IS_PENDING, 0)
-                    scaleTakenMillis(index)?.let { put(MediaStore.Images.Media.DATE_TAKEN, it) }
                 }, null, null))
             } catch (error: Throwable) {
                 // A failed image write must not strand an IS_PENDING row that
@@ -182,23 +172,29 @@ class PerfA1CachedFirstFrameBenchmarkTest {
                 target.contentResolver.delete(uri, null, null)
                 throw error
             }
-            if (index % 5_000 == 0 || index == fixtureCount) {
-                android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "insert rows=$index/$fixtureCount")
-            }
         }
         assertEquals(fixtureCount, rows().size)
     }
 
-    /** Nine photos per day across decades for the scale arm, rather than one giant day. */
-    private fun scaleTakenMillis(index: Int): Long? = perfA1ScaleTakenMillis(index, fixtureCount)
+    /**
+     * The scale library is placed by the host (scripts/generate_perf_a1_library.py): nine photos per day across
+     * decades rather than one giant day, and from photo 150,001 on six more on the same days.
+     * When [bucketLayout] is set (PERF-BUCKET, #591), dates spread evenly over 12 years so ten years back
+     * sits inside populated month buckets.
+     */
+    private fun scaleTakenMillis(index: Int): Long {
+        if (bucketLayout) return perfBucketTakenMillis(index, fixtureCount)
+        val day = if (index <= 150_000) (index - 1) / 9 else (index - 150_001) / 6
+        return 1_700_000_000_000L - day * 86_400_000L
+    }
 
     private fun fixtureIndex(name: String): Int {
         val tail = name.removePrefix(prefix)
         val dot = tail.lastIndexOf('.')
         require(dot > 0) { "Unexpected fixture filename: $name" }
         val ext = tail.substring(dot)
-        if (fixtureCount == PERF_BUCKET_FIXTURE_ROWS) {
-            require(ext == ".jpg" || ext == ".png") { "Unexpected 250k fixture extension: $name" }
+        if (bucketLayout) {
+            require(ext == ".jpg" || ext == ".png") { "Unexpected PERF-BUCKET fixture extension: $name" }
         } else {
             require(ext == ".png") { "Unexpected PERF-A1A fixture extension: $name" }
         }
@@ -246,16 +242,12 @@ class PerfA1CachedFirstFrameBenchmarkTest {
 
     @Test fun seedCachedPicturesOutsideTimedWindow() {
         phase("seed")
-        val preseeded = InstrumentationRegistry.getArguments().getString("atlasPerfA1Preseeded") == "1"
-        if (preseeded) {
-            assertEquals("Preseeded fixture unpack is only valid for the 250k PERF-BUCKET arm",
-                PERF_BUCKET_FIXTURE_ROWS, fixtureCount)
-        }
-        val settleMs = if (fixtureCount == PERF_BUCKET_FIXTURE_ROWS) 120_000L else 0L
+        val isBucket = bucketLayout
+        val settleMs = if (isBucket) 120_000L else 0L
         if (!marker.exists()) {
             assertTrue("First-start benchmark must not inherit a Pictures zoom",
                 !densityPrefs.contains("photos") && !densityPrefs.contains(picturesZoomKey))
-            if (preseeded) {
+            if (isBucket) {
                 val loaded = settledLoad(settleTimeoutMs = settleMs)
                 val fixtures = loaded.filter { it.relativePath == "Pictures/$folder/" && it.name.startsWith(prefix) }
                 assertEquals("Preseeded fixture rows must match count", fixtureCount, fixtures.size)
@@ -265,12 +257,13 @@ class PerfA1CachedFirstFrameBenchmarkTest {
             } else {
                 // Mark ownership first: even a failed partial insert is removable
                 // in the host's unconditional cleanup path.
-                assertEquals("Fixture folder must be empty before claiming ownership", 0, rows().size)
+                assertEquals("Fixture folder must be empty before claiming ownership, or hold the host's library",
+                    if (fixtureCount > 6) fixtureCount else 0, rows().size)
                 assertTrue(marker.createNewFile())
-                insertFixture()
+                if (fixtureCount == 6) insertFixture()
             }
         }
-        if (fixtureCount >= 150_000) {
+        if (fixtureCount > 6) {
             File(target.noBackupFilesDir, "atlas-pictures-startup-matrix").writeText("enabled")
         }
         val all = rows(settleTimeoutMs = settleMs)
@@ -354,7 +347,7 @@ class PerfA1CachedFirstFrameBenchmarkTest {
     @Test fun cleanupOnlyPerfA1Fixture() {
         phase("cleanup")
         assertTrue("Cleanup requires its own fixture marker", marker.isFile)
-        if (fixtureCount == PERF_BUCKET_FIXTURE_ROWS) {
+        if (bucketLayout) {
             // Query the owned folder directly so cleanup cannot fail on a full-library
             // GalleryProviderSnapshotChanged race after an interrupted 250k seed, and
             // delete in bounded ID batches (one giant IN clause overflows CursorWindow).
@@ -388,7 +381,7 @@ class PerfA1CachedFirstFrameBenchmarkTest {
             assertEquals(0, rows(settleTimeoutMs = 120_000L).size)
             android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "cleanup remaining=0 deleted_by_app=$deleted")
         } else {
-            val fixtures = rows(settleTimeoutMs = 120_000L)
+            val fixtures = rows()
             assertTrue("Cleanup refuses an oversized fixture", fixtures.size <= fixtureCount)
             android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "cleanup begin rows=${fixtures.size}")
             fixtures.forEachIndexed { index, row ->
@@ -414,22 +407,18 @@ class PerfA1CachedFirstFrameBenchmarkTest {
     }
 }
 
-/** PERF-BUCKET (#591): the 250k fixture, opt-in; the 150k journey keeps its nine-photos-a-day dates. */
+/** PERF-BUCKET (#591): the 250k month-bucket fixture, opt-in via atlasPerfA1FixtureLayout=bucket. */
 internal const val PERF_BUCKET_FIXTURE_ROWS = 250_000
 internal const val PERF_BUCKET_NEWEST_MILLIS = 1_700_000_000_000L
 internal const val PERF_BUCKET_SPAN_DAYS = 4_380
 
 /**
- * Insert-time DATE_TAKEN of fixture row [index] (1-based); null for the six-row arm.
- * 150k: nine photos a day back from the newest. 250k: spread evenly over 4,380 days
+ * Expected DATE_TAKEN of PERF-BUCKET row [index] (1-based): spread evenly over 4,380 days
  * (12 years, so ten years back is inside the data and the month buckets are populated).
  */
-internal fun perfA1ScaleTakenMillis(index: Int, fixtureCount: Int): Long? = when {
-    fixtureCount == PERF_BUCKET_FIXTURE_ROWS -> PERF_BUCKET_NEWEST_MILLIS -
-        ((index - 1).toLong() * PERF_BUCKET_SPAN_DAYS / PERF_BUCKET_FIXTURE_ROWS) * 86_400_000L
-    fixtureCount > 6 -> PERF_BUCKET_NEWEST_MILLIS - ((index - 1) / 9) * 86_400_000L
-    else -> null
-}
+internal fun perfBucketTakenMillis(index: Int, fixtureCount: Int = PERF_BUCKET_FIXTURE_ROWS): Long =
+    PERF_BUCKET_NEWEST_MILLIS -
+        ((index - 1).toLong() * PERF_BUCKET_SPAN_DAYS / fixtureCount) * 86_400_000L
 
 /** Host-only: choose a Pictures stop via accessibility or real touchscreen input. */
 @RunWith(AndroidJUnit4::class)
@@ -523,7 +512,8 @@ class PicturesScaleIndexJourneyTest {
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.getString("atlasPerfA1Phase") == "scale-index")
         val target = InstrumentationRegistry.getInstrumentation().targetContext
-        assertEquals("150000", args.getString("atlasPerfA1FixtureCount"))
+        val count = requireNotNull(args.getString("atlasPerfA1FixtureCount")).toInt()
+        assertTrue("Scale sizes only: $count", count in setOf(150_000, 250_000))
         assertTrue(File(target.noBackupFilesDir, "atlas-perf-a1-enabled").isFile)
         val snapshot = requireNotNull(GalleryInventoryCacheFile(
             File(target.noBackupFilesDir, "gallery-inventory.bin")).read())
@@ -531,7 +521,7 @@ class PicturesScaleIndexJourneyTest {
             it.relativePath == "Pictures/ATLAS-PerfA1A/" &&
                 it.name.startsWith("IMG_PERFA1A_")
         }
-        assertEquals(150_000, fixtures.size)
+        assertEquals(count, fixtures.size)
         val zone = java.time.ZoneId.systemDefault()
         val oldest = fixtures.minOf { it.takenAtMillis }
         val tailDay = requireNotNull(epochDayOrNull(oldest, zone))
@@ -540,10 +530,8 @@ class PicturesScaleIndexJourneyTest {
         assertTrue("Expected a nonempty oldest fixture day", tailIds.isNotEmpty())
         val title = dayHeadingLabel(tailDay, java.time.LocalDate.now(zone), java.util.Locale.getDefault())
         fun tile(id: Long) = hasTestTag("atlas-ratio-media-$id-photo")
-        // Outside selection the heading row is not clickable, so its text stays on
-        // a child node in the merged tree; while selecting it merges (#1641).
-        val heading = hasTestTag("atlas-day-heading") and
-            (hasText(title) or hasAnyDescendant(hasText(title)))
+        // The day's lede is one stop that reads the date and the count (#2028).
+        val heading = hasTestTag("atlas-day-heading") and hasContentDescription(title, substring = true)
         val scrub = hasTestTag("atlas-timeline-date-scrub")
         fun waitForTail(stage: String) {
             android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "scale_index stage=$stage expected_ids=$tailIds expected_heading=$title")

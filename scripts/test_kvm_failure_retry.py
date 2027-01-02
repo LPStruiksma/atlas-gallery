@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 import kvm_failure_retry as retry
+from ci_suite_partition import SHARD_COUNT
 from kvm_failure_retry import assess
 
 REPO = "LPStruiksma/atlas-gallery"
@@ -144,6 +145,9 @@ class RetryPolicyTests(unittest.TestCase):
                 self.check(case, False, "job set")
                 case[3].append(job(21, "emulator-build", "success"))
                 self.check(case, True)
+                case[3].append(job(22, "emulator-ui shard 4", "success"))
+                case[3].append(case[3].pop(-2))
+                self.check(case, True)
                 for bad in ("failure", "cancelled", "skipped"):
                     case[3][-1]["conclusion"] = bad
                     self.check(case, False)
@@ -163,7 +167,7 @@ class RetryPolicyTests(unittest.TestCase):
     def test_current_job_set_matches_the_workflow(self):
         workflow = (Path(__file__).parent.parent / ".github/workflows/build-apk.yml").read_text()
         jobs = set(re.findall(r"^  ([a-z-]+):$", workflow.split("\njobs:\n")[1], re.M))
-        shards = {f"emulator-ui shard {shard}" for shard in range(4)}
+        shards = {f"emulator-ui shard {shard}" for shard in range(SHARD_COUNT)}
         self.assertEqual(jobs - {"emulator-ui-shard"} | shards, retry.CURRENT_JOBS)
 
     def test_third_and_later_attempt_not_retried(self):

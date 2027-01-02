@@ -75,6 +75,21 @@ class RecentPeopleModeTest {
         assertEquals(3, count(replayRecentSearch(replayed, together)))
     }
 
+    /** #2519: the word is kept, not who it stood for; without one the line stays as it was. */
+    @Test fun aGroupSurvivesTheFileInBothModes() {
+        val family = SearchHistoryEntry("beach", listOf("k-mila"), SearchPeopleMode.TOGETHER, listOf("group:label:family"))
+        val or = family.copy(peopleMode = SearchPeopleMode.EITHER)
+        val alone = SearchHistoryEntry("", emptyList(), groupIds = listOf("group:name:anne marie"))
+        val state = full().remember(g, family).remember(g, or).remember(g, alone).remember(g, together)
+        val back = decodeSearchHistory(encodeSearchHistory(state))!!.entries(g)
+        assertEquals(state.entries(g), back)
+        assertEquals("four different searches", 4, back.size)
+        val replayed = replayRecentSearch(LocalSearchFacets(groupIds = setOf("group:label:work")), or)
+        assertEquals(setOf("group:label:family"), replayed.groupIds)
+        assertEquals(SearchPeopleMode.EITHER, replayed.peopleMode)
+        assertEquals("a search without a group drops it", emptySet<String>(), replayRecentSearch(replayed, together).groupIds)
+    }
+
     @Test fun pillLabelSaysWhichModeItReplays() {
         val people = listOf(SearchPerson("k-mila", "Mila"), SearchPerson("k-daan", "Daan"))
         val f = LocalSearchFacets(text = "beach", nativePersonKeys = setOf("k-mila", "k-daan"))
@@ -106,5 +121,20 @@ class RecentPeopleModeTest {
         }
         assertEquals(SearchPeopleMode.EITHER, hit.historyEntry!!.peopleMode)
         assertEquals("Mila or Daan beach", hit.display)
+    }
+
+    @Test fun aPlaceIsRememberedBesideThePeople() {
+        val paris = "place:2988507:Paris"
+        val alone = SearchHistoryEntry("", placeIds = listOf(paris))
+        val family = SearchHistoryEntry("beach", listOf("p1"), groupIds = listOf("group:label:family"), placeIds = listOf(paris))
+        val state = SearchHistoryState().remember(SearchHistoryScope.GLOBAL, alone).remember(SearchHistoryScope.GLOBAL, family)
+        assertEquals(listOf(family, alone), decodeSearchHistory(encodeSearchHistory(state))!!.entries(SearchHistoryScope.GLOBAL))
+        assertEquals("Family in Paris beach", recentPillLabel(emptyList(), family))
+        assertEquals("Paris", recentPillLabel(emptyList(), alone))
+        assertEquals(setOf(paris), replayRecentSearch(LocalSearchFacets(), family).placeIds)
+        assertEquals("a search without a place drops it", emptySet<String>(),
+            replayRecentSearch(LocalSearchFacets(placeIds = setOf(paris)), SearchHistoryEntry("beach")).placeIds)
+        assertEquals("another place is another search", false, alone.identity == SearchHistoryEntry("", placeIds = listOf("place:1:Rome")).identity)
+        assertEquals("only places", false, SearchHistoryEntry("", placeIds = listOf("Paris")).admissible)
     }
 }

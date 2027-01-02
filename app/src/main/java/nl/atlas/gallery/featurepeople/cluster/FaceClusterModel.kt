@@ -10,7 +10,7 @@ import kotlin.math.sqrt
  * Wave-2 unit D2-3 (#402): conservative, on-device face clustering.
  *
  * Everything in this package is pure Kotlin with no Android, storage, network
- * or model dependency. It never sees pixels, file paths or V4 face IDs: only a
+ * or model dependency. It never sees pixels, file paths or imported face IDs: only a
  * native observation ID plus the embedding vector D2-2 computed on the device.
  * The caller persists results; nothing here leaves the process.
  */
@@ -26,55 +26,92 @@ import kotlin.math.sqrt
  * and the model's own int8 noise). Every reader, the reference clusterer in
  * the tests included, sees the same decoded values, so clustering stays
  * deterministic.
+ *
+ * #599: those bytes are vector [at] of [vectors], which may hold many faces'.
  */
-class FaceEmbedding(
+class FaceEmbedding internal constructor(
     val observation: NativeFaceObservationId,
     val modelVersion: String,
-    vector: FloatArray,
+    internal val vectors: FaceVectors,
+    private val at: Int,
+    internal val scale: Float,
     /**
      * #580: how much more crowded this face's neighbourhood is than a typical
      * face's, 0 for a typical one (see FaceMetric). Only [ClusterLinkage.MEAN_PAIR]
      * reads it.
      */
-    val crowd: Float = 0f,
+    val crowd: Float,
     /**
      * #580: opaque key of the photo or video frame the face was found in, 0 if
      * unknown. Two faces with the same non-zero key are two people in one
      * picture; a policy with [ClusterPolicy.sameFrameVeto] never groups them.
      */
-    val frame: Long = 0L
+    val frame: Long
 ) {
-    internal val quantized: ByteArray
-    internal val scale: Float
+    constructor(
+        observation: NativeFaceObservationId, modelVersion: String, vector: FloatArray,
+        crowd: Float = 0f, frame: Long = 0L
+    ) : this(observation, modelVersion, Rounded(vector), crowd, frame)
+
+    internal constructor(
+        observation: NativeFaceObservationId, modelVersion: String, quantized: ByteArray, scale: Float,
+        crowd: Float, frame: Long
+    ) : this(observation, modelVersion, LoneVector(quantized), 0, scale, crowd, frame)
+
+    private constructor(
+        observation: NativeFaceObservationId, modelVersion: String, vector: Rounded, crowd: Float, frame: Long
+    ) : this(observation, modelVersion, vector.quantized, vector.scale, crowd, frame)
 
     init {
         require(modelVersion.isNotBlank() && modelVersion.length <= 256 &&
             '\u0000' !in modelVersion) { "Invalid embedding model version" }
-        require(vector.size in 1..MAX_DIMENSION) { "Embedding dimension out of range" }
         require(crowd.isFinite() && crowd >= 0f && crowd <= 2f) { "Invalid crowd value" }
-        var sumSquares = 0.0
-        for (v in vector) {
-            require(v.isFinite()) { "Embedding contains a non-finite value" }
-            sumSquares += v.toDouble() * v
-        }
-        val norm = sqrt(sumSquares)
-        require(norm > MIN_NORM) { "Embedding has no direction (zero vector)" }
-        val unit = FloatArray(vector.size) { (vector[it] / norm).toFloat() }
-        var max = 0f
-        for (u in unit) max = maxOf(max, abs(u))
-        scale = max / 127f
-        quantized = ByteArray(unit.size) { (unit[it] / scale).roundToInt().coerceIn(-127, 127).toByte() }
     }
+
+    /** The direction of [vector], as this class keeps it. */
+    private class Rounded(vector: FloatArray) {
+        val quantized: ByteArray
+        val scale: Float
+
+        init {
+            require(vector.size in 1..MAX_DIMENSION) { "Embedding dimension out of range" }
+            var sumSquares = 0.0
+            for (v in vector) {
+                require(v.isFinite()) { "Embedding contains a non-finite value" }
+                sumSquares += v.toDouble() * v
+            }
+            val norm = sqrt(sumSquares)
+            require(norm > MIN_NORM) { "Embedding has no direction (zero vector)" }
+            val unit = FloatArray(vector.size) { (vector[it] / norm).toFloat() }
+            var max = 0f
+            for (u in unit) max = maxOf(max, abs(u))
+            scale = max / 127f
+            quantized = ByteArray(unit.size) { (unit[it] / scale).roundToInt().coerceIn(-127, 127).toByte() }
+        }
+    }
+
+    /** The same face with its vector in place [at] of [shelf], which it is put in. */
+    internal fun on(shelf: VectorShelf, at: Int): FaceEmbedding {
+        shelf.put(at, quantized)
+        return FaceEmbedding(observation, modelVersion, shelf, at, scale, crowd, frame)
+    }
+
+    /** The same face with its vector by itself. */
+    internal fun alone(): FaceEmbedding =
+        if (vectors is LoneVector) this else FaceEmbedding(observation, modelVersion, quantized, scale, crowd, frame)
+
+    internal val quantized: ByteArray get() = vectors.steps(at)
 
     /** A fresh copy of the (decoded) unit vector. */
-    internal val unit: FloatArray get() = FloatArray(quantized.size).also(::unitInto)
+    internal val unit: FloatArray get() = FloatArray(dimension).also(::unitInto)
 
     /** Decodes the unit vector into [out] without allocating. */
-    internal fun unitInto(out: FloatArray) {
-        for (i in quantized.indices) out[i] = quantized[i] * scale
-    }
+    internal fun unitInto(out: FloatArray) = vectors.unitInto(at, scale, out)
 
-    val dimension: Int get() = quantized.size
+    /** The steps of the vector times [vector] from [from] on; times [scale] it is that of [unit]. */
+    internal fun dot(vector: FloatArray, from: Int = 0): Float = vectors.dot(at, vector, from)
+
+    val dimension: Int get() = vectors.dimension
 
     companion object {
         const val MAX_DIMENSION = 1024

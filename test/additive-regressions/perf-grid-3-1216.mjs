@@ -32,10 +32,10 @@ test("grid tiles capture coordinates via onPlaced and compute boundsInWindow onl
 test("timeline LazyVerticalGrid separates header and media reuse pools via contentType (#1216)", () => {
   const itemsBlock = sliceBetween(
     timeline,
-    "itemsIndexed(ready.geometry.timeline.slots,",
-    ") { _, slot ->"
+    "items(timeline.slotCount,",
+    ") { index ->"
   );
-  assert.match(itemsBlock, /contentType\s*=\s*\{[\s\S]*?TimelineSlot\.Header/, "timeline itemsIndexed must pass contentType distinguishing headers from media tiles");
+  assert.match(itemsBlock, /contentType\s*=\s*\{\s*if \(timeline\.isHeader\(it\)\) TIMELINE_HEADER_CONTENT_TYPE\s*else TIMELINE_MEDIA_CONTENT_TYPE/, "timeline items must pass contentType distinguishing headers from media tiles");
 });
 
 test("grid tiles build Open/Select accessibility labels lazily inside semantics, not eagerly in clickable (#1216)", () => {
@@ -92,7 +92,7 @@ test("cold grid requests and timeline fallback share one URI-derived presentatio
   const fallback = read("app/src/main/java/nl/atlas/gallery/featuregrid/GridTileFallback.kt");
   const preview = sliceBetween(mainActivity, "fun MediaPreview(", "internal class GridTileRecompositionProbe(");
   const tile = sliceBetween(mainActivity, "private fun GridTilePreview(", "internal fun mediaPreviewRequest(");
-  const request = sliceBetween(mainActivity, "internal fun mediaPreviewRequest(", "private fun PeopleScreen(");
+  const request = sliceBetween(mainActivity, "internal fun mediaPreviewRequest(", "private fun ActivityScreen(");
   assert.match(preview, /presentationCacheKeyPrefixOrNull\(publicationEpoch, imageRevision, resolvedUri\)/);
   assert.match(preview, /cacheKeyPrefix = cacheKeyPrefix/);
   assert.match(request, /data\(mediaUri\)/);

@@ -8,6 +8,16 @@ import org.junit.Test
 
 /** #45: adversarial values must never leave the device in a diagnostics export. */
 class AtlasDiagnosticsReportTest {
+    /** #2610 */
+    @Test fun theBackgroundScansArePrintedNewestFirst() {
+        val snapshot = AtlasDiagnosticsSnapshot(version = "0.1.0", build = 1, androidApi = 36, deviceModel = "SM-TEST")
+        assertTrue("Background scan: none since this record began" in formatAtlasDiagnostics(snapshot).lines())
+        val lines = formatAtlasDiagnostics(snapshot.copy(backgroundScans = listOf(
+            java.time.Instant.parse("2027-01-02T01:12:03Z") to "45 min", java.time.Instant.parse("2027-01-01T23:00:00Z") to "2 min"
+        ))).lines().filter { it.startsWith("Background scan") }
+        assertEquals(listOf("Background scan 2027-01-02T01:12:03Z: 45 min", "Background scan 2027-01-01T23:00:00Z: 2 min"), lines)
+    }
+
     @Test fun injectedNamesPathsUrisAndArbitraryCodesAreAbsent() {
         val text = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
             version = "0.3 Jane Doe content://media/42",
@@ -190,6 +200,20 @@ class AtlasDiagnosticsReportTest {
         assertEquals("java.lang.IllegalStateException: Face catalogue permission or " +
             "provider revision changed", stepFailure(PeopleStepRecord.failureOf(
                 IllegalStateException("Face catalogue permission or provider revision changed"))))
+    }
+
+    @Test fun aLookForChangesThatGaveUpKeepsItsWholeRecord() {
+        val broken = IllegalStateException("window 3/8 of content://media/external/images/media/42 is gone",
+            java.io.IOException("/storage/emulated/0/DCIM/Jane at the beach.jpg: open failed: ENOENT (No such file)"))
+        val report = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(scans = listOf(AtlasScanDiagnostic(
+            1_200, null, null, 1L, 2L, "FAILED", asked = "notice", from = "every_photo",
+            because = scanFailure(GalleryDeltaUnavailable("3/4 volumes")), deltaGaveUp = scanFailure(broken)))))
+        assertTrue(report, "  Delta gave up: java.lang.IllegalStateException: window 3/8 of <address> is gone\n" in report)
+        assertTrue("where it happened", "    at nl.atlas.gallery.AtlasDiagnosticsReportTest." in report)
+        assertTrue(report, "    Caused by: java.io.IOException: <storage path>: open failed: ENOENT (No such file)\n" in report)
+        assertTrue("Atlas' own refusal needs no trace", ("  Every photo because: nl.atlas.gallery.GalleryDeltaUnavailable: " +
+            "Incremental provider query unavailable: 3/4 volumes\n") in report)
+        for (secret in listOf("Jane", "content://", "/storage", "withheld")) assertFalse(secret, secret in report)
     }
 
     @Test fun swapPersonTimingsAreNumbersOnly() {

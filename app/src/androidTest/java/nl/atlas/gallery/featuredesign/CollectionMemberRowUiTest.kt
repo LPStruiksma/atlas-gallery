@@ -36,9 +36,9 @@ class CollectionMemberRowUiTest {
         val opens = AtomicInteger()
         compose.setContent {
             androidx.compose.material3.MaterialTheme {
-                CollectionMemberRow(
+                CollectionPageRow(
                     name = "Synthetic member", countLabel = "2 photos",
-                    latestDateLabel = "Nov 30, 2026", photos = refs.value,
+                    photos = refs.value, placeholders = COLLECTION_ROW_PHOTOS,
                     onOpen = { opens.incrementAndGet() }, modifier = Modifier.testTag("member")
                 ) { record, modifier ->
                     Box(modifier.testTag("fixture-${record.id}"))
@@ -48,7 +48,6 @@ class CollectionMemberRowUiTest {
         compose.onNodeWithTag("member").assertHasClickAction()
             .assertTextContains("Synthetic member")
             .assertTextContains("2 photos", substring = true)
-            .assertTextContains("Nov 30, 2026", substring = true)
             .performClick()
         compose.runOnIdle { assertEquals(1, opens.get()) }
         compose.onNodeWithTag("fixture-1", useUnmergedTree = true).assertIsDisplayed()

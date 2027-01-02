@@ -134,7 +134,7 @@ internal class PersonYearsInTheAppJvmTest : PersonYearsDriver() {
     }
 
     @Test fun aPhotoThatCannotBeReadSaysSoAndTheStoryGoesOn() {
-        library.pictures = library.pictures.map { if (it.takenAtMillis < taken(2019, 1, 1)) it.copy(readable = false) else it }
+        startWith(library.pictures.map { if (it.takenAtMillis < taken(2019, 1, 1)) it.copy(readable = false) else it })
         openPeople()
         openPerson("Mila")
         openYears()
@@ -266,7 +266,7 @@ internal class PersonYearsInTheAppJvmTest : PersonYearsDriver() {
         settle()
         waitFor("People") { exists(person("Daan")) }
         assertFalse(exists(person("Mila")))
-        choose("atlas-people-ignored-open")
+        openLeftOut(ignored = true)
         waitFor("the ignored people") { exists(person("Mila", IGNORED)) }
         assertFalse("nothing to split here", exists("atlas-hidden-needs-splitting-open"))
         openPerson("Mila", IGNORED)
@@ -283,13 +283,15 @@ internal class PersonYearsInTheAppJvmTest : PersonYearsDriver() {
         openPeople()
         people.edit(PeopleReviewAction.SetPersonHidden(mila, true))
         waitFor("People without Mila") { exists(person("Daan")) && !exists(person("Mila")) }
-        choose("atlas-people-hidden-open")
+        openLeftOut(ignored = false)
         openPerson("Mila", HIDDEN)
         choose("atlas-person-ignore")
         waitFor("the list of hidden people without her") { exists("atlas-people-hidden") && !exists(person("Mila", HIDDEN)) }
         systemBack()
-        waitFor("People") { exists(person("Daan")) }
-        choose("atlas-people-ignored-open")
+        // Nobody is hidden any more, but somebody is ignored.
+        waitFor("the page Hidden") { exists("atlas-ignored-people-open") && !exists("atlas-hidden-people-open") }
+        click("atlas-ignored-people-open")
+        settle()
         openPerson("Mila", IGNORED)
         openMenu()
         assertFalse("neither Hide nor Show while ignored", "atlas-person-hide" in menu())
@@ -314,14 +316,22 @@ internal class PersonYearsInTheAppJvmTest : PersonYearsDriver() {
         assertFalse(exists(ROW))
     }
 
-    @Test fun nobodyIsIgnoredSaysSo() {
+    @Test fun hiddenNamesPeopleOnlyOnceThereIsSomebody() {
         openPeople()
-        choose("atlas-people-ignored-open")
-        waitFor("the empty list") { exists(hasText("No ignored people")) }
+        openHiddenPage()
+        settle()
+        assertFalse("nobody is hidden", exists("atlas-hidden-people-open"))
+        assertFalse("nobody is ignored", exists("atlas-ignored-people-open"))
+        people.edit(PeopleReviewAction.SetPersonHidden(mila, true))
+        waitFor("the row of hidden people") { exists("atlas-hidden-people-open") }
+        click("atlas-hidden-people-open")
+        waitFor("Mila") { exists(person("Mila", HIDDEN)) }
         turnThePhone()
-        waitFor("the same page") { exists(hasText("No ignored people")) }
+        waitFor("the same page") { exists(person("Mila", HIDDEN)) }
         systemBack()
-        waitFor("People") { exists(person("Mila")) }
+        waitFor("Hidden again") { exists("atlas-hidden-people-open") }
+        systemBack()
+        waitFor("Collections again") { exists("atlas-collections-landing") }
     }
 
     private fun typed(tag: String) = node(tag).config.getOrNull(SemanticsProperties.EditableText)?.text

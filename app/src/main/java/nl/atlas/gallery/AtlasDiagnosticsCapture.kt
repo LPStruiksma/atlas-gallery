@@ -18,7 +18,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featurealbums.HiddenAlbums
 import nl.atlas.gallery.featureface.work.PeopleScanWorkScheduler
+import nl.atlas.gallery.featureface.work.ScanRunLog
 import nl.atlas.gallery.featuremedia.MicroThumbnails
+import nl.atlas.gallery.featuremedia.SharpThumbnails
 import nl.atlas.gallery.featureplaces.ExifPhotoLocationReader
 import nl.atlas.gallery.featureplaces.PhotoLocationRead
 import nl.atlas.gallery.featureplaces.hasMediaLocationAccess
@@ -102,6 +104,8 @@ internal suspend fun captureAtlasDiagnostics(
         "visual" to size(context.getDatabasePath("atlas_visual_index.db")),
         "curation" to size(context.getDatabasePath("atlas_curation_keep.db")),
         "thumbnail" to MicroThumbnails.store?.bytesUsed?.takeIf { it >= 0L },
+        "thumbnail files" to MicroThumbnails.store?.copies?.toLong(),
+        "sharp" to SharpThumbnails.store?.files?.bytesUsed?.takeIf { it >= 0L },
         "inventory" to size(File(context.noBackupFilesDir, "gallery-inventory.bin"))
     )
     val exits = if (Build.VERSION.SDK_INT >= 30) {
@@ -179,6 +183,7 @@ internal suspend fun captureAtlasDiagnostics(
         publicationWay = peopleDiagnostics?.publicationWay,
         peopleStep = faceHost.lastPeopleStep(),
         peopleReads = faceHost.readStats.snapshot(),
+        tableYears = TableYearsCounts.last,
         swapTimings = PerformanceAggregates.SWAP_KEYS.associateWith { PerformanceSession.aggregate.snapshot(it) },
         visualOptIn = visual?.enabled,
         visualDone = visual?.done,
@@ -197,7 +202,9 @@ internal suspend fun captureAtlasDiagnostics(
             power?.isIgnoringBatteryOptimizations(context.packageName)
         }.getOrNull(),
         fileBytes = fileBytes,
+        sharpFill = SharpThumbnails.filled?.read()?.words(),
         work = work,
+        backgroundScans = ScanRunLog.of(context).lines(),
         lastCrash = LastCrashRecorder.read(context),
         exits = exits,
         scans = AtlasDiagnosticsRing.scans(),
@@ -220,8 +227,12 @@ internal suspend fun captureAtlasDiagnostics(
         ))
     } else formatAtlasDiagnostics(snapshot)
     // USAGE-2 (#2160): whether the daily upload works, with the whole record when it does not.
-    report + nl.atlas.gallery.usageupload.UsageUploadStore.get(context).diagnostics()
+    report + scanNowDiagnostic(status?.manualForegroundError) + nl.atlas.gallery.usageupload.UsageUploadStore.get(context).diagnostics()
 }
+
+/** ONE-4 (#1213): the whole record behind the one line under "Scan now" in Settings. */
+internal fun scanNowDiagnostic(error: String?): String =
+    if (error.isNullOrBlank()) "" else "\nScan now, foreground refused:\n${withoutPrivateText(error.trim())}\n"
 
 /** One exit; for an ANR with Android's thread dump, or the reason why there is none. */
 @androidx.annotation.RequiresApi(30)

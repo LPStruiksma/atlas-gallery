@@ -1,19 +1,12 @@
 package nl.atlas.gallery
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -25,7 +18,10 @@ import nl.atlas.gallery.featurealbums.AlbumBucketKey
 import nl.atlas.gallery.featurealbums.AlbumCoverChoiceProjection
 import nl.atlas.gallery.featurealbums.AlbumCoverPageSession
 import nl.atlas.gallery.featurealbums.AlbumCoverPreferences
+import nl.atlas.gallery.featurealbums.AlbumCovers
 import nl.atlas.gallery.featurealbums.AtlasAlbumCoverChooser
+import nl.atlas.gallery.featuredesign.AtlasEmptyState
+import nl.atlas.gallery.featuresearch.PhotoMemoryChooser
 
 /*
  * APP-SIZE (#2025): call sites lifted out of `AtlasApp()` in MainActivity.kt.
@@ -37,11 +33,29 @@ import nl.atlas.gallery.featurealbums.AtlasAlbumCoverChooser
  * Guard: test/additive-regressions/app-size-2025.mjs and AtlasAppSizeGuardTest.
  */
 
+/** The pages that have the screen to themselves and need little of AtlasApp; false when none is open. */
+@Composable
+internal fun shownAlone(
+    vm: GalleryViewModel, motion: PageMotion, photos: List<MediaRecord>,
+    host: PeopleDiscoveryHost, discovery: PeopleDiscoveryBinding, access: Boolean
+): Boolean {
+    val memory = vm.memories.choosing
+    if (memory != null) PageLayer(motion) { PhotoMemoryChooser(vm.memories, memory, photos) }
+    // ONE-14A (#1898): People → Same person?
+    else if (vm.navView.value.state.samePersonOpen) PageLayer(motion) {
+        // Read here: a scan tick is no business of AtlasApp.
+        val status = discovery.status
+        SamePersonQueueRoute(host, status?.people, vm.rotation.samePerson,
+            restoring = peopleHomeRestoring(access, host.discoveryOptedIn(), status), onClose = vm::closeSamePerson)
+    } else return false
+    return true
+}
+
 /** Full-screen album cover chooser route (outside the Scaffold). */
 @Composable
 internal fun AtlasCoverChooserRoute(
     coverSessionState: MutableState<AlbumCoverPageSession?>,
-    coverPreferencesState: MutableState<AlbumCoverPreferences?>,
+    covers: AlbumCovers,
     currentSession: AlbumCoverPageSession?,
     currentSource: () -> List<MediaRecord>?,
     media: List<MediaRecord>,
@@ -65,18 +79,8 @@ internal fun AtlasCoverChooserRoute(
             val selectedCover = activePreferences
                 ?.preferredCoverByBucket?.get(bucket)
             if (coverPageFailed) {
-                Column(Modifier.fillMaxSize().padding(28.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Couldn't load album cover choices",
-                        style = MaterialTheme.typography.titleLarge)
-                    Spacer(Modifier.height(12.dp))
-                    Text("Your photos haven't been changed.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { coverSessionState.value = null }) {
-                        Text("Back to Albums")
-                    }
-                }
+                AtlasEmptyState("Couldn't load the photos", actionLabel = "Back to Albums",
+                    onAction = { coverSessionState.value = null }, bottomInset = 0.dp)
             } else AtlasAlbumCoverChooser(
                 projection = coverPage,
                 authorizedSource = media,
@@ -91,12 +95,10 @@ internal fun AtlasCoverChooserRoute(
                 onDismiss = { coverSessionState.value = null },
                 onChoose = { choice ->
                     if (coverSessionState.value === session && currentSource() === media) {
-                        val existing = activePreferences
-                            ?: AlbumCoverPreferences.start(media, epoch)
-                        val chosen = existing.chooseOrNull(
+                        val chosen = activePreferences?.chooseOrNull(
                             coverPage, choice, media, epoch, session.route)
                         if (chosen != null) {
-                            coverPreferencesState.value = chosen
+                            covers.choose(chosen)
                             coverSessionState.value = null
                         }
                     }
@@ -105,7 +107,7 @@ internal fun AtlasCoverChooserRoute(
                     if (coverSessionState.value === session && currentSource() === media) {
                         val updated = activePreferences?.clearOrNull(bucket, media, epoch)
                         if (updated != null) {
-                            coverPreferencesState.value = updated
+                            covers.choose(updated)
                             coverSessionState.value = null
                         }
                     }

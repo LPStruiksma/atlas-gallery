@@ -113,7 +113,7 @@ internal class RotationRoutes {
     var bottomSearchOpen = false
 
     /** #177: the search or person each grid last stood at the top for ([TopOfEachPlace]). */
-    val gridPlaces = HashMap<String, Any>()
+    val gridPlaces = HashMap<String, Any?>()
 
     /**
      * Activity-only Details overlays are children of one exact viewer route.
@@ -156,6 +156,9 @@ internal class RotationRoutes {
         }
     }
 
+    /** ONE-14A (#1898): the open round of Same person? questions: its place, Undo and a name being typed. */
+    var samePerson = SamePersonQueueSession()
+
     /** The Search tab's own state (text, facets, recents), scoped to a grant and a People generation. */
     var searchSession: GrantScopedSearchSession? = null
 
@@ -177,9 +180,6 @@ internal class RotationRoutes {
 
     /** The [peopleGeneration] that the open pages of imported people belong to. */
     var personPagesOf: String? = null
-
-    /** An imported person's page shows only what its black-and-white folder holds. */
-    val personBwFolderOnly = mutableStateOf(false)
 
     /** Same People list object (by identity) keeps the same generation token across a recreation. */
     fun peopleGeneration(people: Any): String {

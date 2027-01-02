@@ -2,6 +2,8 @@ package nl.atlas.gallery.featuredesign
 
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
@@ -22,6 +24,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.collectLatest
@@ -116,6 +119,20 @@ fun Modifier.holdsResultRoom(clearance: AtlasResultClearance): Modifier = pointe
     } finally {
         clearance.touched = false
     }
+}
+
+/**
+ * These insets plus the room for result cards that are up now: for buttons at the foot of a page,
+ * which a card would lie on. Under the keyboard nobody sees the cards: union its insets afterwards.
+ */
+@Composable
+fun WindowInsets.aboveResultCards(): WindowInsets = add(ResultCardInsets(LocalAtlasResultClearance.current))
+
+private data class ResultCardInsets(private val clearance: AtlasResultClearance) : WindowInsets {
+    override fun getLeft(density: Density, layoutDirection: LayoutDirection) = 0
+    override fun getTop(density: Density) = 0
+    override fun getRight(density: Density, layoutDirection: LayoutDirection) = 0
+    override fun getBottom(density: Density) = clearance.heightPx
 }
 
 /** This content padding plus the room for result cards that are up now ([AtlasResultClearance]). */

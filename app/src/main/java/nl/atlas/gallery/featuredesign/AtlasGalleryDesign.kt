@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import android.os.Build
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlurEffect
@@ -84,10 +83,14 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.layout.layout
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.text.font.Font
@@ -216,13 +219,16 @@ private val funnelDisplay = FontFamily(
     // EDITORIAL.md §1: the year or count on the headline's baseline is Funnel Display 500.
     Font(R.font.funnel_display, weight = FontWeight.Medium,
         variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    // EDITORIAL.md §6: the name above a group of rows is Funnel Display 600.
+    Font(R.font.funnel_display, weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(600))),
     Font(R.font.funnel_display, weight = FontWeight.Bold,
         variationSettings = FontVariation.Settings(FontVariation.weight(700))),
     Font(R.font.funnel_display, weight = FontWeight.ExtraBold,
         variationSettings = FontVariation.Settings(FontVariation.weight(800)))
 )
 @OptIn(ExperimentalTextApi::class)
-private val funnelSans = FontFamily(
+internal val funnelSans = FontFamily(
     Font(R.font.funnel_sans, weight = FontWeight.Normal,
         variationSettings = FontVariation.Settings(FontVariation.weight(400))),
     Font(R.font.funnel_sans, weight = FontWeight.Medium,
@@ -510,58 +516,9 @@ fun AtlasGalleryNavigation(
     }
 }
 
-/** BRAND-L4: the screens Collections hosts until BRAND-L5's rows land. */
+/** The pages behind the first rows of Collections. */
 enum class AtlasCollectionsSection(val title: String) {
     ALBUMS("Albums"), PEOPLE("People"), STORIES("Stories")
-}
-
-/**
- * BRAND-L4 (#657, unit item 1): Collections hosts today's Albums, People and
- * Stories screens as sections, so nothing loses its home when the four-tab
- * bar goes. The current section is the solid lapis pill; each pill is a
- * 48 dp target. BRAND-L5 replaces this with collection rows.
- */
-@Composable
-fun AtlasCollectionsSections(
-    current: AtlasCollectionsSection,
-    onSelect: (AtlasCollectionsSection) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .horizontalScroll(androidx.compose.foundation.rememberScrollState())
-            .padding(horizontal = AtlasTokens.Spacing.Gutter, vertical = 4.dp)
-            .testTag("atlas-collections-sections"),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        AtlasCollectionsSection.entries.forEach { section ->
-            val selected = section == current
-            Box(
-                Modifier
-                    .heightIn(min = AtlasTokens.Spacing.MinimumTarget)
-                    .widthIn(min = AtlasTokens.Spacing.MinimumTarget)
-                    .clip(CircleShape)
-                    .background(if (selected) MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surfaceVariant)
-                    .selectable(selected = selected, role = Role.Tab) { onSelect(section) }
-                    .padding(horizontal = 18.dp, vertical = 6.dp)
-                    .testTag("atlas-collections-" + section.name.lowercase()),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    section.title,
-                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-        }
-    }
 }
 
 /**
@@ -712,7 +669,7 @@ fun AtlasScrollAwayHeader(
     val openHeader = rememberOpenHeaderHeight(gridState, "scroll-away")
     Box(modifier.clipToBounds()) {
         content(with(LocalDensity.current) { openHeader.px.toDp() })
-        AtlasHeaderOverGrid(rememberAtlasHeaderMotion(gridState, openHeader), pinned, header)
+        AtlasHeaderOverGrid(rememberAtlasHeaderMotion(gridState, openHeader), pinned, header = header)
     }
 }
 
@@ -822,6 +779,13 @@ fun AtlasGalleryHeader(
     foldsForKeyboard: Boolean = true,
     /** #2353: a page that draws its own headline under the bar names itself in the bar once that has passed. */
     passedTitle: String = title,
+    /** EDITORIAL.md, page grammar 3: one large photo under the rule. It leaves with the headline, and makes room for a search. */
+    hero: (@Composable () -> Unit)? = null,
+    /** A selection bar in the place of the bar; the headline and the [hero] stay, so that no photo moves. */
+    bar: (@Composable () -> Unit)? = null,
+    titleTag: String = "atlas-header-title",
+    /** The title is a count that changes while the page is open (ONE-9 #1226): TalkBack then says the new one. */
+    titleIsLive: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     val overflow = buildList {
@@ -846,9 +810,10 @@ fun AtlasGalleryHeader(
     // Over what the page itself draws under the bar: that leaves behind it.
     Column((if (LocalAtlasHeaderMotion.current != null) Modifier.zIndex(1f) else Modifier).then(modifier).fillMaxWidth()) {
     CompositionLocalProvider(LocalAtlasHeaderSearchSlot provides searchSlot) {
+    if (bar != null) Box(Modifier.atlasHeaderBar()) { bar() }
     // #1599: while search is open the bar and headline stay composed (the
     // actions own the search state) but are neither placed nor announced.
-    Row(
+    else Row(
         (if (searchBar == null) Modifier.atlasHeaderBar() else Modifier.atlasHeaderRowHidden())
             .fillMaxWidth().heightIn(min = AtlasHeaderHeight)
             .padding(start = if (onBack != null) 4.dp else AtlasSpace.Gutter, end = 4.dp)
@@ -867,7 +832,7 @@ fun AtlasGalleryHeader(
         }
         if (slim && passedTitle == title) AtlasSlimTitle(title, subtitle, wrapTitle, Modifier.weight(1f))
         else Box(Modifier.weight(1f)) {
-            if (passedTitle.isNotBlank()) AtlasPassedTitle(passedTitle, inBar && hasTitle)
+            if (passedTitle.isNotBlank()) AtlasPassedTitle(passedTitle, inBar && hasTitle, titleTag, titleIsLive)
         }
         actions()
         if (overflow.isNotEmpty()) AtlasHeaderOverflow(overflow, menuOpen)
@@ -883,12 +848,14 @@ fun AtlasGalleryHeader(
             subtitle = subtitle,
             headline = headline,
             maxLines = if (wrapTitle) 3 else 2,
-            titleTag = if (atlasHeadlinePassed()) "atlas-header-title-leaving" else "atlas-header-title",
+            titleTag = if (atlasHeadlinePassed()) "$titleTag-leaving" else titleTag,
+            titleIsLive = titleIsLive && !atlasHeadlinePassed(),
             modifier = Modifier.leavesWithAtlasHeader().fadesUnderAtlasBar()
         )
     }
     if (orderLine != null && searchBar == null) AtlasHeaderPart(Modifier.fadesUnderAtlasBar(), content = orderLine)
     if (searchBar == null && hasBlock && !inBar && !slim) AtlasUntilPassed { AtlasHeadlineRule() }
+    if (hero != null && searchBar == null && !inBar) AtlasHeaderPart(Modifier.fadesUnderAtlasBar(), content = hero)
     }
     searchBar?.invoke()
     if (searchBar != null && searchOrderLine != null) AtlasHeaderPart(content = searchOrderLine)
@@ -900,13 +867,13 @@ fun AtlasGalleryHeader(
  * room on this page now. Only the title on screen carries the "atlas-header-title" tag.
  */
 @Composable
-private fun AtlasPassedTitle(title: String, always: Boolean) {
+private fun AtlasPassedTitle(title: String, always: Boolean, tag: String, live: Boolean) {
     val shown = always || atlasHeadlinePassed()
     AnimatedVisibility(shown, enter = fadeIn(AtlasMotion.quickIn()), exit = fadeOut(AtlasMotion.quickOut())) {
         Text(
             title,
-            modifier = Modifier.semantics { heading() }
-                .testTag(if (shown) "atlas-header-title" else "atlas-header-title-leaving"),
+            modifier = Modifier.semantics { heading(); if (live && shown) liveRegion = LiveRegionMode.Polite }
+                .testTag(if (shown) tag else "$tag-leaving"),
             style = atlasCompactTitleStyle(),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -971,7 +938,12 @@ private fun AtlasSlimTitle(
 fun AtlasPageHeadline(
     title: String,
     modifier: Modifier = Modifier,
-    headline: AtlasHeadline = AtlasHeadline.Page
+    headline: AtlasHeadline = AtlasHeadline.Page,
+    titleTag: String = "atlas-header-title",
+    /** ONE-4 (#1213): two lines at the [AtlasHeadline.Page] size, when no word is cut ("Help and diagnostics"). */
+    twoLinePage: Boolean = false,
+    /** False where more stands under the headline, above the rule (ONE-7 #1222). */
+    rule: Boolean = true
 ) {
     if (atlasShortWindow(LocalConfiguration.current.screenHeightDp) || atlasImeUp()) return
     Column(modifier.fillMaxWidth()) {
@@ -981,9 +953,10 @@ fun AtlasPageHeadline(
             subtitle = null,
             headline = headline,
             maxLines = 2,
-            titleTag = "atlas-header-title"
+            titleTag = titleTag,
+            twoLinePage = twoLinePage
         )
-        AtlasHeadlineRule()
+        if (rule) AtlasHeadlineRule()
     }
 }
 
@@ -1033,15 +1006,27 @@ fun atlasRuleColor(): Color =
 /** The title in the slim bar while the headline is folded away: Funnel Display 700, 20 sp ink. */
 @Composable
 @ReadOnlyComposable
-private fun atlasCompactTitleStyle(): TextStyle = TextStyle(
+internal fun atlasCompactTitleStyle(): TextStyle = TextStyle(
     fontFamily = funnelDisplay, fontWeight = FontWeight.Bold,
     fontSize = AtlasTokens.Type.CompactTitleSize, lineHeight = AtlasTokens.Type.CompactTitleLineHeight,
     letterSpacing = AtlasTokens.Type.DisplayTracking, color = MaterialTheme.colorScheme.onBackground)
 
+/** EDITORIAL.md §6: the name above a group of rows, Funnel Display 600, 18 / 24 sp, in ink. */
+@Composable
+@ReadOnlyComposable
+fun atlasGroupTitleStyle(): TextStyle = TextStyle(
+    fontFamily = funnelDisplay, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp,
+    color = MaterialTheme.colorScheme.onBackground)
+
+/** A number that stands on its own above what it counts: Funnel Display 500, 22 sp, in ink. */
+@Composable
+@ReadOnlyComposable
+internal fun atlasFigureStyle(): TextStyle = atlasHeadlineSecondaryStyle().copy(color = MaterialTheme.colorScheme.onBackground)
+
 /** EDITORIAL.md §1: the year or count on the headline's baseline. */
 @Composable
 @ReadOnlyComposable
-private fun atlasHeadlineSecondaryStyle(): TextStyle = TextStyle(
+internal fun atlasHeadlineSecondaryStyle(): TextStyle = TextStyle(
     fontFamily = funnelDisplay, fontWeight = FontWeight.Medium,
     fontSize = AtlasTokens.Type.HeadlineSecondarySize, lineHeight = 28.sp,
     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1065,7 +1050,9 @@ private fun AtlasHeadlineBlock(
     headline: AtlasHeadline,
     maxLines: Int,
     titleTag: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    twoLinePage: Boolean = false,
+    titleIsLive: Boolean = false
 ) {
     val ink = MaterialTheme.colorScheme.onBackground
     val page = MaterialTheme.typography.displayMedium.copy(color = ink)
@@ -1083,9 +1070,12 @@ private fun AtlasHeadlineBlock(
             val secondaryPx = if (secondary.isNullOrBlank()) 0
                 else measurer.measure(secondary, secondaryStyle, maxLines = 1).size.width + gap
             val available = constraints.maxWidth - secondaryPx
-            val style = if (headline == AtlasHeadline.Page && headlineFitsPage(
-                    measurer.measure(title, page, maxLines = 1, softWrap = false,
-                        constraints = Constraints()).size.width, available)) page else sub
+            fun widthOf(text: String) = measurer.measure(text, page, maxLines = 1, softWrap = false,
+                constraints = Constraints()).size.width
+            val style = if (headline == AtlasHeadline.Page && (headlineFitsPage(widthOf(title), available) ||
+                    twoLinePage && title.split(' ').all { headlineFitsPage(widthOf(it), available) } &&
+                    measurer.measure(title, page, constraints = Constraints(
+                        maxWidth = available.coerceAtLeast(0))).lineCount <= 2)) page else sub
             Row(Modifier.fillMaxWidth()) {
                 Text(
                     title,
@@ -1094,7 +1084,7 @@ private fun AtlasHeadlineBlock(
                     modifier = Modifier.weight(1f)
                         .alignBy(LastBaseline)
                         .atlasHeadlineTitle()
-                        .semantics { heading() }
+                        .semantics { heading(); if (titleIsLive) liveRegion = LiveRegionMode.Polite }
                         .testTag(titleTag),
                     style = style,
                     maxLines = maxLines,
@@ -1362,6 +1352,9 @@ fun AtlasGalleryLoading(
     }
 }
 
+/** Each line of a lede is exactly as high as its line height, so that a page can plan the lede before it is drawn. */
+private val ledeLine = TextStyle(lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None))
+
 /**
  * EDITORIAL.md §2 day lede: the day number large and light (Funnel Display
  * 300, 44 sp, brand-text) beside two lines, the weekday (and place, when one
@@ -1373,19 +1366,28 @@ fun AtlasDayLede(
     dayNumber: String,
     weekdayLine: String,
     countLine: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(horizontal = AtlasSpace.Gutter, vertical = 12.dp),
+    /** A page that planned the lede's height says how far the count may run on. */
+    countLines: Int = Int.MAX_VALUE,
+    /** What TalkBack reads instead of the three texts, for a page that names the month elsewhere. */
+    spoken: String? = null,
+    trailing: @Composable () -> Unit = {}
 ) {
-    Row(modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)
-        .semantics(mergeDescendants = true) {},
+    Row(modifier.fillMaxWidth().padding(contentPadding)
+        .then(if (spoken == null) Modifier.semantics(mergeDescendants = true) {}
+            else Modifier.clearAndSetSemantics { contentDescription = spoken; heading() }),
         verticalAlignment = Alignment.CenterVertically) {
         Text(dayNumber, fontFamily = funnelDisplay, fontWeight = FontWeight.Light,
-            fontSize = 44.sp, lineHeight = 48.sp, color = MaterialTheme.colorScheme.primary)
+            fontSize = 44.sp, lineHeight = 48.sp, style = ledeLine, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(weekdayLine, fontFamily = funnelSans, fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onBackground)
-            Text(countLine, style = MaterialTheme.typography.bodyMedium,
+                fontSize = 14.sp, lineHeight = 20.sp, style = ledeLine, color = MaterialTheme.colorScheme.onBackground)
+            Text(countLine, style = MaterialTheme.typography.bodyMedium.merge(ledeLine),
+                maxLines = countLines, overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        trailing()
     }
 }

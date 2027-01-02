@@ -138,7 +138,7 @@ class PerfBucketBenchmarkTest {
                 seen++
                 val name = it.getString(0)
                 val index = fixtureIndex(name)
-                val expected = perfA1ScaleTakenMillis(index, rows)
+                val expected = perfBucketTakenMillis(index, rows)
                 val rawTaken = if (it.isNull(1)) null else it.getLong(1)
                 if (rawTaken != expected) {
                     missingOrWrong++
@@ -173,7 +173,7 @@ class PerfBucketBenchmarkTest {
         val examples = ArrayList<String>()
         for (row in fixture) {
             val index = fixtureIndex(row.name)
-            val expected = perfA1ScaleTakenMillis(index, rows)
+            val expected = perfBucketTakenMillis(index, rows)
             if (row.takenAtMillis != expected) {
                 wrong++
                 if (examples.size < 5) examples += "${row.name} id=${row.id} taken=${row.takenAtMillis} expected=$expected"

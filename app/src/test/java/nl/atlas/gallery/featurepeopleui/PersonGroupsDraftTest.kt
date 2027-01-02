@@ -49,6 +49,18 @@ class PersonGroupsDraftTest {
         assertEquals(PersonGroups("Best man", setOf("Cycling")), draft.result())
     }
 
+    @Test fun aRoleTappedAfterTypingOneIsTheRole() {
+        val draft = draft()
+        draft.typeRole("Nanny")
+        draft.tapRole("Colleague")
+        assertNull("the field is closed", draft.ownRole)
+        assertEquals(PersonGroups("Colleague"), draft.result())
+        assertTrue("the typed word can still be chosen", "Nanny" in draft.roles)
+        draft.typeRole("Mother")
+        draft.tapRole("Mother")
+        assertEquals("typed and tapped is chosen once", "Mother", draft.result().relationship)
+    }
+
     @Test fun aKnownWordInAnotherSpellingIsTheSameOne() {
         val draft = draft(PersonGroups(groups = setOf("Rowing")))
         draft.typeAssociation("rowing")

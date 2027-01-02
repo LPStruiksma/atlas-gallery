@@ -17,6 +17,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
@@ -200,13 +201,49 @@ class PeopleReviewJvmScreenshotTest {
                            skipped: Boolean = false, first: Boolean = false, second: Boolean = false,
                            undo: Boolean = false, error: String? = null, busy: Boolean = false,
                            onMark: () -> Unit = {}, onAnswer: (Boolean) -> Unit = {},
+                           opening: SamePersonOpening? = null, notice: SamePersonNotice? = null,
                            face: @Composable (NativeFaceObservationId) -> Unit = { Portrait(it) }
     ) = SamePersonQueueScreen(
         item = item, open = open, loaded = loaded, skippedSome = skipped, onShowSkipped = {},
         markSubject = first, markOther = second, actionBusy = busy, canUndoMixed = undo,
         onToggleSubject = {}, onToggleOther = {}, onMarkMixed = onMark, onUndoMixed = {},
         face = face, onAnswer = onAnswer, onSkip = {}, onClose = {},
-        onNameSubject = {}, onNameOther = {}, nameError = error)
+        onNameSubject = {}, onNameOther = {}, nameError = error, opening = opening, notice = notice)
+
+    /** #170: the question with every face of a side to look at, [chosen] of them to be taken out. */
+    @Composable
+    private fun OpenSide(item: SamePersonQueueItem, subject: Boolean?, chosen: Int? = null) {
+        val person = if (subject == false || item.subjectName == null) BEN else MILA
+        val all = remember { if (subject == false) faces(MILA, item.otherFaces, 20) else faces(person, item.subjectFaces) }
+        SamePerson(item, opening = SamePersonOpening(remember {
+            SamePersonSides().apply {
+                if (subject != null) open(item, subject, null)
+                if (chosen != null) choose(all.drop(2).take(chosen).toSet())
+            }
+        }, all) { _, _ -> })
+    }
+
+    @Test fun recordsAnOpenSide() {
+        shoot("170-same-closed", 1f, 2f) { OpenSide(named, null) }
+        shoot("170-same-open", 1f, 2f) { OpenSide(named, true) }
+        shoot("170-same-choosing", 1f, 2f) { OpenSide(named, false, 3) }
+        shoot("170-same-all-chosen", 1f) { OpenSide(unnamed, true, 6) }
+        recorded()
+    }
+
+    @Config(qualifiers = LANDSCAPE)
+    @Test fun recordsAnOpenSideInLandscape() {
+        shoot("170-land-same-closed") { OpenSide(named, null) }
+        shoot("170-land-same-open", 1f, 2f) { OpenSide(named, true) }
+        shoot("170-land-same-choosing") { OpenSide(named, false, 3) }
+        recorded()
+    }
+
+    @Config(qualifiers = UNFOLDED)
+    @Test fun recordsAnOpenSideUnfolded() {
+        shoot("170-unfolded-same-open") { OpenSide(named, true) }
+        recorded()
+    }
 
     @Test fun recordsSamePersonStates() {
         shoot("v05-same-question", 1f, 2f) { SamePerson(named) }
@@ -218,6 +255,8 @@ class PeopleReviewJvmScreenshotTest {
         shoot("v05-same-empty", 1f, 2f) { SamePerson(null, open = 0) }
         shoot("v05-same-skipped", 1f, 2f) { SamePerson(null, open = 0, skipped = true) }
         shoot("v05-same-loading", 1f) { SamePerson(null, open = 0, loaded = false) }
+        shoot("1898-same-changed", 1f, 2f) { SamePerson(named, notice = SamePersonNotice.Changed {}) }
+        shoot("1898-same-saving", 1f) { SamePerson(named, notice = SamePersonNotice.Saving, busy = true) }
         recorded()
     }
 
@@ -982,6 +1021,7 @@ class PeopleReviewJvmScreenshotTest {
     @Config(qualifiers = LANDSCAPE)
     @Test fun recordsLandscape() {
         shoot("v05-land-same-question", 1f, 2f) { SamePerson(named) }
+        shoot("1898-land-same-changed") { SamePerson(named, notice = SamePersonNotice.Changed {}) }
         shoot("v05-land-same-marked") { SamePerson(named, first = true, second = true) }
         shoot("v05-land-new-suggestion", 1f, 2f) { NewFaces(suggested) }
         shoot("v05-land-split-ready") { Split(twoGroups) }

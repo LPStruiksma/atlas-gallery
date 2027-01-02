@@ -62,7 +62,7 @@ test('state 7: loading is quiet for 300 ms, then one small centred line', () => 
 });
 
 test('Albums: no albums, filtered empty, access and error each have one line', () => {
-  assert.match(albums, /AlbumMediaFilter\.ALL -> "No albums yet"/);
+  assert.match(albums, /AlbumMediaFilter\.ALL -> if \(onOpenHidden == null\) "No albums yet" else "Every album is hidden"/);
   assert.match(albums, /AlbumMediaFilter\.PHOTOS -> "No photo albums"/);
   assert.match(albums, /AlbumMediaFilter\.VIDEOS -> "No video albums"/);
   assert.match(albums, /"Albums need photo access"/);

@@ -926,15 +926,10 @@ class UnknownFacesKeyboardInsetsTest {
             compose.onAllNodesWithText("Discover faces").onFirst().performClick()
             return
         }
-        compose.onNodeWithTag("atlas-header-more").performClick()
-        compose.waitForIdle()
+        // Scanning already on: the scan line offers no Turn on.
         if (compose.onAllNodes(hasTestTag("atlas-people-start"), useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
-        ) {
-            compose.onNodeWithTag("atlas-people-start").performClick()
-        } else {
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-        }
+        ) compose.onNodeWithTag("atlas-people-start").performClick()
     }
 
     private fun scanShown(): Boolean {

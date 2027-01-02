@@ -59,6 +59,7 @@ import nl.atlas.gallery.featuresearch.NamedRoster
 import nl.atlas.gallery.featuresearch.ScopedNamedPeople
 import nl.atlas.gallery.featuresearch.ScopedOwn
 import nl.atlas.gallery.featuresearch.SearchAlbumLocation
+import nl.atlas.gallery.featuresearch.SearchHistoryController
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.SearchPerson
 import nl.atlas.gallery.featuresearch.recentPictureSearches
@@ -81,6 +82,8 @@ internal class SearchPagesShell {
     /** A photo takes the page's place, header and slab included, as the viewer does. */
     var photoOpen by mutableStateOf(false)
     var keyboardDp by mutableStateOf(0)
+    /** The searches kept on the phone; null keeps none. */
+    var history by mutableStateOf<SearchHistoryController?>(null)
     val routes = RotationRoutes()
     lateinit var bar: AtlasBottomSearchState
         private set
@@ -126,7 +129,7 @@ internal class SearchPagesShell {
         BottomSearchEntryActions(bottom, {}, {}, {})
         Keyboard()
         CompositionLocalProvider(LocalAtlasBottomSearch provides bottom,
-            LocalSearchHistory provides recentPictureSearches(emptyList())) {
+            LocalSearchHistory provides (history ?: recentPictureSearches(emptyList()))) {
             if (photoOpen) Text("A photo") else Box(Modifier.fillMaxSize()) {
                 Scaffold(containerColor = AtlasPageColor, bottomBar = {
                     AtlasGalleryNavigation(selected = when (shown) {

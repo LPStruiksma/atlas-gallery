@@ -6,7 +6,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onRoot
@@ -59,7 +58,7 @@ abstract class ParityAdditionalThemeJourney(private val dark: Boolean) {
     }
 
     @Test fun photosHeaderAwayPaired() {
-        compose.waitForNode(hasText("photos & videos", substring = true))
+        compose.waitForNode(headlineCount)
         compose.waitForNode(hasTestTag("atlas-ratio-gallery"))
         compose.waitUntil(60_000L) {
             compose.onNodeWithTag("atlas-ratio-gallery").fetchSemanticsNode()
@@ -80,7 +79,7 @@ abstract class ParityAdditionalThemeJourney(private val dark: Boolean) {
     }
 
     @Test fun photosCompactPinchPaired() {
-        compose.waitForNode(hasText("photos & videos", substring = true))
+        compose.waitForNode(headlineCount)
         compose.waitForNode(hasTestTag("atlas-ratio-gallery"))
         val grid = compose.onNodeWithTag("atlas-ratio-gallery")
         compose.waitUntil(60_000L) {

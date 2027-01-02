@@ -209,7 +209,8 @@ class ManualPeopleScanWorker(
                     )
                 }
                 when (batch.stop) {
-                    FaceBatchStop.PHOTO_LIMIT, FaceBatchStop.TIME_LIMIT, FaceBatchStop.PHOTO_FAILED -> Unit
+                    FaceBatchStop.PHOTO_LIMIT, FaceBatchStop.TIME_LIMIT, FaceBatchStop.PHOTO_FAILED,
+                    FaceBatchStop.IN_USE -> Unit // Scan now never gives way: the user asked for it.
                     FaceBatchStop.DETECTOR_PENDING, FaceBatchStop.DETECTOR_STALLED -> delay(5_000)
                     FaceBatchStop.HELD -> {
                         stoppedFor = host.manualHoldReason(token)

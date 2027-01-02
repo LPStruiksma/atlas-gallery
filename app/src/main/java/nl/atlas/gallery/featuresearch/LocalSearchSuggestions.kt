@@ -8,7 +8,7 @@ import java.util.Locale
  * Suggestions are navigation/filter choices, NEVER face identity predictions.
  * [DATE] and [FILE_NAME] (#2364) come only from the page a search stays in ([ScopedMonthsAndNames]).
  */
-enum class SearchSuggestionKind { CONFIRMED_PERSON, ALBUM, DATE, FILE_NAME }
+enum class SearchSuggestionKind { CONFIRMED_PERSON, ALBUM, DATE, FILE_NAME, PEOPLE_GROUP, PLACE }
 
 /** Only caller-supplied reviewed people and ALREADY-INDEXED album metadata. */
 data class SearchSuggestionSource(
@@ -20,7 +20,11 @@ data class SearchSuggestionSource(
     /** #1920: a person named in Atlas itself (opaque key), instead of an imported [personId]. */
     val personKey: String? = null,
     /** #2364: the month or year a [SearchSuggestionKind.DATE] adds; its title says the same. */
-    val dateWindow: SearchDateWindow? = null
+    val dateWindow: SearchDateWindow? = null,
+    /** #2519: the word for several people a [SearchSuggestionKind.PEOPLE_GROUP] adds ([PeopleGroup.id]). */
+    val groupId: String? = null,
+    /** #2553: the place a [SearchSuggestionKind.PLACE] adds ([LibraryPlace.id]). */
+    val placeId: String? = null
 ) {
     init {
         require(title.isNotBlank())
@@ -32,7 +36,10 @@ data class SearchSuggestionSource(
             SearchSuggestionKind.DATE, SearchSuggestionKind.FILE_NAME ->
                 require(personId == null && personKey == null && albumRelativePath == null &&
                     (dateWindow != null) == (kind == SearchSuggestionKind.DATE))
+            SearchSuggestionKind.PEOPLE_GROUP, SearchSuggestionKind.PLACE -> require(personId == null && personKey == null && albumRelativePath == null)
         }
+        require((groupId != null) == (kind == SearchSuggestionKind.PEOPLE_GROUP))
+        require((placeId != null) == (kind == SearchSuggestionKind.PLACE))
     }
 }
 
@@ -68,6 +75,26 @@ internal fun plainSearchText(value: String): String {
     if (trimmed.all { it.code < 128 }) return trimmed.lowercase(Locale.ROOT)
     return Normalizer.normalize(trimmed, Normalizer.Form.NFKD)
         .replace(searchCombiningMarks, "").lowercase(Locale.ROOT)
+}
+
+/**
+ * Whether [plainSearchText] of [value] holds [word], which is folded already. Asked for every photo of
+ * the library while somebody types, so a plain ASCII [value] is compared where it stands.
+ */
+internal fun plainSearchTextContains(value: String, word: String): Boolean {
+    for (i in value.indices) if (value[i].code >= 128) return plainSearchText(value).contains(word)
+    var start = 0
+    while (start <= value.length - word.length) {
+        var same = 0
+        while (same < word.length) {
+            val c = value[start + same]
+            if ((if (c in 'A'..'Z') c + 32 else c) != word[same]) break
+            same++
+        }
+        if (same == word.length) return true
+        start++
+    }
+    return false
 }
 
 /**

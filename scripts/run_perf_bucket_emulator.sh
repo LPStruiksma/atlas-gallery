@@ -520,7 +520,8 @@ instr() {
   while (( $# >= 2 )); do extra+=(-e "$1" "$2"); shift 2; done
   local status=0
   echo "PERF_BUCKET phase=$record event=begin"
-  timeout 7200 adb shell am instrument -w -r -e atlasPerfA1FixtureCount "$ROWS" "${extra[@]}" \
+  timeout 7200 adb shell am instrument -w -r -e atlasPerfA1FixtureCount "$ROWS" \
+    -e atlasPerfA1FixtureLayout bucket "${extra[@]}" \
     -e class "nl.atlas.gallery.$class#$method" "$RUNNER" > "$OUT/raw/$record.instrument.txt" 2>&1 || status=$?
   echo "PERF_BUCKET phase=$record event=end exit=$status"
   if [[ "$status" != "0" ]] || ! instrument_ok "$OUT/raw/$record.instrument.txt"; then

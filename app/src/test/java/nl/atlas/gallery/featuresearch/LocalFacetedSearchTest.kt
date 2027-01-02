@@ -63,12 +63,12 @@ class LocalFacetedSearchTest {
             LocalSearchFacets(confirmedPersonIds = setOf(a.id)))
         assertTrue(results.isEmpty())
         // An ordinary filename search still finds the authorized VIDEO,
-        // without fabricating a reviewed V4 person identity.
+        // without fabricating a reviewed person identity.
         assertEquals(listOf(videoOnly), searchWithFacets(
             listOf(videoOnly), listOf(a), LocalSearchFacets(text = "sunrise")))
     }
 
-    @Test fun removableVolumeCannotClaimConfirmedV4Person() {
+    @Test fun removableVolumeCannotClaimConfirmedPerson() {
         val removable = shared.copy(volumeName = "7F3B-A7F1")
         assertTrue(searchWithFacets(listOf(removable), listOf(a),
             LocalSearchFacets(confirmedPersonIds = setOf(a.id))).isEmpty())
@@ -198,7 +198,7 @@ class LocalFacetedSearchTest {
         // This person's second, unambiguous reviewed photo remains valid.
         assertEquals(listOf(indoor), searchWithFacets(source, listOf(a),
             LocalSearchFacets(text = "alex")))
-        // Plain filename lexical search has no V4 identity claim.
+        // Plain filename lexical search has no People identity claim.
         assertEquals(2, searchWithFacets(source, listOf(a),
             LocalSearchFacets(text = "sunrise")).size)
     }

@@ -57,15 +57,16 @@ internal fun viewerReturnShowsPhoto(
 /**
  * VIEW-R2 (#2241): waits until the current library's [rows] are laid out, then
  * tells whether the photo at [mediaIndex] is on screen ([opened]: it is the photo
- * the user tapped here, not one they swiped to). False when they never come: the
- * caller then seeks as soon as they do.
+ * the user tapped here, not one they swiped to). The rows of the first screens come
+ * before all others: a photo further on waits for its own row. False when they never
+ * come: the caller then seeks as soon as they do.
  */
 internal suspend fun LazyListState.showsMediaOnceLaidOut(
     mediaIndex: Int, opened: Boolean, rows: () -> RatioLayout?
 ): Boolean =
     withTimeoutOrNull(5_000L) {
         val ready = snapshotFlow {
-            rows()?.takeIf { it.rows.isNotEmpty() && it.rows.size == layoutInfo.totalItemsCount }
+            rows()?.takeIf { it.holds(mediaIndex) && it.rows.size == layoutInfo.totalItemsCount }
         }.filterNotNull().first()
         // The position restored together with new rows is measured in the next frame.
         withFrameNanos { }
@@ -272,9 +273,9 @@ internal fun rememberShownInventory(live: StateFlow<GalleryPublishedInventory>):
  * list. When it was removed, search outward by distance in the viewer's original
  * traversal order, preferring the next item only when candidates are equally near.
  *
- * The URI set is built once, so a large catalogue is O(n), not repeated
+ * For a removed photo the URI set is built once, so a large catalogue is O(n), not repeated
  * List.equals/index scans. Call on a worker dispatcher; [cancellationCheckpoint]
- * keeps the one linear pass cancellable for large libraries.
+ * keeps the linear passes cancellable for large libraries.
  */
 internal fun resolveViewerReturnIndexOrNull(
     pending: PendingViewerReturn,
@@ -289,15 +290,19 @@ internal fun resolveViewerReturnIndexOrNull(
             pending, route, currentGrant, grantAuthorized, currentScope)
     ) return null
 
-    var originalIndex = -1
-    for (index in pending.source.indices) {
-        if ((index and 511) == 0) cancellationCheckpoint()
-        if (pending.source[index].uri == pending.uri) {
-            originalIndex = index
-            break
+    val address = MediaAddress(pending.uri)
+    fun placeIn(list: List<MediaRecord>): Int {
+        for (index in list.indices) {
+            if ((index and 511) == 0) cancellationCheckpoint()
+            if (list[index].hasUri(address)) return index
         }
+        return -1
     }
+    val originalIndex = placeIn(pending.source)
     if (originalIndex < 0) return null
+    // #2592: the viewer asks after every swipe, and the photo is nearly always there: found without an address or
+    // a table entry for every photo of the library.
+    (if (current === pending.source) originalIndex else placeIn(current)).let { if (it >= 0) return it }
 
     val currentIndexByUri = HashMap<String, Int>(current.size)
     current.forEachIndexed { index, item ->
@@ -305,31 +310,14 @@ internal fun resolveViewerReturnIndexOrNull(
         if (!currentIndexByUri.containsKey(item.uri)) currentIndexByUri[item.uri] = index
     }
 
-    var selectedUri: String? = pending.uri.takeIf { it in currentIndexByUri }
-    if (selectedUri == null) {
-        // Search outward by distance. On equal distance prefer the next item
-        // in the viewer's traversal order, then the previous item.
-        var distance = 1
-        while (distance < pending.source.size && selectedUri == null) {
-            cancellationCheckpoint()
-            val next = originalIndex + distance
-            if (next < pending.source.size) {
-                val candidate = pending.source[next].uri
-                if (candidate in currentIndexByUri) selectedUri = candidate
-            }
-            if (selectedUri == null) {
-                val previous = originalIndex - distance
-                if (previous >= 0) {
-                    val candidate = pending.source[previous].uri
-                    if (candidate in currentIndexByUri) selectedUri = candidate
-                }
-            }
-            distance++
-        }
+    // Search outward by distance. On equal distance prefer the next item
+    // in the viewer's traversal order, then the previous item.
+    for (distance in 1 until pending.source.size) {
+        cancellationCheckpoint()
+        pending.source.getOrNull(originalIndex + distance)?.let { currentIndexByUri[it.uri] }?.let { return it }
+        pending.source.getOrNull(originalIndex - distance)?.let { currentIndexByUri[it.uri] }?.let { return it }
     }
-
-    val uri = selectedUri ?: return null
-    return currentIndexByUri[uri]
+    return null
 }
 
 
@@ -348,9 +336,9 @@ internal class NativePersonViewerReturn(val uri: String, val source: List<MediaR
  * (at equal distance the later one first), else null (keep the grid where it is).
  */
 internal fun nativePersonReturnIndex(request: NativePersonViewerReturn, shown: List<MediaRecord>): Int? {
+    shown.indexOfUri(request.uri).let { if (it >= 0) return it }
     val positions = HashMap<String, Int>(shown.size * 2)
     shown.forEachIndexed { index, media -> positions.putIfAbsent(media.uri, index) }
-    positions[request.uri]?.let { return it }
     val at = request.source.indexOfFirst { it.uri == request.uri }
     if (at < 0) return null
     var step = 1

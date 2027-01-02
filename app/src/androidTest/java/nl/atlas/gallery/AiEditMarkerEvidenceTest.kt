@@ -203,7 +203,7 @@ class AiEditMarkerEvidenceTest {
     private fun photoDnaFamily() {
         val family = hasTestTag("photo-dna-provenance-group") and
             hasAnyDescendant(hasText("Original + AI versions (2)"))
-        compose.waitForNode(hasText("AI edits (1)"))
+        compose.awaitInList("photo-dna-list", hasText("AI edits (1)"))
         compose.onNodeWithTag("photo-dna-list").performScrollToNode(family)
         compose.onNodeWithTag("photo-dna-provenance-tiles").performScrollToIndex(0)
         compose.onNode(family).assertIsDisplayed()

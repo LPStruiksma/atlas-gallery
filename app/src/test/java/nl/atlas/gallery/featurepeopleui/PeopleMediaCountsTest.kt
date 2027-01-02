@@ -16,13 +16,13 @@ class PeopleMediaCountsTest {
         assertEquals("1 video", peopleMediaCountLabel(0, 1, us))
         assertEquals("2 photos", peopleMediaCountLabel(2, 0, us))
         assertEquals("2 videos", peopleMediaCountLabel(0, 2, us))
-        assertEquals("1 photo · 1 video", peopleMediaCountLabel(1, 1, us))
-        assertEquals("2 photos · 3 videos", peopleMediaCountLabel(2, 3, us))
+        assertEquals("1 photo and 1 video", peopleMediaCountLabel(1, 1, us))
+        assertEquals("2 photos and 3 videos", peopleMediaCountLabel(2, 3, us))
     }
 
     @Test fun localeGroupingAndSpokenClauses() {
-        assertEquals("12.305 photos · 45 videos", peopleMediaCountLabel(12305, 45, nl))
-        assertEquals("12,305 photos · 45 videos", peopleMediaCountLabel(12305, 45, us))
+        assertEquals("12.305 photos and 45 videos", peopleMediaCountLabel(12305, 45, nl))
+        assertEquals("12,305 photos and 45 videos", peopleMediaCountLabel(12305, 45, us))
         assertEquals("Anna, 12,305 photos, 45 videos",
             peopleMediaCountContentDescription("Anna", 12305, 45, us))
         assertEquals("Anna, 12.305 photos, 45 videos",

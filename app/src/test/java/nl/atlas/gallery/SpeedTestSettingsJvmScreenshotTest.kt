@@ -42,10 +42,11 @@ class SpeedTestSettingsJvmScreenshotTest {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = scale)) {
                     Surface(Modifier.fillMaxSize()) {
                         AtlasSettingsScreen(
-                            scanPhase = null, onPauseScan = null, onResumeScan = null,
-                            visualIndexOn = null, showPhotoDetails = false, versionName = "test",
-                            onVisualIndex = {}, onPeopleNumbers = {}, onPhotoDetails = {},
-                            onImportV4 = {}, onLinkV4 = {}, onDiagnostics = {},
+                            state = AtlasSettingsState(SettingsPlace.SPEED),
+                            scan = null, onPauseScan = null, onResumeScan = null,
+                            visualIndexOn = null, versionName = "test",
+                            onVisualIndex = {},
+                            onDiagnostics = {},
                             onRunSpeedTest = { _, _ -> "test" }, onCopySpeedTest = {})
                     }
                 }

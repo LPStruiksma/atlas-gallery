@@ -23,7 +23,7 @@ import org.junit.Test
 
 /**
  * HIDE-1 (#585) review follow-up: behaviour of the real planners for Stories,
- * Photo DNA and Library insights on the filtered catalogue, the Hide/Unhide
+ * Photo DNA, Clean up and Storage on the filtered catalogue, the Hide/Unhide
  * membership delta behind Undo, and the People generation gate.
  */
 class HiddenSurfacesTest {

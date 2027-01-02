@@ -27,14 +27,16 @@ test("viewer motion is bounded to matching URI and access epoch", () => {
 
 test("return still uses the settled Viewer URI, and never shrinks to a different photo", () => {
   assert.match(main, /onExitSettledUri\s*=\s*\{ lastViewedUri ->/);
-  assert.match(main, /val request = PendingViewerReturn\(contextItems, uri, returnRoute, grantAtOpen, scopeAtOpen,\s*publishedGallery\.epoch\)/);
+  // #2028: the viewer may go on in the rows' order; the way back uses the same photos in the library's order.
+  assert.match(main, /val returnItems = contextItems\?\.inLibraryOrder\(\)/);
+  assert.match(main, /val request = PendingViewerReturn\(returnItems, uri, returnRoute, grantAtOpen, scopeAtOpen,\s*publishedGallery\.epoch\)/);
   assert.match(main, /else pendingViewerReturn = request/);
   assert.match(main, /lastSettledViewerUri = lastViewedUri/);
   assert.match(main, /returnPreparation\?\.request\?\.uri == lastSettledViewerUri/);
   assert.match(main, /returnPreparation = MeasuredViewerReturn\(request\)/);
   assert.match(main, /viewerReturnMatchesSamePublication\(preparation\.request, visible, returnRoute,/);
   assert.match(main, /measuredReturnOrigin = target/);
-  assert.match(main, /returnOrigin = measuredReturnOrigin\?\.takeIf\s*\{\s*returnAuthorized && preparation\?\.measured\?\.bounds == it\.bounds/);
+  assert.match(main, /returnOrigin = measuredReturnOrigin\?\.takeIf\s*\{\s*returnAuthorized && returnPreparation\?\.measured\?\.bounds == it\.bounds/);
   assert.match(motion, /media\.uri != request\.uri \|\| epoch != request\.accessEpoch/);
   assert.match(motion, /val movingOrigin = if \(exiting\) returnOrigin else origin/);
   assert.match(motion, /sharedPhotoReturnCrop\(it, movingOrigin\.bounds, progress\.value\)/);
@@ -50,7 +52,9 @@ test("square, dated and ratio grids measure only the requested return tile", () 
   assert.match(ratio, /\.measureViewerReturn\(media, publicationEpoch\)/);
   assert.match(motion, /target\.request\.uri != media\.uri \|\| target\.request\.accessEpoch != epoch \|\| media\.isVideo/);
   assert.match(motion, /target\.offer\(media, epoch, coordinates\.boundsInWindow\(\)/);
-  assert.match(motion, /onDispose \{ target\.clear\(\) \}/);
+  // A tile that leaves, or stops being the way back, takes its measured place with it.
+  assert.match(motion, /override fun onDetach\(\) \{\s*tiles\.remove\(this\)\s*way\?\.target\?\.clear\(\)/);
+  assert.match(motion, /if \(now\.target !== mine\) now\.target\.clear\(\)/);
   assert.match(motion, /timeoutMillis: Long = 1500L/);
 });
 
@@ -93,14 +97,14 @@ test("idle settled photo prepositions without committing or freezing viewer inpu
 
 test("direct manipulation reveals only a measured settled return and fades chrome separately from the image", () => {
   const viewer = readFileSync(new URL("../../app/src/main/java/nl/atlas/gallery/GalleryViewer.kt", import.meta.url), "utf8");
-  assert.match(main, /val revealTargetUri = preparation\?\.measured\?\.media\?\.uri\?\.takeIf/);
-  assert.match(main, /allowUnderlay = revealTargetUri != null/);
-  assert.match(main, /returnRevealUri = revealTargetUri/);
-  assert.match(viewer, /returnRevealUri == items\[pagerState\.settledPage\.coerceIn\(items\.indices\)\]\.uri/);
+  assert.match(main, /fun revealTargetUri\(\): String\? = returnPreparation\?\.measured\?\.media\?\.uri\?\.takeIf/);
+  assert.match(main, /allowUnderlay = \{ revealTargetUri\(\) != null \}/);
+  assert.match(main, /returnRevealUri = \{ revealTargetUri\(\) \}/);
+  assert.match(viewer, /returnRevealUri\(\) == items\[pagerState\.settledPage\.coerceIn\(items\.indices\)\]\.uri/);
   assert.match(viewer, /drawBehind \{ drawRect\(Color\.Black\.copy\(alpha = exitBackdropAlpha\(\)\)\) \}/);
   assert.equal((viewer.match(/graphicsLayer \{ alpha = exitBackdropAlpha\(\) \}/g) || []).length, 2);
   assert.match(viewer, /focusedPinchExitPose = if \(focused\) pinchExitPose else null/);
-  assert.match(motion, /else if \(!exiting && \(!allowUnderlay \|\| progress\.value < 1f\)\) drawRect\(Color\.Black\)/);
+  assert.match(motion, /else if \(!exiting && \(!allowUnderlay\(\) \|\| progress\.value < 1f\)\) drawRect\(Color\.Black\)/);
 });
 
 test("a regrabbed pinch must earn fresh contraction before committing inherited shrink", () => {
@@ -125,7 +129,7 @@ test("a fresh single pointer can interrupt pinch return without starting a compe
 test("non-grid return fades without a stale tile, freezes input, and cuts on revoked access", () => {
   assert.match(main, /if \(readGalleryMediaGrant\(context\) != grants \|\|\s*vm\.publishedInventory\.value\.epoch != viewerAccessEpoch\) \{\s*closeViewer\(\)/);
   assert.match(main, /returnPreparation = null\s+measuredReturnOrigin = null\s+returnCommitted = true\s+viewerExitShared = true/);
-  assert.match(main, /exitWithoutUnderlay = returnCommitted && preparation == null/);
+  assert.match(main, /exitWithoutUnderlay = returnCommitted && returnPreparation == null/);
   assert.match(main, /if \(currentUri != null && returnCommitted\) \{\s*\/\/ Freeze further viewer interaction/);
   assert.match(motion, /if \(exiting && exitWithoutUnderlay\) drawRect\(Color\.Black\)/);
   assert.match(motion, /val movingOrigin = if \(exiting\) returnOrigin else origin/);
@@ -142,7 +146,7 @@ test("gesture return freezes the oriented fitted frame and does not repaint the 
   // #142: above an open sheet the photo rests in, and leaves from, the sheet's own place for it.
   assert.match(motion, /gestureFrame\?\.takeIf \{ exiting \} \?: restFrame\.value/);
   assert.match(viewer, /\.around\(settledSheetPose\(\)\)\)/);
-  assert.match(motion, /else if \(exiting && !allowUnderlay\) drawRect/);
+  assert.match(motion, /else if \(exiting && !allowUnderlay\(\)\) drawRect/);
 });
 
 test("committed return derives its clip from normalized crop and uniform scale", () => {
@@ -248,7 +252,7 @@ test("one moving photo owns drawing while the viewer and matching destination ar
   const viewer = readFileSync(new URL("../../app/src/main/java/nl/atlas/gallery/GalleryViewer.kt", import.meta.url), "utf8");
   assert.match(motion, /LocalSharedPhotoViewerAlpha provides sharedPhotoViewerImageAlpha\(cropFrame\)/);
   assert.match(viewer, /alpha = sharedPhotoViewerAlpha/);
-  assert.match(motion, /\.graphicsLayer \{ alpha = 0f \}/);
+  assert.match(motion, /ContentDrawScope\.draw\(\) = clipRect\(0f, 0f, 0f, 0f\) \{ this@draw\.drawContent\(\) \}/);
   assert.doesNotMatch(motion, /\.alpha\(1f - progress.value\)/);
 });
 test("animation-off Back closes directly before any committed wait and keeps only the authorized anchor", () => {

@@ -322,7 +322,7 @@ class PeoplePrototypeJourneyTest {
             compose.onNodeWithTag("atlas-hidden-tile").performTouchInput { longClick() }
             compose.tap(hasTestTag("atlas-hidden-unhide"))
             compose.waitForNode(hasTestTag("atlas-hidden-empty"), WAIT_MS)
-            compose.tap(hasTestTag("atlas-hidden-back"))
+            compose.tap(hasTestTag("atlas-header-back"))
             compose.openCollectionsCategory("people", hasTestTag("atlas-people-home"), WAIT_MS)
             capture("restored", false)
         } finally {

@@ -61,6 +61,8 @@ internal object ResultsPlace {
     const val FACE = "face"
     const val SIMILAR = "similar"
     const val SEARCH = "search"
+    /** The Hidden page (HIDE-1 #585): not found by a question, but a list of its own in the same way. */
+    const val HIDDEN = "hidden"
     fun person(id: Long) = "person:$id"
 
     /**
@@ -69,11 +71,12 @@ internal object ResultsPlace {
      */
     fun of(
         faceOpen: Boolean, faceResults: Boolean, similarOpen: Boolean, similarResults: Boolean,
-        personId: Long?, searching: Boolean
+        personId: Long?, searching: Boolean, hiddenPage: Boolean = false
     ): String? = when {
         similarOpen -> SIMILAR.takeIf { similarResults }
         faceOpen -> FACE.takeIf { faceResults }
         personId != null -> person(personId)
+        hiddenPage -> HIDDEN
         else -> SEARCH.takeIf { searching }
     }
 
@@ -157,11 +160,11 @@ internal fun ReportShownResults(selection: ResultsSelection?, records: List<Medi
     DisposableEffect(Unit) { onDispose { report?.shown(null) } }
 }
 
-/** Photos' selection top bar ("All" and "N selected") for a result list. */
+/** Photos' selection top bar for a result list: one row, since the page keeps its own headline. */
 @Composable
 internal fun ResultsSelectionTopBar(selection: ResultsSelection, modifier: Modifier = Modifier) =
     SamsungSelectionTopBar(count = selection.count, allSelected = selection.allSelected,
-        onToggleAll = selection::toggleAll, modifier = modifier, enabled = selection.canChange)
+        onToggleAll = selection::toggleAll, modifier = modifier, enabled = selection.canChange, headline = false)
 
 /** The same bar over the bar of a page header that leaves with the photos ([atlasHeaderBar]). */
 @Composable
@@ -215,13 +218,15 @@ internal fun KeyboardLeavesForSelection(selecting: Boolean) {
  * One photo of a result list: a tap opens it, or toggles it while selecting. The long press by
  * touch belongs to the grid (gridSelection); TalkBack gets the same start as an action here.
  */
-internal fun Modifier.resultTile(selection: ResultsSelection?, media: MediaRecord?, onOpen: () -> Unit): Modifier {
+internal fun Modifier.resultTile(
+    selection: ResultsSelection?, media: MediaRecord?, name: String? = media?.name, onOpen: () -> Unit
+): Modifier {
     if (selection == null || media == null) return clickable(onClick = onOpen)
     val selecting = selection.selecting
     return semantics {
         if (selecting) selected = media.uri in selection.uris.orEmpty()
-        else onLongClick("Select ${media.name}") { selection.select(setOf(media.uri)); true }
-    }.clickable(onClickLabel = if (selecting) "Select ${media.name}" else null) {
+        else onLongClick("Select $name") { selection.select(setOf(media.uri)); true }
+    }.clickable(onClickLabel = if (selecting) "Select $name" else null) {
         if (selection.selecting) selection.toggle(media) else onOpen()
     }
 }

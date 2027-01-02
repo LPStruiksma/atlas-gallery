@@ -37,13 +37,18 @@ internal class PeopleReadStats {
         val reviewsRead: Long = 0L, val reviewReadMaxMs: Long = 0L,
         val reviewsFollowed: Long = 0L, val reviewFollowMaxMs: Long = 0L,
         /** #2392: answers and Undos, from the tap until they are stored. */
-        val answers: Long = 0L, val answerMaxMs: Long = 0L, val answerTotalMs: Long = 0L
+        val answers: Long = 0L, val answerMaxMs: Long = 0L, val answerTotalMs: Long = 0L,
+        /** #2389: of the whole reads, those from the packed copy, which keeping up took this long in all. */
+        val reviewsCopied: Long = 0L, val reviewCopiedMaxMs: Long = 0L, val copyMs: Long = 0L,
+        /** #2580: how often the review in memory was let go of because nobody used it. */
+        val reviewsLetGo: Long = 0L
     ) {
         /** One line for diagnostics, numbers and fixed words only. */
         fun line(): String =
             "home served $homeServed, rebuilt $homeBuilt (max $homeBuildMaxMs ms, total $homeBuildTotalMs ms); " +
                 "visual counts $visualCounts (max $visualCountsMaxMs ms, total $visualCountsTotalMs ms); " +
-                "review read $reviewsRead (max $reviewReadMaxMs ms), followed $reviewsFollowed (max $reviewFollowMaxMs ms); " +
+                "review read $reviewsRead (max $reviewReadMaxMs ms), $reviewsCopied from its copy (max $reviewCopiedMaxMs ms, " +
+                "$copyMs ms to keep it), followed $reviewsFollowed (max $reviewFollowMaxMs ms), let go $reviewsLetGo; " +
                 "answers $answers (max $answerMaxMs ms, total $answerTotalMs ms)"
     }
 
@@ -58,6 +63,10 @@ internal class PeopleReadStats {
     private var reviewReadMaxMs = 0L
     private var reviewsFollowed = 0L
     private var reviewFollowMaxMs = 0L
+    private var reviewsCopied = 0L
+    private var reviewCopiedMaxMs = 0L
+    private var copyMs = 0L
+    private var reviewsLetGo = 0L
     private var answers = 0L
     private var answerMaxMs = 0L
     private var answerTotalMs = 0L
@@ -78,11 +87,16 @@ internal class PeopleReadStats {
         if (d > visualCountsMaxMs) visualCountsMaxMs = d
     }
 
-    @Synchronized fun reviewRead(ms: Long, followed: Boolean) {
+    @Synchronized fun reviewRead(ms: Long, followed: Boolean, copied: Boolean = false) {
         val d = ms.coerceAtLeast(0L)
         if (followed) { reviewsFollowed++; reviewFollowMaxMs = maxOf(reviewFollowMaxMs, d) }
         else { reviewsRead++; reviewReadMaxMs = maxOf(reviewReadMaxMs, d) }
+        if (copied) { reviewsCopied++; reviewCopiedMaxMs = maxOf(reviewCopiedMaxMs, d) }
     }
+
+    @Synchronized fun copyKept(ms: Long) { copyMs += ms.coerceAtLeast(0L) }
+
+    @Synchronized fun reviewLetGo() { reviewsLetGo++ }
 
     @Synchronized fun answered(ms: Long) {
         val d = ms.coerceAtLeast(0L)
@@ -94,5 +108,5 @@ internal class PeopleReadStats {
     @Synchronized fun snapshot(): Snapshot = Snapshot(homeServed, homeBuilt, homeBuildMaxMs, homeBuildTotalMs,
         visualCounts, visualCountsMaxMs, visualCountsTotalMs,
         reviewsRead, reviewReadMaxMs, reviewsFollowed, reviewFollowMaxMs,
-        answers, answerMaxMs, answerTotalMs)
+        answers, answerMaxMs, answerTotalMs, reviewsCopied, reviewCopiedMaxMs, copyMs, reviewsLetGo)
 }

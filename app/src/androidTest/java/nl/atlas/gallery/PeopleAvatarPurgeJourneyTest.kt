@@ -282,8 +282,7 @@ class PeopleAvatarPurgeJourneyTest {
         if (compose.onAllNodesWithText("Discover faces").fetchSemanticsNodes().isNotEmpty()) {
             compose.onAllNodesWithText("Discover faces").onFirst().performClick()
         } else {
-            compose.tap(hasTestTag("atlas-header-more"))
-            compose.awaitThat("People menu Discover faces", timeoutMs = WAIT_MS) {
+            compose.awaitThat("Turn on, on the scan line", timeoutMs = WAIT_MS) {
                 compose.exists(hasTestTag("atlas-people-start"))
             }
             compose.tap(hasTestTag("atlas-people-start"))

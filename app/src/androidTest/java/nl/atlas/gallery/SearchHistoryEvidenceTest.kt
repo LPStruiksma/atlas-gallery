@@ -308,10 +308,10 @@ class SearchHistoryEvidenceTest {
                 Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
                     Box(Modifier.padding(padding)) {
                         AtlasSettingsScreen(
-                            scanPhase = null, onPauseScan = null, onResumeScan = null,
-                            visualIndexOn = null, showPhotoDetails = false, versionName = "test",
-                            onVisualIndex = {}, onPeopleNumbers = {}, onPhotoDetails = {},
-                            onImportV4 = {}, onLinkV4 = {}, onDiagnostics = {},
+                            scan = null, onPauseScan = null, onResumeScan = null,
+                            visualIndexOn = null, versionName = "test",
+                            onVisualIndex = {},
+                            onDiagnostics = {},
                             searchHistoryOn = state.value.enabled,
                             onSearchHistoryOn = { history.setEnabled(it) },
                             onClearSearchHistory = { history.clearAll() }

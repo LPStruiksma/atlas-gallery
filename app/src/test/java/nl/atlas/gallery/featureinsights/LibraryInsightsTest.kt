@@ -170,7 +170,8 @@ class LibraryInsightsTest {
     @Test fun scopesSurviveSavedStateRoundTrip() {
         val scopes = listOf(
             InsightsScope.Folder("0123-4567", "Pictures/Café Ünï/"), InsightsScope.Type(InsightsType.RAW),
-            InsightsScope.Year(1999), InsightsScope.Year(null))
+            InsightsScope.Year(1999), InsightsScope.Year(null),
+            InsightsScope.Largest(5_000_000_000L, 42L, "0123-4567"))
         scopes.forEach { assertEquals(it, InsightsScope.decode(it.encode())) }
         assertNull(InsightsScope.decode("t:nonsense"))
         assertNull(InsightsScope.decode(""))
@@ -178,12 +179,41 @@ class LibraryInsightsTest {
         assertEquals("RAW", insightsScopeTitle(InsightsScope.Type(InsightsType.RAW).encode()))
     }
 
-    @Test fun barFractionKeepsRelativeScaleAndANonzeroFloor() {
-        assertEquals(1f, insightsBarFraction(100, 100), 0f)
-        assertEquals(0.35f, insightsBarFraction(35, 100), 0.0001f)
-        assertEquals(0f, insightsBarFraction(0, 100), 0f)
-        assertEquals(0f, insightsBarFraction(5, 0), 0f)
-        assertTrue(insightsBarFraction(1, 1_000_000_000_000L) > 0f)
+    /** ONE-7 (#1222): Clean up → Largest files. */
+    @Test fun largestAreTheFiftyBiggestAndTheRowOpensExactlyThose() {
+        val records = List(200) { record(it.toLong(), size = 1_000L + (it * 37L) % 200, video = it % 4 == 0) } +
+            record(900, size = 0L)
+        val largest = computeLibraryInsights(records, utc).largest!!
+        val expected = records.sortedByDescending { it.sizeBytes }.take(INSIGHTS_LARGEST)
+        assertEquals(INSIGHTS_LARGEST, largest.count)
+        assertEquals(expected.sumOf { it.sizeBytes }, largest.bytes)
+        assertEquals(expected.count { it.isVideo }, largest.videos)
+        assertEquals(expected.map { it.id }.toSet(),
+            records.filter { largest.scope.matches(it, utc) }.map { it.id }.toSet())
+    }
+
+    @Test fun filesOfOneSizeAreCutAtTheLowestIdsAndEachVolumeCountsApart() {
+        val records = List(80) { record((79 - it).toLong(), size = 500L) } +
+            record(49, size = 500L, volume = "0123-4567")
+        val largest = computeLibraryInsights(records, utc).largest!!
+        val matching = records.filter { largest.scope.matches(it, utc) }
+        assertEquals(INSIGHTS_LARGEST, matching.size)
+        assertEquals((0L..48L).toList() + 49L, matching.map { it.id }.sorted())
+        assertEquals("the card's own 49", "0123-4567", matching.single { it.id == 49L }.volumeName)
+    }
+
+    @Test fun aSmallLibraryShowsWhatItHasAndFilesWithoutASizeAreNoLargestFiles() {
+        assertEquals(3, computeLibraryInsights(List(3) { record(it.toLong()) }, utc).largest!!.count)
+        assertNull(computeLibraryInsights(listOf(record(1, size = 0), record(2, size = -4)), utc).largest)
+    }
+
+    @Test fun rowsSayPhotosVideosOrFiles() {
+        val insights = computeLibraryInsights(listOf(record(1, "A/"), record(2, "B/", video = true),
+            record(3, "C/"), record(4, "C/", video = true)), utc)
+        assertEquals(mapOf("A" to "1 photo", "B" to "1 video", "C" to "2 files"),
+            insights.folders.associate { it.label to it.countWords(java.util.Locale.US) })
+        assertEquals(2, insights.photos?.count)
+        assertEquals(2, insights.videos?.count)
     }
 
     @Test fun durationText() {

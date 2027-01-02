@@ -2,8 +2,10 @@ package nl.atlas.gallery
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,8 +19,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -28,14 +28,17 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,8 +58,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
@@ -98,16 +99,75 @@ import nl.atlas.gallery.featurepeopleui.matchesNamingPair
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepeopleui.samePersonQueueMixedSides
+import nl.atlas.gallery.featurepeopleui.samePersonRemove
+import nl.atlas.gallery.featurepeopleui.samePersonSideFaces
+import nl.atlas.gallery.featurepeopleui.reviewRefusedLine
 import nl.atlas.gallery.featurepeopleui.SamePersonSkipTokens
 import nl.atlas.gallery.featurepeopleui.samePersonSkipFingerprint
 import nl.atlas.gallery.featurepeopleui.SamePersonSkipPreferences
 import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
 import nl.atlas.gallery.featurepeopleui.PersonPageTarget
+import nl.atlas.gallery.featurepeopleui.REVIEW_LOG_TAG
 import nl.atlas.gallery.featurepeopleui.ReviewReferenceKey
 import nl.atlas.gallery.featurepeopleui.SamePersonQueueCursor
 import nl.atlas.gallery.featurepeopleui.SamePersonQueueItem
 import nl.atlas.gallery.featurepeopleui.samePersonQueueAnswer
 import nl.atlas.gallery.featurepeopleui.samePersonQueueStillAsks
+
+/**
+ * ONE-14A (#1898): one round of Same person? questions, from opening the page to leaving it.
+ * It outlives the Activity when the phone turns ([RotationRoutes.samePerson]), so the question,
+ * Undo, an answer on its way and a name being typed are still there. In memory only: what it
+ * holds is shown only while the same people may still be seen, as before.
+ */
+@Stable
+internal class SamePersonQueueSession {
+    var cursor by mutableStateOf<SamePersonQueueCursor?>(null)
+    /** How many of this round's answers [cursor]'s snapshot already holds. */
+    var cursorSeq by mutableIntStateOf(0)
+    var found by mutableStateOf(emptyList<SamePersonQueueItem>())
+    var listDone by mutableStateOf(false)
+    var mixedBusy by mutableStateOf(false)
+    var undoBusy by mutableStateOf(false)
+    var nameRequest by mutableStateOf<QueueNameRequest?>(null)
+    var nameDraft by mutableStateOf("")
+    var nameExpanded by mutableStateOf(false)
+    var nameCandidate by mutableStateOf<NativePersonAlbum?>(null)
+    var nameBusy by mutableStateOf(false)
+    var nameError by mutableStateOf<String?>(null)
+    var queueNameError by mutableStateOf<String?>(null)
+    var refreshFrom by mutableStateOf<String?>(null)
+    var preferredPair by mutableStateOf<Set<PersonPageTarget>?>(null)
+    var undoNamePair by mutableStateOf<Set<PersonPageTarget>?>(null)
+    var lastMixedGeneration by mutableStateOf<String?>(null)
+    var lastMixedQuestion by mutableStateOf<String?>(null)
+    /** #1199: the last Yes or No, until the next answer. Undo takes back this one and nothing else. */
+    var undoAnswer by mutableStateOf<SamePersonUndo?>(null)
+    /** Every answer of this round in tap order; the first [resolved] are committed (or refused). */
+    var answers by mutableStateOf(emptyList<SamePersonQueueAnswer>())
+    var resolved by mutableIntStateOf(0)
+    /** The groups marked as not one person, of the one question they belong to. */
+    var marks by mutableStateOf<SamePersonMarks?>(null)
+    /** The clear faces chosen for the question on screen and the next one (#170). */
+    var clear by mutableStateOf(emptyMap<SamePersonQueueItem, SamePersonQueueItem>())
+    /** The last finished count, and how many answers were given then. */
+    var counted by mutableStateOf<Pair<Int, Int>?>(null)
+    /** The opened side; the page on screen owns it, an answer that comes back later finds it here. */
+    var sides = SamePersonSides()
+    private var started = false
+
+    /** The list another visit already read, so the first question shows at once. */
+    fun startFrom(questions: SamePersonQueueCursor?): SamePersonQueueSession {
+        if (started) return this
+        started = true
+        cursor = questions
+        found = questions?.items.orEmpty()
+        listDone = questions?.done == true
+        return this
+    }
+}
+
+internal data class SamePersonMarks(val question: String, val subject: Boolean, val other: Boolean)
 
 /**
  * #580 People ⋮ → Same person?: every open question of the library, one at a
@@ -131,6 +191,10 @@ import nl.atlas.gallery.featurepeopleui.samePersonQueueStillAsks
 internal fun SamePersonQueueRoute(
     host: PeopleDiscoveryHost,
     people: PeopleHomeSummary?,
+    /** Kept by the app while the phone turns, so the round goes on where it was. */
+    session: SamePersonQueueSession = remember { SamePersonQueueSession() },
+    /** True while the people are still being read: then nothing says yet that no question is open. */
+    restoring: Boolean = false,
     onClose: () -> Unit
 ) {
     val version by host.changes.collectAsState()
@@ -139,34 +203,32 @@ internal fun SamePersonQueueRoute(
     val skipScope = epoch?.let(host::stableSamePersonSkipScope)
     val context = LocalContext.current
     val skipPreferences = remember(context) { SamePersonSkipPreferences.forApp(context) }
-    var cursor by remember { mutableStateOf(state?.questions) }
-    // How many of this screen's answers [cursor]'s snapshot already holds.
-    var cursorSeq by remember { mutableIntStateOf(0) }
-    var found by remember { mutableStateOf(cursor?.items.orEmpty()) }
-    var listDone by remember { mutableStateOf(cursor?.done == true) }
+    remember(session) { session.startFrom(state?.questions) }
+    var cursor by session::cursor
+    var cursorSeq by session::cursorSeq
+    var found by session::found
+    var listDone by session::listDone
     // Restored for the currently authorized grant before rendering questions.
     var skipped by remember(skipScope) {
         mutableStateOf(skipScope?.let(skipPreferences::read).orEmpty())
     }
-    var mixedBusy by remember { mutableStateOf(false) }
-    var undoBusy by remember { mutableStateOf(false) }
-    var nameRequest by remember { mutableStateOf<QueueNameRequest?>(null) }
-    var nameDraft by remember { mutableStateOf("") }
-    var nameExpanded by remember { mutableStateOf(false) }
-    var nameCandidate by remember { mutableStateOf<NativePersonAlbum?>(null) }
-    var nameBusy by remember { mutableStateOf(false) }
-    var nameError by remember { mutableStateOf<String?>(null) }
-    var queueNameError by remember { mutableStateOf<String?>(null) }
-    var refreshFrom by remember { mutableStateOf<String?>(null) }
-    var preferredPair by remember { mutableStateOf<Set<PersonPageTarget>?>(null) }
-    var undoNamePair by remember { mutableStateOf<Set<PersonPageTarget>?>(null) }
-    var lastMixedGeneration by remember { mutableStateOf<String?>(null) }
-    var lastMixedQuestion by remember { mutableStateOf<String?>(null) }
-    // #1199: the last Yes or No, until the next answer. Undo takes back this one and nothing else.
-    var undoAnswer by remember { mutableStateOf<SamePersonUndo?>(null) }
-    // Every answer of this screen in tap order; the first `resolved` are committed (or refused).
-    var answers by remember { mutableStateOf(emptyList<SamePersonQueueAnswer>()) }
-    var resolved by remember { mutableIntStateOf(0) }
+    var mixedBusy by session::mixedBusy
+    var undoBusy by session::undoBusy
+    var nameRequest by session::nameRequest
+    var nameDraft by session::nameDraft
+    var nameExpanded by session::nameExpanded
+    var nameCandidate by session::nameCandidate
+    var nameBusy by session::nameBusy
+    var nameError by session::nameError
+    var queueNameError by session::queueNameError
+    var refreshFrom by session::refreshFrom
+    var preferredPair by session::preferredPair
+    var undoNamePair by session::undoNamePair
+    var lastMixedGeneration by session::lastMixedGeneration
+    var lastMixedQuestion by session::lastMixedQuestion
+    var undoAnswer by session::undoAnswer
+    var answers by session::answers
+    var resolved by session::resolved
     val skipSnapshot = cursor?.state?.takeIf {
         it.permissionEpoch == epoch && skipScope != null && host.scopeCurrent(it.permissionEpoch)
     }
@@ -191,8 +253,13 @@ internal fun SamePersonQueueRoute(
         visible.firstOrNull { it.matchesNamingPair(pair) }
             ?: if (listDone) visible.firstOrNull() else null
     } ?: if (preferredPair == null && !refreshing) visible.firstOrNull() else null
-    var markSubject by remember(item?.key) { mutableStateOf(false) }
-    var markOther by remember(item?.key) { mutableStateOf(false) }
+    val marks = session.marks?.takeIf { it.question == item?.key }
+    val markSubject = marks?.subject == true
+    val markOther = marks?.other == true
+    fun mark(subject: Boolean, other: Boolean) {
+        if (!mixedBusy && !undoBusy && nameRequest == null && !nameBusy)
+            session.marks = item?.let { SamePersonMarks(it.key, subject, other) }
+    }
     val ahead by rememberUpdatedState(visible.size)
 
     // A new snapshot (after answers, or a new publication) is read again once
@@ -253,7 +320,7 @@ internal fun SamePersonQueueRoute(
     // #170: the clear faces of the question on screen and of the next one, whose pictures are cut
     // before it shows. Until they are chosen no face is drawn, so none is swapped for another.
     val upcoming = visible.getOrNull(1)
-    var clear by remember { mutableStateOf(emptyMap<SamePersonQueueItem, SamePersonQueueItem>()) }
+    var clear by session::clear
     LaunchedEffect(item, upcoming, epoch) {
         val from = cursor?.state ?: return@LaunchedEffect
         for (question in listOfNotNull(item, upcoming)) if (question !in clear) {
@@ -266,8 +333,27 @@ internal fun SamePersonQueueRoute(
         }
     }
     val drawn = item?.let { clear[it] }
+    // #170: all faces of the side the owner opened, in the order of the clear ones.
+    val sides = rememberSaveable(saver = SamePersonSides.Saver) { session.sides }
+    SideEffect { session.sides = sides }
+    val opened = item?.let(sides::opened)
+    var sideFaces by remember {
+        mutableStateOf<Triple<SamePersonQueueItem, Boolean, List<NativeFaceObservationId>>?>(null)
+    }
+    LaunchedEffect(item, opened) {
+        val asked = item ?: return@LaunchedEffect
+        val subject = opened ?: return@LaunchedEffect
+        val from = cursor?.state ?: return@LaunchedEffect
+        if (sideFaces?.let { it.first == asked && it.second == subject } == true) return@LaunchedEffect
+        val faces = withContext(Dispatchers.IO) {
+            samePersonSideFaces(from, asked)?.let { (first, second) ->
+                host.shownFaces.all(from.permissionEpoch, if (subject) first else second)
+            }
+        }
+        if (faces != null) sideFaces = Triple(asked, subject, faces)
+    }
     // The last finished count, less the answers since: shown while a new list is read.
-    var counted by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var counted by session::counted
     LaunchedEffect(listDone, cursor, refreshFrom) {
         if (listDone && !refreshing) counted = (found.size - answers.drop(cursorSeq).size) to answers.size
     }
@@ -356,131 +442,171 @@ internal fun SamePersonQueueRoute(
             }
         }
     }
-    Dialog(onDismissRequest = { if (nameRequest == null && !nameBusy) onClose() },
-        properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        SamePersonQueueScreen(
-            item = drawn ?: item,
-            open = open,
-            loaded = people == null ||
-                (!refreshing && listDone && resolved == answers.size && cursor?.state === state),
-            skippedSome = found.any { question ->
-                val token = skipTokenFor(question)
-                token != null && token in skipped
-            },
-            onShowSkipped = {
-                if (nameRequest == null && !nameBusy && epoch != null && skipScope != null &&
-                    host.stableSamePersonSkipScope(epoch) == skipScope) {
-                    skipPreferences.clear(skipScope)
-                    skipped = emptySet()
-                }
-            },
-            markSubject = markSubject,
-            markOther = markOther,
-            actionBusy = mixedBusy || undoBusy || nameBusy || nameRequest != null,
-            nameEnabled = resolved == answers.size && cursor?.state === state,
-            onNameSubject = { openName(true) },
-            onNameOther = { openName(false) },
-            nameError = queueNameError,
-            canUndoMixed = (canUndoMixed || canUndoAnswer) && nameRequest == null && !nameBusy,
-            onToggleSubject = {
-                if (!mixedBusy && !undoBusy && nameRequest == null && !nameBusy) markSubject = !markSubject
-            },
-            onToggleOther = {
-                if (!mixedBusy && !undoBusy && nameRequest == null && !nameBusy) markOther = !markOther
-            },
-            onMarkMixed = {
-                val asked = item
-                val liveEpoch = epoch
-                val fingerprint = asked?.let { skipTokenFor(it) }
-                if (asked != null && liveEpoch != null && skipScope != null &&
-                    fingerprint != null &&
-                    (markSubject || markOther) && !mixedBusy && !undoBusy &&
-                    nameRequest == null && !nameBusy && resolved == answers.size) {
-                    mixedBusy = true
-                    SamePersonQueueCommits.mark(host, liveEpoch, asked, markSubject, markOther,
-                        skipScope, fingerprint) { generation ->
-                        mixedBusy = false
-                        if (generation != null) {
-                            undoAnswer = null
-                            undoNamePair = null
-                            preferredPair = null
-                            lastMixedGeneration = generation
-                            lastMixedQuestion = asked.key
-                        }
-                    }
-                }
-            },
-            onUndoMixed = {
-                val answered = undoAnswer
-                val generation = lastMixedGeneration
-                val liveEpoch = epoch
-                if (answered != null) {
-                    if (canUndoAnswer && nameRequest == null && !nameBusy) undoLastAnswer(answered)
-                } else if (generation != null && liveEpoch != null && canUndoMixed &&
-                    nameRequest == null && !nameBusy) {
-                    undoBusy = true
-                    SamePersonQueueCommits.undoMixed(host, liveEpoch, generation) { success ->
-                        undoBusy = false
-                        if (success && undoNamePair != null) {
-                            counted = null
-                            refreshFrom = generation
-                            preferredPair = undoNamePair
-                        }
-                        if (!success && undoNamePair != null)
-                            queueNameError = "Couldn’t undo. Refresh and try again."
-                        undoNamePair = null
-                        // Even a refused Undo must not leave a queue question hidden.
-                        lastMixedGeneration = null
-                        lastMixedQuestion = null
-                    }
-                }
-            },
-            face = { if (drawn != null) PersonFaceImage(host, epoch, it) },
-            onAnswer = { same ->
-                val asked = item
-                if (asked != null && epoch != null && !mixedBusy && !undoBusy &&
-                    nameRequest == null && !nameBusy) {
-                    preferredPair = null
-                    queueNameError = null
-                    val answer = SamePersonQueueAnswer(epoch, asked, same)
-                    answers = answers + answer
-                    undoAnswer = null
-                    lastMixedGeneration = null
-                    undoNamePair = null
-                    SamePersonQueueCommits.submit(host, answer) { undo ->
-                        resolved++
-                        if (answers.lastOrNull() === answer) undoAnswer = undo
-                    }
-                }
-            },
-            onSkip = {
-                val asked = item
-                val token = asked?.let { skipTokenFor(it) }
-                if (epoch != null && skipScope != null && token != null &&
-                    host.stableSamePersonSkipScope(epoch) == skipScope &&
-                    !mixedBusy && !undoBusy && nameRequest == null && !nameBusy) {
-                    preferredPair = null
-                    queueNameError = null
-                    skipped = skipPreferences.add(skipScope, token)
-                }
-            },
-            onClose = onClose
-        )
+    fun removeFaces(subject: Boolean, faces: Set<NativeFaceObservationId>) {
+        val asked = item ?: return
+        val scope = skipScope ?: return
+        val fingerprint = skipTokenFor(asked) ?: return
+        val from = cursor?.state ?: return
+        if (mixedBusy || undoBusy || nameBusy || nameRequest != null ||
+            resolved != answers.size || from !== state) return
+        queueNameError = null
+        mixedBusy = true
+        SamePersonQueueCommits.remove(host, from.permissionEpoch, asked, subject, faces, scope, fingerprint) { removed ->
+            mixedBusy = false
+            if (removed == null) queueNameError = "Couldn’t remove these faces. Try again."
+            else {
+                // The same two groups are asked about again, without these faces.
+                val other = if (subject) PersonPageTarget.Unnamed(asked.other) else asked.subject
+                undoAnswer = null
+                lastMixedQuestion = null
+                lastMixedGeneration = removed.generation
+                undoNamePair = setOf(asked.subject, PersonPageTarget.Unnamed(asked.other))
+                preferredPair = setOf(removed.side, other)
+                session.sides.moved(removed.side, other)
+                counted = null
+                refreshFrom = from.sourceGeneration
+            }
+        }
     }
+    // The preview and candidates are no longer displayed when the grant or captured snapshot
+    // changes: then the page says so, and the only way is back to the question. Until the people
+    // are read again (the phone was turned) nothing says that they changed: the name waits.
+    val naming = nameRequest
+    val namingCurrent = naming != null && naming.current(state, skipScope) &&
+        host.scopeCurrent(naming.epoch) &&
+        naming.current(host.liveReview(naming.epoch), host.stableSamePersonSkipScope(naming.epoch))
+    val namingWaits = naming != null && !namingCurrent && when {
+        people == null -> restoring
+        people.permissionEpoch != naming.epoch || !host.scopeCurrent(naming.epoch) -> false
+        else -> state == null || host.liveReview(naming.epoch) == null
+    }
+    val notice = when {
+        naming == null || namingCurrent -> null
+        !nameBusy -> if (namingWaits) SamePersonNotice.Reading(::closeName) else SamePersonNotice.Changed(::closeName)
+        // A write is in flight; don't expose captured labels or pixels.
+        nameCandidate != null -> SamePersonNotice.Saving
+        else -> null
+    }
+    PageBack(preview = naming == null && opened == null) {
+        if (notice?.onReturn != null) closeName()
+        else if (naming == null && !nameBusy && !sides.back(item)) onClose()
+    }
+    SamePersonQueueScreen(
+        item = drawn ?: item,
+        open = open,
+        loaded = people == null && !restoring || people != null &&
+            (!refreshing && listDone && resolved == answers.size && cursor?.state === state),
+        skippedSome = found.any { question ->
+            val token = skipTokenFor(question)
+            token != null && token in skipped
+        },
+        onShowSkipped = {
+            if (nameRequest == null && !nameBusy && epoch != null && skipScope != null &&
+                host.stableSamePersonSkipScope(epoch) == skipScope) {
+                skipPreferences.clear(skipScope)
+                skipped = emptySet()
+            }
+        },
+        markSubject = markSubject,
+        markOther = markOther,
+        actionBusy = mixedBusy || undoBusy || nameBusy || nameRequest != null,
+        nameEnabled = resolved == answers.size && cursor?.state === state,
+        onNameSubject = { openName(true) },
+        onNameOther = { openName(false) },
+        nameError = queueNameError,
+        canUndoMixed = (canUndoMixed || canUndoAnswer) && nameRequest == null && !nameBusy,
+        onToggleSubject = { mark(!markSubject, markOther) },
+        onToggleOther = { mark(markSubject, !markOther) },
+        onMarkMixed = {
+            val asked = item
+            val liveEpoch = epoch
+            val fingerprint = asked?.let { skipTokenFor(it) }
+            if (asked != null && liveEpoch != null && skipScope != null &&
+                fingerprint != null &&
+                (markSubject || markOther) && !mixedBusy && !undoBusy &&
+                nameRequest == null && !nameBusy && resolved == answers.size) {
+                mixedBusy = true
+                SamePersonQueueCommits.mark(host, liveEpoch, asked, markSubject, markOther,
+                    skipScope, fingerprint) { generation ->
+                    mixedBusy = false
+                    if (generation != null) {
+                        session.marks = null
+                        undoAnswer = null
+                        undoNamePair = null
+                        preferredPair = null
+                        lastMixedGeneration = generation
+                        lastMixedQuestion = asked.key
+                    }
+                }
+            }
+        },
+        onUndoMixed = {
+            val answered = undoAnswer
+            val generation = lastMixedGeneration
+            val liveEpoch = epoch
+            if (answered != null) {
+                if (canUndoAnswer && nameRequest == null && !nameBusy) undoLastAnswer(answered)
+            } else if (generation != null && liveEpoch != null && canUndoMixed &&
+                nameRequest == null && !nameBusy) {
+                undoBusy = true
+                SamePersonQueueCommits.undoMixed(host, liveEpoch, generation) { success ->
+                    undoBusy = false
+                    if (success && undoNamePair != null) {
+                        counted = null
+                        refreshFrom = generation
+                        preferredPair = undoNamePair
+                        session.sides.movedBack()
+                    }
+                    if (!success && undoNamePair != null)
+                        queueNameError = "Couldn’t undo. Refresh and try again."
+                    undoNamePair = null
+                    // Even a refused Undo must not leave a queue question hidden.
+                    lastMixedGeneration = null
+                    lastMixedQuestion = null
+                }
+            }
+        },
+        face = { if (drawn != null) PersonFaceImage(host, epoch, it) },
+        onAnswer = { same ->
+            val asked = item
+            if (asked != null && epoch != null && !mixedBusy && !undoBusy &&
+                nameRequest == null && !nameBusy) {
+                preferredPair = null
+                queueNameError = null
+                val answer = SamePersonQueueAnswer(epoch, asked, same)
+                answers = answers + answer
+                session.marks = null
+                undoAnswer = null
+                lastMixedGeneration = null
+                undoNamePair = null
+                SamePersonQueueCommits.submit(host, answer) { undo ->
+                    resolved++
+                    if (answers.lastOrNull() === answer) undoAnswer = undo
+                }
+            }
+        },
+        onSkip = {
+            val asked = item
+            val token = asked?.let { skipTokenFor(it) }
+            if (epoch != null && skipScope != null && token != null &&
+                host.stableSamePersonSkipScope(epoch) == skipScope &&
+                !mixedBusy && !undoBusy && nameRequest == null && !nameBusy) {
+                preferredPair = null
+                queueNameError = null
+                skipped = skipPreferences.add(skipScope, token)
+                session.marks = null
+            }
+        },
+        onClose = onClose,
+        opening = SamePersonOpening(sides,
+            sideFaces?.takeIf { it.first == item && it.second == opened }?.third, ::removeFaces),
+        notice = notice
+    )
     nameRequest?.let { request ->
-        // The preview and candidates are no longer displayed when the grant
-        // or captured snapshot changes. A stale dialog can only be closed.
-        val current = request.current(state, skipScope) &&
-            host.scopeCurrent(request.epoch) &&
-            request.current(host.liveReview(request.epoch),
-                host.stableSamePersonSkipScope(request.epoch))
+        val current = namingCurrent
         val candidate = nameCandidate
-        if (!current && !nameBusy) {
-            androidx.compose.material3.AlertDialog(onDismissRequest = { closeName() },
-                title = { Text("Group changed") },
-                text = { Text("Return to the question and try again.") },
-                confirmButton = { TextButton(onClick = { closeName() }) { Text("Return") } })
-        } else if (candidate == null) {
+        if (notice != null) return@let
+        if (candidate == null) {
             key(request) {
                 var sourceReady by remember { mutableStateOf(false) }
                 var sourceFailed by remember { mutableStateOf(false) }
@@ -575,10 +701,6 @@ internal fun SamePersonQueueRoute(
                         if (portraitFailed) portraitAttempt++ else if (portraitsReady) saveName(candidate.name, candidate)
                     })
             }
-        } else {
-            // A write is in flight; don't expose captured labels or pixels.
-            androidx.compose.material3.AlertDialog(onDismissRequest = {},
-                title = { Text("Saving name…") }, confirmButton = {})
         }
     }
 }
@@ -630,6 +752,9 @@ internal sealed interface QueueNameResult {
     data object Refused : QueueNameResult
     data object Stale : QueueNameResult
 }
+
+/** Faces taken out of one side: what Undo needs (null after somebody else's write) and what is left of that side. */
+internal class SamePersonRemoval(val generation: String?, val side: PersonPageTarget)
 
 internal object SamePersonQueueCommits {
     private val main = Handler(Looper.getMainLooper())
@@ -693,6 +818,50 @@ internal object SamePersonQueueCommits {
                 } else null
             } catch (_: RuntimeException) { null }
             main.post { done(generation) }
+        }
+    }
+
+    /** #170: takes [faces] out of one side, only while the question is still the one on screen. */
+    fun remove(
+        host: PeopleDiscoveryHost, epoch: String, item: SamePersonQueueItem, subject: Boolean,
+        faces: Set<NativeFaceObservationId>, expectedScope: String, expectedFingerprint: String,
+        done: (SamePersonRemoval?) -> Unit
+    ) {
+        worker.execute {
+            fun refused(why: String): SamePersonRemoval? {
+                android.util.Log.w(REVIEW_LOG_TAG, reviewRefusedLine("split", why, "same_person_queue"))
+                return null
+            }
+            val removal = try {
+                val live = host.liveReview(epoch)
+                val action = live?.let { samePersonRemove(it, item, subject, faces) }
+                when {
+                    live == null -> refused("no_live_review")
+                    action == null -> refused("question_changed")
+                    host.stableSamePersonSkipScope(epoch) != expectedScope -> refused("scope_changed")
+                    samePersonSkipFingerprint(live, item, expectedScope) != expectedFingerprint ->
+                        refused("members_changed")
+                    !host.review(PeopleClusterReviewCommand(live, action)) -> refused("review_not_saved")
+                    else -> {
+                        val after = host.liveReview(epoch)
+                        SamePersonRemoval(ownGeneration(live, after), when (action) {
+                            is PeopleReviewAction.SplitUnknownCluster -> {
+                                // The group is named by its smallest face, which may be one of those taken out.
+                                val left = checkNotNull(live.clusters.unknownClusters
+                                    .firstOrNull { it.id == action.cluster }).members.filter { it !in faces }
+                                PersonPageTarget.Unnamed(after?.clusters?.unknownClusters
+                                    ?.firstOrNull { left.first() in it.members }?.id
+                                    ?: FaceClusterId(left.minBy { it.localHex }))
+                            }
+                            else -> item.subject
+                        })
+                    }
+                }
+            } catch (e: RuntimeException) {
+                android.util.Log.e("ATLAS_PEOPLE", "event=same_person_queue_remove_failed", e)
+                null
+            }
+            main.post { done(removal) }
         }
     }
 
@@ -796,7 +965,10 @@ internal fun SamePersonQueueScreen(
     nameEnabled: Boolean = true,
     onNameSubject: (() -> Unit)? = null,
     onNameOther: (() -> Unit)? = null,
-    nameError: String? = null
+    nameError: String? = null,
+    opening: SamePersonOpening? = null,
+    /** Takes the place of the question until it is over. */
+    notice: SamePersonNotice? = null
 ) {
     // A slow double tap on one question must not also answer the next: Undo then
     // only takes back that second answer. The buttons stay enabled, so TalkBack notices nothing.
@@ -812,6 +984,7 @@ internal fun SamePersonQueueScreen(
         1 -> "1 open question"
         else -> "%,d open questions".format(Locale.US, open)
     }
+    val opened = if (item == null || notice != null) null else opening?.sides?.opened(item)
     Surface(color = MaterialTheme.colorScheme.background,
         modifier = Modifier.fillMaxSize().testTag("atlas-same-queue")) {
         BoxWithConstraints(Modifier.fillMaxSize().reviewSideBarPadding().statusBarsPadding()) {
@@ -820,9 +993,14 @@ internal fun SamePersonQueueScreen(
                 AtlasGalleryHeader(
                     title = "Same person?",
                     subtitle = count,
-                    // A review you can leave at any question: a cross (ONE_ATLAS).
-                    onBack = onClose, backEnabled = !actionBusy,
-                    backDescription = "Close", backIcon = Icons.Filled.Close,
+                    // ONE-14A (#1898): a page of People, so an arrow; from all faces of a side it
+                    // leads back to the question.
+                    onBack = {
+                        if (notice?.onReturn != null) notice.onReturn?.invoke()
+                        else if (opening?.sides?.back(item) != true) onClose()
+                    },
+                    backEnabled = !actionBusy || notice?.onReturn != null,
+                    backDescription = if (opened == null && notice == null) "Back" else "Back to the question",
                     backTag = "atlas-same-queue-close", headline = AtlasHeadline.Sub
                 ) {
                     if (canUndoMixed) TextButton(onClick = onUndoMixed,
@@ -837,9 +1015,12 @@ internal fun SamePersonQueueScreen(
                     color = MaterialTheme.colorScheme.error)
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     when {
+                        notice != null -> SamePersonNoticeText(notice)
                         // Keyed, so the next question starts at its top with empty ticks.
+                        item != null && opened != null -> SamePersonOpenedQuestion(
+                            item, opened, opening!!, wide, !actionBusy, face)
                         item != null -> key(item.key) {
-                            SamePersonQuestion(item, reviewFoldedLine(count), wide, face,
+                            SamePersonQuestion(item, opening?.sides, reviewFoldedLine(count), wide, face,
                                 markSubject, markOther, onToggleSubject, onToggleOther, actionBusy,
                                 nameEnabled, onNameSubject, onNameOther)
                         }
@@ -854,7 +1035,20 @@ internal fun SamePersonQueueScreen(
                         }
                     }
                 }
-                if (item != null) {
+                val chosen = if (opened == null) null else opening?.sides?.chosen
+                if (notice != null) {
+                    if (notice is SamePersonNotice.Changed) ReviewRail(listOf(ReviewAction("Return",
+                        "atlas-same-queue-return", ReviewButtonKind.Filled, onClick = notice.onReturn)), wide = wide)
+                } else if (item != null && opened != null && chosen != null) {
+                    val faces = if (opened) item.subjectFaces else item.otherFaces
+                    ReviewRail(listOf(
+                        ReviewAction("Cancel", "atlas-same-queue-faces-cancel",
+                            enabled = !actionBusy) { opening?.sides?.choose(null) },
+                        ReviewAction("Not this person", "atlas-same-queue-faces-remove", ReviewButtonKind.Filled,
+                            !actionBusy && nameEnabled && chosen.isNotEmpty() && chosen.size < faces) {
+                            opening?.onRemove?.invoke(opened, chosen)
+                        }), wide = wide)
+                } else if (item != null) {
                     // Marking a group is the choice in hand, so it takes the lapis from Yes.
                     val marking = markSubject || markOther
                     ReviewRail(
@@ -880,10 +1074,44 @@ internal fun SamePersonQueueScreen(
     }
 }
 
+/** What the page says instead of a question while a name is being given. */
+internal sealed interface SamePersonNotice {
+    /** Leaves the name for the question; null while there is no way back. */
+    val onReturn: (() -> Unit)?
+    /** The people changed under the name: nothing was saved. */
+    class Changed(override val onReturn: () -> Unit) : SamePersonNotice
+    /** The people are being read; the name goes on when they turn out to be the same. */
+    class Reading(override val onReturn: () -> Unit) : SamePersonNotice
+    /** The joined group is being written and may not be shown any more. */
+    data object Saving : SamePersonNotice { override val onReturn = null }
+}
+
+@Composable
+private fun BoxScope.SamePersonNoticeText(notice: SamePersonNotice) = when (notice) {
+    is SamePersonNotice.Changed -> Column(
+        Modifier.align(Alignment.TopStart).fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(AtlasTokens.Spacing.Gutter)
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Group changed", style = MaterialTheme.typography.titleLarge)
+        Text("Return to the question and try again.", style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    is SamePersonNotice.Reading -> AtlasLoadingArc(null, tag = "atlas-same-queue-loading")
+    SamePersonNotice.Saving -> Column(horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+        AtlasLoadingArc(null, tag = "atlas-same-queue-saving")
+        Text("Saving name…", style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
 /** Both groups side by side, so the faces are compared, not remembered. */
 @Composable
 private fun SamePersonQuestion(
     item: SamePersonQueueItem,
+    /** Null where the sides cannot be opened. */
+    sides: SamePersonSides?,
     /** The open count, in a window too short to have it in the header. */
     count: String?,
     wide: Boolean,
@@ -918,7 +1146,10 @@ private fun SamePersonQuestion(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gutter)) {
             SamePersonSide(
                 title = item.subjectName ?: "Unnamed person", count = reviewFaceCount(item.subjectFaces),
-                samples = item.subjectSamples, hero = hero, strip = strip, wide = wide, face = face,
+                samples = sides?.samples(item, true) ?: item.subjectSamples,
+                faces = item.subjectFaces, openDescription = "all ${reviewFaceCount(item.subjectFaces)}, first group",
+                onOpen = sides?.let { { face -> if (!actionBusy) it.open(item, true, face) } },
+                hero = hero, strip = strip, wide = wide, face = face,
                 tag = "atlas-same-queue-subject", nameTag = "atlas-same-queue-subject-name",
                 markTag = "atlas-same-queue-subject-mixed",
                 nameLabel = if (item.subjectName == null) "Name first group" else "Edit name",
@@ -929,7 +1160,10 @@ private fun SamePersonQuestion(
                 markEnabled = !actionBusy, onToggle = onToggleSubject, modifier = Modifier.weight(1f))
             SamePersonSide(
                 title = "Unnamed group", count = reviewFaceCount(item.otherFaces),
-                samples = item.otherSamples, hero = hero, strip = strip, wide = wide, face = face,
+                samples = sides?.samples(item, false) ?: item.otherSamples,
+                faces = item.otherFaces, openDescription = "all ${reviewFaceCount(item.otherFaces)}, second group",
+                onOpen = sides?.let { { face -> if (!actionBusy) it.open(item, false, face) } },
+                hero = hero, strip = strip, wide = wide, face = face,
                 tag = "atlas-same-queue-other", nameTag = "atlas-same-queue-other-name",
                 markTag = "atlas-same-queue-other-mixed",
                 nameLabel = "Name second group", nameDescription = "Name second group",
@@ -953,6 +1187,9 @@ private fun SamePersonSide(
     title: String,
     count: String,
     samples: List<NativeFaceObservationId>,
+    faces: Int,
+    openDescription: String,
+    onOpen: ((NativeFaceObservationId?) -> Unit)?,
     hero: DpSize,
     strip: Boolean,
     wide: Boolean,
@@ -1001,18 +1238,22 @@ private fun SamePersonSide(
     // Its own TalkBack group: all of one side is read before the other.
     val group = modifier.testTag(tag).semantics { isTraversalGroup = true }
     if (wide) Row(group, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        SamePersonFaces(samples, hero, strip, wide, face)
+        SamePersonFaces(samples, faces, openDescription, onOpen, "$tag-more", hero, strip, wide, face)
         words()
     } else Column(group, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SamePersonFaces(samples, hero, strip, wide, face)
+        SamePersonFaces(samples, faces, openDescription, onOpen, "$tag-more", hero, strip, wide, face)
         words()
     }
 }
 
-/** One large face, the group's other samples in a strip along it. */
+/** One large face, the group's other samples in a strip along it. #170: a tap on any opens all of them. */
 @Composable
 private fun SamePersonFaces(
     samples: List<NativeFaceObservationId>,
+    faces: Int,
+    openDescription: String,
+    onOpen: ((NativeFaceObservationId?) -> Unit)?,
+    moreTag: String,
     hero: DpSize,
     strip: Boolean,
     wide: Boolean,
@@ -1020,20 +1261,26 @@ private fun SamePersonFaces(
 ) {
     val gap = 4.dp
     val slot = ((if (wide) hero.height else hero.width) - gap * 2) / 3
-    val rest = samples.drop(1)
+    // The last place in the strip says how many more there are.
+    val more = if (onOpen != null && faces > samples.size && samples.size > 2) faces - samples.size + 1 else 0
+    val rest = samples.drop(1).dropLast(if (more > 0) 1 else 0)
+    fun open(face: NativeFaceObservationId) = if (onOpen == null) Modifier
+        else Modifier.clickable(onClickLabel = "Show $openDescription") { onOpen(face) }
     // Keyed by face, so a slot never shows the previous question's crop.
     val large: @Composable () -> Unit = {
         samples.firstOrNull()?.let { first ->
             // A lone face beside a group with a strip takes that room too, so both sides end level.
             val spare = if (strip && rest.isEmpty()) gap + slot else 0.dp
             key(first) {
-                ReviewFaceTile(if (wide) Modifier.size(hero.width + spare, hero.height)
-                    else Modifier.size(hero.width, hero.height + spare)) { face(first) }
+                ReviewFaceTile((if (wide) Modifier.size(hero.width + spare, hero.height)
+                    else Modifier.size(hero.width, hero.height + spare)).then(open(first))) { face(first) }
             }
         }
     }
     val small: @Composable () -> Unit = {
-        for (sample in rest) key(sample) { ReviewFaceTile(Modifier.size(slot)) { face(sample) } }
+        for (sample in rest) key(sample) { ReviewFaceTile(Modifier.size(slot).then(open(sample))) { face(sample) } }
+        if (more > 0) SamePersonMoreTile(more, "Show $openDescription", { onOpen?.invoke(null) },
+            Modifier.size(slot).testTag(moreTag))
     }
     if (wide) Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
         large()

@@ -140,7 +140,8 @@ class PicturesLadderPinchJvmTest {
 
     @Test fun aSmallPinchSettlesBackOnTheRowsAnimated() {
         waitFor("the day rows, with the squares behind them planned") { stop("Medium rows, real shape") && planned() }
-        val photo = tileNear(Offset(screen().width * .5f, screen().height * .6f))
+        // The fingers are wide apart: from the middle of the screen neither lands on the bar at the bottom.
+        val photo = tileNear(Offset(screen().width * .5f, screen().height * .5f))
         val before = tile(photo)
         // Less than a fifth of a step: not enough to change the stop.
         fingers(before.center, 700f, down = true)
@@ -156,18 +157,18 @@ class PicturesLadderPinchJvmTest {
     /** Pinched on before the next stop is planned: it opens a little later, with the same photos selected. */
     @Test fun aPinchBeforeTheNextStopIsPlannedKeepsTheSelectionAnimated() {
         waitFor("the day rows") { stop("Medium rows, real shape") }
-        for ((inwards, tag, stop) in listOf(Triple(true, SQUARES, "7 columns"),
-            Triple(false, ROWS, "Medium rows, real shape"))) {
-            val photo = tileNear(Offset(screen().width * .4f, screen().height * .6f))
-            if (inwards) {
-                val select = compose.onNodeWithTag("${PREFIX[ROWS]}$photo-photo", useUnmergedTree = true)
-                    .fetchSemanticsNode().config[SemanticsActions.OnLongClick].action!!
-                compose.runOnUiThread { select() }
-                frames(2)
-            }
-            assertTrue("one photo selected", exists(hasTestTag("atlas-selection-count") and hasText("1 selected")))
-            assertTrue("the next stop is not planned yet", !planned())
-            withoutPlans {
+        PlansHeld().use { held ->
+            for ((inwards, tag, stop) in listOf(Triple(true, SQUARES, "7 columns"),
+                Triple(false, ROWS, "Medium rows, real shape"))) {
+                val photo = tileNear(Offset(screen().width * .4f, screen().height * .6f))
+                if (inwards) {
+                    val select = compose.onNodeWithTag("${PREFIX[ROWS]}$photo-photo", useUnmergedTree = true)
+                        .fetchSemanticsNode().config[SemanticsActions.OnLongClick].action!!
+                    compose.runOnUiThread { select() }
+                    frames(2)
+                }
+                assertTrue("one photo selected", exists(hasTestTag("atlas-selection-count") and hasText("1 selected")))
+                assertTrue("the next stop is not planned yet", !planned())
                 val at = tile(photo).center
                 val from = if (inwards) 560f else 380f
                 fingers(at, from, down = true)
@@ -175,21 +176,32 @@ class PicturesLadderPinchJvmTest {
                 assertTrue("still not planned when the fingers leave", !planned())
                 lift()
                 frames(40)
+                // The stop itself, not its neighbours: the next pinch comes just as early.
+                held.letThroughWhatWaits()
+                waitFor(stop) { stop(stop) && exists(hasTestTag(tag)) }
+                assertTrue("still selected at $stop",
+                    exists(hasTestTag("atlas-selection-count") and hasText("1 selected")))
             }
-            // Do not wait for its neighbours: the next pinch comes just as early.
-            waitFor(stop) { stop(stop) && exists(hasTestTag(tag)) }
-            assertTrue("still selected at $stop",
-                exists(hasTestTag("atlas-selection-count") and hasText("1 selected")))
         }
     }
 
-    /** Other stops are planned on the shared worker threads: all of them wait while [run] goes on. */
-    private fun withoutPlans(run: () -> Unit) {
-        val done = CountDownLatch(1)
-        repeat(maxOf(2, Runtime.getRuntime().availableProcessors())) {
-            CoroutineScope(Dispatchers.Default).launch { done.await() }
+    /**
+     * Stops are planned on the shared worker threads: while this holds them all, no plan gets done.
+     * Waiting for the screen can take the clock on by a second, in which the neighbours would be planned.
+     */
+    private class PlansHeld : AutoCloseable {
+        private var held = hold()
+
+        private fun hold() = CountDownLatch(1).also { done ->
+            repeat(maxOf(2, Runtime.getRuntime().availableProcessors())) {
+                CoroutineScope(Dispatchers.Default).launch { done.await() }
+            }
         }
-        try { run() } finally { done.countDown() }
+
+        /** What already waits for a thread gets one first; after it they are all held again. */
+        fun letThroughWhatWaits() { val before = held; held = hold(); before.countDown() }
+
+        override fun close() = held.countDown()
     }
 
     /** A photo comes in while the fingers are on the screen (#1681). */

@@ -39,7 +39,7 @@ class MicroThumbnailWarmPlanTest {
         val store = MicroThumbnailStore(tmp.newFolder("cancelled"), 100)
         val rows = library(20)
         val pass = launch {
-            microWarmForCatalog(rows, false, {
+            microWarmForCatalog(rows, {
                 if (it.id == 5L) cancel()
                 store.verifiedSize(it) == 0L
             }, { true }, { error("warm") }, { error("enqueue") }, { error("cancel") },
@@ -48,7 +48,7 @@ class MicroThumbnailWarmPlanTest {
         pass.join()
         assertTrue(pass.isCancelled)
         val made = mutableListOf<Long>()
-        fill(store, rows, microWarmPlan(rows.size, false), made)
+        fill(store, rows, microWarmPlan(rows.size), made)
         assertEquals((19L downTo 0L).toList(), made)
     }
 
@@ -58,7 +58,7 @@ class MicroThumbnailWarmPlanTest {
         rows.forEach { store.write(microThumbnailDiskKey(it)!!, byteArrayOf(1)) }
         var allowed = true
         var calls = 0
-        microWarmForCatalog(rows, false, { error("partial count") }, { allowed },
+        microWarmForCatalog(rows, { error("partial count") }, { allowed },
             { error("warm") }, { error("enqueue") }, { error("cancel") }, prepare = {
                 store.prepareCatalog(rows.size) {
                     if (++calls == 128) allowed = false
@@ -72,7 +72,7 @@ class MicroThumbnailWarmPlanTest {
         assertEquals(19L, store.bytesUsed)
         assertEquals(0L, store.verifiedSize(rows.first()))
         val made = mutableListOf<Long>()
-        fill(store, rows, microWarmPlan(1, false), made)
+        fill(store, rows, microWarmPlan(1), made)
         assertEquals(listOf(0L), made)
         assertEquals(20L, store.bytesUsed)
     }
@@ -99,7 +99,7 @@ class MicroThumbnailWarmPlanTest {
                 return true
             }
             val start = System.nanoTime()
-            microWarmForCatalog(items, false, {
+            microWarmForCatalog(items, {
                 planning++
                 if (baseline) !store.contains(microThumbnailDiskKey(it)!!) else store.verifiedSize(it) == 0L
             }, { true }, { plan ->
@@ -187,7 +187,7 @@ class MicroThumbnailWarmPlanTest {
         suspend fun publish(defer: Boolean, count: Int) {
             made.clear()
             var scheduled: Boolean? = null
-            microWarmForCatalog(rows, false, { store.verifiedSize(it) == 0L }, { true },
+            microWarmForCatalog(rows, { store.verifiedSize(it) == 0L }, { true },
                 { fill(store, rows, it, made) }, { scheduled = true }, { scheduled = false },
                 prepare = { store.prepareCatalog(rows.size) })
             assertEquals(defer, scheduled)
@@ -246,23 +246,23 @@ class MicroThumbnailWarmPlanTest {
     @Test fun everyStartOnBatteryFillsTheNextMissingPhotosNewestFirst() = runBlocking {
         val store = MicroThumbnailStore(tmp.newFolder("bounded"), budgetBytes = 200_000)
         val items = library(5_000)
-        val plan = microWarmPlan(3_001, charging = false)
+        val plan = microWarmPlan(3_001)
         val first = mutableListOf<Long>()
         val report = fill(store, items, plan, first)
-        assertEquals(MICRO_WARM_BATTERY_MAKES, report.checked)
+        assertEquals(MICRO_WARM_OPEN_MAKES, report.checked)
         assertEquals((4_999L downTo 3_000L).toList(), first)
         assertFalse(store.contains(microThumbnailDiskKey(items.first())!!))
         val second = mutableListOf<Long>()
-        assertEquals(2 * MICRO_WARM_BATTERY_MAKES, fill(store, items, plan, second).checked)
+        assertEquals(2 * MICRO_WARM_OPEN_MAKES, fill(store, items, plan, second).checked)
         assertEquals((2_999L downTo 1_000L).toList(), second)
     }
 
     @Test fun aBatteryFillLooksNoFurtherThanAFlingCanReach() = runBlocking {
         val store = MicroThumbnailStore(tmp.newFolder("reach"), budgetBytes = 1_000_000)
-        val items = library(MICRO_WARM_BATTERY_REACH + 50)
+        val items = library(MICRO_WARM_OPEN_REACH + 50)
         items.drop(50).forEach { store.write(microThumbnailDiskKey(it)!!, byteArrayOf(1)) }
-        val report = fill(store, items, microWarmPlan(3_001, charging = false), mutableListOf())
-        assertEquals(MICRO_WARM_BATTERY_REACH, report.checked)
+        val report = fill(store, items, microWarmPlan(3_001), mutableListOf())
+        assertEquals(MICRO_WARM_OPEN_REACH, report.checked)
         assertEquals(0, report.generated)
     }
 
@@ -270,7 +270,7 @@ class MicroThumbnailWarmPlanTest {
         val events = mutableListOf<String>()
         val items = (0 until 3_000).toList()
         microWarmForCatalog(
-            items = items, charging = false,
+            items = items,
             isMissing = { it < 2_999 }, authorized = { true },
             warm = { events += "warm:${it.immediateLimit}/${it.makeLimit}" },
             deferRemainder = { events += "enqueue" },
@@ -280,20 +280,21 @@ class MicroThumbnailWarmPlanTest {
     }
 
     @Test fun thresholdAndLargeBatteryFillActuallyLimitAndEnqueue() = runBlocking {
-        val boundary = microWarmPlan(missing = 3_000, charging = false)
+        val boundary = microWarmPlan(missing = 3_000)
         assertEquals(Int.MAX_VALUE, boundary.immediateLimit)
         assertFalse(boundary.deferRemainder)
         val events = mutableListOf<String>()
         var scanned = 0
         microWarmForCatalog(
-            items = (0 until 3_002).toList(), charging = false,
+            items = (0 until 3_002).toList(),
             isMissing = { scanned++; true }, authorized = { true },
             warm = { events += "warm:${it.immediateLimit}/${it.makeLimit}" },
             deferRemainder = { events += "enqueue" },
             cancelDeferred = { events += "cancel" }
         )
         assertEquals(3_001, scanned) // stop once the threshold is exceeded
-        assertEquals(listOf("warm:$MICRO_WARM_BATTERY_REACH/$MICRO_WARM_BATTERY_MAKES", "enqueue"), events)
+        // Asked for before the work Atlas does itself: that ends when Atlas is closed (#2649).
+        assertEquals(listOf("enqueue", "warm:$MICRO_WARM_OPEN_REACH/$MICRO_WARM_OPEN_MAKES"), events)
     }
 
     @Test fun mostlyCachedLargeCatalogueScansOffCallingThread() = runBlocking {
@@ -302,7 +303,7 @@ class MicroThumbnailWarmPlanTest {
         var inspected = 0
         val events = mutableListOf<String>()
         microWarmForCatalog(
-            items = (0 until 150_000).toList(), charging = false,
+            items = (0 until 150_000).toList(),
             isMissing = { index ->
                 if (Thread.currentThread() === caller) scannedOnCaller = true
                 inspected++
@@ -322,7 +323,7 @@ class MicroThumbnailWarmPlanTest {
         var permitted = true
         var calls = 0
         microWarmForCatalog(
-            items = (0 until 3_002).toList(), charging = false,
+            items = (0 until 3_002).toList(),
             isMissing = { permitted = false; true },
             authorized = { permitted },
             warm = { calls++ },
@@ -330,19 +331,6 @@ class MicroThumbnailWarmPlanTest {
             cancelDeferred = { calls++ }
         )
         assertEquals(0, calls)
-    }
-
-    @Test fun chargingSkipsDiskScanAndWarmsUnbounded() = runBlocking {
-        val events = mutableListOf<String>()
-        microWarmForCatalog(
-            items = (0 until 150_000).toList(), charging = true,
-            isMissing = { error("charging must not scan the store") },
-            authorized = { true },
-            warm = { events += "warm:${it.immediateLimit}/${it.makeLimit}" },
-            deferRemainder = { events += "enqueue" },
-            cancelDeferred = { events += "cancel" }
-        )
-        assertEquals(listOf("warm:${Int.MAX_VALUE}/${Int.MAX_VALUE}", "cancel"), events)
     }
 
     @Test fun deferredRequestRequiresCharging() {

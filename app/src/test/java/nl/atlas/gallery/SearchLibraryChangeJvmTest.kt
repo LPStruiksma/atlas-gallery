@@ -148,8 +148,7 @@ class SearchLibraryChangeJvmTest {
         val chosen = app.photos()[2]
         app.holdPhoto(chosen)
         app.awaitSelection("1 selected")
-        app.tap("atlas-selection-more")
-        app.tap("atlas-selection-more-favourite")
+        app.tap("atlas-selection-favourite")
         app.waitFor("Android's dialog") { library.requests.isNotEmpty() }
         val shown = app.photos()
         whileTheLibraryChanges(still to place) { allowInAndroid() }
@@ -448,8 +447,7 @@ class SearchLibraryChangeJvmTest {
         }
         app.hold(app.node("${tile}1"))
         app.awaitSelection("1 selected")
-        app.tap("atlas-selection-more")
-        app.tap("atlas-selection-more-favourite")
+        app.tap("atlas-selection-favourite")
         app.waitFor("Android's dialog") { library.requests.size == 1 }
         change("a favourite", found, ::allowInAndroid)
         app.awaitSelection(null)
@@ -491,17 +489,14 @@ class SearchLibraryChangeJvmTest {
      * session and the chosen [order].
      */
     private fun shownBy(tile: String): List<Long> {
-        if (tile == INSIDE) return app.tiles(tile).keys.sorted().map { index ->
-            app.node("$tile$index").fetchSemanticsNode().config[SemanticsProperties.ContentDescription].first()
-                .substringAfter("IMG_2266_").substringBefore(".png").toLong() + 1
+        if (tile == INSIDE) return app.spoken(tile).toSortedMap().values.map { said ->
+            said.substringAfter("IMG_2266_").substringBefore(".png").toLong() + 1
         }
         val results = viewModel().rotation.results!!
         val tiles = app.tiles(tile).keys
         val found = if (tile == FACE) {
             val byName = (results.face.state.value as FaceSearchState.Results).records.associate { it.name to it.id }
-            tiles.sorted().map { index ->
-                val said = app.node("$tile$index").fetchSemanticsNode()
-                    .config[SemanticsProperties.ContentDescription].first()
+            app.spoken(tile).toSortedMap().values.map { said ->
                 byName.entries.singleOrNull { said.endsWith(": " + it.key) }?.value ?: return emptyList()
             }.takeIf { it.size == byName.size }.orEmpty()
         } else (results.similar.state.value as FindSimilarState.Results).records.map { it.id }

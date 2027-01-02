@@ -27,6 +27,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.MutableState
 import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
 import kotlin.math.roundToInt
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -62,7 +63,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -101,6 +101,7 @@ import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaPreview
 import nl.atlas.gallery.featureperf.GridFramePath
 import nl.atlas.gallery.featuremedia.GridThumbnailPrefetch
+import nl.atlas.gallery.featuremedia.MicroThumbnails
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuremedia.AnimatedImageBadge
 import nl.atlas.gallery.displayAspectRatioOrNull
@@ -256,6 +257,8 @@ fun AtlasTimelineGallery(
      * tap toggles instead of opening the viewer. The grid stores no selection.
      */
     selectedMediaUris: Set<String>? = null,
+    /** When the order of choosing matters: the number each chosen photo shows in its circle. Null: a tick. */
+    pickNumbers: Map<String, Int>? = null,
     /**
      * Samsung selection (#556): a long press, then a drag without lifting,
      * a date header's check circle all report the whole new URI set here.
@@ -292,8 +295,11 @@ fun AtlasTimelineGallery(
     onExplicitDensityChange: ((GridDensity) -> Unit)? = null,
     /** Only the Pictures host opts in; checked again on publication and jump. */
     picturesAtlasAccess: (() -> Boolean)? = null,
-    /** #1920: what an empty page says when a search emptied it; null says there are no photos yet. */
-    emptyTitle: String? = null
+    /** #1920: what an empty page says when a search emptied it; null says there are no photos yet,
+     * and blank nothing: the line under the search field has said it. */
+    emptyTitle: String? = null,
+    /** #2028: the day rows a pinch passes stand under a headline that names their month, as on their own screen. */
+    monthInHeadline: Boolean = false
 ) {
     val context = LocalContext.current
     // #435: application context reuses the file StartupPreferenceWarmup loaded off Main.
@@ -335,6 +341,12 @@ fun AtlasTimelineGallery(
     val haptics = LocalHapticFeedback.current
     val frameScope = rememberCoroutineScope()
     val toggleCurrent by rememberUpdatedState(onMediaToggle)
+    val declutterCurrent by rememberUpdatedState(onDeclutterMonth)
+    // #2592: what the tiles need to know of the host's callbacks. The callbacks themselves are new after every
+    // run of the host; read inside the list they ran all its tiles again, also out of sight under the viewer.
+    val canSelect = onSelectionChange != null
+    val canToggle = onMediaToggle != null
+    val canDeclutter = onDeclutterMonth != null
     // Never leave a host holding slots of a timeline that is no longer mounted.
     DisposableEffect(Unit) { onDispose { displayedSlotsSink?.invoke(null) } }
     var latestPlan by remember { mutableStateOf<TimelinePlan?>(null, androidx.compose.runtime.referentialEqualityPolicy()) }
@@ -515,7 +527,7 @@ fun AtlasTimelineGallery(
     // scrolled (header folded) after a photo or another tab.
     val openHeader = rememberOpenHeaderHeight(gridState,
         if (picturesAtlasAccess != null) "pictures" else viewKey)
-    remember(landing) { landing?.let { openHeader.landOn(it.topPaddingPx) } }
+    remember(landing) { landing?.let { openHeader.landOn(it.topPaddingPx, it.plan.atTop) } }
     val shellHeaderPx = openHeader.px
     // The atlas hint makes the header taller: after a pinch from the rows it waits
     // for the first scroll, so it never pushes away the photo under the fingers.
@@ -586,6 +598,7 @@ fun AtlasTimelineGallery(
             // footprint as three-column tiles; stay near measured physical cells.
             val sidePx = bounds.cellSidePx(columnsFor(density))
             val previewPixels = gridPreviewRequestPixels(sidePx, sidePx)
+            val copyOnly = MicroThumbnails.enoughFor(sidePx)
             // #555: while the fast-scroll handle is dragged, tiles show their
             // micro thumbnail only (Samsung's scrub thumbnails); on release the
             // sharp tile draws over it, never over grey.
@@ -693,7 +706,7 @@ fun AtlasTimelineGallery(
                 val options = dayLayoutOptions(stop, widthPx, heightPx, localDensity.density, dayHeadingPx)
                 return withContext(Dispatchers.Default) {
                     planDayRows(dayProjection(items, { it.displayAspectRatioOrNull() }, emptyMap(),
-                        mediaSort?.dateMillisOf(), zone) { parent.ensureActive() }, options) { parent.ensureActive() }
+                        mediaSort?.dateMillisOf(), zone, DayHeroes.forApp(context)) { parent.ensureActive() }, options) { parent.ensureActive() }
                 }
             }
             fun plannedLevel(level: Int): Boolean =
@@ -761,7 +774,7 @@ fun AtlasTimelineGallery(
             // instance (null while replanning), never once per frame.
             LaunchedEffect(ready) {
                 displayedSlotsSink?.invoke(ready?.let {
-                    TimelineDisplayedSlots(it.source, catalogueEpoch, it.geometry.timeline)
+                    TimelineDisplayedSlots(it.source, catalogueEpoch, it.geometry.timeline, it.density, it.sort)
                 })
             }
             // A Slider drag is a single navigation command. An effect scoped to
@@ -792,9 +805,9 @@ fun AtlasTimelineGallery(
                 Box(Modifier.fillMaxSize()
                     .padding(top = with(localDensity) { shellHeaderPx.toDp() })) {
                     if (items.isEmpty() && !busy) {
-                        if (emptyTitle != null) AtlasEmptyState(title = emptyTitle,
+                        if (emptyTitle == null) AtlasEmptyState(title = "No photos yet",
                             titleTag = "atlas-timeline-empty")
-                        else AtlasEmptyState(title = "No photos yet",
+                        else if (emptyTitle.isNotBlank()) AtlasEmptyState(title = emptyTitle,
                             titleTag = "atlas-timeline-empty")
                     }
                 }
@@ -1115,7 +1128,7 @@ fun AtlasTimelineGallery(
                 }
                 // #555: warm the rows the grid is about to show.
                 GridThumbnailPrefetch(gridState, columnsFor(ready.density), previewPixels,
-                    layoutKey = ready, scrubbing = scrubbing) { slot ->
+                    layoutKey = ready, scrubbing = scrubbing, copyOnly = copyOnly) { slot ->
                     (ready.geometry.timeline.slots.getOrNull(slot) as? TimelineSlot.Media)
                         ?.let { items.getOrNull(it.mediaIndex) }
                 }
@@ -1236,20 +1249,21 @@ fun AtlasTimelineGallery(
                                 lookAt(crossNow, crossNow.baseLevel, v))
                         } })
                 ) {
-                    itemsIndexed(ready.geometry.timeline.slots,
-                        key = { index, _ -> gridLazySaveablePositionKey(index) },
-                        span = { _, slot -> if (slot is TimelineSlot.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
-                        contentType = { _, slot ->
-                            if (slot is TimelineSlot.Header) TIMELINE_HEADER_CONTENT_TYPE
+                    val timeline = ready.geometry.timeline
+                    items(timeline.slotCount,
+                        key = { gridLazySaveablePositionKey(it) },
+                        span = { if (timeline.isHeader(it)) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
+                        contentType = {
+                            if (timeline.isHeader(it)) TIMELINE_HEADER_CONTENT_TYPE
                             else TIMELINE_MEDIA_CONTENT_TYPE
                         }
-                    ) { _, slot ->
-                        when (slot) {
+                    ) { index ->
+                        when (val slot = timeline.slots[index]) {
                             // PERF-FLING-2 (#2158): a named, timed frame-path part while a grid scrolls.
                             is TimelineSlot.Header -> nl.atlas.gallery.featureperf.GridFramePath.measureComposition(
                                 nl.atlas.gallery.featureperf.GridFramePath.HEADER) {
-                                val selectingNow = selectedMediaUris != null && onSelectionChange != null
-                                val reviewableMonth = !selectingNow && onDeclutterMonth != null &&
+                                val selectingNow = selectedMediaUris != null && canSelect
+                                val reviewableMonth = !selectingNow && canDeclutter &&
                                     slot.stableKey.startsWith("header:MONTH:")
                                 // T6: the circle fills by itself once every item is selected.
                                 val groupChecked = selectingNow && groupFullySelected(
@@ -1290,8 +1304,14 @@ fun AtlasTimelineGallery(
                                         SelectionCheckCircle(groupChecked, size = 20, onPage = true)
                                         Spacer(Modifier.width(8.dp))
                                     }
-                                    Text(slot.label, modifier = Modifier.weight(1f),
-                                        style = MaterialTheme.typography.titleSmall)
+                                    val detail = slot.detail
+                                    Text(slot.label, modifier = Modifier.weight(1f, fill = detail == null),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = if (detail == null) Int.MAX_VALUE else 1,
+                                        overflow = TextOverflow.Ellipsis)
+                                    if (detail != null) Text(detail, modifier = Modifier.padding(start = 8.dp, end = 16.dp),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                                     if (reviewableMonth) {
                                         // Only this label opens Declutter, so a stray tap on the
                                         // month row never starts a review. The row keeps its 42 dp
@@ -1306,7 +1326,7 @@ fun AtlasTimelineGallery(
                                                     val end = slot.firstMediaIndex + slot.mediaCount
                                                     if (slot.firstMediaIndex >= 0 && slot.mediaCount > 0 &&
                                                         end <= items.size) {
-                                                        onDeclutterMonth?.invoke(
+                                                        declutterCurrent?.invoke(
                                                             slot, items.subList(slot.firstMediaIndex, end))
                                                     }
                                                 }
@@ -1326,7 +1346,7 @@ fun AtlasTimelineGallery(
                                 nl.atlas.gallery.featureperf.GridFramePath.TILE) {
                                 val media = items[slot.mediaIndex]
                                 val mediaUri = remember(media) { media.uri }
-                                val selecting = selectedMediaUris != null && onMediaToggle != null
+                                val selecting = selectedMediaUris != null && canToggle
                                 val isSelected = selecting && mediaUri in selectedMediaUris.orEmpty()
                                 val tileCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
                                 val handleClick = {
@@ -1353,7 +1373,7 @@ fun AtlasTimelineGallery(
                                             handleClick()
                                             true
                                         }
-                                        if (onSelectionChange != null && !selecting) {
+                                        if (canSelect && !selecting) {
                                             onLongClick("Select ${media.name}") {
                                                 selectionChangeCurrent?.invoke(
                                                     selectionCurrent.orEmpty() + mediaUri)
@@ -1365,7 +1385,7 @@ fun AtlasTimelineGallery(
                                     .clickable(onClick = handleClick)
                                     .testTag("atlas-timeline-media-${media.id}")) {
                                     MediaPreview(media, Modifier.fillMaxSize(), ContentScale.Crop, previewPixels,
-                                        gridTile = true, sharp = !scrubbing, mediaUri = mediaUri)
+                                        gridTile = true, sharp = !scrubbing, copyOnly = copyOnly, mediaUri = mediaUri)
                                     if (media.isVideo) VideoTileMark(Modifier.align(Alignment.BottomEnd))
                                     val animated by androidx.compose.runtime.produceState(false, mediaUri) {
                                         value = isAnimatedMedia(warmContext, media)
@@ -1374,7 +1394,8 @@ fun AtlasTimelineGallery(
                                         availableWidthDp = with(localDensity) { bounds.cellSidePx(columnsFor(ready.density)).toDp().value.toInt() })
                                     // Samsung: every tile shows its circle while selecting.
                                     if (selecting) SelectionCheckCircle(isSelected,
-                                        Modifier.align(Alignment.TopStart).padding(5.dp))
+                                        Modifier.align(Alignment.TopStart).padding(5.dp),
+                                        order = pickNumbers?.get(mediaUri))
                                 }
                             }
                         }
@@ -1392,7 +1413,8 @@ fun AtlasTimelineGallery(
                     LadderGhostLayer(ghost, items, mediaSort?.dateMillisOf(), candidates, selectedMediaUris,
                         selectedMediaUris != null && onMediaToggle != null, onTop,
                         motion = { crossPosition.floatValue },
-                        headingAlpha = { headingAlpha(crossNow, level, crossPosition.floatValue) }) {
+                        headingAlpha = { headingAlpha(crossNow, level, crossPosition.floatValue) },
+                        monthInHeadline = monthInHeadline, pickNumbers = pickNumbers) {
                         PinchCrossTiming.measure("pose") {
                             val v = crossPosition.floatValue
                             placeCrossLayer(poseAt(crossNow, level, v), lookAt(crossNow, level, v))
@@ -1405,7 +1427,7 @@ fun AtlasTimelineGallery(
         }
         if (header != null) {
             // #641, #2353: its bar stays, the rest leaves with the photos.
-            AtlasHeaderOverGrid(rememberAtlasHeaderMotion(gridState, openHeader), pinHeader) {
+            AtlasHeaderOverGrid(rememberAtlasHeaderMotion(gridState, openHeader), pinned = false, keepsRoom = pinHeader) {
                 Column {
                     Column(Modifier.zIndex(1f)) { header() } // Its bar lies over the hint that leaves.
                     // Measure the hint with the header, rather than overlaying
@@ -1452,7 +1474,7 @@ fun AtlasTimelineGallery(
                             it.bounds.matchesMeasuredViewport(info.viewportSize.width, info.viewportSize.height)
                     }
                     val displayed = plan?.let {
-                        TimelineDisplayedSlots(items, catalogueEpoch, it.geometry.timeline)
+                        TimelineDisplayedSlots(items, catalogueEpoch, it.geometry.timeline, it.density, it.sort)
                     }
                     val authorized = atlasAccess?.invoke() == true
                     val slot = resolveAtlasTimelineSlot(target, displayed, items,

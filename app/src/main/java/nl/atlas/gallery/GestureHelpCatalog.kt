@@ -35,8 +35,8 @@ internal val atlasGestureHelp = listOf(
         "Double-tap a photo, or pinch. With TalkBack, use the photo's \"Zoom in\" and \"Zoom out\" actions."),
     GestureHelpEntry("Drag the frame strip to scrub video",
         "Drag along the frame strip under the video to move through it. With TalkBack, swipe up or down on \"Video position\"."),
-    GestureHelpEntry("Reorder albums",
-        "Touch and hold an album, then drag it. Albums can also be sorted from the sort menu."),
+    GestureHelpEntry("Reorder folders",
+        "Touch and hold a folder, then drag it. You can also choose Reorder folders in the menu of Albums."),
     GestureHelpEntry("Swipe in Clean up",
         "Tap Keep or Set aside instead of swiping.")
 )

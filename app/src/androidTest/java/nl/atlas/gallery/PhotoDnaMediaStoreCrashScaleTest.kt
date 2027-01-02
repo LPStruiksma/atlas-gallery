@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import androidx.compose.ui.test.performScrollTo
 import android.Manifest
 import android.content.ContentValues
 import android.graphics.Bitmap
@@ -21,8 +22,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
-import nl.atlas.gallery.featureface.work.PeopleScanWorkScheduler
 import nl.atlas.gallery.testkit.awaitThat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -68,18 +67,12 @@ class PhotoDnaMediaStoreCrashScaleTest {
         compose.awaitThat("Albums nav", STEP_TIMEOUT_MS) { exists("atlas-nav-albums") }
         compose.openAlbumsSection(STEP_TIMEOUT_MS)
         logAlbumsUiState("albums-selected")
-        // A header also exists during the initial loading state. Opening its
-        // menu there races the transition to the loaded grid and can lose the
-        // popup. Wait for the actual grid before interacting with overflow.
+        // The way back to Collections is asked only once the albums are really there.
         compose.awaitThat("loaded Albums grid", STEP_TIMEOUT_MS) {
             exists("atlas-album-grid") && exists("atlas-header-more")
         }
         logAlbumsUiState("albums-grid-ready")
-        logAlbumsUiState("before-overflow")
-        compose.onNodeWithTag("atlas-header-more").performClick()
-        logAlbumsUiState("after-overflow")
-        compose.awaitThat("Photo DNA menu", STEP_TIMEOUT_MS) { exists("atlas-albums-menu-photo-dna") }
-        compose.onNodeWithTag("atlas-albums-menu-photo-dna").performClick()
+        compose.openPhotoDna(STEP_TIMEOUT_MS)
         compose.awaitThat("Photo DNA route", STEP_TIMEOUT_MS) { exists("atlas-photo-dna") }
         // The two byte-identical sets of 1,000 invented files must be hashed
         // from MediaStore, not merely supplied as in-memory CurationAssets.
@@ -100,35 +93,27 @@ class PhotoDnaMediaStoreCrashScaleTest {
         if (compose.onAllNodesWithText("Discover faces")
                 .fetchSemanticsNodes().isNotEmpty()) {
             compose.onAllNodesWithText("Discover faces")[0].performClick()
-        } else {
-            compose.onNodeWithTag("atlas-header-more").performClick()
-            if (exists("atlas-people-start")) {
-                compose.onNodeWithTag("atlas-people-start").performClick()
-            } else {
-                instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-            }
+        } else if (exists("atlas-people-start")) {
+            compose.onNodeWithTag("atlas-people-start").performClick()
         }
-        compose.awaitThat("People menu after opt-in", STEP_TIMEOUT_MS) { exists("atlas-header-more") }
-        compose.onNodeWithTag("atlas-header-more").performClick()
-        compose.awaitThat("Library status", STEP_TIMEOUT_MS) { exists("atlas-library-status") }
-        compose.onNodeWithTag("atlas-library-status").performClick()
-        compose.awaitThat("Visual index entry", STEP_TIMEOUT_MS) { exists("atlas-people-visual-index") }
-        compose.onNodeWithTag("atlas-people-visual-index").performClick()
-        compose.awaitThat("Visual index switch", STEP_TIMEOUT_MS) { exists("atlas-visual-index-switch") }
+        compose.openSettingsFromCollections(STEP_TIMEOUT_MS)
+        // ONE-4 (#1213): the switch is a row of Settings itself.
+        compose.awaitThat("Visual index switch", STEP_TIMEOUT_MS) { exists("atlas-people-visual-index") }
+        compose.onNodeWithTag("atlas-people-visual-index").performScrollTo()
         compose.awaitThat("Visual index can enable", 120_000L) {
             runCatching {
-                compose.onNodeWithTag("atlas-visual-index-switch").assertIsEnabled()
+                compose.onNodeWithTag("atlas-people-visual-index").assertIsEnabled()
             }.isSuccess
         }
-        compose.onNodeWithTag("atlas-visual-index-switch").performClick()
+        compose.onNodeWithTag("atlas-people-visual-index").performClick()
         compose.awaitThat("Visual index enabled", 120_000L) {
-            runCatching { compose.onNodeWithTag("atlas-visual-index-switch").assertIsOn() }.isSuccess
+            runCatching { compose.onNodeWithTag("atlas-people-visual-index").assertIsOn() }.isSuccess
         }
         scaleLog("visual-index-on", started)
         // Leave the background stage off for subsequent tests on this shard.
-        compose.onNodeWithTag("atlas-visual-index-switch").performClick()
+        compose.onNodeWithTag("atlas-people-visual-index").performClick()
         compose.awaitThat("Visual index disabled", STEP_TIMEOUT_MS) {
-            runCatching { compose.onNodeWithTag("atlas-visual-index-switch").assertIsOff() }.isSuccess
+            runCatching { compose.onNodeWithTag("atlas-people-visual-index").assertIsOff() }.isSuccess
         }
         assertEquals("no new handled/fatal exception during the routes",
             crashBefore, LastCrashRecorder.read(context))
@@ -165,7 +150,6 @@ class PhotoDnaMediaStoreCrashScaleTest {
                 "loading_combined=$loading visible_album_cards=$visibleAlbumCards " +
                 "grid=${exists("atlas-album-grid")} " +
                 "header_more=${exists("atlas-header-more")} " +
-                "photo_dna_menu=${exists("atlas-albums-menu-photo-dna")} " +
                 "photo_dna_route=${exists("atlas-photo-dna")}"
         }.getOrElse { "state_unavailable=${it.javaClass.simpleName}" }
         Log.i("ATLAS_SCALE", "crash33 ui_phase=$phase $summary")
@@ -222,19 +206,22 @@ private class CrashScaleMediaStoreFixtures : TestRule {
                 } finally {
                     // Restore original opt-in after the Activity rule finishes;
                     // the fixture never opts a personal library into scanning.
-                    if (previousPeople == null) {
-                        // We opted in only for this emulator journey. Cancel
-                        // that worker before removing its synthetic inventory.
-                        PeopleScanWorkScheduler.cancel(context)
-                        PeopleScanWorkRuntime.clear()
+                    try {
+                        // We opted in only for this emulator journey, so the app's own
+                        // opt-out ends it before its synthetic inventory goes. The saved
+                        // choice alone is not enough: the one People host of this process
+                        // also remembers it, and every later test of the shard then had its
+                        // photos scanned and another card above its search results (#986).
+                        if (previousPeople == null) PeopleDiscoveryHost.forApp(context).revoke()
+                    } finally {
+                        choices.saveVisual(previousVisual)
+                        choices.save(previousPeople)
+                        choices.savePublished(previousPublished)
+                        inserted.asReversed().forEach { uri ->
+                            runCatching { context.contentResolver.delete(uri, null, null) }
+                        }
+                        clearGalleryInventoryCacheForTest(context)
                     }
-                    choices.saveVisual(previousVisual)
-                    choices.save(previousPeople)
-                    choices.savePublished(previousPublished)
-                    inserted.asReversed().forEach { uri ->
-                        runCatching { context.contentResolver.delete(uri, null, null) }
-                    }
-                    clearGalleryInventoryCacheForTest(context)
                 }
             }
         }

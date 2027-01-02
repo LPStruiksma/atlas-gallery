@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -30,10 +31,14 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.LocalGalleryPublicationEpoch
 import nl.atlas.gallery.MediaRecord
@@ -67,15 +72,18 @@ internal fun PinchCrossLayer(
     selectedMediaUris: Set<String>?,
     selecting: Boolean,
     modifier: Modifier = Modifier,
+    /** The numbers of an ordered choice; null shows a tick. */
+    pickNumbers: Map<String, Int>? = null,
     /** The pinch/settle position; read only while a photo cell still lacks its bitmap (#1442). */
     motion: () -> Float = { 0f },
     /** URI of catalogue item i, for a header's "whole group selected" circle. */
     mediaUriAt: ((mediaIndex: Int) -> String?)? = null,
-    /** #1912: day-row headings (AtlasRatioGallery) use their own size and inset. */
-    headerStyleOverride: androidx.compose.ui.text.TextStyle? = null,
-    headerInsetDp: Float = 8f,
-    /** Corner of a photo: the day rows' are square. */
+    /** #2028: the page's margin, for the ledes of day rows ([CrossHeader.lede]). */
+    ledeInsetPx: Int = 0,
+    /** Corner of a photo: the day rows' are a little rounder. */
     cornerDp: Float = 3f,
+    /** #2028: the height on a photo (0..1) its crop keeps in the middle; null crops the centre. */
+    focusOf: (MediaRecord) -> Float? = { null },
     /**
      * #1912: photos and date headings are layers of their own, so headings can
      * fade by themselves (never twice on screen) while the photos' picture is
@@ -88,8 +96,8 @@ internal fun PinchCrossLayer(
     val epoch = LocalGalleryPublicationEpoch.current
     val density = LocalDensity.current
     val surface = MaterialTheme.colorScheme.surfaceVariant
-    val headerStyle = (headerStyleOverride ?: MaterialTheme.typography.titleSmall)
-        .merge(color = LocalContentColor.current)
+    val headerStyle = MaterialTheme.typography.titleSmall.merge(color = LocalContentColor.current)
+    val detailStyle = MaterialTheme.typography.bodySmall.merge(color = MaterialTheme.colorScheme.onSurfaceVariant)
     val measurer = rememberTextMeasurer(cacheSize = 32)
     val lookup = remember(mediaAt, epoch, candidatePixels) { { cell: CrossCell ->
         if (cell.header) null
@@ -117,7 +125,7 @@ internal fun PinchCrossLayer(
         }
     }
     val cornerPx = with(density) { cornerDp.dp.toPx() }
-    val headerStartPx = with(density) { (if (selecting) 36.dp else headerInsetDp.dp).toPx() }
+    val headerStartPx = with(density) { (if (selecting) 36.dp else 8.dp).toPx() }
     Box(modifier.testTag("atlas-pinch-cross-layer")) {
         Box(Modifier.fillMaxSize().then(photoLayer)) {
             Canvas(Modifier.fillMaxSize()) { PinchCrossTiming.measure("draw") {
@@ -135,8 +143,10 @@ internal fun PinchCrossLayer(
                         val scale = max(size.width / image.width, size.height / image.height)
                         val srcW = (size.width / scale).roundToInt().coerceIn(1, image.width)
                         val srcH = (size.height / scale).roundToInt().coerceIn(1, image.height)
+                        val focusY = mediaAt(cell.slotIndex)?.let(focusOf)
+                        val srcTop = if (focusY == null) (image.height - srcH) / 2 else heroCropTop(image.height, srcH, focusY)
                         fun photo() = drawImage(image,
-                            srcOffset = IntOffset((image.width - srcW) / 2, (image.height - srcH) / 2),
+                            srcOffset = IntOffset((image.width - srcW) / 2, srcTop),
                             srcSize = IntSize(srcW, srcH),
                             dstOffset = IntOffset(cell.left, cell.top),
                             dstSize = IntSize(cell.width, cell.height))
@@ -154,23 +164,40 @@ internal fun PinchCrossLayer(
                     }
                 }
             } }
-            if (selecting) PhotoCheckCircles(cells, mediaAt, selectedMediaUris.orEmpty())
+            if (selecting) PhotoCheckCircles(cells, mediaAt, selectedMediaUris.orEmpty(), pickNumbers)
         }
         val headings = remember(cells) { cells.filter { it.header } }
         if (headings.isNotEmpty()) Box(Modifier.fillMaxSize().then(headingLayer)) {
             Canvas(Modifier.fillMaxSize()) { PinchCrossTiming.measure("draw") {
                 for (cell in headings) {
-                    val label = headerAt(cell.slotIndex)?.label ?: continue
-                    val layout = measurer.measure(label, headerStyle, maxLines = 1)
-                    drawText(layout, topLeft = Offset(cell.left + headerStartPx,
-                        cell.top + (cell.height - layout.size.height) / 2f))
+                    val header = headerAt(cell.slotIndex)?.takeIf { it.lede == null } ?: continue
+                    val detail = header.detail?.let { measurer.measure(it, detailStyle, maxLines = 1) }
+                    // As the grid has them: a long name ends in dots before the number.
+                    val gaps = if (detail == null) 0f else 24.dp.toPx() + detail.size.width
+                    val layout = if (detail == null) measurer.measure(header.label, headerStyle, maxLines = 1)
+                        else measurer.measure(header.label, headerStyle, TextOverflow.Ellipsis, maxLines = 1, constraints =
+                            Constraints(maxWidth = (cell.width - headerStartPx - gaps).toInt().coerceAtLeast(0)))
+                    fun middle(text: TextLayoutResult) = cell.top + (cell.height - text.size.height) / 2f
+                    drawText(layout, topLeft = Offset(cell.left + headerStartPx, middle(layout)))
+                    if (detail != null) drawText(detail, topLeft =
+                        Offset(cell.left + headerStartPx + layout.size.width + 8.dp.toPx(), middle(detail)))
                 }
             } }
+            for (cell in headings) key(cell.slotIndex) {
+                val header = headerAt(cell.slotIndex)
+                header?.lede?.let { lede ->
+                    // The rows' own lede, so nothing jumps when the rows take over from this picture.
+                    DayLede(lede, with(density) { cell.height.toDp() }, with(density) { ledeInsetPx.toDp() },
+                        selected = if (!selecting) null else groupFullySelected(header.firstMediaIndex,
+                            header.mediaCount, selectedMediaUris.orEmpty()) { mediaUriAt?.invoke(it) },
+                        Modifier.offset { IntOffset(cell.left, cell.top) }.clearAndSetSemantics { })
+                }
+            }
             if (selecting) {
                 val selected = selectedMediaUris.orEmpty()
                 val headerCirclePx = with(density) { 8.dp.roundToPx() }
                 headings.forEach { cell ->
-                    val header = headerAt(cell.slotIndex) ?: return@forEach
+                    val header = headerAt(cell.slotIndex)?.takeIf { it.lede == null } ?: return@forEach
                     val checked = groupFullySelected(header.firstMediaIndex, header.mediaCount,
                         selected) { mediaUriAt?.invoke(it) }
                     Box(Modifier.offset { IntOffset(cell.left + headerCirclePx, cell.top) }
@@ -187,12 +214,25 @@ internal fun PinchCrossLayer(
 /**
  * The grid's own check circle on every photo of a layer. The year shows about 1,700 photos, and a
  * circle composed for each made the pinch's first frame wait: one empty and one checked circle are
- * composed, and their picture is drawn at every photo.
+ * composed, and their picture is drawn at every photo. An ordered choice has one more per number.
  */
 @Composable
-private fun PhotoCheckCircles(cells: List<CrossCell>, mediaAt: (slotIndex: Int) -> MediaRecord?, selected: Set<String>) {
+private fun PhotoCheckCircles(cells: List<CrossCell>, mediaAt: (slotIndex: Int) -> MediaRecord?, selected: Set<String>,
+                              numbers: Map<String, Int>?) {
     val checked = remember(cells, mediaAt, selected) {
         cells.map { cell -> if (cell.header) null else mediaAt(cell.slotIndex)?.let { it.uri in selected } }
+    }
+    val numberAt = remember(cells, mediaAt, selected, numbers) {
+        if (numbers.isNullOrEmpty()) emptyMap() else buildMap {
+            cells.forEachIndexed { i, _ -> if (checked[i] == true)
+                mediaAt(cells[i].slotIndex)?.let { numbers[it.uri] }?.let { put(i, it) } }
+        }
+    }
+    val numbered = HashMap<Int, GraphicsLayer>()
+    for (number in numberAt.values.toSortedSet()) key(number) {
+        val layer = rememberGraphicsLayer()
+        SelectionCheckCircle(true, Modifier.drawnInto(layer), order = number)
+        numbered[number] = layer
     }
     val empty = rememberGraphicsLayer()
     val full = rememberGraphicsLayer()
@@ -201,7 +241,7 @@ private fun PhotoCheckCircles(cells: List<CrossCell>, mediaAt: (slotIndex: Int) 
     Canvas(Modifier.fillMaxSize()) { PinchCrossTiming.measure("draw") {
         val inset = 5.dp.toPx()
         cells.forEachIndexed { i, cell ->
-            val circle = when (checked[i]) { null -> return@forEachIndexed; true -> full; false -> empty }
+            val circle = when (checked[i]) { null -> return@forEachIndexed; true -> numbered[numberAt[i]] ?: full; false -> empty }
             translate(cell.left + inset, cell.top + inset) { drawLayer(circle) }
         }
     } }
@@ -213,9 +253,13 @@ private fun Modifier.drawnInto(layer: GraphicsLayer) = drawWithContent {
 }
 
 /** #1912: what a pinch layer needs of a date heading, from the square timeline or the day rows. */
-internal data class CrossHeader(val label: String, val firstMediaIndex: Int, val mediaCount: Int)
+internal data class CrossHeader(
+    val label: String, val firstMediaIndex: Int, val mediaCount: Int, val detail: String? = null,
+    /** #2028: a day row's heading is a lede; the squares' is [label] in one line. */
+    val lede: DayLedeText? = null
+)
 
-internal fun TimelineSlot.Header.toCrossHeader(): CrossHeader = CrossHeader(label, firstMediaIndex, mediaCount)
+internal fun TimelineSlot.Header.toCrossHeader(): CrossHeader = CrossHeader(label, firstMediaIndex, mediaCount, detail)
 
 /** #1442: indices of [current] that [wanted] says should show a photo and have none yet. */
 internal fun <T : Any> missingTileIndices(current: List<T?>, wanted: (Int) -> Boolean): List<Int> =

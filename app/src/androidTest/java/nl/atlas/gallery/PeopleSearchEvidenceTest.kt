@@ -79,7 +79,7 @@ import org.junit.runner.RunWith
 
 /**
  * #516 rendered proof in the real Activity on invented PNGs: People is a
- * plain page (no banner, explainer, V4 card or index panel), its secondary
+ * plain page (no banner, explainer or index panel), its secondary
  * actions sit in ⋮, and Search is one field. Screenshots go to the
  * emulator-only UI-evidence folder (UI_EVIDENCE_DEVICE_DIR) for the PR.
  */
@@ -107,8 +107,7 @@ class PeopleSearchAppEvidenceTest {
             compose.onNodeWithTag(it).assertDoesNotExist()
         }
         assertNoText(compose, "Face discovery needs attention", "Your confirmed people",
-            "Your People collection starts here", "Already use Monochrome Studio V4?",
-            "Choose V4 export", "Connect V4")
+            "Your People collection starts here")
         compose.waitForIdle()
         saveUiEvidence("people-empty.png")
         // FIND-0: People list search exists even with no reviewed names.
@@ -119,48 +118,28 @@ class PeopleSearchAppEvidenceTest {
         saveUiEvidence("find-0-people-scoped.png")
         compose.tap(hasContentDescription("Close search"))
 
-        compose.onNodeWithTag("atlas-header-more").performClick()
-        // #584: Samsung's People ⋮ → Hidden.
-        waitFor(compose, hasTestTag("atlas-people-hidden-open"))
-        compose.onNodeWithTag("atlas-library-status").assertExists()
-        // #643: maintenance and developer tools are not People actions.
-        listOf("atlas-people-import-v4", "atlas-people-link-v4", "atlas-people-visual-index",
+        // #1221: People has no menu; #643's maintenance and developer tools are not here either.
+        listOf("atlas-header-more", "atlas-people-visual-index",
             "atlas-people-numbers-open", "atlas-people-details").forEach {
             compose.onNodeWithTag(it).assertDoesNotExist()
         }
-        compose.waitForIdle()
-        saveUiEvidence("people-menu.png")
-        compose.onNodeWithTag("atlas-people-hidden-open").performClick()
-        waitFor(compose, hasTestTag("atlas-people-hidden"))
-        waitFor(compose, androidx.compose.ui.test.hasText("No hidden people"))
-        compose.waitForIdle()
-        saveUiEvidence("people-hidden.png")
-        // Hidden People shares the same name search without changing hidden state.
-        compose.onNodeWithTag("atlas-search-expand").performClick()
-        waitFor(compose, hasTestTag("atlas-scoped-search-field"))
-        compose.typeText(hasTestTag("atlas-scoped-search-field"), "Ada", KeyboardAfter.Hidden)
-        compose.waitForIdle()
-        saveUiEvidence("find-0-people-hidden-scoped.png")
-        compose.tap(hasContentDescription("Close search"))
-        dismissWithBack(compose, hasTestTag("atlas-people-hidden"))
-        waitFor(compose, hasTestTag("atlas-people-home"))
+        // Nobody is hidden or ignored, so Collections, Hidden has no row for people.
+        compose.openFromCollections("atlas-albums-hidden-row", hasTestTag("atlas-hidden"))
+        compose.onNodeWithTag("atlas-hidden-people-open").assertDoesNotExist()
+        compose.onNodeWithTag("atlas-ignored-people-open").assertDoesNotExist()
+        dismissWithBack(compose, hasTestTag("atlas-hidden"))
 
         // #664: Settings is the one home for People maintenance.
-        compose.onNodeWithTag("atlas-header-more").performClick()
-        waitFor(compose, hasTestTag("atlas-library-status"))
-        compose.onNodeWithTag("atlas-library-status").performClick()
-        waitFor(compose, hasTestTag("atlas-settings-screen"))
-        compose.onNodeWithTag("atlas-people-numbers-open").assertExists()
-        compose.onNodeWithTag("atlas-people-import-v4").assertDoesNotExist()
-        compose.onNodeWithTag("atlas-settings-advanced").performScrollTo().performClick()
-        listOf("atlas-people-import-v4", "atlas-people-link-v4",
-            "atlas-settings-diagnostics").forEach {
-            compose.onNodeWithTag(it).assertExists()
-        }
+        compose.openSettingsFromCollections()
+        compose.onNodeWithTag("atlas-people-numbers-open").assertDoesNotExist()
         compose.waitForIdle()
         saveUiEvidence("people-settings.png")
+        compose.openSettingsPages("atlas-settings-help")
+        compose.onNodeWithTag("atlas-people-numbers-open").assertExists()
         compose.onNodeWithTag("atlas-header-back").performClick()
-        waitFor(compose, hasTestTag("atlas-people-home"))
+        waitFor(compose, hasTestTag("atlas-settings-screen"))
+        compose.onNodeWithTag("atlas-header-back").performClick()
+        waitFor(compose, hasTestTag("atlas-collections-landing"))
 
         compose.openGlobalSearch()
         waitFor(compose, hasTestTag("atlas-search-field"))
@@ -210,17 +189,12 @@ class PeopleSearchStateEvidenceTest {
         compose.setContent {
             AtlasEvidenceHarness {
                 AtlasSettingsScreen(
-                    scanPhase = null,
+                    scan = null,
                     onPauseScan = null,
                     onResumeScan = null,
                     visualIndexOn = true,
-                    showPhotoDetails = false,
                     versionName = "test",
                     onVisualIndex = {},
-                    onPeopleNumbers = {},
-                    onPhotoDetails = {},
-                    onImportV4 = {},
-                    onLinkV4 = {},
                     onDiagnostics = {},
                     scanLoading = true
                 )
@@ -243,17 +217,12 @@ class PeopleSearchStateEvidenceTest {
         compose.setContent {
             AtlasEvidenceHarness {
                 AtlasSettingsScreen(
-                    scanPhase = phase,
+                    scan = FaceDiscoveryUiState(phase),
                     onPauseScan = { pauses++; phase = FaceDiscoveryPhase.PAUSED },
                     onResumeScan = { resumes++; phase = FaceDiscoveryPhase.SCANNING },
                     visualIndexOn = false,
-                    showPhotoDetails = false,
                     versionName = "test",
                     onVisualIndex = {},
-                    onPeopleNumbers = {},
-                    onPhotoDetails = {},
-                    onImportV4 = {},
-                    onLinkV4 = {},
                     onDiagnostics = {}
                 )
             }
@@ -288,9 +257,6 @@ class PeopleSearchStateEvidenceTest {
                     onOpenProfile = {},
                     currentPermissionEpoch = "synthetic-grant",
                     onOpenReview = { reviews++ },
-                    menuItems = listOf(AtlasHeaderMenuItem("Hidden",
-                        "atlas-people-hidden-open", onClick = {})),
-                    onOpenLibraryStatus = {},
                     modifier = modifier,
                     portrait = { SyntheticFace(it.personId) }
                 )
@@ -311,19 +277,12 @@ class PeopleSearchStateEvidenceTest {
         compose.waitForIdle()
         saveUiEvidence("people-grid.png")
 
-        compose.onNodeWithTag("atlas-header-more").performClick()
-        waitFor(compose, hasTestTag("atlas-people-hidden-open"))
-        listOf("atlas-people-hidden-open", "atlas-library-status")
-            .forEach { compose.onNodeWithTag(it).assertExists() }
-        // ONE-6A: More holds actions only; the queues and Discover faces left it.
+        // #1221: People has no menu.
+        compose.onNodeWithTag("atlas-header-more").assertDoesNotExist()
         assertNoText(compose, "Same person?", "Show skipped", "Discover faces")
-        listOf("atlas-people-pause", "atlas-people-resume",
-            "atlas-people-import-v4", "atlas-people-link-v4").forEach {
+        listOf("atlas-people-pause", "atlas-people-resume").forEach {
             compose.onNodeWithTag(it).assertDoesNotExist()
         }
-        compose.waitForIdle()
-        saveUiEvidence("people-menu-scanning.png")
-        compose.onNodeWithTag("atlas-header-more").performClick()
         compose.onNodeWithTag("atlas-people-review").performClick()
         compose.runOnIdle { assertEquals(1, reviews) }
 

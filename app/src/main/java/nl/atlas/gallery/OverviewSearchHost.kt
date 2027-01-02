@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,6 +28,7 @@ import nl.atlas.gallery.featurealbums.AlbumRoute
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeopleui.FaceDiscoveryPhase
 import nl.atlas.gallery.featurepeopleui.PeopleAlbumSearch
+import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
 import nl.atlas.gallery.featurepeopleui.buildPeoplePhotoIndex
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.AtlasSearchScopeChip
@@ -37,11 +39,13 @@ import nl.atlas.gallery.featuresearch.ScopedNamedPeople
 import nl.atlas.gallery.featuresearch.ScopedOwn
 import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featuresearch.SearchAlbumLocation
-import nl.atlas.gallery.featuresearch.SearchPerson
+import nl.atlas.gallery.featuresearch.LocalSearchFacets
+import nl.atlas.gallery.featuresearch.SearchPeople
 import nl.atlas.gallery.featuresearch.atlasBarSaysNoMatch
 import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
 import nl.atlas.gallery.featuresearch.rememberScopedFacetSuggestions
 import nl.atlas.gallery.featuresearch.scopedMediaMatches
+import nl.atlas.gallery.featuresearch.whyNothing
 import nl.atlas.gallery.featuresearch.scene.SceneSearchHost
 
 /** A suggestion's or the scope chip's picture: at most 44 dp, so one small cached thumbnail serves both. */
@@ -70,8 +74,7 @@ internal fun rememberOverviewMatches(
     /** The People publication: a new one may have other photos of the same person. */
     roster: Any?,
     /** The chosen people's photos; null while they are being read. */
-    nativeUris: Map<String, Set<String>>? = rememberNamedPersonPhotos(named,
-        if (active) search.facets.nativePersonKeys else emptySet(), roster)
+    nativeUris: Map<String, Set<String>>? = rememberNamedPersonPhotos(named, search.facets.takeIf { active }, roster)
 ): List<MediaRecord>? {
     val query = search.query
     val scope = search.scope
@@ -111,17 +114,25 @@ internal class PageSearch(
     private val search: ScopedSearchState,
     /** Words or chips narrow the page. */
     val active: Boolean,
-    /** The page's own photos, in its order. */
-    private val base: List<MediaRecord>,
+    /** The page's own photos, in its order: what search and its suggestions work on. */
+    val base: List<MediaRecord>,
     /** What words and chips leave of [base]; null while that is being worked out. */
     private val words: List<MediaRecord>?,
-    private val scenes: PageScenes?
+    private val scenes: PageScenes?,
+    /** #2519: a chosen word that means nobody any more: then no photo can be here, and this is why. */
+    private val nobody: String? = null,
+    /** PEOPLE-FILTER-2 (#2529): an album's row of faces and photos or videos, which leave [base]; else null. */
+    val album: AlbumPageFilter? = null
 ) {
-    /** Words or chips changed and their photos are not known yet, or the page came back and waits for its scenes. */
-    val pending: Boolean = active && (words == null || scenes?.awaited == true)
+    /** Words, chips or faces changed and their photos are not known yet, or the page came back and waits for its scenes. */
+    val pending: Boolean = album != null && album.items == null ||
+        active && (words == null || scenes?.awaited == true)
+
+    /** Something narrows the page, so an empty one is not an empty album. */
+    val narrowed: Boolean get() = active || album?.active == true
 
     /** What the page shows. The words' own matches stay until the scenes are there. */
-    val shown: List<MediaRecord> = if (!active) base else if (pending) emptyList()
+    val shown: List<MediaRecord> = if (pending) emptyList() else if (!active) base
         else scenes?.items ?: words.orEmpty()
 
     /** The Search key took these words: the scene line or card tells how it goes. */
@@ -129,7 +140,9 @@ internal class PageSearch(
 
     /** What an emptied page says; null while it shows photos of its own, or nothing is certain yet. */
     val emptyTitle: String? get() = when {
-        !active || pending -> null
+        pending -> null
+        !active -> album?.takeIf { it.active && base.isEmpty() }?.emptyTitle
+        nobody != null -> nobody
         !asked -> "No matching pictures"
         else -> scenes?.nothingFor?.let { "No results for \u201C$it\u201D" }
     }
@@ -162,7 +175,7 @@ internal class PageSearch(
      * (#1189), has its own place: one visit has its own [search], and other words, chips or order are another place.
      */
     fun placeIn(grants: GalleryMediaGrant, sort: Any, seed: Long, visit: Boolean): Any =
-        if (active || visit) listOf(grants, sort, seed, search, search.query, search.facets, scenes?.sorting)
+        if (active || visit) listOf(grants, sort, seed, search, search.query, search.facets, scenes?.sorting, album?.shown)
         else Triple(grants, sort, seed)
 
     /** Where the videos of [shown] start: their best matching moment; null when no scene was looked for. */
@@ -171,18 +184,19 @@ internal class PageSearch(
     /** The bar's sentence for words or chips that found nothing. After the Search key the page answers. */
     @Composable
     fun barNoMatchText(): String? = steadyNoMatchText(
-        if (active && !pending && !asked && shown.isEmpty()) "No pictures match ${search.described}" else null,
+        if (active && !pending && !asked && shown.isEmpty()) nobody ?: "No pictures match ${search.described}" else null,
         pending = pending, page = search)
 
     /** The bar says [barNoMatchText]: the page does not repeat it (#2303). */
     @Composable
     fun barSays(): Boolean = active && !pending && !asked && shown.isEmpty() && atlasBarSaysNoMatch()
 
-    /** The order line: the scenes' own while they are among the photos, else the [page]'s. */
+    /** The order line: the scenes' own while they are among the photos, else the [page]'s. Then an album's faces. */
     @Composable
-    fun OrderLine(page: @Composable () -> Unit) {
+    fun OrderLine(page: @Composable () -> Unit) = Column {
         val own = order
         if (own != null) PhotosOrderLine(own) else page()
+        album?.Faces()
     }
 
     /** The page's [header] with the scene line or card under it; [shown] is false while another screen has it. */
@@ -199,25 +213,31 @@ internal class PageSearch(
 internal fun rememberPageSearch(
     search: ScopedSearchState,
     active: Boolean,
-    base: List<MediaRecord>,
+    page: List<MediaRecord>,
     library: List<MediaRecord>,
     people: List<PersonEntry>,
     epoch: Long,
     galleryGrant: String?,
     named: ScopedNamedPeople,
-    roster: Any?,
+    roster: PeopleHomeSummary?,
     host: PeopleDiscoveryHost,
     sceneSearch: @Composable () -> SceneSearchHost = { rememberPageSceneSearch(host, galleryGrant, search) },
+    /** An album, folder, type or Favourites is open: the page offers its faces, and photos or videos (#2529). */
+    inAlbum: Boolean = false,
     /** Another order is drawn: the page's grids go to their top. */
     toTop: () -> Unit
 ): PageSearch {
-    val nativeUris = rememberNamedPersonPhotos(named,
-        if (active) search.facets.nativePersonKeys else emptySet(), roster)
+    // The keyboard's letters do not pass through the Activity ([AtlasInUse]).
+    LaunchedEffect(search, search.query) { if (active && search.query.isNotEmpty()) AtlasInUse.touched() }
+    val album = if (!inAlbum) null else rememberAlbumPageFilter(search, page, host, galleryGrant, roster, toTop)
+    val base = if (album == null) page else album.items.orEmpty()
+    WantSearchPlaces(active)
+    val nativeUris = rememberNamedPersonPhotos(named, search.facets.takeIf { active }, roster)
     val words = rememberOverviewMatches(search, active, base, library, people, epoch, galleryGrant,
         named, roster, nativeUris)
     val scenes = if (!active || galleryGrant == null) null else rememberPageScenes(search, base, words, people,
         epoch.toString(), nativeUris, sceneSearch, toTop = toTop)
-    return PageSearch(search, active, base, words, scenes)
+    return PageSearch(search, active, base, words, scenes, named.groups.whyNothing(search.facets), album)
 }
 
 /**
@@ -227,12 +247,13 @@ internal fun rememberPageSearch(
  */
 @Composable
 private fun rememberNamedPersonPhotos(
-    named: ScopedNamedPeople, keys: Set<String>, roster: Any?
+    named: ScopedNamedPeople, chosen: LocalSearchFacets?, roster: Any?
 ): Map<String, Set<String>>? {
+    val keys = chosen?.let { it.nativePersonKeys + it.groupIds + it.placeIds }.orEmpty()
     val read by produceState<Pair<Set<String>, Map<String, Set<String>>>?>(null, named, keys, Same(roster)) {
         if (value?.first != keys) value = null
         // People turned off: nobody is known any more, so this person has no photos here.
-        if (keys.isNotEmpty()) value = keys to keys.associateWith { named.awaitPhotoUris(it).orEmpty() }
+        if (chosen != null && keys.isNotEmpty()) value = keys to named.awaitPhotos(chosen)
     }
     return if (keys.isEmpty()) emptyMap() else read?.takeIf { it.first == keys }?.second
 }
@@ -240,16 +261,18 @@ private fun rememberNamedPersonPhotos(
 /** The people named in Atlas as search candidates, their photos read under [galleryGrant] only when asked. */
 @Composable
 internal fun rememberScopedNamedPeople(
-    host: PeopleDiscoveryHost, galleryGrant: String?, named: List<SearchPerson>, status: PeopleDiscoveryStatus?
+    host: PeopleDiscoveryHost, galleryGrant: String?, groups: SearchPeople, status: PeopleDiscoveryStatus?
 ): ScopedNamedPeople {
     val roster = namedRoster(status)
-    return remember(host, galleryGrant, named, roster) {
+    val named = groups.named
+    val who = remember(host, galleryGrant, groups.who, roster) { Any() }
+    return remember(who, groups) {
         val photos = { key: String -> host.personAlbumUris(galleryGrant, PersonKey(key)) }
         ScopedNamedPeople(named, photos, { key ->
             // Without a readable library there is no answer to wait for: its next publication asks again.
             if (galleryGrant == null) awaitCancellation()
             host.readWhenPeopleFollows(keepWaiting = true) { photos(key) }
-        }, roster)
+        }, roster, groups, who)
     }
 }
 
@@ -296,7 +319,7 @@ internal fun OverviewFacetPanel(
         onFacetsChange = { search.facets = it },
         onPick = search::pick,
         typed = search.query, onTypedChange = { search.query = it },
-        scopeLabel = scopeLabel, named = search.chipNames(named.named), preview = preview)
+        scopeLabel = scopeLabel, named = search.chipNames(named.named), preview = preview, groups = named.groups)
 }
 
 /**

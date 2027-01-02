@@ -16,6 +16,7 @@ import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Build
+import android.os.CancellationSignal
 import android.provider.MediaStore
 import android.util.Log
 import android.util.Size
@@ -29,7 +30,20 @@ import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.crossfade
+import coil3.size.Scale
 import kotlinx.coroutines.runBlocking
+import nl.atlas.gallery.featuremedia.MicroThumbnailWarmer
+import nl.atlas.gallery.featuremedia.MicroThumbnails
+import nl.atlas.gallery.featuremedia.MicroWarmMediaSource
+import nl.atlas.gallery.featuremedia.SHARP_COPY_QUALITY
+import nl.atlas.gallery.featuremedia.SharpFillLog
+import nl.atlas.gallery.featuremedia.SharpThumbnailStore
+import nl.atlas.gallery.featuremedia.SharpThumbnails
+import nl.atlas.gallery.featuremedia.ThumbnailPipeline
+import nl.atlas.gallery.featuremedia.freeBytesAt
+import nl.atlas.gallery.featuremedia.makeSharpCopy
+import nl.atlas.gallery.featuremedia.makeSharpVideoCopy
+import nl.atlas.gallery.featuremedia.sharpThumbnailDiskKey
 import nl.atlas.gallery.testkit.closeTestClip
 import nl.atlas.gallery.testkit.stopAndRelease
 import org.json.JSONObject
@@ -41,10 +55,12 @@ import java.io.File
 import java.util.Random
 
 /**
- * Manual, emulator-only, synthetic measurement of what a sharp 384 px grid
- * tile costs after a decoded-memory miss (#1229 / PERF-TILE-2). NEVER run on an
- * owner phone or existing media. Not wired into unit CI or the production
- * image path; nothing here is a production cache.
+ * Manual, emulator-only, synthetic measurement of what a sharp grid tile costs
+ * after a decoded-memory miss (#1229 / PERF-TILE-2). NEVER run on an owner
+ * phone or existing media; not wired into unit CI.
+ * [compareTheProductionPathWithAndWithoutSharpCopies] goes through the app's own
+ * request and its sharp copies. [compareOriginalDecodeVsStoredMidSizeVsProvider]
+ * is the experiment that came before them, outside the app's image path:
  *
  * Per fixture type (12 MP JPEG, 50 MP JPEG, HEIC, 1080p video, 4K video) and
  * arm, on its own independent but byte-equivalent MediaStore fixture:
@@ -418,6 +434,341 @@ class MediaThumbnailBenchmarkTest {
             testDir.delete()
         }
     }
+
+    /**
+     * #1229 through the app's own path: what a tile at three columns (544 px, filled, as `MediaPreview`
+     * asks for it) waits for after its picture left memory. Same guards, fixtures and clean-up as above.
+     *
+     * - `micro_only`: without sharp copies, the original decoded again;
+     * - `sharp_cold`: with them, but none there yet: the look for it and then the original;
+     * - `sharp_warm`: from the copy. Every operation must have been served by it, or it does not count;
+     * - `provider`: Android's own thumbnail, `loadThumbnail` with the same size asked.
+     *
+     * What making the copy costs is measured apart (`creation`). `likeness_db` and `edges` compare what
+     * each arm shows, at the size it is drawn, with the average of the photo's own pixels.
+     */
+    @Test fun compareTheProductionPathWithAndWithoutSharpCopies() {
+        onlyWhereAsked()
+        val testDir = File(context.cacheDir, "atlas-m-bench-" + System.nanoTime()).apply { mkdirs() }
+        val disposable = ArrayList<Uri>()
+        MicroThumbnails.applyGrant(images = true, videos = true, selected = false)
+        val copies = checkNotNull(SharpThumbnails.store) { "no store of sharp copies" }
+        val fixtures = listOf(
+            Fixture("jpeg_12mp", false, { jpegBytes(4000, 3000) }, "image/jpeg", "jpg"),
+            Fixture("jpeg_50mp", false, { jpegBytes(8160, 6120) }, "image/jpeg", "jpg"),
+            Fixture("heic_12mp", false, { heicBytes(4000, 3000, testDir) }, "image/heic", "heic"),
+            Fixture("video_1080p", true, { videoBytes(1920, 1080, testDir) }, "video/mp4", "mp4"),
+            Fixture("video_4k", true, { videoBytes(3840, 2160, testDir) }, "video/mp4", "mp4")
+        )
+        val measured = JSONObject()
+        val unmeasured = JSONObject()
+        try {
+            copies.files.clear()
+            check(runBlocking { copies.files.scan() } == 0L)
+            check(SharpThumbnails.active && copies.takes()) { "no room for copies: ${freeBytesAt(context.noBackupFilesDir)} bytes free" }
+            for ((index, fixture) in fixtures.withIndex()) {
+                try {
+                    val bytes = fixture.bytes()
+                    val uri = insert(fixture, bytes).also(disposable::add)
+                    val media = record(uri)
+                    measured.put(fixture.kind, productionArms(fixture, bytes, media, copies, turned = index % 2 == 1))
+                } catch (t: Throwable) {
+                    Log.w(TAG, "production path: ${fixture.kind} not measured", t)
+                    unmeasured.put(fixture.kind, diagnostic(t))
+                }
+            }
+            Log.i(TAG, JSONObject().put("bench", "sharp_copy_decision").put("ratios", measured)
+                .put("unmeasured", unmeasured).toString())
+            assertTrue("no fixture was measured", measured.length() > 0)
+        } finally {
+            SharpThumbnails.enabled = true
+            copies.files.clear()
+            disposable.forEach { uri ->
+                runCatching { resolver.delete(uri, null, null) }
+                    .onFailure { Log.w(TAG, "cleanup delete failed for $uri", it) }
+            }
+            testDir.deleteRecursively()
+        }
+    }
+
+    /**
+     * #2630: how many copies a minute the charging warmer makes of each kind of photo and video, in its own
+     * order: Android's library read anew, the small copies and then the sharp ones, which have to come although
+     * every photo has a small one by then. `nothing_left` is the library after it.
+     */
+    @Test fun aChargeMakesTheSharpCopiesAhead() {
+        onlyWhereAsked()
+        val testDir = File(context.cacheDir, "atlas-m-bench-" + System.nanoTime()).apply { mkdirs() }
+        val disposable = ArrayList<Uri>()
+        MicroThumbnails.applyGrant(images = true, videos = true, selected = false)
+        val sharp = checkNotNull(SharpThumbnails.store) { "no store of sharp copies" }
+        val small = checkNotNull(MicroThumbnails.store) { "no store of small copies" }
+        val log = checkNotNull(SharpThumbnails.filled)
+        val grant = readGalleryMediaGrant(context)
+        fun charge(kind: String): SharpFillLog.Fill = runBlocking {
+            MicroWarmMediaSource(context, grant, small).use { source ->
+                check(source.scan(CancellationSignal()) { true }) { "the library was not read" }
+                val before = MicroThumbnailWarmer.warmPaged(resolver, source, CancellationSignal(), { true })
+                val started = System.nanoTime()
+                val fill = checkNotNull(SharpThumbnails.fill(source, { true })) { "the fill was not due" }
+                logRow(JSONObject().put("type", kind).put("arm", "charge").put("library", source.totalItems)
+                    .put("small_made", before.generated).put("small_ms", before.millis).put("small_failed", before.failed)
+                    .put("sharp_made", fill.made).put("sharp_ms", nsMs(System.nanoTime() - started))
+                    .put("sharp_failed", fill.failed).put("end", fill.end?.name ?: "-").put("says", fill.words())
+                    .put("stored_bytes", sharp.files.bytesUsed))
+                fill
+            }
+        }
+        val kinds = listOf(
+            12 to Fixture("jpeg_12mp", false, { jpegBytes(4000, 3000) }, "image/jpeg", "jpg"),
+            4 to Fixture("jpeg_50mp", false, { jpegBytes(8160, 6120) }, "image/jpeg", "jpg"),
+            12 to Fixture("heic_12mp", false, { heicBytes(4000, 3000, testDir) }, "image/heic", "heic"),
+            12 to Fixture("video_1080p", true, { videoBytes(1920, 1080, testDir) }, "video/mp4", "mp4"),
+            4 to Fixture("video_4k", true, { videoBytes(3840, 2160, testDir) }, "video/mp4", "mp4")
+        )
+        val unmeasured = JSONObject()
+        var measured = 0
+        try {
+            SharpThumbnails.making = true
+            sharp.files.clear()
+            check(runBlocking { sharp.files.scan() } == 0L)
+            log.forget()
+            charge("before")
+            for ((count, fixture) in kinds) {
+                val inserted = try {
+                    val bytes = fixture.bytes()
+                    List(count) { insert(fixture, bytes).also(disposable::add) }.onEach(::record)
+                } catch (t: Throwable) {
+                    Log.w(TAG, "charge: ${fixture.kind} not measured", t)
+                    unmeasured.put(fixture.kind, diagnostic(t))
+                    continue
+                }
+                log.forget()
+                val fill = charge(fixture.kind)
+                assertEquals(fixture.kind, SharpFillLog.End.ALL, fill.end)
+                assertTrue("${fixture.kind}: ${fill.words()}", fill.made >= count)
+                // Their tiles the first time each is seen, which without the charge open the original.
+                val photos = inserted.map(::record)
+                val served = SharpThumbnails.stats.read.get()
+                val times = (0..WARM).map { look ->
+                    val started = System.nanoTime()
+                    tile(photos[look % count])
+                    System.nanoTime() - started
+                }
+                assertEquals("${fixture.kind}: tiles served by the copies of the charge",
+                    times.size.toLong(), SharpThumbnails.stats.read.get() - served)
+                val shown = summarizeThumbnailBenchmark(times)
+                logRow(JSONObject().put("type", fixture.kind).put("arm", "after_charge").put("first_ms", nsMs(shown.firstNs))
+                    .put("warm_count", shown.warmCount).put("p50_ms", nsMs(shown.warmP50Ns)).put("p95_ms", nsMs(shown.warmP95Ns)))
+                measured++
+            }
+            log.forget()
+            charge("nothing_left")
+            Log.i(TAG, JSONObject().put("bench", "sharp_charge").put("unmeasured", unmeasured).toString())
+            assertTrue("no kind was measured", measured > 0)
+        } finally {
+            SharpThumbnails.making = ThumbnailPipeline.autoWarm
+            log.forget()
+            sharp.files.clear()
+            small.clear()
+            disposable.forEach { uri ->
+                runCatching { resolver.delete(uri, null, null) }
+                    .onFailure { Log.w(TAG, "cleanup delete failed for $uri", it) }
+            }
+            testDir.deleteRecursively()
+        }
+    }
+
+    private fun onlyWhereAsked() {
+        assumeTrue("Explicit atlas_media_benchmark_opt_in=true required",
+            InstrumentationRegistry.getArguments().getString("atlas_media_benchmark_opt_in") == "true")
+        assumeTrue("Synthetic thumbnail benchmarking is emulator-only",
+            (Build.HARDWARE.contains("ranchu", ignoreCase = true) || Build.HARDWARE.contains("goldfish", ignoreCase = true)) &&
+                (Build.FINGERPRINT.contains("generic", ignoreCase = true) || Build.PRODUCT.contains("sdk", ignoreCase = true)))
+        listOf(android.Manifest.permission.READ_MEDIA_IMAGES, android.Manifest.permission.READ_MEDIA_VIDEO).forEach {
+            InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(context.packageName, it)
+        }
+    }
+
+    /** Logs one row an arm and returns how many times as long the original took as the copy. */
+    private fun productionArms(
+        fixture: Fixture, bytes: ByteArray, media: MediaRecord, copies: SharpThumbnailStore, turned: Boolean
+    ): JSONObject {
+        val key = checkNotNull(sharpThumbnailDiskKey(media)) { "the provider does not vouch for the fixture" }
+        val exact = if (fixture.video) averaged(firstFrame(media)) else exactlyAveraged(bytes)
+
+        val creation = (0 until 5).map {
+            val started = System.nanoTime()
+            val uri = Uri.parse(media.uri)
+            val copy = checkNotNull(if (fixture.video) makeSharpVideoCopy(context, uri) else makeSharpCopy(resolver, uri)) { "no copy made" }
+            (System.nanoTime() - started) to copy
+        }
+        val copy = creation.last().second
+        logRow(JSONObject().put("type", fixture.kind).put("arm", "creation").put("source_bytes", bytes.size)
+            .put("stored_bytes", copy.size).put("quality", SHARP_COPY_QUALITY)
+            .put("first_ms", nsMs(creation.first().first)).put("p50_ms", nsMs(creation.map { it.first }.sorted()[2])))
+
+        val stats = SharpThumbnails.stats
+        val arms = linkedMapOf<String, () -> Bitmap>(
+            "micro_only" to { SharpThumbnails.enabled = false; tile(media) },
+            "sharp_cold" to {
+                SharpThumbnails.enabled = true
+                copies.remove(media)
+                val before = stats.originals.get()
+                tile(media).also { check(stats.originals.get() == before + 1) { "not from the original" } }
+            },
+            "sharp_warm" to {
+                SharpThumbnails.enabled = true
+                if (!copies.files.contains(key)) check(copies.write(key, copy, copies.files.epoch)) { "copy not stored" }
+                val before = stats.read.get()
+                tile(media).also { check(stats.read.get() == before + 1) { "not from the copy" } }
+            },
+            "provider" to { resolver.loadThumbnail(Uri.parse(media.uri), Size(SharpThumbnails.PIXELS, SharpThumbnails.PIXELS), null) }
+        )
+        val stored = LinkedHashMap<String, ThumbnailBenchmarkStats>()
+        for (arm in if (turned) arms.keys.reversed() else arms.keys.toList()) {
+            val samples = ArrayList<Long>()
+            val failures = LinkedHashMap<String, Int>()
+            var shown: Bitmap? = null
+            var attempts = 0
+            // The copy is written outside the time of the first operation.
+            if (arm == "sharp_warm") arms.getValue(arm)()
+            while (samples.size < WARM + 1 && attempts < MAX_ATTEMPTS) {
+                attempts++
+                val started = System.nanoTime()
+                try {
+                    val picture = arms.getValue(arm)()
+                    samples += System.nanoTime() - started
+                    shown = picture
+                } catch (t: Throwable) {
+                    failures.merge(diagnostic(t), 1, Int::plus)
+                }
+            }
+            val row = JSONObject().put("type", fixture.kind).put("arm", arm).put("tile_px", SharpThumbnails.PIXELS)
+                .put("attempts", attempts).put("failed", failures.values.sum())
+                .put("diagnostics", org.json.JSONArray(failures.map { "${it.value} times:\n${it.key}" }))
+            shown?.let {
+                row.put("out_dims", "${it.width}x${it.height}").put("out_config", it.config?.name ?: "NULL_CONFIG")
+                    .put("likeness_db", round2(likeness(it, exact))).put("edges", round2(edges(drawn(it, exact)) / edges(exact)))
+            }
+            if (samples.size == WARM + 1) {
+                val times = summarizeThumbnailBenchmark(samples)
+                stored[arm] = times
+                row.put("status", "measured").put("first_ms", nsMs(times.firstNs)).put("warm_count", times.warmCount)
+                    .put("p50_ms", nsMs(times.warmP50Ns)).put("p95_ms", nsMs(times.warmP95Ns))
+            } else row.put("status", "insufficient").put("successes", samples.size)
+            logRow(row)
+        }
+        val original = checkNotNull(stored["micro_only"]) { "the original was not measured" }
+        val warm = checkNotNull(stored["sharp_warm"]) { "the copy was not measured" }
+        return JSONObject().put("original_over_copy_p50", round2(original.warmP50Ns.toDouble() / warm.warmP50Ns))
+            .put("original_over_copy_p95", round2(original.warmP95Ns.toDouble() / warm.warmP95Ns))
+    }
+
+    /** What the tile of [media] shows at three columns, with nothing of it in memory. */
+    private fun tile(media: MediaRecord): Bitmap {
+        val loader = SingletonImageLoader.get(context)
+        loader.memoryCache?.clear()
+        val request = mediaPreviewRequest(context, media, SharpThumbnails.PIXELS, publicationEpoch = 1L)
+            .newBuilder().scale(Scale.FILL).build()
+        val result = runBlocking { loader.execute(request) }
+        if (result !is SuccessResult) throw IllegalStateException("not decoded", (result as? ErrorResult)?.throwable)
+        check(result.dataSource != DataSource.MEMORY_CACHE && result.dataSource != DataSource.MEMORY) { "came from memory" }
+        return (result.image as BitmapImage).bitmap
+    }
+
+    private fun record(uri: Uri): MediaRecord = runBlocking {
+        val id = android.content.ContentUris.parseId(uri)
+        var last: Throwable? = null
+        kotlinx.coroutines.withTimeoutOrNull(30_000L) {
+            var found: MediaRecord? = null
+            // The provider may still be writing after the insert and refuses a torn scan.
+            while (found == null) {
+                try { found = GalleryRepository(context).load().firstOrNull { it.id == id } } catch (e: Exception) { last = e }
+                if (found == null) kotlinx.coroutines.delay(200)
+            }
+            found
+        } ?: throw IllegalStateException("the library does not show $uri", last)
+    }
+
+    /** The photo as a tile of three columns would show it at its very best: each pixel the average of what it covers. */
+    private fun exactlyAveraged(bytes: ByteArray): Bitmap {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        options.inJustDecodeBounds = false
+        options.inSampleSize = if (options.outWidth.toLong() * options.outHeight > 16_000_000L) 2 else 1
+        return averaged(checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)) { "fixture not decoded" })
+    }
+
+    /** The frame a tile shows of a video, in all its pixels. */
+    private fun firstFrame(media: MediaRecord): Bitmap {
+        val video = MediaMetadataRetriever()
+        try {
+            video.setDataSource(context, Uri.parse(media.uri))
+            return checkNotNull(video.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                MediaMetadataRetriever.BitmapParams().apply { preferredConfig = Bitmap.Config.ARGB_8888 })) { "no frame" }
+        } finally {
+            video.release()
+        }
+    }
+
+    private fun averaged(source: Bitmap): Bitmap {
+        val height = SharpThumbnails.PIXELS * 2 / 3
+        val width = height * source.width / source.height
+        val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        for (y in 0 until height) {
+            val top = y * source.height / height
+            val rows = (y + 1) * source.height / height - top
+            val line = IntArray(source.width * rows)
+            source.getPixels(line, 0, source.width, 0, top, source.width, rows)
+            for (x in 0 until width) {
+                val left = x * source.width / width
+                val right = (x + 1) * source.width / width
+                var r = 0L; var g = 0L; var b = 0L
+                for (j in 0 until rows) for (i in left until right) {
+                    val p = line[j * source.width + i]
+                    r += Color.red(p); g += Color.green(p); b += Color.blue(p)
+                }
+                val n = rows * (right - left)
+                out.setPixel(x, y, Color.rgb((r / n).toInt(), (g / n).toInt(), (b / n).toInt()))
+            }
+        }
+        source.recycle()
+        return out
+    }
+
+    /** [picture] at the size a tile draws it, readable. */
+    private fun drawn(picture: Bitmap, like: Bitmap): Bitmap {
+        val plain = if (picture.config == Bitmap.Config.ARGB_8888) picture
+            else checkNotNull(picture.copy(Bitmap.Config.ARGB_8888, false)) { "no copy of ${picture.config}" }
+        return Bitmap.createScaledBitmap(plain, like.width, like.height, true)
+    }
+
+    private fun likeness(picture: Bitmap, exact: Bitmap): Double {
+        val a = pixels(drawn(picture, exact))
+        val b = pixels(exact)
+        var sum = 0.0
+        for (i in a.indices) for (shift in intArrayOf(0, 8, 16)) {
+            val d = ((a[i] shr shift) and 0xFF) - ((b[i] shr shift) and 0xFF)
+            sum += d * d
+        }
+        return 10 * kotlin.math.log10(255.0 * 255.0 / (sum / (3.0 * a.size)).coerceAtLeast(1e-9))
+    }
+
+    /** How much neighbouring pixels differ: what goes first in a picture that was enlarged. */
+    private fun edges(picture: Bitmap): Double {
+        val at = pixels(picture)
+        var sum = 0L
+        for (y in 1 until picture.height) for (x in 1 until picture.width) {
+            val here = Color.green(at[y * picture.width + x])
+            sum += kotlin.math.abs(here - Color.green(at[y * picture.width + x - 1])) +
+                kotlin.math.abs(here - Color.green(at[(y - 1) * picture.width + x]))
+        }
+        return sum.toDouble() / at.size
+    }
+
+    private fun pixels(picture: Bitmap) =
+        IntArray(picture.width * picture.height).also { picture.getPixels(it, 0, picture.width, 0, 0, picture.width, picture.height) }
 
     private fun validateArmComparability(
         fixture: Fixture,

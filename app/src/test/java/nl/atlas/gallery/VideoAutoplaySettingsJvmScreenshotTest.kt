@@ -41,10 +41,10 @@ class VideoAutoplaySettingsJvmScreenshotTest {
     private fun Screen() {
         Box(Modifier.fillMaxSize()) {
             AtlasSettingsScreen(
-                scanPhase = null, onPauseScan = null, onResumeScan = null,
-                visualIndexOn = null, showPhotoDetails = false, versionName = "0.0.0-jvm",
-                onVisualIndex = {}, onPeopleNumbers = {}, onPhotoDetails = {},
-                onImportV4 = {}, onLinkV4 = {}, onDiagnostics = {}, changelog = null)
+                scan = null, onPauseScan = null, onResumeScan = null,
+                visualIndexOn = null, versionName = "0.0.0-jvm",
+                onVisualIndex = {},
+                onDiagnostics = {}, changelog = null)
         }
     }
 

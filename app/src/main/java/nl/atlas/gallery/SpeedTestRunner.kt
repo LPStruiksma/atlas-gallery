@@ -61,8 +61,11 @@ internal class SpeedTestRunner(
         onProgress: (Int, Int, String) -> Unit,
         /** Cancel is cooperative: the run stops between rounds and still returns the partial report. */
         stopRequested: () -> Boolean = { false }
-    ): String = withContext(Dispatchers.IO) {
-        this@SpeedTestRunner.stopRequested = stopRequested
+    ): String = AtlasInUse.during { withContext(Dispatchers.IO) { timed(onProgress, stopRequested) } }
+
+    /** Each step is something the user would be waiting for, so background work gives way as it does then. */
+    private suspend fun timed(onProgress: (Int, Int, String) -> Unit, stopRequested: () -> Boolean): String {
+        this.stopRequested = stopRequested
         val started = SystemClock.elapsedRealtimeNanos()
         val conditionsAtStart = conditions()
         val steps = SpeedTestSteps.labels.entries.toList()
@@ -84,22 +87,29 @@ internal class SpeedTestRunner(
         }
         val cancelled = stopRequested()
         val total = (SystemClock.elapsedRealtimeNanos() - started) / 1e6
+        // Android holds every thread still while it writes the dump, so this comes after all that is timed.
+        val heap = if (cancelled) null else {
+            withContext(Dispatchers.Main) { onProgress(steps.size, steps.size, "What fills the memory (Atlas stands still for a moment)") }
+            heapContents()
+        }
         val passive = runCatching {
             val p = PerformanceSession.aggregate
             PerformanceReport.overview(p).map { row ->
                 if (row.hasData || !row.tag.endsWith("cold_start_ms")) row
                 else row.copy(value = COLD_START_HOW)
-            } + listOfNotNull(appRefreshRow()) + PerformanceReport.actions(p).filter { it.hasData } +
+            } + PerformanceReport.start(p).filter { it.hasData } + listOfNotNull(appRefreshRow()) + PerformanceReport.actions(p).filter { it.hasData } +
                 PerformanceReport.swap(p).filter { it.hasData } +
                 PerformanceReport.scene(p).filter { it.hasData } +
                 PerformanceReport.gridScroll(p).filter { it.hasData } +
                 listOf(heapPeakRow())
         }.onFailure { android.util.Log.w("ATLAS_PERF", "Performance rows unavailable", it) }
             .getOrDefault(emptyList())
-        SpeedTestReport.format(contextLines(photos.size, media.size - photos.size, results) +
+        return SpeedTestReport.format(contextLines(photos.size, media.size - photos.size, results) +
             listOf("Conditions at start" to conditionsAtStart, "Conditions at end" to conditions()) +
             listOfNotNull(smoothness?.let { "Smoothness run" to it.note }), results, cancelled, total, passive,
-            diagnostics = smoothness?.noteFailure?.let { "Smoothness run record (reopening Settings stopped):\n$it" })
+            diagnostics = listOfNotNull(
+                smoothness?.noteFailure?.let { "Smoothness run record (reopening Settings stopped):\n$it" }, heap
+            ).joinToString("\n\n").ifEmpty { null })
     }
 
     /** The five FEEL-1 journeys, one row each; returns how the run left the screen. */
@@ -432,6 +442,34 @@ internal class SpeedTestRunner(
         return runtime.totalMemory() - runtime.freeMemory()
     }
 
+    /**
+     * #2580: what fills the Java heap once every step is done, by class and by the field that holds it.
+     * The dump is as private as the heap itself: it stays in Atlas's own cache, and is gone when it is read.
+     */
+    private fun heapContents(): String {
+        val dump = heapDumpFile(context)
+        val heading = "What fills the Java heap after the run"
+        return try {
+            val room = context.cacheDir.usableSpace
+            val needed = 2 * held()
+            if (room < needed) return "$heading: not read, $room bytes free of the $needed it needs"
+            val began = SystemClock.elapsedRealtime()
+            android.os.Debug.dumpHprofData(dump.path)
+            val written = SystemClock.elapsedRealtime()
+            val contents = HeapContents.read(dump) {
+                if (stopRequested()) throw java.util.concurrent.CancellationException("stopped while reading the heap")
+            }
+            "$heading: ${contents.report()}\n(a dump of ${dump.length()} bytes, written in " +
+                "${written - began} ms, read in ${SystemClock.elapsedRealtime() - written} ms)"
+        } catch (e: Exception) {
+            "$heading: no answer\n${e.stackTraceToString()}"
+        } catch (e: OutOfMemoryError) {
+            "$heading: no answer\n${e.stackTraceToString()}"
+        } finally {
+            dump.delete()
+        }
+    }
+
     private fun heapParts(): List<SpeedTestReport.HeapPart> = listOf(
         // Bitmap pixels live in native memory since Android 8, so this can exceed the Java heap.
         part("thumbnails in memory", "measured: image cache and micro thumbnails, pixels in native memory") {
@@ -450,6 +488,7 @@ internal class SpeedTestRunner(
             SpeedTestReport.HeapPart("visual store", null,
                 "not on the Java heap: resident copy of ${visual.rows} rows mapped from a file " +
                     "(${visual.mappedBytes} bytes, built ${visual.builds}x, last build ${visual.lastBuildMs ?: "none"} ms, " +
+                    "opened again ${visual.reopened}x, renewed ${visual.renewals}x, last renewal ${visual.lastRenewalMs ?: "none"} ms, " +
                     "${visual.lastChangedKeys} changed keys read again" +
                     (visual.lastFailure?.let { ", last failure: $it" } ?: "") + ")")
         }

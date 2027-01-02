@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 const read = (path) => readFileSync(path, 'utf8');
 const report = read('app/src/main/java/nl/atlas/gallery/LastCrashRecorder.kt');
 const app = read('app/src/main/java/nl/atlas/gallery/AtlasApplication.kt');
-const settings = read('app/src/main/java/nl/atlas/gallery/AtlasSettingsScreen.kt');
+const settings = read('app/src/main/java/nl/atlas/gallery/AtlasSettingsHelp.kt');
 const activity = read('app/src/main/java/nl/atlas/gallery/MainActivity.kt');
 assert.match(app, /LastCrashRecorder\.install\(this\)/);
 assert.match(report, /Thread\.setDefaultUncaughtExceptionHandler/);

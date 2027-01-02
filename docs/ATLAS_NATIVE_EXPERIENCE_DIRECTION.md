@@ -7,9 +7,8 @@
 ## Verified current Android behaviour
 
 - `MainActivity.kt::GalleryGrid`: `LazyVerticalGrid(columns = GridCells.Adaptive(108.dp))`, each tile square `aspectRatio(1f)`, cropped `MediaPreview(..., ContentScale.Crop, 400)`. **There is no gallery pinch-density control or original-ratio grid view.**
-- `MainActivity.kt::PeopleScreen`: "Import once" and "Link live V4" open a SAF CSV picker. It shows already confirmed, exported V4 persons only. `PeopleRepository.kt` imports and copies confirmed assignments privately; **no face detector is invoked.**
+- `MainActivity.kt::PeopleScreen`: shows already confirmed persons only. `PeopleRepository.kt` keeps confirmed assignments privately; **no face detector is invoked.**
 - `MainActivity.kt::ActivityScreen`: "Refresh photos" refreshes the MediaStore **photo/video catalogue**, **not face detection**. Footer expressly says native face inference and semantic indexing are not integrated.
-- Existing **V4** face indexing/review lives separately under `tools/v4/` (Termux) and may produce an exported CSV; the live V4 database and original photos are untouchable without independent informed authorization.
 - Full Samsung Gallery uses its privileged CMH/SCS provider for faces and its own private services for some performance. Third-party ATLAS cannot simply call them. Reference: report `PPL`, `DATA`, `PERF:S10`.
 
 ## First milestone — tactile, photo-first gallery [Lane A]
@@ -27,11 +26,11 @@
 
 ## Second milestone — People that explains itself [Lane A + D, C later]
 
-**Immediate clarity:** When People lacks confirmed identities, explain plainly: "ATLAS currently shows people you've reviewed in V4. Automatic face discovery isn't built into this app yet." A simple "Connect V4 people" affordance can guide the actual existing CSV import/live link, and "Refresh photos" must never be described as a face scan. If identities exist, show elegant face portrait covers, counts and an obvious route to review or learn where new identities come from. Keep technical "CSV", "SAF" and database language in a secondary setup/details sheet where possible; don't hide important replacement/consent warnings.
+**Immediate clarity:** When People lacks confirmed identities, explain plainly: "Automatic face discovery isn't built into this app yet." "Refresh photos" must never be described as a face scan. If identities exist, show elegant face portrait covers, counts and an obvious route to review or learn where new identities come from.
 
-**Actual future delight:** A native **Discover faces** flow, not a fake button. Choose/test an offline face detector and identity representation that ATLAS may lawfully bundle; validate memory, speed, battery and privacy before making the feature automatic. A first-run explainable opt-in can schedule **bounded, cancellable, resumable** processing while charging/idle and update a progress display (not silently process ~150,000 items at once). Use persisted work/checkpoints, graceful permission changes, exclusions, and an on-device index. Detection is not identity recognition. Suggestions must support "same / different / not sure", an easy Undo, and human-confirmed merges only. Do not read or overwrite Termux V4's live People DB; interoperate through a versioned verified export/bridge if desired.
+**Actual future delight:** A native **Discover faces** flow, not a fake button. Choose/test an offline face detector and identity representation that ATLAS may lawfully bundle; validate memory, speed, battery and privacy before making the feature automatic. A first-run explainable opt-in can schedule **bounded, cancellable, resumable** processing while charging/idle and update a progress display (not silently process ~150,000 items at once). Use persisted work/checkpoints, graceful permission changes, exclusions, and an on-device index. Detection is not identity recognition. Suggestions must support "same / different / not sure", an easy Undo, and human-confirmed merges only.
 
-**Study anchors:** `PPL:1–6,10,15,17,19,20,24,26`; `DATA:DI12,DI15,DI26–DI27`. Samsung's private CMH/SCS classifiers cannot simply be ported. Lane D owns `tools/v4/` work and V4 sidecar/portrait metadata; Lane C owns `tools/identity_fusion/` experimentation; Lane A owns native UX + integration.
+**Study anchors:** `PPL:1–6,10,15,17,19,20,24,26`; `DATA:DI12,DI15,DI26–DI27`. Samsung's private CMH/SCS classifiers cannot simply be ported. Lane C owns `tools/identity_fusion/` experimentation; Lane A owns native UX + integration.
 
 ## Third milestone — beauty and usability throughout
 
@@ -44,7 +43,7 @@
 ## Safety and implementation boundaries
 
 - **Current v0.3 preview is deliberately disposable and installed by the owner following explicit approval.** The original research report's old "do not uninstall v0.2" requirement is stale. Do not use it as a new release gate or as retroactive permission for further installs/uninstalls.
-- Never upload private photos/biometrics, touch the Termux V4 database, create permanent signing credentials, or dispatch paid CI without separately appropriate authorization.
+- Never upload private photos/biometrics, create permanent signing credentials, or dispatch paid CI without separately appropriate authorization.
 - This is a **product experience spec**, not a prerequisite for G3 signing. No feature should be falsely marked implemented because there is a research method or Python prototype.
 - Keep low-cost tests proportional to actual risk; don’t restart merged #396/#397 audits or completed fictional-signing canaries.
 
