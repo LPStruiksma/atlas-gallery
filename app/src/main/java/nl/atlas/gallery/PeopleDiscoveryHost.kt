@@ -346,7 +346,13 @@ internal fun shownPeopleStatus(
 ): PeopleDiscoveryStatus? {
     val access = if (host.retainsPeopleDisplay()) host.photoAccess(galleryGrant) else null
     return holdFacesToName(previous, holdPendingPeople(previous, next,
-        readGap = next != null && host.restageReadGap(next.displayEpoch))?.copy(photoAccess = access))
+        readGap = next != null && host.restageReadGap(next.displayEpoch))?.copy(photoAccess = access)).also {
+        Log.i("ATLAS_TESTKIT", "PROBE2676 status read=${next?.ui?.phase} counted=${next?.counted} " +
+            "eligible=${next?.ui?.eligible} faces=${next?.ui?.unknownObservations} " +
+            "new_epoch=${next?.displayEpoch != previous?.displayEpoch} access=${access != null} " +
+            "same_access=${access == previous?.photoAccess} people=${next?.people != null} " +
+            "pending=${next?.peoplePending} shown_faces=${it?.ui?.unknownObservations} review=${it?.actions?.mayOpenReview}")
+    }
 }
 
 /**

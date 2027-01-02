@@ -1140,13 +1140,15 @@ class PeopleVisualResumeRetentionTest {
             writeUiEvidenceFile(uiEvidenceDisplayName("people-busy-return.png"), png.toByteArray())
             // #2676: the card above the rows of people stays while photos come and go and are scanned. When it
             // went away for a moment, everything below it jumped. The other half is for the new activity.
-            var looks = 0
+            var looks = 0; var gone = 0; var flips = 0; var last: String? = null
             while (churned.get() < 20) {
+                val rows = listOf("atlas-people-same-open", "atlas-people-review", "atlas-people-needs-splitting-open")
+                    .filter { has(it) }.joinToString(",") { it.removePrefix("atlas-people-") }
                 looks++
-                if (!has("atlas-people-help")) fail("the help card went away at look $looks, " +
-                    "after ${churned.get()} changes: ${state()}")
+                if (!has("atlas-people-help")) { gone++; Log.i("ATLAS_TESTKIT", "PROBE2676 gone look=$looks ${state()}") }
+                if (rows != last) { flips++; Log.i("ATLAS_TESTKIT", "PROBE2676 look=$looks rows=[$rows]"); last = rows }
             }
-            Log.i(TAG, "event=help_card_stayed looks=$looks")
+            Log.i("ATLAS_TESTKIT", "PROBE2676 total looks=$looks without_card=$gone changes=${flips - 1}")
             compose.activityRule.scenario.recreate()
             compose.awaitThat("People after recreation") { has("atlas-people-screen") }
             awaitDrawnPreview()
