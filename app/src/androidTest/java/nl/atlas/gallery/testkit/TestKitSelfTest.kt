@@ -3,6 +3,7 @@ package nl.atlas.gallery.testkit
 import android.os.SystemClock
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -28,10 +29,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -195,20 +199,26 @@ class TestKitSelfTest {
         assertEquals("for this page", shown.current?.text)
     }
 
-    // Rule 3: a node that moves while the pointer is down is a failed tap,
-    // not a silent miss. A product timer that fires inside the click's own
-    // frame is the case the stillness check before the tap cannot see.
-    @Test fun aRowThatMovesDuringTheChecksIsNeverMissed() {
-        // #2697: Clean up puts a line above its rows when it starts to look for copies. Here that line
-        // arrives at each single reading of the row, from the first check to the touch.
-        var line by mutableStateOf(false)
+    // Rule 3: a page that is still filling in can move the row at any moment.
+    @Test fun aRowThatMovesDuringTheTapIsNeverMissed() {
+        // #2697: in Clean up three photos come in above the rows when the look for copies ends, and every row
+        // moves 260 px down. #2743: in Collections a late part pushes the row off the screen. Here that line
+        // arrives at each single reading of the row, and once more while the finger is down.
+        var line by mutableStateOf(0.dp)
+        var coming = 0.dp
+        var withThePress = false
         var rows = 0
         var bars = 0
         compose.setContent {
-            Box(Modifier.size(300.dp, 400.dp)) {
+            Box(Modifier.size(300.dp, 400.dp).pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (withThePress) line = coming
+                }
+            }) {
                 LazyColumn(Modifier.fillMaxSize().testTag("list")) {
                     item(key = "head") { Spacer(Modifier.fillMaxWidth().height(60.dp)) }
-                    if (line) item(key = "line") { Spacer(Modifier.fillMaxWidth().height(99.dp)) }
+                    if (line > 0.dp) item(key = "line") { Spacer(Modifier.fillMaxWidth().height(line)) }
                     item(key = "others") { Spacer(Modifier.fillMaxWidth().height(160.dp)) }
                     item(key = "row") {
                         Spacer(Modifier.fillMaxWidth().height(60.dp).testTag("row").clickable { rows++ })
@@ -223,44 +233,83 @@ class TestKitSelfTest {
         var moveAt = 0
         val row = SemanticsMatcher("the row") { node ->
             (node.config.getOrNull(SemanticsProperties.TestTag) == "row").also {
-                if (it && ++readings == moveAt) line = true
+                if (it && ++readings == moveAt) line = coming
             }
         }
         fun tapTheRow() = runCatching { compose.tapInList(row, "list", 1_000L) { rows == 1 } }.exceptionOrNull()
         assertEquals(null, tapTheRow())
         val all = readings
-        val outcomes = (1..all).map { at ->
-            line = false
+        val press = all + 1
+        val outcomes = listOf(99.dp, 900.dp).flatMap { height -> (1..press).map { at ->
+            line = 0.dp
             compose.waitForIdle()
             compose.onNodeWithTag("list").performScrollToIndex(0)
-            rows = 0; bars = 0; readings = 0; moveAt = at
+            rows = 0; bars = 0; readings = 0; moveAt = at; coming = height; withThePress = at == press
             val refusal = tapTheRow()
-            when {
-                bars > 0 -> "$at: the bar took the touch"
-                rows == 1 -> "$at: landed"
-                refusal?.message?.contains("moved while the pointer was down") == true -> "$at: refused"
-                else -> "$at: lost, ${refusal?.message}"
+            "$height at ${if (at == press) "the press" else "$at"}: " + when {
+                bars > 0 -> "the bar took the touch"
+                rows != 1 -> "tapped $rows times, ${refusal?.message}"
+                refusal != null -> "tapped, and then ${refusal.message}"
+                else -> "landed"
             }
-        }
-        Log.i(TEST_KIT_LOG_TAG, "a line at each of $all readings of the row: $outcomes")
-        assertTrue("$outcomes", outcomes.all { it.endsWith("landed") || it.endsWith("refused") })
-        assertTrue("$outcomes", outcomes.count { it.endsWith("refused") } <= 2)
+        } }
+        Log.i(TEST_KIT_LOG_TAG, "a line at each of $all readings of the row, and at the press: $outcomes")
+        assertEquals("$outcomes", emptyList<String>(), outcomes.filterNot { it.endsWith("landed") })
     }
 
-    @Test fun tapFailsWhenTheNodeMovesWhileThePointerIsDown() {
+    // A product timer that fires inside the click's own frame is the case no check before the touch can see.
+    @Test fun aPressUnderWhichTheNodeMovesIsCancelledAndDoneAgain() {
         var moved by mutableStateOf(false)
+        var pressed = 0
         compose.setContent {
             LaunchedEffect(Unit) {
                 delay(8L)
                 moved = true
             }
             Box(Modifier.fillMaxSize().statusBarsPadding()) {
-                Button({}, Modifier.offset(y = if (moved) 300.dp else 0.dp).testTag("button")) {
+                Button({ pressed++ }, Modifier.offset(y = if (moved) 300.dp else 0.dp).testTag("button")) {
                     Text("Button")
                 }
             }
         }
-        expectFailure("moved while the pointer was down") { compose.tap(hasTestTag("button")) }
+        compose.tap(hasTestTag("button"))
+        compose.waitForIdle()
+        assertTrue("the button moved in the frame of the first press", moved)
+        assertEquals("the press under which it moved tapped nothing, the next one tapped once", 1, pressed)
+    }
+
+    // Moving under the finger every time is no late layout but a fault of the page, and stays a failure.
+    @Test fun tapFailsWhenTheNodeMovesAwayFromEveryPress() {
+        var presses by mutableIntStateOf(0)
+        var pressed = 0
+        compose.setContent {
+            Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                Box(Modifier.offset(y = (presses * 40).dp).size(200.dp, 60.dp).testTag("shy")
+                    .pointerInput(Unit) {
+                        awaitEachGesture { awaitFirstDown(requireUnconsumed = false); presses++ }
+                    }.clickable { pressed++ })
+            }
+        }
+        expectFailure("while the pointer was down") { compose.tap(hasTestTag("shy")) }
+        assertEquals("no press was let go", 0, pressed)
+    }
+
+    // A node that moves on the UP has been tapped, for example a strip that centres what was chosen.
+    @Test fun tapFailsWhenTheNodeMovesAsThePointerIsLifted() {
+        var pressed by mutableIntStateOf(0)
+        val scroll = ScrollState(0)
+        compose.setContent {
+            Column(Modifier.size(300.dp, 400.dp).verticalScroll(scroll)) {
+                Spacer(Modifier.height(200.dp))
+                Box(Modifier.size(200.dp, 60.dp).testTag("jumpy").clickable {
+                    pressed++
+                    scroll.dispatchRawDelta(90f)
+                })
+                Spacer(Modifier.height(900.dp))
+            }
+        }
+        expectFailure("moved when the pointer was lifted") { compose.tap(hasTestTag("jumpy")) }
+        assertEquals("it was tapped once and not again", 1, pressed)
     }
 
     // Rule 2 on the emulator's own keyboard: typing leaves it hidden by
