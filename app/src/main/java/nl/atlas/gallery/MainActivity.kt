@@ -6886,7 +6886,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             LocalAtlasScaffoldBottomPadding provides appliedBottom,
             LocalAtlasResultClearance provides resultClearance) {
         // BRAND-L4: the lapis slab is opaque, so no backdrop is captured or blurred.
-        val contentModifier = Modifier.fillMaxSize().holdsResultRoom(resultClearance).pageLayer(pageMotion)
+        val contentModifier = Modifier.fillMaxSize().then(nl.atlas.gallery.featuregrid.P2690Touch("content")).holdsResultRoom(resultClearance).pageLayer(pageMotion)
         Column(contentModifier.padding(
             start = insets.calculateStartPadding(layoutDirection),
             top = insets.calculateTopPadding(),

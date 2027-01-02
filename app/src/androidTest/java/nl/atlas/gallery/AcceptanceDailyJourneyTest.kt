@@ -315,7 +315,15 @@ class AcceptanceDailyJourneyTest : AcceptanceJourney() {
                 val id = tiles().first { it in personIds }
                 fun where() = compose.onNode(tileMatcher(id)).fetchSemanticsNode().boundsInRoot
                 Log.i("ATLAS_TESTKIT", "P2690 test: first hold on $id at ${where()} tiles=${tiles()}")
-                compose.onNode(tileMatcher(id)).performTouchInput { longClick() }
+                val middle = where().center
+                compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("over the photo") {
+                    it.boundsInRoot.contains(middle) }, useUnmergedTree = true).fetchSemanticsNodes().forEach {
+                    Log.i("ATLAS_TESTKIT", "P2690 test: over $middle: ${it.id} ${it.boundsInRoot} ${it.config}".take(400))
+                }
+                compose.onNode(tileMatcher(id)).performTouchInput {
+                    Log.i("ATLAS_TESTKIT", "P2690 test: finger at $center visible=$visibleSize clock=${compose.mainClock.currentTime} long=${viewConfiguration.longPressTimeoutMillis}")
+                    longClick()
+                }
                 Log.i("ATLAS_TESTKIT", "P2690 test: first hold done, now at ${where()}")
                 val first = runCatching { compose.awaitThat("first", 8_000L) { compose.exists(hasText("1 selected")) } }.isSuccess
                 Log.i("ATLAS_TESTKIT", "P2690 test: first hold selected=$first at ${where()}")

@@ -310,11 +310,11 @@ internal fun PersonPageScreen(
         onSquare = { returnDensity = it; originalProportions = false },
         onDismiss = { viewOpen = false })
     // #584: the app root colour, like Photos and People (one dark theme).
-    Box(Modifier.fillMaxSize().background(DeepBg)
+    Box(Modifier.fillMaxSize().then(nl.atlas.gallery.featuregrid.P2690Touch("screen")).background(DeepBg)
         .then(if (covered) Modifier.clearAndSetSemantics {} else Modifier.testTag("atlas-person-page"))) {
         val header: @Composable () -> Unit = {
             // Keep Back and ⋮ clear of the status bar, like the album page.
-            Column(Modifier.fillMaxWidth().background(DeepBg)
+            Column(Modifier.fillMaxWidth().then(nl.atlas.gallery.featuregrid.P2690Touch("header")).background(DeepBg)
                 // A scene card can make the header taller than a small window or
                 // 200 % font leaves room for; its buttons must stay reachable.
                 .then(if (scene == null) Modifier else Modifier.scrollingHeader(

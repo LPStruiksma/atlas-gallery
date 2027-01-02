@@ -856,7 +856,7 @@ internal fun NativePersonAlbumRoute(
         ?.let { personPageCount(it.photoCount, it.videoCount) }
     // A page that shows its own result line keeps its buttons above that line, as the app's pages do.
     val cardRoom = if (messages == null) rememberAtlasResultClearance() else LocalAtlasResultClearance.current
-    CompositionLocalProvider(LocalAtlasResultClearance provides cardRoom) { Box(Modifier.fillMaxSize()) {
+    CompositionLocalProvider(LocalAtlasResultClearance provides cardRoom) { Box(Modifier.fillMaxSize().then(nl.atlas.gallery.featuregrid.P2690Touch("route"))) {
     PersonPageScreen(
         ui = PersonPageUi(
             name = facts?.name ?: (request.target as? PersonPageTarget.Named)?.let { request.name },

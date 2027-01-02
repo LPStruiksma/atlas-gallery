@@ -309,7 +309,10 @@ internal fun Modifier.dragSelectHold(hold: DragSelectHold, frameScope: Coroutine
     val edge = 28.dp.toPx()
     val maxStep = 10.dp.toPx()
     awaitEachGesture {
+        android.util.Log.i("ATLAS_TESTKIT", "P2690 hold waits for a finger")
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        android.util.Log.i("ATLAS_TESTKIT", "P2690 hold down ${down.id} ${down.position} timeout=${viewConfiguration.longPressTimeoutMillis}")
+        try {
         val slop = viewConfiguration.touchSlop
         // Wait out the long-press timeout without moving or a second finger.
         var abandoned = false
@@ -412,6 +415,10 @@ internal fun Modifier.dragSelectHold(hold: DragSelectHold, frameScope: Coroutine
             scrollJob?.cancel()
             hold.selecting = false
             if (extended) (hold.grid ?: started).onRangeEnd?.invoke(selection)
+        }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            android.util.Log.i("ATLAS_TESTKIT", "P2690 hold taken away", e)
+            throw e
         }
     }
 }

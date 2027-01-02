@@ -583,9 +583,9 @@ fun AtlasTimelineGallery(
     val pinch = rememberGalleryPinchLadder()
     val headingFade = remember { mutableStateOf<androidx.compose.runtime.State<Float>?>(null) }
     val dragSelect = rememberDragSelectHold(items, enabled = onSelectionChange != null)
-    Box(modifier.then(if (header != null) Modifier.clipToBounds() else Modifier).then(atlasModifier)) {
+    Box(modifier.then(P2690Touch("gallery")).then(if (header != null) Modifier.clipToBounds() else Modifier).then(atlasModifier)) {
         BoxWithConstraints(Modifier.fillMaxSize().galleryPinchLadder(pinch)
-            .dragSelectHold(dragSelect, frameScope)) {
+            .then(P2690Touch("aboveHold")).dragSelectHold(dragSelect, frameScope)) {
             val widthPx = with(localDensity) { maxWidth.roundToPx() }
             val heightPx = with(localDensity) { maxHeight.roundToPx() }
             val endPaddingPx = with(localDensity) { LocalAtlasBottomChrome.current.roundToPx() }
@@ -1211,7 +1211,7 @@ fun AtlasTimelineGallery(
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = Modifier.zIndex(if (liveOnTop) 1f else 0f)
                         .fillMaxSize().testTag("atlas-timeline-grid")
-                        .dragSelectPress(dragSelect)
+                        .dragSelectPress(dragSelect).then(P2690Touch("grid"))
                         // Non-gesture route into original proportions for TalkBack
                         // (Lukas removed the visible button, #494).
                         .semantics {
