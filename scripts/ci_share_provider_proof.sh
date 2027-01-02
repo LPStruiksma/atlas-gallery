@@ -594,7 +594,8 @@ def select_product_variant(normal_manifest, normal_classes, ephemeral_digest, so
     # The proof build type exists only with the explicit opt-in; ordinary
     # variants are built without it, exactly as every other job builds them.
     for args in (["gradle", *init, "-PatlasShareProof=true", ":app:assembleShareProof", "--no-daemon", "--stacktrace"],
-                 ["gradle", *init, ":app:assembleRelease", ":app:assembleNonMinifiedRelease", "--no-daemon", "--stacktrace"]):
+                 ["gradle", *init, ":app:assembleRelease", "--no-daemon", "--stacktrace"],
+                 ["gradle", *init, ":app:assembleNonMinifiedRelease", "--no-daemon", "--stacktrace"]):
         limit = budget(600, "variant build")
         try:
             # Gradle's complete output stays in the hosted CI job log.
