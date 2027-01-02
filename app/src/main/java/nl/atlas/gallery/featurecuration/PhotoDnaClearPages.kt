@@ -140,7 +140,9 @@ internal fun photoDnaClearList(
         val keeper = keepers[group.key] ?: group.suggestedKeeperUri
         val others = group.members.filter { it.uri != keeper }
         val stays = others.count { it.protected }
-        if (stays == others.size) return@mapNotNull null
+        // Its own keeper too: a group does not leave the page because another copy of it was tapped.
+        if (stays == others.size && group.members.all { it.protected || it.uri == group.suggestedKeeperUri })
+            return@mapNotNull null
         val goes = going[group.key].orEmpty()
         PhotoDnaClearRow(group, group.members.first { it.uri == keeper }, goes, stays, others.size - stays - goes.size)
     }

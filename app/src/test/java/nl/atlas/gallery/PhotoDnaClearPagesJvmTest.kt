@@ -212,6 +212,24 @@ class PhotoDnaClearPagesJvmTest {
         assertEquals(listOf(38, 1, 1), listOf(row.going.size, row.protectedCopies, row.leftOut))
     }
 
+    /** A favourite and one plain copy: keep the plain one, and the group is still there to change it back. */
+    @Test fun keepingThePlainCopyBesideAFavouriteLeavesTheGroupOnThePage() {
+        val pair = group('e', "s-canyon", "Pair", 2, 4_100_000L, hearts = 1)
+        val plan = CurationReviewPlan.build("e", pair + coast, emptyList())
+        val choice = choice(plan) { toggle(pair[0].sha256!!) }
+        show { Review(plan, choice) }
+        fun tap(name: String) = compose.onNode(hasText(name) and hasTestTag("photo-dna-keeper")).performClick()
+        fun list() = photoDnaClearList(plan, choice.keepers.toMap(), choice.leftOut)
+        compose.onNode(hasContentDescription("1 copy goes to Trash. Keeps Pair.jpg.")).assertExists()
+        val before = total()
+        tap("Pair (1).jpg")
+        compose.onNode(hasContentDescription("Nothing goes to Trash. Keeps Pair (1).jpg. 1 protected copy stays.")).assertExists()
+        assertEquals(listOf(2, 2, 0), list().run { listOf(rows.size, files, untouched) })
+        tap("Pair.jpg")
+        assertEquals(before, total())
+        assertEquals(listOf(2, 3, 0), list().run { listOf(rows.size, files, untouched) })
+    }
+
     @Test fun androidTenHasNoButton() {
         show { Copies(small, clear = false) }
         assertEquals(0, compose.onAllNodes(hasTestTag("photo-dna-clear-all")).fetchSemanticsNodes().size)

@@ -463,9 +463,12 @@ internal class PhotoDnaClear {
         frozen: PhotoDnaClearManifest, store: PhotoDnaClearStore,
         /** Runs the check with Atlas in front from before it until after it. */
         inFront: suspend (suspend () -> Boolean) -> Boolean,
-        launch: (List<String>) -> Unit
+        launch: (List<String>) -> Unit,
+        /** An error, not a file that changed: kept where it can be read later. */
+        onError: suspend (Throwable) -> Unit = {}
     ) {
         movedSoFar = emptySet()
+        var error: Throwable? = null
         val done = runPhotoDnaClear(frozen, store,
             check = { moved ->
                 var checked: PhotoDnaClearCheck = PhotoDnaClearCheck.Done
@@ -495,9 +498,13 @@ internal class PhotoDnaClear {
                 if (manifest === frozen) step = checking(frozen, moved)
             },
             log = { line, failure ->
-                if (failure == null) Log.i(PHOTO_DNA_CLEAR_LOG, line) else Log.w(PHOTO_DNA_CLEAR_LOG, line, failure)
+                if (failure == null) Log.i(PHOTO_DNA_CLEAR_LOG, line) else {
+                    Log.w(PHOTO_DNA_CLEAR_LOG, line, failure)
+                    error = failure
+                }
             })
         if (done.moved.isNotEmpty() || done.uncertain.isNotEmpty()) changed()
+        error?.let { onError(it) }
         if (manifest !== frozen) return
         step = outcome(frozen, done)
         manifest = null
@@ -560,6 +567,8 @@ internal fun PhotoDnaClearHost(
             launch = { uris ->
                 val trash = MediaStore.createTrashRequest(context.contentResolver, uris.map(Uri::parse), true)
                 launcher.launch(IntentSenderRequest.Builder(trash.intentSender).build())
+            }, onError = { failure ->
+                withContext(Dispatchers.IO) { LastCrashRecorder.recordHandled(context, failure) }
             })
     }
 }
