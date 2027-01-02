@@ -4559,13 +4559,17 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             vm.publishedInventory.value.epoch == publishedGallery.epoch &&
             galleryAccessCurrent()
     }
+    // DNA-B1 (#1198): all exact copies at once, one of Android's questions per round.
+    PhotoDnaClearHost(photoDnaPlanning.clear, mediaManagement, current = {
+        photoDnaLiveTokensOrNull()?.let { PhotoDnaClearScope(it, grants, curationRecords) }
+    }, onChanged = { vm.refresh() })
     fun requestPhotoDnaTrash(request: CurationReviewRequest) {
         val held = currentPhotoDna(photoDna, photoDnaLiveTokensOrNull()) ?: run {
             Toast.makeText(context, "Your library changed. Review again; nothing was trashed.",
                 Toast.LENGTH_LONG).show()
             return
         }
-        if (photoDnaVerifying) return
+        if (photoDnaVerifying || photoDnaPlanning.clear.busy) return
         if (Build.VERSION.SDK_INT < 30) {
             Toast.makeText(context, "Android Trash requires Android 11 or newer",
                 Toast.LENGTH_LONG).show()
@@ -6820,8 +6824,10 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             // #556: Samsung swaps the tab bar for the selection actions.
             if (photosSelection != null) {
                 SelectionActionsPill(photosSelection)
-            } else if (!(trashOpen && trashOwnBar && tab == 1)) {
+            } else if (!(tab == 1 && (trashOpen && trashOwnBar ||
+                    photoDnaOpen && !trashOpen && photoDnaPlanning.clear.open))) {
                 // TRASH-1 (#1188): Trash's own Restore / Delete forever bar (selection, preview) takes the slab's place.
+                // #1198: so do the two buttons of Clear all duplicates.
                 AtlasGalleryNavigation(
                 // BRAND-L7 (#660): this screen's search, right above the slab.
                 searchOpen = bottomSearch.open,
@@ -7993,7 +7999,10 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             failed = photoDnaPlanning.failed,
                             onRetry = photoDnaPlanning::retry,
                             look = photoDnaPlanning.look(grants),
-                            part = navigation.state.photoDnaPart
+                            part = navigation.state.photoDnaPart,
+                            clear = photoDnaPlanning.clear,
+                            limited = grants.selectionScoped,
+                            onOpenTrash = { trashOpen = true }
                         )
                     }
                     tab == 1 && cleanUpOpen -> CleanUpRoute(curationRecords, grants, busy,

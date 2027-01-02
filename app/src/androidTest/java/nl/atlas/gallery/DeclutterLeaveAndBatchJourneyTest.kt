@@ -484,9 +484,23 @@ private class DeclutterBatchFixtures(private val count: Int = 201) : TestRule {
 internal fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity>.answerTrashConsent(
     allow: Boolean, frame: String? = null
 ) {
+    awaitWindowSettled()
+    onNodeWithTag("atlas-declutter-trash").performClick()
+    answerTrashQuestion(allow, frame)
+    awaitThat("Activity resumed after Android consent", timeoutMs = 30_000L) {
+        activityRule.scenario.state == androidx.lifecycle.Lifecycle.State.RESUMED
+    }
+    waitForIdle()
+}
+
+/**
+ * Answers Android's own Trash dialog once it is there. [whileAsked] runs while it stands open. It does
+ * not wait for the app: where files go in rounds, the next question can come at once.
+ */
+internal fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity>.answerTrashQuestion(
+    allow: Boolean, frame: String? = null, whileAsked: () -> Unit = {}
+) {
     val rule = this
-    rule.awaitWindowSettled()
-    rule.onNodeWithTag("atlas-declutter-trash").performClick()
     val automation = interactiveUiAutomation()
     var consent: AccessibilityNodeInfo? = null
     rule.awaitThat("MediaProvider Trash consent", timeoutMs = 60_000L) {
@@ -501,6 +515,7 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActi
     }
     val root = requireNotNull(consent)
     frame?.let { saveUiEvidence(it) }
+    whileAsked()
     if (allow) {
         val button = requireNotNull(findButton(root) {
             it.equals("Allow", true) || it.startsWith("Allow ", true)
@@ -512,10 +527,6 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActi
             check(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
         }
     }
-    rule.awaitThat("Activity resumed after Android consent", timeoutMs = 30_000L) {
-        rule.activityRule.scenario.state == androidx.lifecycle.Lifecycle.State.RESUMED
-    }
-    rule.waitForIdle()
 }
 
 private fun findButton(root: AccessibilityNodeInfo, accept: (String) -> Boolean): AccessibilityNodeInfo? {
