@@ -13,7 +13,7 @@ const visual = read('app/src/main/java/nl/atlas/gallery/featurevisual/store/Visu
 // swap) is a read gap: the screen keeps its people instead of "No people".
 assert.match(host, /restagedFrom = if \(keepReadable\) liveEpoch else null/);
 assert.match(host, /\(stagingEpoch != null && displayEpoch == live\) \|\| displayEpoch == restagedFrom/);
-assert.match(host, /holdPendingPeople\(previous, next, next != null && host\.restageReadGap\(next\.displayEpoch\)\)/);
+assert.match(host, /holdPendingPeople\(previous, next,\s*readGap = next != null && host\.restageReadGap\(next\.displayEpoch\)\)/);
 // Never held across a lost grant or a failure.
 assert.match(host, /next\.ui\.phase != FaceDiscoveryPhase\.PERMISSION_REQUIRED &&\s*next\.ui\.phase != FaceDiscoveryPhase\.FAILED/);
 assert.match(host, /gap && synchronized\(lock\) \{ optedIn && failure == null \} && photoGrantCurrent\(\)/);
