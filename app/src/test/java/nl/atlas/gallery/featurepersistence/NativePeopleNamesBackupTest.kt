@@ -70,6 +70,19 @@ class NativePeopleNamesBackupTest {
         }
     }
 
+    /** #2343: the lowest version that holds it, so an older build still takes a backup without ignored faces. */
+    @Test fun ignoredFacesRoundTripAndAskForANewerVersionOnlyWhenThereAre() {
+        fun version(bytes: ByteArray) = bytes["ATLAS-NATIVE-PEOPLE-NAMES\n".length + 3].toInt()
+        val without = data.copy(ignored = setOf(person))
+        assertEquals(4, version(NativePeopleNamesBackupCodec.encode(without)))
+        val with = without.copy(ignoredFaces = setOf(faceB))
+        val bytes = NativePeopleNamesBackupCodec.encode(with)
+        assertEquals(5, version(bytes))
+        assertEquals(with, NativePeopleNamesBackupCodec.decode(bytes))
+        assertEquals(6, NativePeopleNamesBackupCodec.preview(bytes).reviewDecisions)
+        rejected { NativePeopleNamesBackupCodec.encode(data.copy(ignoredFaces = setOf("content://private/1"))) }
+    }
+
     @Test fun emptyBackupRoundTripsAndHasNoPhotos() {
         val empty = NativePeopleNamesSnapshot(
             emptyMap(), emptySet(), emptyMap(), emptySet(), emptySet(),
@@ -154,8 +167,8 @@ class NativePeopleNamesBackupTest {
             NativePeopleNamesBackupCodec.decode(legacy(3, *v2Sections()))
         }
         rejected { // a newer format is refused whole, never half-imported
-            NativePeopleNamesBackupCodec.decode(legacy(5, *v2Sections(), listOf(faceA to printA), setOf(person),
-                mapOf(person to "2003-08-20"), emptyMap<String, String>()))
+            NativePeopleNamesBackupCodec.decode(legacy(6, *v2Sections(), listOf(faceA to printA), setOf(person),
+                mapOf(person to "2003-08-20"), setOf(faceB), emptyMap<String, String>()))
         }
         rejected { NativePeopleNamesBackupCodec.decode(legacy(0, *v2Sections().copyOf(7).requireNoNulls())) }
     }

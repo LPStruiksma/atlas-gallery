@@ -134,6 +134,24 @@ signing-safe APK upgrade and backup**.
 
 Compare mode and recent-album filing remain outside #942.
 
+## Clear all duplicates (DNA-B1, #1198)
+
+Drawings: `docs/design/DNA_B1_PREFLIGHT`. Only byte-identical groups; similar photos are never offered.
+
+- **Exact copies** leads with what all groups together have to spare and one button. It opens a review
+  with one row per group: the kept copy in front, and how many go, stay protected or are left out. An open
+  row has every copy: the sphere leaves one out, the name keeps that one. A keeper chosen here counts for
+  this review only and never unprotects another copy.
+- **Move to Trash** freezes the review (`PhotoDnaBulkPlan`, `PhotoDnaClearManifest`). Nothing joins it later.
+- **Before each of Android's questions** (at most 200 files) `checkPhotoDnaClear` compares access and
+  library, reads every file of the review that is still there again in full, the kept and left-out ones too,
+  reads their MediaStore rows again and runs `DeclutterTrashPreflight`. The first difference ends it. After a
+  round the app publishes its library anew, so then the library may only miss what Atlas saw in Trash.
+- **After each question** Trash is read back; Android's answer is never taken for the result. A No, a file
+  still in Pictures or one whose place is unknown ends it. Nothing is asked again, restored or deleted.
+- Leaving the page, a turned phone or a restart ends it. Android's late answer then changes nothing in Atlas.
+- Each stop is in logcat under `ATLAS_DNA_CLEAR` with what was compared. Android 10 has no button.
+
 ## Compare similar photos and file to folders (TIDY-1C, #944)
 
 - **Compare similar** appears under the deck's Undo / Review staged row when

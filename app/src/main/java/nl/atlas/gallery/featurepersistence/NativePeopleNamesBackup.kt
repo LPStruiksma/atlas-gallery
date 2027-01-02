@@ -37,7 +37,9 @@ data class NativePeopleNamesSnapshot(
     /** YEARS-1 (#586): people the owner ignores. */
     val ignored: Set<String> = emptySet(),
     /** YEARS-1 (#586): birth dates the owner typed. */
-    val birthDates: Map<String, LocalDate> = emptyMap()
+    val birthDates: Map<String, LocalDate> = emptyMap(),
+    /** #2343: the faces of groups without a name that the owner ignores, as opaque face UIDs. */
+    val ignoredFaces: Set<String> = emptySet()
 )
 
 data class NativePeopleNamesPreview(
@@ -58,14 +60,15 @@ object NativePeopleNamesBackupCodec {
     /**
      * Versions: 1 has seven sections; 2 adds cover overrides; 3 (HUB-1A,
      * #210) adds mixed groups; 4 (YEARS-1, #586) adds ignored people and birth
-     * dates. [encode] writes the lowest version that holds the snapshot, so a
+     * dates; 5 (#2343) adds ignored faces. [encode] writes the lowest version that holds the snapshot, so a
      * backup without mixed groups stays version 2, byte for byte as before,
      * and a build without them still imports it. A version newer than
      * [VERSION] is refused whole, never half-imported.
      */
-    private const val VERSION = 4
+    private const val VERSION = 5
     private const val VERSION_COVERS = 2
     private const val VERSION_MIXED = 3
+    private const val VERSION_IGNORED = 4
     private const val DIGEST = 32
     private val magic = "ATLAS-NATIVE-PEOPLE-NAMES\n".toByteArray(Charsets.US_ASCII)
     private val face = Regex("[0-9a-f]{32}")
@@ -87,14 +90,15 @@ object NativePeopleNamesBackupCodec {
     fun decisionCount(s: NativePeopleNamesSnapshot): Int =
         s.confirmed.size + s.cannotLink.size + s.rejected.size +
             s.sameUnknown.size + s.faceDecisions.size + s.coverOverrides.size +
-            s.mixedGroups.size
+            s.mixedGroups.size + s.ignoredFaces.size
 
     fun encode(snapshot: NativePeopleNamesSnapshot): ByteArray {
         validate(snapshot)
         val output = ByteArrayOutputStream()
         DataOutputStream(output).use { writer ->
             val version = when {
-                snapshot.ignored.isNotEmpty() || snapshot.birthDates.isNotEmpty() -> VERSION
+                snapshot.ignoredFaces.isNotEmpty() -> VERSION
+                snapshot.ignored.isNotEmpty() || snapshot.birthDates.isNotEmpty() -> VERSION_IGNORED
                 snapshot.mixedGroups.isNotEmpty() -> VERSION_MIXED
                 else -> VERSION_COVERS
             }
@@ -126,10 +130,11 @@ object NativePeopleNamesBackupCodec {
             map(snapshot.faceDecisions)
             map(snapshot.coverOverrides)
             if (version >= VERSION_MIXED) pairs(snapshot.mixedGroups)
-            if (version >= VERSION) {
+            if (version >= VERSION_IGNORED) {
                 set(snapshot.ignored)
                 map(snapshot.birthDates.mapValues { PeopleReviewRecords.bornText(it.value) })
             }
+            if (version >= VERSION) set(snapshot.ignoredFaces)
         }
         val body = output.toByteArray()
         require(body.size <= MAX_BYTES - DIGEST) { "Names backup is too large" }
@@ -194,9 +199,10 @@ object NativePeopleNamesBackupCodec {
                 NativePeopleNamesSnapshot(map(), set(), map(), pairs(), pairs(),
                     pairs(), map(), if (version >= 2) map() else emptyMap(),
                     if (version >= VERSION_MIXED) pairs() else emptySet(),
-                    if (version >= VERSION) set("Duplicate ignored key") else emptySet(),
-                    if (version >= VERSION) map().mapValues { LocalDate.parse(it.value) }
-                    else emptyMap()).also {
+                    if (version >= VERSION_IGNORED) set("Duplicate ignored key") else emptySet(),
+                    if (version >= VERSION_IGNORED) map().mapValues { LocalDate.parse(it.value) }
+                    else emptyMap(),
+                    if (version >= VERSION) set("Duplicate ignored face") else emptySet()).also {
                     require(reader.available() == 0) { "Trailing names backup payload" }
                 }
             }
@@ -242,6 +248,7 @@ object NativePeopleNamesBackupCodec {
             faceId(anchor)
             require(fingerprint.matches(print)) { "Invalid mixed-group fingerprint" }
         }
+        s.ignoredFaces.forEach { faceId(it) }
         s.faceDecisions.forEach { (face, decision) ->
             faceId(face)
             require(decision == "LATER" || decision == "NOT_A_FACE") {

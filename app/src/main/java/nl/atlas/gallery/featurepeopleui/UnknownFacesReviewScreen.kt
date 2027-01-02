@@ -230,7 +230,7 @@ fun UnknownFacesReviewScreen(
     val kept = remember(keptReview, photoAccess) { keptReview.of(photoAccess) }
     // "Who is this?" on the Faces page: the group whose name field gets the cursor.
     var naming by remember(photoAccess) { mutableStateOf<OpenGroup?>(null) }
-    val groups = visiblePeople?.clusters?.unknownClusters
+    val groups = visiblePeople?.shownGroups
     // #1898: after a turn of the phone the list is read again before it can stand where it stood.
     val here by rememberUpdatedState(listState)
     DisposableEffect(kept) {
@@ -301,7 +301,7 @@ fun UnknownFacesReviewScreen(
     // scrolls "Who is this?" behind the sticky faces even after adjustResize.
     // Keep all six face thumbnails while giving that longer form room.
     val hasEligibleSuggestion = visiblePeople?.let { review ->
-        review.clusters.unknownClusters.any { group ->
+        review.shownGroups.any { group ->
             eligibleScoredGroupSuggestions(
                 group, albums, review.clusters.policy.suggestThreshold,
                 review.clusters.reviews.rejectedPeople
@@ -362,7 +362,7 @@ fun UnknownFacesReviewScreen(
                     }
                 }
                 val shownGroups = peopleGroupsToShow(
-                    visiblePeople.clusters.unknownClusters, showSmallGroups)
+                    visiblePeople.shownGroups, showSmallGroups)
                 shownGroups.forEachIndexed { index, group ->
                     val place = places.of(group)
                     val faces = @Composable {
@@ -406,7 +406,7 @@ fun UnknownFacesReviewScreen(
                         )
                     }
                 }
-                val hiddenSmall = visiblePeople.clusters.unknownClusters.size - shownGroups.size
+                val hiddenSmall = visiblePeople.shownGroups.size - shownGroups.size
                 if (hiddenSmall > 0 || showSmallGroups) {
                     item {
                         ReviewLink(
@@ -444,7 +444,7 @@ fun UnknownFacesReviewScreen(
             // #357: groups or albums on screen already prove faces are ready, so the
             // "not ready" line would contradict them. visiblePeople is grant-checked above.
             val groupsShown = visiblePeople != null &&
-                (visiblePeople.clusters.unknownClusters.isNotEmpty() || albums.isNotEmpty())
+                (visiblePeople.shownGroups.isNotEmpty() || albums.isNotEmpty())
             if (current == null) {
                 if (!groupsShown) {
                     // ONE-6A: the shared loading state (held-sphere arc and one

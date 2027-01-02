@@ -143,12 +143,12 @@ abstract class PersonYearsJourney(dark: Boolean) : PersonYearsSetup(dark, "586-p
 }
 
 /** The photos, the two invented people and the hands of [PersonYearsJourney]. [shots] is how its frames start. */
-abstract class PersonYearsSetup(dark: Boolean, private val shots: String) {
+abstract class PersonYearsSetup(dark: Boolean, private val shots: String, fontScale: Float = 1f) {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val target = instrumentation.targetContext
     private val dir = File(target.cacheDir, "person-years-586-" + UUID.randomUUID())
     private val inserted = mutableListOf<Uri>()
-    private val suffix = if (dark) "dark" else "light"
+    private val suffix = if (fontScale > 1f) "font200" else if (dark) "dark" else "light"
     private val optIn = object : PeopleOptInMemory {
         @Volatile var value: PeopleOptIn? = null
         override fun load() = value
@@ -181,7 +181,7 @@ abstract class PersonYearsSetup(dark: Boolean, private val shots: String) {
     protected val compose = createAndroidComposeRule<MainActivity>()
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
-        .around(DisplayPrefsRule(dark)).around(setup).around(compose)
+        .around(DisplayPrefsRule(dark, fontScale)).around(setup).around(compose)
 
     // ---- Steps ----------------------------------------------------------------
 
@@ -194,7 +194,7 @@ abstract class PersonYearsSetup(dark: Boolean, private val shots: String) {
     protected fun gone(tag: String) =
         compose.awaitThat("$tag is closed", WAIT_MS) { !compose.exists(hasTestTag(tag), useUnmergedTree = true) }
 
-    private fun row(name: String, tag: String) = SemanticsMatcher("$name in a row $tag") { node ->
+    protected fun row(name: String, tag: String) = SemanticsMatcher("$name in a row $tag") { node ->
         node.config.getOrNull(SemanticsProperties.TestTag) == tag && words(node).any { Regex("\\b$name\\b") in it }
     }
     private fun words(node: androidx.compose.ui.semantics.SemanticsNode): List<String> =
@@ -221,6 +221,12 @@ abstract class PersonYearsSetup(dark: Boolean, private val shots: String) {
     }
 
     protected fun review() = requireNotNull(host.reviewState(requireNotNull(store.activeEpoch())))
+
+    /** #2343: ignored on another way than the page that is open, or no longer. */
+    protected fun ignore(name: String, on: Boolean) {
+        val person = review().names.entries.single { it.value == name }.key
+        host.setPersonIgnored(person, on)?.let { error("$name was not ignored: ${it.code} ${it.detail}") }
+    }
 
     /** #2519: a role and associations given to somebody before the page under test opens. */
     protected fun give(name: String, groups: PersonGroups) {
@@ -318,8 +324,11 @@ abstract class PersonYearsSetup(dark: Boolean, private val shots: String) {
         PeopleDiscoveryHost.replaceAppForTest(host)
     }
 
-    /** Publish through the app's own "Discover faces", then answer the scan with the two people. */
-    protected fun seedPeople() {
+    /**
+     * Publish through the app's own "Discover faces", then answer the scan with the two people.
+     * [stranger] of them stays without a name.
+     */
+    protected fun seedPeople(stranger: String? = null) {
         compose.openPeopleSection(WAIT_MS)
         compose.waitForNode(hasTestTag("atlas-people-home"), WAIT_MS, useUnmergedTree = true)
         compose.tap(hasText("Discover faces"), timeoutMs = WAIT_MS) {
@@ -349,6 +358,7 @@ abstract class PersonYearsSetup(dark: Boolean, private val shots: String) {
         check(store.materializeClusters(epoch))
         for (group in review().clusters.unknownClusters) {
             val name = if (group.members.size == OTHERS) "Daan" else "Mila"
+            if (name == stranger) continue
             check(host.review(PeopleClusterReviewCommand(review(), PeopleReviewAction.NameCluster(group.id,
                 PersonKey("native-" + group.id.anchor.localHex), name)))) { "$name was not named" }
         }

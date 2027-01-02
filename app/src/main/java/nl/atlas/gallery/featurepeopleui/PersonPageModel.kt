@@ -64,7 +64,8 @@ fun personPageFacts(state: PeopleClusterReviewState?, target: PersonPageTarget):
         is PersonPageTarget.Unnamed -> {
             val cluster = state.clusters.unknownClusters.firstOrNull { it.id == target.cluster }
                 ?: return null
-            PersonPageFacts(target, null, cluster.members.sortedBy { it.localHex }, false)
+            PersonPageFacts(target, null, cluster.members.sortedBy { it.localHex }, false,
+                ignored = target.cluster in state.ignoredGroups)
         }
     }
 }
@@ -223,7 +224,7 @@ data class SamePersonQuestion(
 
 /**
  * The strongest open question for [target], or null: no candidate, or every
- * candidate already answered. Reads every unnamed group's vectors (about
+ * candidate already answered or ignored. Reads every unnamed group's vectors (about
  * 0.2 s for 14,000 faces on a desktop); call it off the main thread.
  */
 fun samePersonQuestion(
@@ -232,13 +233,15 @@ fun samePersonQuestion(
     if (state == null) return null
     if (target is PersonPageTarget.Named) {
         if (target.person !in state.names || target.person in state.ignored) return null
-        val asked = SamePersonHypotheses.forPeople(state.clusters, setOf(target.person), limit = 1)
-            .firstOrNull() ?: return null
+        val asked = SamePersonHypotheses.forPeople(state.clusters, setOf(target.person),
+            limit = 1 + state.ignoredGroups.size).firstOrNull { it.group !in state.ignoredGroups } ?: return null
         return SamePersonQuestion(asked.group, asked.groupFaces, asked.group.anchor)
     }
     val own = (target as PersonPageTarget.Unnamed).cluster
+    if (own in state.ignoredGroups) return null
     val asked = SamePersonHypotheses.of(state.clusters, limit = SamePersonHypotheses.MAX_GROUPS)
-        .firstOrNull { it.first == own || it.second == own } ?: return null
+        .firstOrNull { it.first == own && it.second !in state.ignoredGroups ||
+            it.second == own && it.first !in state.ignoredGroups } ?: return null
     val other = if (asked.first == own) asked.second else asked.first
     val faces = if (asked.first == own) asked.secondFaces else asked.firstFaces
     return SamePersonQuestion(other, faces, other.anchor)

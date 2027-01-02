@@ -19,7 +19,9 @@ test('PEOPLE-FAV: commitSnapshot carries a changed revision before pruning, in o
   const commit = store.split('fun commitSnapshot(')[1];
   assert.ok(commit.indexOf('carryMetadataOnlyRevisions(db)') < commit.indexOf('val beforePrune'));
   const carry = store.split('private fun carryMetadataOnlyRevisions')[1].split('fun recoverInterrupted')[0];
-  for (const t of ['UPDATE embeddings SET source_revision', 'UPDATE people_model_carry SET revision',
+  for (const t of ['UPDATE embeddings SET source_revision',
+    // #2343: one rule for a confirmed face of an earlier model and for an ignored one.
+    'for (table in listOf("people_model_carry", "people_ignored_face")) db.execSQL("""UPDATE $table SET revision',
     'UPDATE people_cover_override SET source_revision', 'UPDATE catalog SET revision']) {
     assert.ok(carry.includes(t), t);
   }
