@@ -5,10 +5,12 @@ import java.util.Locale
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeople.identity.ReviewTally
 import nl.atlas.gallery.featurepeople.cluster.ClusterReviewFacts
+import nl.atlas.gallery.featurepeople.cluster.ConfirmedFaces
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterState
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterer
 import nl.atlas.gallery.featurepeople.cluster.FacePair
+import nl.atlas.gallery.featurepeople.cluster.IgnoredGroupMarks
 import nl.atlas.gallery.featurepeople.cluster.MixedGroup
 import nl.atlas.gallery.featurepeople.cluster.MixedGroupMarks
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
@@ -53,7 +55,13 @@ data class PeopleClusterReviewState(
      */
     val ignored: Set<PersonKey> = emptySet(),
     /** YEARS-1 (#586): the birth dates the owner typed. Never guessed, not from a face either. */
-    val birthDates: Map<PersonKey, LocalDate> = emptyMap()
+    val birthDates: Map<PersonKey, LocalDate> = emptyMap(),
+    /**
+     * #2343: the faces that were ignored with their group, which had no name. Beside the review as
+     * [ignored] is, but for one thing: a face that goes to somebody with a name leaves it, and the
+     * Undo of that answer brings it back. [ignoredGroups] are the groups that they make ignored ones.
+     */
+    val ignoredFaces: Set<NativeFaceObservationId> = emptySet()
 ) {
     init {
         require(permissionEpoch.isNotBlank() && sourceGeneration.isNotBlank())
@@ -63,6 +71,15 @@ data class PeopleClusterReviewState(
 
     /** The "Same person?" list of this review. It took long to make, and goes when the review goes (#2349). */
     @Volatile internal var questions: SamePersonQueueCursor? = null
+
+    /** The groups without a name that are ignored. Goes past every group, once. */
+    val ignoredGroups: Set<FaceClusterId> by lazy { IgnoredGroupMarks.of(clusters.unknownClusters, ignoredFaces) }
+
+    /** The groups without a name that People shows and asks about, in the order of [FaceClusterState.unknownClusters]. */
+    val shownGroups: List<UnknownFaceCluster> by lazy {
+        if (ignoredGroups.isEmpty()) clusters.unknownClusters
+        else clusters.unknownClusters.filterNot { it.id in ignoredGroups }
+    }
 
     /** Atlas asks questions about, and suggests, only named people who are not hidden or ignored. */
     fun asksAbout(person: PersonKey): Boolean =
@@ -147,7 +164,9 @@ data class PeopleReviewCheckpoint(
     val names: Map<PersonKey, String>,
     val hidden: Set<PersonKey> = emptySet(),
     /** #580: what the tap that left this checkpoint counted as, for Undo to take back. */
-    val tally: ReviewTally? = null
+    val tally: ReviewTally? = null,
+    /** #2343: the ignored faces that this answer gave to somebody with a name. */
+    val ignoredFaces: Set<NativeFaceObservationId> = emptySet()
 )
 
 sealed interface PeopleReviewAction {
@@ -343,6 +362,9 @@ fun prepareSplit(
 ): SplitCommitResult = SplitCommit.prepare(state.clusters, state.names.keys,
     state.sourceGeneration, action.subject, action.approval)
 
+/** #2736: what an answer left as it was is the same object after it, so Undo holds no copy of it. */
+private fun <T> T.orAsIn(before: T): T = if (this == before) before else this
+
 /** No partial write: invalid, ambiguous, stale or contradictory actions return null. */
 fun reviewPeopleCluster(
     state: PeopleClusterReviewState,
@@ -351,11 +373,12 @@ fun reviewPeopleCluster(
     if (action == PeopleReviewAction.Undo) {
         val previous = state.undoHistory.lastOrNull() ?: return null
         return state.copy(clusters = previous.clusters, names = previous.names,
-            hidden = previous.hidden, undoHistory = state.undoHistory.dropLast(1))
+            hidden = previous.hidden, undoHistory = state.undoHistory.dropLast(1),
+            ignoredFaces = state.ignoredFaces + previous.ignoredFaces)
     }
 
     val prior = state.clusters.reviews
-    val confirmed = prior.confirmed.toMutableMap()
+    val confirmed = ConfirmedFaces.copyOf(prior.confirmed)
     val cannotLink = prior.cannotLink.toMutableSet()
     val rejected = prior.rejectedPeople.toMutableSet()
     val same = prior.sameUnknown.toMutableSet()
@@ -389,7 +412,7 @@ fun reviewPeopleCluster(
      * contradict each other.
      */
     fun joinPerson(moved: Set<NativeFaceObservationId>, target: PersonKey): Boolean {
-        val theirs = confirmed.filterValues { it == target }.keys + state.clusters.leftWith(target)
+        val theirs = confirmed.of(target) + state.clusters.leftWith(target)
         fun between(pair: FacePair) = pair.first in moved && pair.second in theirs ||
             pair.second in moved && pair.first in theirs
         val takenBack = splitApart.filter(::between)
@@ -419,11 +442,9 @@ fun reviewPeopleCluster(
         is PeopleReviewAction.MergePeople -> {
             if (action.source == action.target || action.source !in names ||
                 action.target !in names) return null
-            if (!joinPerson(confirmed.filterValues { it == action.source }.keys +
+            if (!joinPerson(confirmed.of(action.source) +
                     state.clusters.leftWith(action.source), action.target)) return null
-            for ((f, p) in confirmed.toMap()) {
-                if (p == action.source) confirmed[f] = action.target
-            }
+            for (f in confirmed.of(action.source)) confirmed[f] = action.target
             for ((f, p) in prior.placed) if (p == action.source) placed[f] = action.target
             names.remove(action.source)
             // The merged person keeps the target's visibility (#551).
@@ -438,7 +459,7 @@ fun reviewPeopleCluster(
         }
         is PeopleReviewAction.SplitPerson -> {
             if (action.person !in names) return null
-            val owned = confirmed.filterValues { it == action.person }.keys
+            val owned = confirmed.of(action.person)
             // #580: faces the engine added on its own are shown with the
             // person and can be taken out like any other; they hold no
             // confirmation to drop, only a "not this person" to store.
@@ -512,7 +533,7 @@ fun reviewPeopleCluster(
                         state.unknown(side.cluster)?.members ?: return null
                     is PersonPageTarget.Named -> {
                         if (!state.asksAbout(side.person)) return null
-                        confirmed.filterValues { it == side.person }.keys.toList()
+                        confirmed.of(side.person).toList()
                     }
                 }
                 if (members.size !in MixedGroup.MIN_MEMBERS..MixedGroup.MAX_MEMBERS)
@@ -554,10 +575,10 @@ fun reviewPeopleCluster(
         (person !in names || RejectedPerson(face, person) in rejected) }
     unsure.retainAll(placed.keys)
     val newFacts = ClusterReviewFacts(
-        confirmed = confirmed.toMap(), cannotLink = cannotLink.toSet(),
-        rejectedPeople = rejected.toSet(), sameUnknown = same.toSet(),
-        mixedGroups = mixed.toSet(), placed = placed.toMap(),
-        unsure = unsure.toSet(), splitApart = splitApart.toSet()
+        confirmed = confirmed.orAsIn(prior.confirmed), cannotLink = cannotLink.orAsIn(prior.cannotLink),
+        rejectedPeople = rejected.orAsIn(prior.rejectedPeople), sameUnknown = same.orAsIn(prior.sameUnknown),
+        mixedGroups = mixed.orAsIn(prior.mixedGroups), placed = placed.orAsIn(prior.placed),
+        unsure = unsure.orAsIn(prior.unsure), splitApart = splitApart.orAsIn(prior.splitApart)
     )
     if (newFacts == prior && names == state.names && hidden == state.hidden) return null
     val updated = when {
@@ -575,11 +596,14 @@ fun reviewPeopleCluster(
     }
     // #586: a new name is somebody new, also under a key that a merge has freed. The store does the same.
     val new = names.keys - state.names.keys
+    // #2343: a face of somebody with a name is ignored no longer.
+    val known = state.ignoredFaces.filterTo(HashSet()) { it in confirmed || it in updated.matched }
     return state.copy(clusters = updated, names = names.toMap(), hidden = hidden.toSet(),
         ignored = state.ignored - new, birthDates = state.birthDates - new,
+        ignoredFaces = if (known.isEmpty()) state.ignoredFaces else state.ignoredFaces - known,
         undoHistory = state.undoHistory.takeLast(MAX_UNDO_STEPS - 1) +
             PeopleReviewCheckpoint(state.clusters, state.names, state.hidden,
-                reviewTally(state, action)))
+                reviewTally(state, action), known))
 }
 
 /** Metadata only: host must resolve observation IDs against its CURRENT grant. */

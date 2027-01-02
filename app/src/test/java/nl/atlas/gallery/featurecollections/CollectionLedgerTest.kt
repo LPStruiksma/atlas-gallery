@@ -457,10 +457,25 @@ class CollectionLedgerTest {
         assertEquals(1, result.newMemberships)
         assertEquals("Local title", ledger.collection(existing.id)!!.title)
         assertEquals(before.memberships + 1, ledger.counts().memberships)
-        assertEquals(ManifestImportResult(0, 0, 0), ledger.importManifest(parsed))
+        val conflicts = listOf(ManifestTitleConflict("album-0001", "Local title", "Foreign rename"))
+        assertEquals(conflicts, result.titleConflicts)
+        assertEquals(ManifestImportResult(0, 0, 0, conflicts), ledger.importManifest(parsed))
         assertEquals("Local title", ledger.collection(existing.id)!!.title)
         assertTrue(ledger.refs().any { it.ref.uid == "photo-0001" && it.state == MediaRefState.MISSING })
         assertTrue(ledger.refs().any { it.id == ref })
+    }
+
+    @Test
+    fun invalidTitleOnExistingUidRollsBackNewRefs() {
+        ledger.createList("Local title", 1, uid = "album-0001")
+        val before = ledger.exportManifest(3)
+        val parsed = CollectionManifestCodec.decode(
+            java.io.File("../test-fixtures/collections-v1/same-uid-title.json").readText())
+        val invalid = parsed.collections.single().copy(title = "   ")
+        assertThrows(IllegalArgumentException::class.java) {
+            ledger.importManifest(parsed.copy(collections = listOf(invalid)))
+        }
+        assertEquals(before, ledger.exportManifest(3))
     }
 
     @Test

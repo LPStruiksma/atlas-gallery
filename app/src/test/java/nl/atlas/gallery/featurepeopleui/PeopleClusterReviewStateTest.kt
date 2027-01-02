@@ -9,6 +9,7 @@ import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -53,6 +54,26 @@ class PeopleClusterReviewStateTest {
         val undone = changed(merged, PeopleReviewAction.Undo)
         assertEquals(setOf(alice, bob), undone.names.keys)
         assertEquals(b.clusters.reviews, undone.clusters.reviews)
+    }
+
+    /** #2736: Undo holds the state before each answer, and a large library says a lot that an answer is not about. */
+    @Test fun whatAnAnswerIsNotAboutIsTheSameObjectAfterIt() {
+        val s0 = start(*Array(12) { face(it + 1, if (it < 6) 1f else 0f, if (it < 6) 0f else 1f) })
+        val a = changed(s0, PeopleReviewAction.NameCluster(
+            s0.clusters.unknownClusters.first { id(1) in it.members }.id, alice, "Alice"))
+        val no = changed(a, PeopleReviewAction.SeparateClusterFromPerson(a.clusters.unknownClusters.single().id, alice))
+        val before = no.clusters.reviews
+        val after = changed(no, PeopleReviewAction.NameCluster(
+            no.clusters.unknownClusters.single().id, bob, "Bob")).clusters.reviews
+        assertEquals((1..12).associate { id(it) to if (it <= 6) alice else bob }, after.confirmed)
+        assertEquals((1..6).associate { id(it) to alice }, before.confirmed)
+        assertSame(before.rejectedPeople, after.rejectedPeople)
+        assertSame(before.sameUnknown, after.sameUnknown)
+        assertSame(before.mixedGroups, after.mixedGroups)
+        assertSame(before.placed, after.placed)
+        assertSame(before.unsure, after.unsure)
+        assertSame(before.splitApart, after.splitApart)
+        assertSame(a.clusters.reviews.confirmed, before.confirmed)
     }
 
     /** Else the two facts contradict each other and Alice can never be split (#233). */

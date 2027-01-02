@@ -283,7 +283,7 @@ internal fun NativePersonAlbumRoute(
     /**
      * KEEP-1 (#2181): the host closes this page itself when the photo grant changes,
      * so a library change on the same grant keeps the page's photos, scroll and search
-     * text while the new ones are read. Photos that left [sorted] still go at once.
+     * text while the new ones are read. Photos that left [sorted] go once the others are laid out (#2729).
      */
     keepWhileRefreshing: Boolean = false,
     /** The grid's own identity; stable across library changes when the page is kept. */
@@ -502,22 +502,23 @@ internal fun NativePersonAlbumRoute(
         }, failed = { ownEdits-- })
     }
     /**
-     * YEARS-1 (#586): Ignore, or no longer. It stands beside the review facts, so it has its own
-     * Undo, which still works after the page closed and after a new photo arrived.
+     * YEARS-1 (#586): Ignore, or no longer, by [set]: a person, or (#2343) a group without a name. It
+     * stands beside the review facts, so it has its own Undo, which still works after the page closed
+     * and after a new photo arrived.
      */
-    fun ignore(person: PersonKey, on: Boolean, change: PersonPageChange) {
+    fun ignore(on: Boolean, change: PersonPageChange, set: (Boolean) -> PeopleReviewOutcome.Refused?) {
         fun done(text: String, undo: (() -> Unit)?) = feedback.show(text, SelectionResultDuration.LONG,
             action = undo?.let { SelectionResultAction("Undo", "atlas-person-undo", it) })
         fun refused(why: PeopleReviewOutcome.Refused) {
             Log.w(PERSON_FEEDBACK_LOG, "refused ${why.code}: ${why.detail}", why.error)
             done(personRefusalText(why.code), null)
         }
-        userEdits.submit("Ignore person", { host.setPersonIgnored(person, on) }, completed = { why ->
+        userEdits.submit("Ignore person", { set(on) }, completed = { why ->
             if (why != null) refused(why) else {
                 if (on && pageActive.get()) close()
                 done(change.done) {
                     personFeedbackScope.launch {
-                        val undo = withContext(Dispatchers.IO) { host.setPersonIgnored(person, !on) }
+                        val undo = withContext(Dispatchers.IO) { set(!on) }
                         if (undo != null) refused(undo) else done(change.undone, null)
                     }
                 }
@@ -909,8 +910,9 @@ internal fun NativePersonAlbumRoute(
         },
         onBack = onBack,
         onOpen = { record ->
-            // The viewer pages through the photos in the order shown.
-            orderedMedia?.takeIf { shown -> shown.any { it.uri == record.uri } }?.let {
+            // The viewer pages through the photos in the order shown; the ones on screen while newer ones are put in it.
+            (orderedMedia ?: onScreen?.photos?.takeIf { sorted.any { it.uri == record.uri } })
+                ?.takeIf { shown -> shown.any { it.uri == record.uri } }?.let {
                 pictureOpened = null
                 onOpen(it, record)
             }
@@ -1016,11 +1018,20 @@ internal fun NativePersonAlbumRoute(
         },
         onGroups = if (request.person == null || groupsRead is PersonGroupsRead.NotYet) null
             else ({ request.groups = PersonGroupsDraft(ownGroups, knownGroups ?: PersonGroupState()) }),
-        onIgnore = facts?.let { now -> request.person?.let { person -> { on: Boolean ->
-            val name = now.name ?: request.name
-            ignore(person, on, if (on) PersonPageChange.Ignored(name, now.hidden)
-                else PersonPageChange.NoLongerIgnored(name, now.hidden))
-        } } },
+        onIgnore = facts?.let { now -> { on: Boolean ->
+            val person = request.person
+            val name = if (person == null) "This person" else now.name ?: request.name
+            val change = if (on) PersonPageChange.Ignored(name, now.hidden)
+                else PersonPageChange.NoLongerIgnored(name, now.hidden)
+            if (person != null) ignore(on, change) { host.setPersonIgnored(person, it) }
+            else {
+                // Undo goes by the faces that changed: some of the group may have been ignored before.
+                var faces = now.faces.toSet()
+                ignore(on, change) { set ->
+                    host.setFacesIgnored(faces, set).also { if (it.refused == null) faces = it.faces }.refused
+                }
+            }
+        } },
         samePerson = samePersonCard,
         onChangePortrait = if (request.person != null && !facts?.faces.isNullOrEmpty())
             ({ coverPageOf = coverPageHere }) else null,
@@ -1314,7 +1325,7 @@ internal fun leftOutPeoplePlaces(
     val (hidden, ignored) = remember(state) {
         fun count(ignored: Boolean) = peopleAlbumsForGrant(state, state.permissionEpoch, state.sourceGeneration,
             hiddenOnly = !ignored, ignoredOnly = ignored).size
-        count(false) to count(true)
+        count(false) to count(true) + state.ignoredGroups.size
     }
     return buildList {
         if (hidden > 0) add(HiddenPlace("Hidden people", hidden, "atlas-hidden-people-open") { onOpen(false) })
@@ -1325,7 +1336,7 @@ internal fun leftOutPeoplePlaces(
 /**
  * Collections → Hidden → Hidden people: the hidden named people of the live snapshot. Tapping
  * one opens its page through [onOpen]. With [ignored] the same page is
- * Ignored people (#586), hidden or not.
+ * Ignored people (#586), hidden or not, and under them the ignored groups without a name (#2343).
  */
 @Composable
 internal fun HiddenPeopleRoute(
@@ -1356,8 +1367,22 @@ internal fun HiddenPeopleRoute(
             host.currentLeftOutPersonCovers(authorized?.permissionEpoch, ignored)
         }
     }
+    val groups = remember(authorized, ignored) {
+        if (!ignored || authorized == null) emptyList()
+        else authorized.clusters.unknownClusters.filter { it.id in authorized.ignoredGroups }
+    }
+    // The counts of before stay until the new ones are here.
+    val groupCounts by produceState<Map<String, String>>(emptyMap(), version, authorized, ignored) {
+        val epoch = authorized?.permissionEpoch
+        value = if (groups.isEmpty() || epoch == null) emptyMap() else withContext(Dispatchers.IO) {
+            host.ignoredGroupMedia(epoch)?.mapValues { (_, it) -> personPageCount(it.photos, it.videos) }
+        } ?: value
+    }
     HiddenPeopleScreen(
         people = hidden,
+        groups = groups.map { IgnoredGroupRow(it.id, groupCounts[it.id.anchor.localHex]) },
+        groupPortrait = { PersonFaceImage(host, authorized?.permissionEpoch, it.anchor) },
+        known = authorized != null,
         listState = listState,
         search = search,
         ignored = ignored,
@@ -1380,6 +1405,11 @@ internal fun HiddenPeopleRoute(
                 person.person in if (ignored) live.ignored else live.hidden) {
                 onOpen(NativePersonAlbumRequest(person.person, person.name))
             }
+        },
+        onOpenGroup = { group ->
+            val live = authorized?.permissionEpoch?.let(host::liveReview)
+            if (live != null && host.scopeCurrent(live.permissionEpoch) && group in live.ignoredGroups)
+                onOpen(NativePersonAlbumRequest(PersonPageTarget.Unnamed(group), "Unnamed group"))
         }
     )
 }

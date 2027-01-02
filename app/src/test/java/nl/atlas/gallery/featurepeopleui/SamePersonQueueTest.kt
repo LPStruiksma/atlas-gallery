@@ -128,6 +128,29 @@ class SamePersonQueueTest {
             samePersonQueue(s).items.map { it.subjectFaces to it.otherFaces })
     }
 
+    /** #2343: an ignored group is no answer to "Same person?"; the next best group is asked about instead. */
+    @Test fun anIgnoredGroupIsPassedOver() {
+        val a = unit(); val a2 = mix(a, 0.37); val a3 = mix(a, 0.37); val b = unit(); val c = unit()
+        val open = PeopleClusterReviewState("epoch", "generation", FaceClusterer.update(FaceClusterState.empty("m", dim,
+            ClusterPolicy.SFACE_MEASURED.copy(metric = null)),
+            add = List(6) { face(a) } + List(5) { face(a2) } + List(4) { face(a3) } +
+                List(8) { face(b) } + List(7) { face(c) }))
+        fun PeopleClusterReviewState.without(size: Int) = copy(ignoredFaces = group(size).members.toSet())
+        fun asked(s: PeopleClusterReviewState) = samePersonQueue(s).items.map { it.subjectFaces to it.otherFaces }.toSet()
+        assertEquals(setOf(6 to 5, 6 to 4), asked(open))
+        val named = requireNotNull(reviewPeopleCluster(open, PeopleReviewAction.NameCluster(open.group(6).id, ada, "Ada")))
+        for (size in listOf(4, 5)) {
+            val other = 9 - size
+            assertEquals(setOf(6 to other), asked(open.without(size)))
+            assertEquals(1, samePersonQueue(open.without(size)).open)
+            assertEquals(other, samePersonQuestion(open.without(size), PersonPageTarget.Unnamed(open.group(6).id))?.otherFaces)
+            assertNull(samePersonQuestion(open.without(size), PersonPageTarget.Unnamed(open.group(size).id)))
+            assertEquals(setOf(6 to other), asked(named.without(size)))
+            assertEquals(other, samePersonQuestion(named.without(size), PersonPageTarget.Named(ada))?.otherFaces)
+        }
+        assertEquals(emptySet<Any>(), asked(open.without(6)))
+    }
+
     @Test fun namingEitherSideUsesThePersonReducerAndKeepsTheTransformedPair() {
         val original = state()
         val question = samePersonQueue(original).items.first()

@@ -53,6 +53,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlinx.coroutines.Dispatchers
@@ -112,7 +113,10 @@ import nl.atlas.gallery.featuregrid.AtlasRatioGallery
 import nl.atlas.gallery.featuregrid.AtlasTimelineGallery
 import nl.atlas.gallery.featuregrid.GalleryZoomStop
 import nl.atlas.gallery.featuregrid.GridDensity
+import nl.atlas.gallery.featuregrid.LocalPicturesKeeper
+import nl.atlas.gallery.featuregrid.PicturesKeeper
 import nl.atlas.gallery.featuregrid.TimelineSort
+import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeopleui.NativePersonAlbum
 import nl.atlas.gallery.featuresearch.AtlasSearch
@@ -133,7 +137,7 @@ internal data class PersonPageUi(
     val hidden: Boolean,
     /** Offered only for a named person (an unknown group has no stable key to hide). */
     val mayHide: Boolean,
-    /** YEARS-1 (#586): offered, like Hide, only for a named person. */
+    /** YEARS-1 (#586): the person, or (#2343) the group without a name, is ignored. */
     val ignored: Boolean = false,
     val hasBirthDate: Boolean = false,
     /** PEOPLE-FILTER-1 (#2528): what [items] were narrowed to; an empty page then says what it has none of. */
@@ -300,8 +304,17 @@ internal fun PersonPageScreen(
     var returnDensity by remember(opening) { mutableStateOf<GridDensity?>(null) }
     val menuOpen = remember(opening) { mutableStateOf(false) }
     val ratioRows = originalProportions && (hostedSelection || !selecting)
+    val ranked = scene?.ranked == true
+    // #2729: as on Pictures (#1681), a changed library leaves the photos on screen until the new ones are laid
+    // out. Only the same page of photos ([place]), under the same photo access: [catalogueEpoch] moves with that.
+    val keeper = remember(opening) { PicturesKeeper() }
+    val keepFor = place?.let { listOf(it, catalogueEpoch) }
+    val drawn = items?.let { newest ->
+        keeper.show(newest, catalogueEpoch, catalogueEpoch, keepFor, pending = searching,
+            order = if (ranked) null else sort)
+    }
     // #1018: these rows have their own scroll state, not the square grid's.
-    val rows = key(items?.let(::CatalogSourceKey)) { rememberLazyListState() }
+    val rows = key(keepFor ?: items?.let(::CatalogSourceKey)) { rememberLazyListState() }
     val marked = scene?.marked?.takeIf { !selecting }
     val filtered = ui.kind != SearchMediaKind.ALL || people != null
     var viewOpen by rememberSaveable(opening) { mutableStateOf(false) }
@@ -398,7 +411,7 @@ internal fun PersonPageScreen(
             val target = returnTarget
             LaunchedEffect(target) { if (target != null) onReturnApplied(target) }
         }
-        if (items == null) {
+        CompositionLocalProvider(LocalPicturesKeeper provides keeper) { if (items == null || drawn == null) {
             Column(Modifier.fillMaxSize()) {
                 header()
                 Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
@@ -412,7 +425,7 @@ internal fun PersonPageScreen(
             // does with the squares: with a large photo in it, it would hold most of the screen.
             ObserveGridScrollFrames(rows, UsageAction.A10)
             AtlasRatioGallery(
-                items = items,
+                items = drawn.items,
                 aspectRatioOf = { it.displayAspectRatioOrNull() },
                 onOpen = onOpen,
                 state = rows,
@@ -434,6 +447,7 @@ internal fun PersonPageScreen(
                         originalProportions = false
                     }
                 },
+                keepPlaceFor = place,
                 header = header
             )
         } else {
@@ -441,7 +455,7 @@ internal fun PersonPageScreen(
             val target = returnTarget
             LaunchedEffect(target, displayed, items, catalogueEpoch) {
                 if (target == null) return@LaunchedEffect
-                // Wait for the grid's own plan of exactly this projection.
+                // Wait for the grid's own plan of exactly this projection, not of the photos it still shows (#2729).
                 val slots = displayed?.takeIf {
                     it.source === items && it.catalogueEpoch == catalogueEpoch
                 } ?: return@LaunchedEffect
@@ -452,16 +466,15 @@ internal fun PersonPageScreen(
                 }
                 onReturnApplied(target)
             }
-            val ranked = scene?.ranked == true
             val shownPlace = remember { arrayOfNulls<Any>(1) }
             val samePlace = place != null && shownPlace[0] == place
             SideEffect { if (!searching) shownPlace[0] = place }
             AtlasTimelineGallery(
-                items = items,
+                items = drawn.items,
                 // Best first is no date order: no date headers, and the scrub
                 // handle counts photos.
-                sort = if (ranked) TimelineSort.RANDOM else sort.timelineSort(),
-                mediaSort = if (ranked) null else sort,
+                sort = drawn.order?.timelineSort() ?: TimelineSort.RANDOM,
+                mediaSort = drawn.order,
                 gridState = gridState,
                 onOpen = onOpen,
                 // Under a scene panel an empty list is still a search, never "No photos yet".
@@ -499,7 +512,7 @@ internal fun PersonPageScreen(
                 entryDensity = returnDensity,
                 modifier = Modifier.fillMaxSize()
             )
-        }
+        } }
         if (selecting && !hostedSelection) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer,
@@ -892,20 +905,29 @@ internal fun HiddenPeopleScreen(
     /** #1646: this list's own search when the host keeps it across Back and rotation, as on People. */
     search: ScopedSearchState? = null,
     /** YEARS-1 (#586): the same list for Ignored people. */
-    ignored: Boolean = false
+    ignored: Boolean = false,
+    /** #2343: the ignored groups without a name, largest first, under the people with one. */
+    groups: List<IgnoredGroupRow> = emptyList(),
+    groupPortrait: @Composable (FaceClusterId) -> Unit = {},
+    onOpenGroup: (FaceClusterId) -> Unit = {},
+    /** False while People has not been read: a list that is not there yet is not an empty one. */
+    known: Boolean = true
 ) {
     val name = if (ignored) "ignored" else "hidden"
     val ownSearch = remember { ScopedSearchState() }
     val listSearch = search ?: ownSearch
     var searchText by listSearch.queryState
     val visiblePeople = scopedNamedMatches(people, searchText) { it.name }
+    // A search in this list goes by name.
+    val visibleGroups = if (searchText.isBlank()) groups else emptyList()
+    val nobody = people.isEmpty() && groups.isEmpty()
     // AtlasGalleryHeader already clears the status bar here (People's own inset).
     Column(Modifier.fillMaxSize().background(DeepBg).testTag("atlas-people-$name")) {
         AtlasGalleryHeader(title = if (ignored) "Ignored people" else "Hidden people", onBack = onBack, headline = AtlasHeadline.Sub,
             actions = {
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                 historyScope = SearchHistoryScope.PEOPLE,
-                barNoMatchText = if (visiblePeople.isEmpty() && people.isNotEmpty())
+                barNoMatchText = if (visiblePeople.isEmpty() && visibleGroups.isEmpty() && !nobody)
                     "No people match “${searchText.trim()}”" else null,
                 kept = search,
                 onScopeChange = { scope ->
@@ -920,10 +942,10 @@ internal fun HiddenPeopleScreen(
                     .testTag("atlas-hidden-needs-splitting-open")
             ) { Text("Needs splitting ($needsSplittingCount)") }
         }
-        if (visiblePeople.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        if (visiblePeople.isEmpty() && visibleGroups.isEmpty()) {
+            if (known) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 // Without hidden people the bar has nothing to say about a word.
-                if (searchText.isBlank() || people.isEmpty() || !atlasBarSaysNoMatch()) Text(
+                if (searchText.isBlank() || nobody || !atlasBarSaysNoMatch()) Text(
                     if (searchText.isBlank()) "No $name people" else "No matching people",
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -935,6 +957,15 @@ internal fun HiddenPeopleScreen(
                     modifier = Modifier.padding(horizontal = AtlasSpace.Gutter).testTag("atlas-people-$name-person"),
                     portrait = { portrait(person) }) { _, _ -> }
             }
+            items(visibleGroups, key = { it.group.anchor.localHex }) { row ->
+                CollectionPageRow("No name", row.count, emptyList(), onOpen = { onOpenGroup(row.group) },
+                    modifier = Modifier.padding(horizontal = AtlasSpace.Gutter).testTag("atlas-people-$name-group"),
+                    portrait = { groupPortrait(row.group) },
+                    spoken = listOfNotNull("Person without a name", row.count).joinToString()) { _, _ -> }
+            }
         }
     }
 }
+
+/** #2343: a group without a name on the list of ignored people; [count] is null until its photos are counted. */
+internal data class IgnoredGroupRow(val group: FaceClusterId, val count: String?)

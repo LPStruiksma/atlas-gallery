@@ -11,7 +11,10 @@ import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState
  * journal. A new epoch or a cluster publication starts a fresh snapshot (and drops Undo), as
  * [PeopleClusterReviewState] requires.
  */
-internal class LiveReview(val state: PeopleClusterReviewState, val storeGeneration: String)
+internal class LiveReview(val state: PeopleClusterReviewState, val storeGeneration: String) {
+    /** Worked out where the review is made, so that no page waits for it. */
+    init { state.ignoredGroups }
+}
 
 /**
  * #2580: a review takes 100 MB for 339,000 faces, and was kept as long as Atlas ran once a person had been opened.

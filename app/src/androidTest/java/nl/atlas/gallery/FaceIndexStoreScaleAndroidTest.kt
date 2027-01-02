@@ -695,8 +695,11 @@ class FaceIndexStoreScaleAndroidTest {
     }
 
     private companion object {
-        /** currentEpoch, matches, model, delete, 2 inserts, 2 updates, 2 checks. */
-        const val PHOTO_STATEMENTS = 10
+        /**
+         * currentEpoch, matches, model, delete, 2 inserts, 2 updates, 2 checks. And one look by the key of the
+         * photo whether a face in it was ignored before (#2343), which finds no row here.
+         */
+        const val PHOTO_STATEMENTS = 11
         /**
          * faces + embeddings insert, generation + catalog update. And the one row of the kept counts three
          * times (#1218): the face that came, the photo's new state, and its faces that are shown from now on.
