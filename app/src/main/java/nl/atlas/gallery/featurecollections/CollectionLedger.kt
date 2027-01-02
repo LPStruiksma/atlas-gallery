@@ -336,9 +336,15 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
     /** Undo of [exclude]: drops only the exclusions it made and puts back the pins it ended. */
     fun undoExclude(collectionId: Long, result: ExcludeResult, nowMillis: Long): Int = transaction { db ->
         var changed = 0
-        for (refId in result.newExclusions) changed += db.delete("exclusions", "collection_id=? AND ref_id=?",
-            arrayOf(collectionId.toString(), refId.toString()))
-        for ((refId, addedAt) in result.removedPins) if (insertMember(db, collectionId, refId, addedAt)) changed++
+        for (refId in result.newExclusions) {
+            val current = currentRefId(db, refId) ?: continue
+            changed += db.delete("exclusions", "collection_id=? AND ref_id=?",
+                arrayOf(collectionId.toString(), current.toString()))
+        }
+        for ((refId, addedAt) in result.removedPins) {
+            val current = currentRefId(db, refId) ?: continue
+            if (restoreMember(db, collectionId, current, addedAt)) changed++
+        }
         if (changed > 0) touch(db, collectionId, nowMillis)
         changed
     }
@@ -480,14 +486,22 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
 
     /** Undo of an [add] that cancelled removals: puts those exclusions back with their times. */
     fun reexclude(collectionId: Long, exclusions: List<Pair<Long, Long>>): Int = transaction { db ->
-        exclusions.count { (refId, at) -> insertExclusion(db, collectionId, refId, at) }
+        exclusions.count { (refId, at) ->
+            val current = currentRefId(db, refId) ?: return@count false
+            insertExclusion(db, collectionId, current, at)
+        }
     }
 
     /** Removes memberships only. Returns how many were removed. */
     fun remove(collectionId: Long, refIds: Collection<Long>, nowMillis: Long): Int = transaction { db ->
         var removed = 0
-        for (refId in refIds) removed += db.delete("members", "collection_id=? AND ref_id=?",
-            arrayOf(collectionId.toString(), refId.toString()))
+        // Living albums use remove to undo an Add, whose pin may have moved during a merge.
+        val living = collection(collectionId)?.kind == CollectionKind.LIVING
+        for (refId in refIds) {
+            val current = if (living) (currentRefId(db, refId) ?: continue) else refId
+            removed += db.delete("members", "collection_id=? AND ref_id=?",
+                arrayOf(collectionId.toString(), current.toString()))
+        }
         if (removed > 0) touch(db, collectionId, nowMillis)
         removed
     }

@@ -376,6 +376,46 @@ class LivingAlbumsTest {
         assertEquals(listOf(20L), ledger.exclusions(made.id).map { it.addedAtMillis })
     }
 
+    private fun resolveRefs(records: List<MediaRecord>) {
+        val refs = ledger.refs()
+        ledger.applyResolutions(refs, MediaRefResolver.resolve(refs.map { it.ref }, records, FULL))
+    }
+
+    @Test
+    fun undoRemoveClearsMergedExclusionsAndKeepsTheEarliestPinTime() {
+        val made = ledger.createLiving("Mila", LivingRule(listOf(mila)), 10)
+        val records = catalogue.take(2)
+        val older = ledger.add(made.id, records.take(1), 30).refIds.single()
+        ledger.add(ledger.createList("Other", 10).id, records.drop(1), 10)
+        resolveRefs(emptyList())
+        ledger.add(made.id, records.take(1), 20)
+        val removed = ledger.exclude(made.id, records, 40)
+
+        resolveRefs(records)
+        assertEquals(2, ledger.refs().size)
+        assertEquals(2, ledger.exclusions(made.id).size)
+        ledger.undoExclude(made.id, removed, 50)
+        assertTrue(ledger.exclusions(made.id).isEmpty())
+        assertEquals(listOf(older to 20L), ledger.members(made.id).map { it.stored.id to it.addedAtMillis })
+    }
+
+    @Test
+    fun undoAddRemovesTheMergedPinAndRestoresTheOriginalExclusion() {
+        val made = ledger.createLiving("Mila", LivingRule(listOf(mila)), 10)
+        val records = catalogue.take(1)
+        val older = ledger.add(ledger.createList("Other", 10).id, records, 10).refIds.single()
+        resolveRefs(emptyList())
+        ledger.exclude(made.id, records, 20)
+        val added = ledger.add(made.id, records, 30)
+
+        resolveRefs(records)
+        assertEquals(older, ledger.members(made.id).single().stored.id)
+        ledger.remove(made.id, added.newMembers, 40)
+        ledger.reexclude(made.id, added.clearedExclusions)
+        assertTrue(ledger.members(made.id).isEmpty())
+        assertEquals(listOf(older to 20L), ledger.exclusions(made.id).map { it.stored.id to it.addedAtMillis })
+    }
+
     @Test
     fun addedThisWeekCountsOnlyNewArrivalsOnce() {
         val made = ledger.createLiving("Mila", LivingRule(listOf(mila)), 10)

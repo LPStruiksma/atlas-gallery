@@ -125,7 +125,7 @@ Schema 3 upgrades populated v1 and v2 ledgers in place. Albums, reference UIDs, 
 
 When the resolver proves that several references point to one original in the same pass, the ledger keeps the lowest auto-incremented reference ID and its export UID. Each album keeps one membership with its earliest addition time. A matching row hint alone cannot trigger a merge.
 
-Schema 4 adds local redirects from retired IDs and UIDs to the survivor. The ledger updates redirects and memberships together, including redirects from previous merges. Remove Undo restores the original time through the old ID, and importing an older export by UID reuses the survivor. The runtime publishes the committed memberships immediately. Only the surviving reference appears in new exports.
+Schema 4 adds local redirects from retired IDs and UIDs to the survivor. The ledger updates redirects and memberships together, including redirects from previous merges. Remove Undo restores the original time through the old ID, and importing an older export by UID reuses the survivor. In living albums, Undo for Add and Remove follows the same redirects for pins and exclusions. A restored pin keeps the earliest addition time. The runtime publishes the committed memberships immediately. Only the surviving reference appears in new exports.
 
 | Event | Result |
 |---|---|
