@@ -7616,6 +7616,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         }
                                     },
                                     keepPlaceFor = keepPlaceFor,
+                                    openOn = pendingRatioAnchor,
                                     onLayoutReady = { ready ->
                                         // No I/O or scrolling in G's callback.
                                         // The separate effect matches both the
@@ -8268,7 +8269,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             people = people,
                             history = searchTab.recent,
                             recentSearches = if (searchTab.access != null)
-                                searchHistory.visible(SearchHistoryScope.GLOBAL) else emptyList(),
+                                searchHistory.earlier(SearchHistoryScope.GLOBAL) else emptyList(),
                             onRemoveRecent = { searchHistory.remove(SearchHistoryScope.GLOBAL, it) },
                             onSubmittedSearch = { entry ->
                                 if (searchTab.access != null) {
@@ -8302,6 +8303,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             onFindSimilar = { choosePicture(null) },
                             namedPeople = searchPeople.named,
                             peopleWords = searchPeople.words,
+                            photos = media,
                             personPhotoCounts = searchPeople.photoCounts,
                             quickMedia = searchQuickSummary?.available.orEmpty(),
                             onAllPeople = {

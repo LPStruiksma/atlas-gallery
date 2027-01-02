@@ -146,6 +146,7 @@ class RecentSearchRowsJvmTest {
         awaitRows(recent("harbour sunset"))
         compose.onNode(hasContentDescription(recent("harbour sunset"))).performScrollTo().performClick()
         await("the words in the field") { shell.search.query == "harbour sunset" }
+        assertEquals("searched once, with these words", listOf("harbour sunset"), shell.submitted)
         assertEquals("harbour sunset", kept().first())
         assertEquals(5, kept().size)
         awaitRows()

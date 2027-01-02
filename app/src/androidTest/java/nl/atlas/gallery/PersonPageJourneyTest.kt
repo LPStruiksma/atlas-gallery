@@ -62,6 +62,7 @@ import androidx.compose.ui.test.pinch
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.time.ZonedDateTime
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import nl.atlas.gallery.featureface.AndroidBitmapFaceFrame
@@ -163,12 +164,14 @@ class PersonPageJourneyTest {
     @Before fun insertSyntheticFaces() {
         listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
             .forEach { instrumentation.uiAutomation.grantRuntimePermission(target.packageName, it) }
-        val now = System.currentTimeMillis()
+        // Six days of one month, so that they share one heading. "The last six days" had two headings when
+        // a month began among them, and then the second photo lay under the bar or out of view.
+        val newest = ZonedDateTime.now().minusMonths(1).withDayOfMonth(28).withHour(12)
         val media = mutableListOf<FaceVisibleMedia>()
         val rows = mutableListOf<MediaRecord>()
         for (i in 1..6) {
             val spec = SyntheticFace.Spec(480, 480, 0.4f + 0.02f * i, 0.5f, 0.8f + 0.01f * i)
-            val taken = now - i * 86_400_000L
+            val taken = newest.minusDays(i - 1L).toInstant().toEpochMilli()
             val uri = requireNotNull(target.contentResolver.insert(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, "IMG_PERSON_PAGE_FIXTURE_$i.png")
