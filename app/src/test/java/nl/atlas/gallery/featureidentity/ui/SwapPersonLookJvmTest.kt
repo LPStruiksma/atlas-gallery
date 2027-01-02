@@ -23,6 +23,9 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
@@ -48,6 +51,11 @@ import nl.atlas.gallery.featureidentity.engine.IdentityReferenceSet
 import nl.atlas.gallery.featureaiedit.provider.ImageFormat
 import nl.atlas.gallery.featureidentity.engine.TargetFace
 import nl.atlas.gallery.featureidentity.target.TargetFaceSelection
+import nl.atlas.gallery.featuresearch.LocalSearchFacets
+import nl.atlas.gallery.featuresearch.ScopedNamedPeople
+import nl.atlas.gallery.featuresearch.SearchPerson
+import nl.atlas.gallery.featuresearch.parseSearchDatePhrase
+import nl.atlas.gallery.featuresearch.scopedMediaMatches
 import nl.atlas.gallery.testkit.FakeMediaLibrary
 import nl.atlas.gallery.testkit.FakePicture
 import org.junit.Assert.assertEquals
@@ -117,6 +125,13 @@ class SwapPersonLookJvmTest {
     private val names = listOf("Noor", "Mila", "Daan", "Lotte", "Ada", "Sanne", "Joris", "Femke", "Grace", "Ilse", "Kim",
         "Maarten Alexander", "Hanna", "Eli")
 
+    private val records by lazy { pictures.mapIndexed { i, p ->
+        val image = photo(stock[i % stock.size].file)
+        MediaRecord(id = i + 1L, uri = "content://media/external_primary/images/media/${i + 1}", name = p.name,
+            relativePath = p.folder, sizeBytes = 1_000L + i * 7 % 60, takenAtMillis = p.takenAtMillis, isVideo = false,
+            volumeName = "external_primary", widthPixels = image.width, heightPixels = image.height)
+    } }
+
     private inner class Host(
         val count: Int = 7,
         val selection: TargetFaceSelection? = null,
@@ -125,7 +140,10 @@ class SwapPersonLookJvmTest {
         val notReady: Boolean = false,
         val downloadOk: Boolean = true,
         val used: Int = 8,
-        val media: Boolean = true
+        /** The library cannot be read until this is taken away. */
+        var unreadable: Exception? = null,
+        /** How many of the photos there are now. */
+        var photos: Int = 60
     ) : SwapPersonHost {
         lateinit var faces: List<TargetFace>
         val added = ArrayList<Int>()
@@ -144,12 +162,11 @@ class SwapPersonLookJvmTest {
         override fun usableFaces() = faces
         override fun setupStatus() = setup
         override fun download(onProgress: (Float) -> Unit): Boolean { onProgress(.45f); return downloadOk }
-        override fun photosToPick() = pictures.mapIndexed { i, p ->
-            val s = stock[i % stock.size]
-            val id = "content://media/external_primary/images/media/${i + 1}"
-            SwapPickPhoto(id, photo(s.file), boxes(s), if (!media) null else MediaRecord(id = i + 1L, uri = id, name = p.name,
-                relativePath = p.folder, sizeBytes = 1_000L + i, takenAtMillis = p.takenAtMillis, isVideo = false,
-                volumeName = "external_primary", widthPixels = photo(s.file).width, heightPixels = photo(s.file).height))
+        override fun photosToPick(): SwapPhotoCatalogue {
+            unreadable?.let { throw it }
+            return SwapPhotoCatalogue(records.take(photos)) { record ->
+                stock[(record.id.toInt() - 1) % stock.size].let { SwapPickPhoto(record.uri, photo(it.file), boxes(it), record) }
+            }
         }
         override fun personPhotoUris(profileId: String) =
             (1..60 step stock.size).mapTo(HashSet()) { "content://media/external_primary/images/media/$it" }
@@ -192,6 +209,7 @@ class SwapPersonLookJvmTest {
     private var dark by mutableStateOf(false)
     private var font by mutableStateOf(1f)
     private var shown = false
+    private var search by mutableStateOf(SwapChooserSearch.None)
 
     private fun show(next: Flow, drive: Flow.() -> Unit = {}): Flow {
         if (!shown) {
@@ -200,7 +218,7 @@ class SwapPersonLookJvmTest {
                 val density = LocalDensity.current
                 CompositionLocalProvider(LocalDensity provides Density(density.density, font)) {
                     AtlasGalleryTheme(dark = dark) {
-                        flow?.let { f -> key(f) { SwapPersonFlow(f.state, f.image, f.machine, onFinished = {}, onView = {}) } }
+                        CompositionLocalProvider(LocalSwapChooserSearch provides search) { flow?.let { f -> key(f) { SwapPersonFlow(f.state, f.image, f.machine, onFinished = {}, onView = {}) } } }
                     }
                 }
             }
@@ -356,7 +374,14 @@ class SwapPersonLookJvmTest {
         tap("swap-choose-photos-tab")
         waitFor("all photos") { exists(mediaTile(1)) }
         back()
-        assertFalse("Back leaves the chooser", exists("swap-choose-sheet"))
+        assertTrue("Back asks first: two are chosen", exists(hasText("Discard 2 chosen photos?")))
+        everyLook("choose-leave")
+        tap("swap-choose-keep")
+        assertFalse(exists("swap-choose-leave-dialog"))
+        assertTrue(says("swap-choose-count", "2 chosen"))
+        back()
+        tap("swap-choose-discard")
+        assertFalse("and leaves the chooser", exists("swap-choose-sheet"))
         assertTrue(exists("swap-person-sheet"))
     }
 
@@ -383,9 +408,9 @@ class SwapPersonLookJvmTest {
     /** At twelve the line says what to do, and a thirteenth is not taken. */
     @Test fun twelveIsTheMost() {
         show(Flow(Host())) { machine.choosePhotos(); drain() }
-        act { state.pick!!.photos.filter { it.faces.size == 1 }.take(12).forEach { machine.togglePick(it); drain() } }
+        act { records.map(state.pick!!.photos::pick).filter { it.faces.size == 1 }.take(12).forEach { machine.togglePick(it); drain() } }
         assertTrue(says("swap-choose-count", "12 chosen. Remove one to choose another."))
-        act { machine.togglePick(state.pick!!.photos.filter { it.faces.size == 1 }[12]) }
+        act { machine.togglePick(records.map(state.pick!!.photos::pick).filter { it.faces.size == 1 }[12]) }
         assertEquals(12, flow!!.state.pick!!.chosen.size)
         // Every chosen photo says which one it was: 1 to 12, and nothing on photo 7, which has two faces.
         assertEquals((1..6).map { "$it" }, (1..6).map { numberOn(mediaTile(it)) })
@@ -461,6 +486,174 @@ class SwapPersonLookJvmTest {
         waitFor("the photos") { exists(mediaTile(1)) }
         assertEquals("2", numberOn(mediaTile(1)))
         assertTrue("the field waits for other words", exists("atlas-scoped-search-field"))
+    }
+
+    private fun type(words: String) {
+        if (!exists("atlas-scoped-search-field")) tap("atlas-search-expand")
+        compose.onNodeWithTag("atlas-scoped-search-field").performTextInput(words)
+    }
+    private val theirs = (2..60 step stock.size).mapTo(HashSet()) { "content://media/external_primary/images/media/$it" }
+    private fun withMila() = SwapChooserSearch(emptyList(), ScopedNamedPeople(listOf(SearchPerson("mila", "Mila")),
+        { key -> theirs.takeIf { key == "mila" } }), null, 1L, "synthetic")
+
+    /** #1202: somebody else than the person whose photos these will be, found by name as everywhere in Atlas. */
+    @Test fun aSearchForSomebodyElse() {
+        search = withMila()
+        show(Flow(Host())) { pick(); machine.choosePhotos(state.person!!.profileId); drain() }
+        waitFor("the person's own photos first") { exists("swap-choose-person-strip") }
+        tapOn(mediaTile(4))
+        type("Mi")
+        tapOn(hasTestTag("atlas-scoped-suggestion") and hasText("Mila", substring = true))
+        waitFor("only Mila's photos") { exists(mediaTile(2)) && exists(mediaTile(9)) && !exists(mediaTile(1)) }
+        assertFalse("not the other person's photos above them", exists("swap-choose-person-strip"))
+        everyLook("choose-somebody-else")
+        tapOn(mediaTile(9))
+        assertTrue("the choice went along", says("swap-choose-count", "2 chosen"))
+        assertEquals("2", numberOn(mediaTile(9)))
+    }
+
+    /** #1202: the Search key reads a name among the words as that person. */
+    @Test fun theSearchKeyKnowsTheName() {
+        search = withMila()
+        show(Flow(Host())) { machine.choosePhotos(); drain() }
+        type("Mila")
+        compose.onNodeWithTag("atlas-scoped-search-field").performImeAction()
+        waitFor("only Mila's photos") { exists(mediaTile(2)) && exists(mediaTile(9)) && !exists(mediaTile(1)) }
+    }
+
+    /** #1202: words and dates find what the shared search of Atlas finds, in the order of the page. */
+    @Test fun wordsAndDatesAsEverywhere() {
+        show(Flow(Host())) { machine.choosePhotos(); drain() }
+        fun finds(what: String, expected: List<MediaRecord>) {
+            val ids = expected.map { it.id.toInt() }
+            assertTrue("$what finds some: $ids", ids.size in 1 until records.size)
+            waitFor("$what: $ids") { firstTiles(4) == ids.take(4) }
+            if (ids.size < 12) assertEquals(what, ids, firstTiles(records.size))
+        }
+        for (words in listOf("garden", "IMG_796_1")) {
+            if (exists("atlas-scoped-search-field")) compose.onNodeWithTag("atlas-scoped-search-field").performTextClearance()
+            type(words)
+            finds(words, scopedMediaMatches(records, records, emptyList(), words))
+        }
+        // A day becomes a chip, and words narrow it further.
+        val day = java.time.Instant.ofEpochMilli(records[20].takenAtMillis).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+        val onThatDay = LocalSearchFacets(dateWindow = parseSearchDatePhrase(day, System.currentTimeMillis())!!.window)
+        compose.onNodeWithTag("atlas-scoped-search-field").performTextClearance()
+        type(day)
+        tapOn(hasTestTag("atlas-scoped-date-suggestion"))
+        finds(day, scopedMediaMatches(records, records, emptyList(), "", facets = onThatDay))
+        everyLook("choose-date")
+        type("garden")
+        finds("garden on $day", scopedMediaMatches(records, records, emptyList(), "garden", facets = onThatDay))
+    }
+
+    /** #1202: a search that is opened far down shows what it found right under the field. */
+    @Test fun aSearchFromFarDown() {
+        show(Flow(Host())) { machine.choosePhotos(); drain() }
+        repeat(8) {
+            compose.onNodeWithTag("swap-choose-grid").performTouchInput {
+                swipe(Offset(centerX, bottom - 200f), Offset(centerX, bottom - 1100f), 300)
+            }
+            act { }
+        }
+        assertFalse(exists(mediaTile(1)))
+        val there = firstTiles(1)
+        type("IMG_796_17")
+        waitFor("only that photo") { firstTiles(9) == listOf(18) }
+        everyLook("choose-search-far-down")
+        val field = compose.onNodeWithTag("atlas-scoped-search-field").fetchSemanticsNode().boundsInRoot
+        val tile = compose.onNode(mediaTile(18)).fetchSemanticsNode().boundsInRoot
+        assertTrue("right under the field: $field $tile", tile.top - field.bottom < 330f)
+        assertTrue("as wide as before: $tile", tile.width > 250f)
+        back()
+        waitFor("the photos where they were") { !exists("atlas-scoped-search-field") && firstTiles(1) == there }
+    }
+
+    /** #1202: a search in an open album stays in that album, and the album list and Pictures have their own. */
+    @Test fun aSearchInsideAnAlbum() {
+        search = withMila()
+        show(Flow(Host())) { machine.choosePhotos(); drain() }
+        tap("swap-choose-albums-tab")
+        tapOn(hasText("Lisbon"))
+        waitFor("the album") { exists(mediaTile(2)) && exists(mediaTile(5)) }
+        type("Mil")
+        tapOn(hasTestTag("atlas-scoped-suggestion") and hasText("Mila", substring = true))
+        // Photos 2, 5, 8 … are in Lisbon; 2, 9, 16, 23 … are Mila's.
+        waitFor("Mila in Lisbon") { exists(mediaTile(2)) && exists(mediaTile(23)) && !exists(mediaTile(5)) }
+        assertFalse(exists(mediaTile(9)))
+        everyLook("choose-album-search")
+        tap("swap-choose-photos-tab")
+        waitFor("all photos") { exists(mediaTile(1)) && exists(mediaTile(5)) }
+    }
+
+    private fun firstTiles(count: Int) = compose.onAllNodes(SemanticsMatcher("photos") {
+        it.config.getOrNull(SemanticsProperties.TestTag).orEmpty().startsWith("atlas-timeline-media-")
+    } and hasAnyAncestor(hasTestTag("swap-choose-grid"))).fetchSemanticsNodes()
+        .sortedWith(compareBy({ it.boundsInRoot.top }, { it.boundsInRoot.left })).take(count)
+        .map { it.config[SemanticsProperties.TestTag].substringAfterLast('-').toInt() }
+
+    /** #1202: the order line orders the photos themselves, and the choice keeps its numbers. */
+    @Test fun anotherOrder() {
+        show(Flow(Host())) { machine.choosePhotos(); drain() }
+        listOf(3, 1).forEach { tapOn(mediaTile(it)) }
+        assertEquals(listOf(1, 2, 3), firstTiles(3))
+        tap("atlas-photos-sort-direction")
+        waitFor("oldest first") { firstTiles(3) == listOf(60, 59, 58) }
+        tap("atlas-photos-sort")
+        everyLook("choose-order-menu")
+        tap("atlas-media-sort-file_name")
+        // Numbers in names count as numbers: IMG_796_0, _1, _2, as in every other list of Atlas.
+        waitFor("by name") { firstTiles(3) == listOf(1, 2, 3) }
+        assertTrue(says("swap-choose-count", "2 chosen"))
+    }
+
+    /** #1202: loading, a library that cannot be read, and trying again. */
+    @Test fun theLibraryCannotBeRead() {
+        val host = Host(unreadable = IllegalStateException("Synthetic library failure"))
+        show(Flow(host)) { machine.choosePhotos() }
+        everyLook("choose-loading")
+        act { }
+        assertTrue(exists(hasText("Your photos couldn't be loaded")))
+        assertTrue("with the whole record", says("swap-choose-message", "java.lang.IllegalStateException: Synthetic library failure"))
+        everyLook("choose-failed")
+        host.unreadable = null
+        tapOn(hasText("Try again"))
+        waitFor("the photos") { exists(mediaTile(1)) }
+        assertFalse(exists("swap-choose-message"))
+    }
+
+    @Test fun nothingToChooseFrom() {
+        show(Flow(Host(photos = 0))) { machine.choosePhotos(); drain() }
+        assertTrue(exists(hasText("No photos to choose from")))
+        everyLook("choose-empty")
+    }
+
+    @Test fun aPhotoWithoutAFace() {
+        show(Flow(Host())) { machine.choosePhotos(); drain() }
+        tapOn(mediaTile(1))
+        act { machine.togglePick(state.pick!!.photos[1].copy(faces = emptyList())) }
+        assertTrue(says("swap-choose-message", "No clear face in this photo. Try another one."))
+        assertTrue(says("swap-choose-count", "1 chosen"))
+        assertEquals(null, numberOn(mediaTile(2)))
+        everyLook("choose-no-face")
+    }
+
+    /** #1202: the library changes under an open chooser: the search, the words and the choice stay. */
+    @Test fun theLibraryChangesMeanwhile() {
+        val host = Host()
+        show(Flow(host)) { machine.libraryIs(1, 1, 1); machine.choosePhotos(); drain() }
+        listOf(1, 3).forEach { tapOn(mediaTile(it)) }
+        type("Garden")
+        waitFor("only the garden") { exists(mediaTile(3)) && !exists(mediaTile(1)) }
+        host.photos = 30
+        act { machine.libraryIs(2, 1, 1) }
+        waitFor("the garden of now") { exists(mediaTile(3)) && !exists(mediaTile(60)) }
+        assertTrue(exists(hasTestTag("atlas-scoped-search-field") and hasText("Garden")))
+        assertTrue(says("swap-choose-count", "2 chosen"))
+        host.photos = 2
+        act { machine.libraryIs(3, 2, 1) }
+        waitFor("no garden any more") { !exists(mediaTile(3)) && exists("atlas-search-no-match") }
+        assertTrue("photo 3 is not there to choose", says("swap-choose-count", "1 chosen"))
     }
 
     /** A question about one photo comes back to the same words and the same place in the photos. */
