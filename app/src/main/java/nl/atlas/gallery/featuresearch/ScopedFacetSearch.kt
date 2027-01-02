@@ -168,6 +168,8 @@ internal fun scopedLeft(
 internal enum class NamedRoster {
     /** Everybody named now: whoever is missing was merged, forgotten or is no longer visible. */
     COMPLETE,
+    /** People is off: nobody has a name here now, and that says nothing about who was merged or forgotten. */
+    OFF,
     /** The names cannot be read yet; that is not "nobody". */
     PENDING,
     /** People cannot say, and will not by itself (a stopped scan). */

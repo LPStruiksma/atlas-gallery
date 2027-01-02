@@ -124,7 +124,7 @@ class HiddenSurfacesTest {
             PeopleHomeSummary("earlier", "gen", emptyMap(), emptyList()))))
         fun without(phase: FaceDiscoveryPhase) = namedRoster(PeopleDiscoveryStatus(
             FaceDiscoveryUiState(phase), "epoch", PeopleActionAvailability()))
-        assertEquals("People is off: nobody is named", NamedRoster.COMPLETE, without(FaceDiscoveryPhase.READY))
+        assertEquals("People is off: nobody is named, and nobody is gone", NamedRoster.OFF, without(FaceDiscoveryPhase.READY))
         assertEquals("a stopped scan names nobody, and nobody is gone", NamedRoster.UNREADABLE,
             without(FaceDiscoveryPhase.FAILED))
     }

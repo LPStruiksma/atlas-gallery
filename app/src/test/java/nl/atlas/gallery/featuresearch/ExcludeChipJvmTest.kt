@@ -32,10 +32,15 @@ import nl.atlas.gallery.DrainMainLooperRule
 import nl.atlas.gallery.JVM_SCREENSHOT_DIR
 import nl.atlas.gallery.JVM_SCREENSHOT_QUALIFIERS
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.PeopleDiscoveryStatus
 import nl.atlas.gallery.SearchPagesShell
 import nl.atlas.gallery.SearchPagesShell.Page
 import nl.atlas.gallery.ViewerPage
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
+import nl.atlas.gallery.featurepeopleui.FaceDiscoveryPhase
+import nl.atlas.gallery.featurepeopleui.FaceDiscoveryUiState
+import nl.atlas.gallery.featurepeopleui.PeopleActionAvailability
+import nl.atlas.gallery.namedRoster
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -170,6 +175,27 @@ class ExcludeChipJvmTest {
         await("nothing instead of everything") { exists(hasText("No matching pictures")) }
         awaitPhotos(emptyList())
         // And back to everything once she is no longer asked about.
+        choose("Person Ada, left out", "Remove")
+        awaitPhotos(shell.library)
+    }
+
+    /** The roster as the app makes it from the host's own status, before, while and after People is off. */
+    @Test fun turningPeopleOffBringsNobodyBackWhoWasLeftOut() {
+        val people = shell.everybody
+        page(Page.PICTURES)
+        compose.onNodeWithTag("atlas-search-expand").performClick()
+        pick("ad", "Person Ada")
+        choose("Person Ada", "Leave out")
+        val withoutAda = shell.library.filter { it.uri !in of("ada") }
+        awaitPhotos(withoutAda)
+        val off = namedRoster(PeopleDiscoveryStatus(FaceDiscoveryUiState(FaceDiscoveryPhase.READY), "epoch",
+            PeopleActionAvailability()))
+        compose.runOnIdle { shell.named = ScopedNamedPeople(emptyList(), { null }, roster = off) }
+        await("nothing instead of everything") { exists(hasText("No matching pictures")) }
+        awaitPhotos(emptyList())
+        assertTrue("the reason stays in sight", exists(hasText("Not Ada")))
+        compose.runOnIdle { shell.named = people }
+        awaitPhotos(withoutAda)
         choose("Person Ada, left out", "Remove")
         awaitPhotos(shell.library)
     }

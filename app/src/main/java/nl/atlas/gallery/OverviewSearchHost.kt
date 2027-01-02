@@ -290,7 +290,7 @@ internal fun namedRoster(status: PeopleDiscoveryStatus?): NamedRoster = when {
     status.people != null ->
         if (status.people.permissionEpoch == status.displayEpoch) NamedRoster.COMPLETE else NamedRoster.PENDING
     // Never started or turned off: nobody is named.
-    status.ui.phase == FaceDiscoveryPhase.READY -> NamedRoster.COMPLETE
+    status.ui.phase == FaceDiscoveryPhase.READY -> NamedRoster.OFF
     else -> NamedRoster.UNREADABLE
 }
 

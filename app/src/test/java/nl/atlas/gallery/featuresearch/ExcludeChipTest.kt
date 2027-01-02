@@ -107,6 +107,21 @@ class ExcludeChipTest {
         assertEquals(LocalSearchFacets(nativePersonKeys = setOf("ada")), search.facets)
     }
 
+    /** People off is not "Bo was forgotten": his chip, and with it his photos, would otherwise change unasked. */
+    @Test fun whoIsLeftOutStaysSoWhilePeopleIsOff() {
+        val search = ScopedSearchState()
+        search.facets = LocalSearchFacets(nativePersonKeys = setOf("ada"), excludedNativePersonKeys = setOf("bo"))
+        search.follow(ScopedNamedPeople(named, { null }))
+        val off = ScopedNamedPeople(emptyList(), { null }, roster = NamedRoster.OFF)
+        search.follow(off)
+        assertEquals(LocalSearchFacets(excludedNativePersonKeys = setOf("bo")), search.facets)
+        assertEquals("Bo", search.chipNames(off.named).single().name)
+        search.follow(ScopedNamedPeople(named, { null }))
+        assertEquals("on again", setOf("bo"), search.facets.excludedNativePersonKeys)
+        search.follow(ScopedNamedPeople(named.take(1), { null }))
+        assertEquals("forgotten", LocalSearchFacets(), search.facets)
+    }
+
     @Test fun anAlbumSavedFromItLeavesTheSameOut() {
         val facets = LocalSearchFacets(nativePersonKeys = setOf("ada"), excludedNativePersonKeys = setOf("bo"),
             excludedAlbumLocations = setOf(harbour))
