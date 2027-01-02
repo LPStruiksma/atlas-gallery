@@ -217,11 +217,10 @@ internal class ViewerReturnMemory {
 
 /**
  * VIEW-R4 (#2310): the committed return has ended, but the photo's place in the grid is still to be
- * found, as a plain return does: a newer library [waits] for it, or no tile came in time on the
- * library that was published under the photo, so it has not [travelled].
+ * found, as a plain return does: a newer library [waits] for it, or it has not [travelled], because no
+ * tile came in time or it is a video. The grid may then still have been on its way there.
  */
-internal fun viewerReturnPlaceIsOpen(request: PendingViewerReturn, waits: Boolean, travelled: Boolean): Boolean =
-    waits || !travelled && request.grid !== request.source
+internal fun viewerReturnPlaceIsOpen(waits: Boolean, travelled: Boolean): Boolean = waits || !travelled
 
 /**
  * VIEW-R4 (#2310): the library as the app shows it. News waits while the open photo is being
@@ -348,4 +347,13 @@ internal fun nativePersonReturnIndex(request: NativePersonViewerReturn, shown: L
         step++
     }
     return null
+}
+
+/**
+ * The page a photo was opened from stays composed under it. Taking it away and building it again cost
+ * a long frame just after the photo opened, when the first swipe comes, and another one on Back.
+ * Written only while AtlasApp composes: a page that returned early before the scaffold does not stay.
+ */
+internal class PageUnderPhoto {
+    var stays = false
 }
