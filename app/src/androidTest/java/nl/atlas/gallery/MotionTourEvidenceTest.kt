@@ -200,10 +200,7 @@ class MotionTourEvidenceTest {
         }
         journey("settings-back", prepare = {
             goPictures()
-            compose.onNodeWithTag("atlas-header-more").performClick()
-            compose.waitForNode(hasTestTag("atlas-library-status"))
-            compose.onNodeWithTag("atlas-library-status").performClick()
-            compose.waitForNode(hasTestTag("atlas-settings-screen"))
+            compose.openSettingsFromCollections()
         }) {
             compose.onNodeWithTag("atlas-header-back").performClick()
         }

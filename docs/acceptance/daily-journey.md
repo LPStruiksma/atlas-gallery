@@ -95,4 +95,20 @@ The emulator writes `acceptance-m2-journey.jsonl` in the same format. Look for t
 | 7 | Hold the motion photo (details closed first, as `showViewerFullScreen` does), then let go | Its clip plays from red to blue under the finger, and the photo is back afterwards. |
 | 8 | Open a photo, drag it up and press Back; open a video, pull its details up and press Back | The details stand under the picture, which stays visible above them. Dragging the photo up shows it full screen. One Back leaves the viewer, with the grid where it was. |
 
-The emulator writes `acceptance-m3-journey.jsonl` in the same format. Look for the eight lines and `journey: atlas-m3 passed N/8` in the shard's `ATLAS_DIAG` log. In M2 and M3 the `reason` of a failed step is its whole stack trace, so the log shows a long line in pieces. M3 adds no required renders or pass threshold.
+The emulator writes `acceptance-m3-journey.jsonl` in the same format. Look for the eight lines and `journey: atlas-m3 passed N/8` in the shard's `ATLAS_DIAG` log. In M2, M3 and M4 the `reason` of a failed step is its whole stack trace, so the log shows a long line in pieces. M3 adds no required renders or pass threshold.
+
+## M4: Memories and finding back
+
+`AcceptanceM4JourneyTest` ([#2446](https://github.com/LPStruiksma/atlas-gallery/issues/2446)) runs these seven steps on the real app, over the same synthetic library and with the same runner and report. It records every result and continues after failures. Every step starts from Pictures with photos of its own; steps 1 and 2 share one gathering. Three invented people have dinner on 25 December of 2016, 2017 and 2018, and are named in People before the gathering is opened.
+
+| # | What the person does | Observable success |
+|---|---|---|
+| 1 | Open Stories and the gathering that came back in three years | There is a row for each year, and everyone stands in the same column in all three. |
+| 2 | Tap a photo in it and press Back | The photo opens. One Back shows the same year at the same height. |
+| 3 | Open Details of a photo, write a memory, close Atlas and open it again | The memory is with that photo. |
+| 4 | Search for a word of a memory | Search shows that one photo, and it opens with its memory. |
+| 5 | Move a photo with a memory to another folder | The photo is in the other folder, in Android and in Atlas, and its memory is still with it. |
+| 6 | Search for a file name, then type three letters in the Search tab | The earlier search, a month and a file name are offered together, and a tap on each shows its photos and no others. |
+| 7 | Scroll halfway down an album that has earlier searches, open its search and press Back | The same photos are on screen in the same places. |
+
+The emulator writes `acceptance-m4-journey.jsonl` in the same format. Look for the seven lines and `journey: atlas-m4 passed N/7` in the shard's `ATLAS_DIAG` log. In step 3 "close" removes Atlas's window and everything it had open and then starts it again; its process stays, because the test runs in it. M4 adds no required renders or pass threshold. The backup of memories ([#2445](https://github.com/LPStruiksma/atlas-gallery/issues/2445)) has its own JVM tests.

@@ -88,6 +88,7 @@ class VisualCodeSnapshotsTest {
     }
 
     private val builds get() = VisualCodeSnapshots.stats.builds
+    private val ahead get() = VisualCodeSnapshots.stats.ahead
     private val renewals get() = VisualCodeSnapshots.stats.renewals
     private val reopened get() = VisualCodeSnapshots.stats.reopened
     private val files get() = java.io.File(app.noBackupFilesDir, "visual-scan-snapshot").listFiles().orEmpty()
@@ -276,8 +277,7 @@ class VisualCodeSnapshotsTest {
         var store = VisualIndexStore(app)
         try {
             var media = fill(store, "e0", 700)
-            // No search ever made a copy: the scan makes none either.
-            store.codeSnapshots.renewAt = 1
+            // A small index without a copy: a search reads it itself in no time.
             store.codeSnapshots.keepUp("e0", model) { true }
             assertEquals(0, files.size)
             assertSame(store, "e0")
@@ -309,6 +309,114 @@ class VisualCodeSnapshotsTest {
         } finally { store.close() }
     }
 
+    /** #2726: whatever left the index without a usable copy, the scan makes one and no search reads the database. */
+    @Test fun theScanMakesTheCopyBeforeAnybodySearches() {
+        var store = VisualIndexStore(app)
+        try {
+            val media = fill(store, "e1", 600)
+            val built = builds
+            var made = ahead
+            fun scanned(epoch: String) {
+                store.codeSnapshots.renewAt = 300
+                store.codeSnapshots.keepUp(epoch, model) { true }
+                store.codeSnapshots.keepUp(epoch, model) { true }
+            }
+            fun madeOnceFor(epoch: String) {
+                scanned(epoch)
+                assertEquals(++made, ahead)
+                assertSame(store, epoch)
+                assertEquals(built, builds)
+            }
+            // Nobody ever searched.
+            madeOnceFor("e1")
+            // Another process finds it.
+            store = store.restarted("e1")
+            scanned("e1")
+            assertSame(store, "e1")
+            assertEquals(made, ahead)
+            // A whole new catalogue, in the process that holds the old copy and with nothing left to index.
+            store.beginSnapshot("e2")
+            store.stageBatch("e2", media.drop(10))
+            store.commitSnapshot("e2", model, dimension)
+            madeOnceFor("e2")
+            // A file that is not whole.
+            store.codeSnapshots.awaitKept()
+            files.first { it.name.endsWith(".codes") }.let { file ->
+                java.io.RandomAccessFile(file, "rw").use { it.setLength(file.length() - 1) }
+            }
+            store = store.restarted("e2")
+            madeOnceFor("e2")
+            // More changes than the list holds.
+            var rows = media.size - 10
+            for (round in 0..1) {
+                val more = (0 until 10_000).map { VisualMedia("z-$round-%05d".format(it), "r1") }
+                rows += more.size
+                assertEquals(CatalogueDeltaResult.Committed,
+                    store.commitChanges("e${2 + round}", "e${3 + round}", model, dimension, more, emptyList(), rows))
+            }
+            madeOnceFor("e4")
+            store.codeSnapshots.awaitKept()
+            assertEquals(2, files.size)
+        } finally { store.close() }
+    }
+
+    @Test fun theScanStopsMakingACopyAtOnceAndLeavesNothingBehind() {
+        VisualIndexStore(app).use { store ->
+            fill(store, "e1", 1_200)
+            store.codeSnapshots.renewAt = 300
+            val (built, made) = builds to ahead
+            // Atlas is used after the first page.
+            var asked = 0
+            store.codeSnapshots.keepUp("e1", model) { asked++ < 2 }
+            assertEquals(3, asked)
+            assertEquals(0, files.size)
+            // The index is deleted after the first page: what was read of it goes too.
+            asked = 0
+            store.codeSnapshots.keepUp("e1", model) { if (asked++ == 2) store.deleteIndex(); true }
+            assertTrue("$asked", asked > 2)
+            assertEquals(0, files.size)
+            assertNull(store.keptCopy())
+            fill(store, "e2", 1_200)
+            // A search comes after the first page and makes its own: that one stays.
+            asked = 0
+            store.codeSnapshots.keepUp("e2", model) { if (asked++ == 2) assertSame(store, "e2"); true }
+            assertEquals(built + 1, builds)
+            assertSame(store, "e2")
+            assertEquals(built + 1, builds)
+            store.codeSnapshots.awaitKept()
+            assertEquals(2, files.size)
+            assertEquals(files.map { it.name.substringBefore('.') }.toSet(), setOf(store.keptCopy()!!.name))
+            assertTrue("${ahead - made}", ahead - made in 1..2)
+        }
+    }
+
+    @Test fun aCopyThatCannotBeWrittenIsNotTriedAfterEveryBatch() {
+        VisualIndexStore(app).use { store ->
+            fill(store, "e1", 600)
+            store.codeSnapshots.renewAt = 300
+            // Something stands where the files should go.
+            val place = java.io.File(app.noBackupFilesDir, "visual-scan-snapshot")
+            place.deleteRecursively()
+            place.writeText("x")
+            val made = ahead
+            store.codeSnapshots.keepUp("e1", model) { true }
+            val failure = VisualCodeSnapshots.stats.lastFailure
+            assertTrue("$failure", failure!!.startsWith("ahead: java.io.IOException: "))
+            var asked = 0
+            store.codeSnapshots.keepUp("e1", model) { asked++; true }
+            assertEquals(0, asked)
+            assertEquals(made, ahead)
+            // There is room again: a search makes the copy, and the scan keeps it up from then on.
+            assertTrue(place.delete())
+            assertSame(store, "e1")
+            store.beginSnapshot("e2")
+            store.stageBatch("e2", (0 until 500).map { photo(it) })
+            store.commitSnapshot("e2", model, dimension)
+            store.codeSnapshots.keepUp("e2", model) { true }
+            assertEquals(made + 1, ahead)
+        }
+    }
+
     /** What the indexer may still claim of [media]. */
     private fun VisualIndexStore.queuedOf(epoch: String, media: List<VisualMedia>): List<VisualMedia> =
         media.chunked(256).flatMap { chunk ->
@@ -335,6 +443,32 @@ class VisualCodeSnapshotsTest {
         }
     }
 
+    @Test fun theStatsSayWhereTheCopyOfASearchCameFrom() {
+        var store = VisualIndexStore(app)
+        try {
+            fill(store, "e1", 200)
+            fun came(): String {
+                val before = VisualCodeSnapshots.stats
+                assertSame(store, "e1")
+                return VisualCodeSnapshots.stats.since(before).replace(Regex("\\d+"), "#")
+            }
+            assertEquals("resident copy of # rows built from the database in # ms", came())
+            assertEquals("resident copy of # rows was open", came())
+            store = store.restarted("e1")
+            assertEquals("resident copy of # rows opened again from its files", came())
+        } finally { store.close() }
+        assertEquals("resident copy of 9 rows made ahead by the scan in 5012 ms",
+            VisualCodeSnapshots.Stats(rows = 9, ahead = 1, lastAheadMs = 5012).since(VisualCodeSnapshots.Stats()))
+        assertEquals("9 rows, 70 bytes · made ahead by the scan 1x (last 5012 ms) · made while a search waited 0x · " +
+            "renewed 2x (last 12 ms) · opened again 0x · last failure: keep: full",
+            VisualCodeSnapshots.Stats(rows = 9, mappedBytes = 70, ahead = 1, lastAheadMs = 5012, renewals = 2,
+                lastRenewalMs = 12, lastFailure = "keep: full").line())
+        assertEquals("resident copy of 0 rows not used", VisualCodeSnapshots.Stats().since(VisualCodeSnapshots.Stats()))
+        assertEquals("resident copy of 7 rows renewed in 12 ms, failure: keep: full",
+            VisualCodeSnapshots.Stats(rows = 7, renewals = 1, lastRenewalMs = 12, lastFailure = "keep: full")
+                .since(VisualCodeSnapshots.Stats()))
+    }
+
     @Test fun nothingOfADeletedIndexStaysOnThePhone() {
         VisualIndexStore(app).use { store ->
             fill(store, "e1", 200)
@@ -342,9 +476,11 @@ class VisualCodeSnapshotsTest {
             store.codeSnapshots.awaitKept()
             assertEquals(2, files.size)
             assertNotNull(store.keptCopy())
+            assertTrue(VisualCodeSnapshots.stats.rows > 0)
             store.deleteIndex()
             assertEquals(0, files.size)
             assertNull(store.keptCopy())
+            assertEquals(0 to 0L, VisualCodeSnapshots.stats.let { it.rows to it.mappedBytes })
         }
     }
 

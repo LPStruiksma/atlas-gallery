@@ -65,13 +65,11 @@ class Flow7aPageMotionEvidenceTest(private val dark: Boolean) {
         sample("album-back", push = false, prepare = { openAlbums(); openAlbum() }) {
             compose.onNodeWithTag("atlas-header-back").performClick()
         }
-        sample("settings-open", push = true, prepare = { openMenu() }) {
-            compose.onNodeWithTag("atlas-library-status").performClick()
+        sample("settings-open", push = true, prepare = { openCollections() }) {
+            compose.onNodeWithTag("atlas-collections-settings").performClick()
         }
         sample("settings-back", push = false, prepare = {
-            openMenu()
-            compose.onNodeWithTag("atlas-library-status").performClick()
-            compose.waitForNode(hasTestTag("atlas-settings-screen"))
+            compose.openSettingsFromCollections()
         }) {
             compose.onNodeWithTag("atlas-header-back").performClick()
         }
@@ -196,9 +194,9 @@ class Flow7aPageMotionEvidenceTest(private val dark: Boolean) {
         compose.waitForNode(hasTestTag("atlas-header-back"))
     }
 
-    private fun openMenu() {
-        compose.onNodeWithTag("atlas-header-more").performClick()
-        compose.waitForNode(hasTestTag("atlas-library-status"))
+    private fun openCollections() {
+        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.waitForNode(hasTestTag("atlas-collections-settings"))
     }
 
     private fun resetToPictures() {

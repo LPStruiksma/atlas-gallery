@@ -67,8 +67,8 @@ import java.time.format.DateTimeFormatter
  * What the acceptance journeys share (docs/acceptance/daily-journey.md): the invented
  * library, the step runner with its JSONL report, and the ways to put a photo in the
  * library, find it on screen and get back to Pictures. The steps themselves are in
- * AcceptanceDailyJourneyTest (daily and M1), AcceptanceM2JourneyTest and
- * AcceptanceM3JourneyTest.
+ * AcceptanceDailyJourneyTest (daily and M1), AcceptanceM2JourneyTest,
+ * AcceptanceM3JourneyTest and AcceptanceM4JourneyTest.
  *
  * With [traces] a failed step reports its whole stack trace, not only the error's own text.
  */
@@ -154,16 +154,18 @@ abstract class AcceptanceJourney(private val traces: Boolean = false) {
             .onFailure { Log.w(TAG, "Cleanup $uri", it) }
     }
 
-    // ---- an invented person ----
+    // ---- invented people ----
 
     // PersonPageSelectionJourneyTest's isolated store with synthetic detections, no model or photo reads.
     private lateinit var people: PeopleDiscoveryHost
     private val scanned = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
     private var named = false
 
-    /** The photos with the invented face on them; set by [openSyntheticPerson]. */
-    protected var personIds = emptySet<Long>()
-        private set
+    /** Who is on a photo: its id and the number of the one invented person on it. */
+    private val faces = java.util.concurrent.ConcurrentHashMap<Long, Int>()
+
+    /** The photos with an invented face on them. */
+    protected val personIds: Set<Long> get() = faces.keys.toSet()
 
     /** People for the test method [journey], on a store of its own. */
     protected fun syntheticPeople(journey: String) = TestRule { base, description ->
@@ -183,17 +185,20 @@ abstract class AcceptanceJourney(private val traces: Boolean = false) {
                     people = PeopleDiscoveryHost(
                         store = store, photoGrantCurrent = { true },
                         inferenceFactory = {
-                            FaceEmbeddingPipeline(YuNetModel.DETECTOR_VERSION, SFaceModel.EMBEDDER_VERSION) {
+                            FaceEmbeddingPipeline(YuNetModel.DETECTOR_VERSION, SFaceModel.EMBEDDER_VERSION) { frame ->
+                                val person = frame.widthPixels - FRAME_WIDTH
                                 listOf(FaceEmbeddedDetection(FacePixelBounds(20, 20, 64, 64),
-                                    FloatArray(SFaceModel.DIMENSION) { if (it == 3) 1f else 0f }))
+                                    FloatArray(SFaceModel.DIMENSION) { if (it == 3 + person) 1f else 0f }))
                             }
                         },
                         readerFor = { directory ->
                             FaceFrameReader { lease, _ ->
                                 val id = ContentUris.parseId(Uri.parse(directory.authorizedUri(lease.media)))
-                                if (id !in personIds) throw FaceSourceSkipped("NOT_A_FIXTURE")
+                                val person = faces[id] ?: throw FaceSourceSkipped("NOT_A_FIXTURE")
                                 scanned += id
-                                AndroidBitmapFaceFrame(Bitmap.createBitmap(120, 90, Bitmap.Config.ARGB_8888))
+                                // The width says who it is; nothing looks at the pixels.
+                                AndroidBitmapFaceFrame(
+                                    Bitmap.createBitmap(FRAME_WIDTH + person, 90, Bitmap.Config.ARGB_8888))
                             }
                         },
                         power = { PeoplePowerState(true, batteryNotLow = true, storageNotLow = true) },
@@ -232,16 +237,12 @@ abstract class AcceptanceJourney(private val traces: Boolean = false) {
         if (!named) {
             val six = ids("%ATLAS-Journey-%").take(6).toSet()
             check(six.size == 6) { "Expected six synthetic person photos, got $six" }
-            personIds = six + extra
+            (six + extra).forEach { faces[it] = 0 }
         }
         compose.openPeopleSection()
         compose.waitForNode(hasTestTag("atlas-people-home"))
         if (!named) {
-            if (compose.exists(hasText("Discover faces"))) compose.tap(hasText("Discover faces"))
-            else {
-                compose.waitForNode(hasTestTag("atlas-people-start"))
-                compose.tap(hasTestTag("atlas-people-start"))
-            }
+            discoverFaces()
             val scope = scanPeople(extra)
             val group = checkNotNull(people.reviewState(scope)).clusters.unknownClusters.single()
             val anchor = group.id.anchor.localHex
@@ -255,13 +256,43 @@ abstract class AcceptanceJourney(private val traces: Boolean = false) {
         compose.tap(person)
     }
 
+    private fun discoverFaces() {
+        if (compose.exists(hasText("Discover faces"))) compose.tap(hasText("Discover faces"))
+        else {
+            compose.waitForNode(hasTestTag("atlas-people-start"))
+            compose.tap(hasTestTag("atlas-people-start"))
+        }
+    }
+
+    /**
+     * Several named people: each name with the photos that this person alone is on. No two may have the
+     * same number of photos, because that number tells People's unnamed groups apart.
+     */
+    protected fun nameSyntheticPeople(photosOf: Map<String, Set<Long>>) {
+        val nameOf = photosOf.entries.associate { (name, photos) -> photos.size to name }
+        check(nameOf.size == photosOf.size) { "Two people have the same number of photos: ${photosOf.mapValues { it.value.size }}" }
+        photosOf.values.forEachIndexed { person, photos -> photos.forEach { faces[it] = person } }
+        compose.openPeopleSection()
+        compose.waitForNode(hasTestTag("atlas-people-home"))
+        discoverFaces()
+        val scope = scanPeople(personIds)
+        fun unnamed() = checkNotNull(people.reviewState(scope)).clusters.unknownClusters
+        val sizes = unnamed().map { it.members.size }
+        check(sizes.toSet() == nameOf.keys && sizes.size == nameOf.size) { "Expected groups of ${nameOf.keys}, got $sizes" }
+        unnamed().map { it.id.anchor.localHex to nameOf.getValue(it.members.size) }.forEach { (anchor, name) ->
+            check(people.nameUnknownCluster(PhotoPerson.Unnamed(scope, anchor, anchor), name)) {
+                "Could not name $name in $scope"
+            }
+        }
+    }
+
     // ---- getting around ----
 
     /**
      * Return from the previous step, whatever it left open: [layers] are closed with Back, the top one
      * first, including an unsupported action's still-open menu.
      */
-    protected fun pictures(layers: List<String> = listOf("atlas-library-status", "atlas-share-location-sheet",
+    protected fun pictures(layers: List<String> = listOf("atlas-photos-select", "atlas-folder-select", "atlas-share-location-sheet",
         "atlas-viewer", "atlas-trash-preview", "atlas-trash", "atlas-selection-bottom-bar")) {
         for (tag in layers) {
             if (compose.exists(hasTestTag(tag))) dismissWithBack(compose, hasTestTag(tag))
@@ -598,6 +629,8 @@ abstract class AcceptanceJourney(private val traces: Boolean = false) {
     protected companion object {
         const val TAG = "ATLAS_JOURNEY"
         const val LIBRARY = 160
+        /** Of the made-up frame that a face scan reads; the number of the person on it comes on top. */
+        private const val FRAME_WIDTH = 120
         const val BEACH = "ATLAS-Journey-Beach"
         const val CITY = "ATLAS-Journey-City"
     }

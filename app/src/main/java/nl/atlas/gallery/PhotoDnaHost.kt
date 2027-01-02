@@ -9,7 +9,6 @@ import android.net.Uri
 import android.os.CancellationSignal
 import android.provider.MediaStore
 import android.util.Size
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -1369,7 +1368,7 @@ internal fun PhotoDnaRoute(
 ) {
     val shown = result?.takeIf { accessible }
     // System Back closes Photo DNA and lands on the page that opened it.
-    BackHandler(onBack = onBack)
+    CoverableBackHandler(onBack = onBack)
     val context = LocalContext.current
     var provenance by remember { mutableStateOf(emptyList<AiEditProvenanceGroup>()) }
     LaunchedEffect(shown, accessible) {

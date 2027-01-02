@@ -152,7 +152,7 @@ internal class PlaceSearchInTheAppJvmTest : PersonYearsDriver(pictures(), ::face
         assertFalse("one place at a time", exists("atlas-scoped-place-suggestion"))
     }
 
-    private companion object {
+    companion object {
         const val FIELD = "atlas-search-field"
         const val BAR = "atlas-scoped-search-field"
         const val CHIP = "atlas-search-place-chip"
@@ -181,6 +181,11 @@ internal class PlaceSearchInTheAppJvmTest : PersonYearsDriver(pictures(), ::face
                 eraseColor(0xFF2F7F86.toInt())
                 file.outputStream().use { compress(Bitmap.CompressFormat.JPEG, 90, it) }
             }
+            return takenAt(file, latitude, longitude)
+        }
+
+        /** Writes into [file], a JPEG, where it was taken. */
+        fun takenAt(file: File, latitude: Double, longitude: Double): File {
             fun degrees(value: Double): String = abs(value).let { v ->
                 val minutes = (v - v.toInt()) * 60
                 String.format(Locale.ROOT, "%d/1,%d/1,%d/1000", v.toInt(), minutes.toInt(), ((minutes - minutes.toInt()) * 60_000).toInt())

@@ -16,13 +16,17 @@ import androidx.lifecycle.ViewModelProvider
 import java.time.LocalDateTime
 import java.time.ZoneId
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featuresearch.SearchHistoryState
+import nl.atlas.gallery.featuresearch.searchHistoryStoreFor
 import nl.atlas.gallery.featurevisual.tags.store.VisualTagHook
 import nl.atlas.gallery.testkit.ChangingMediaLibrary
 import nl.atlas.gallery.testkit.ChangingPicture
 import nl.atlas.gallery.testkit.FakePeople
 import nl.atlas.gallery.testkit.FakePeople.FakeFace
 import org.junit.Rule
+import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 
 /**
@@ -41,8 +45,15 @@ internal abstract class PersonYearsDriver(
     protected val library = ChangingMediaLibrary(pictures)
     protected val people = FakePeople(tags)
     protected val compose = createAndroidComposeRule<MainActivity>()
+
+    /** The app keeps one search history per process: what the test before searched would stand under the field. */
+    private val noRecentSearches = object : ExternalResource() {
+        override fun before() {
+            searchHistoryStoreFor(RuntimeEnvironment.getApplication()).update { SearchHistoryState() }
+        }
+    }
     @get:Rule(order = -2) val drain = DrainMainLooperRule()
-    @get:Rule val chain: RuleChain = RuleChain.outerRule(library).around(people).around(compose)
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(library).around(people).around(noRecentSearches).around(compose)
 
     protected val vm get() = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
     protected val mila: PersonKey get() = people.review().names.entries.single { it.value == "Mila" }.key
@@ -230,7 +241,7 @@ internal abstract class PersonYearsDriver(
         const val MILAS = 20L
         const val DAANS = 3
         val YEARS = listOf(2018, 2020, 2022, 2024, 2026)
-        private val MENU = setOf("atlas-person-edit-name", "atlas-person-change-picture", "atlas-person-merge",
+        private val MENU = setOf("atlas-person-select", "atlas-person-edit-name", "atlas-person-change-picture", "atlas-person-merge",
             "atlas-person-remove", "atlas-person-birth-date", "atlas-person-groups-open", "atlas-person-hide", "atlas-person-ignore")
 
         fun taken(year: Int, month: Int, day: Int): Long = LocalDateTime.of(year, month, day, 12, 0)

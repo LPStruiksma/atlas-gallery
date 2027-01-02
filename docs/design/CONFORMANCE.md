@@ -17,7 +17,7 @@ This map gives each component its owning unit for each part. A component without
 | Wording, one name per concept | ONE-1 [#1208](https://github.com/LPStruiksma/atlas-gallery/issues/1208), hold | n/a |
 | Message lane (one snackbar) and confirm dialog | ONE-2 #1210 (FOLD A, B); Phase B: selection and Hide results share one lane and look on Pictures | EDITORIAL-0 #2027 (colours, type) |
 | View sheet and order line | ONE-2 #1210 (Phase B: Pictures uses the View sheet; Editorial sheet title and rules), SORT-UI [#1797](https://github.com/LPStruiksma/atlas-gallery/issues/1797), done | EDITORIAL-0 #2027 |
-| Menus (More) hold actions only | ONE-3 [#1212](https://github.com/LPStruiksma/atlas-gallery/issues/1212), hold | EDITORIAL-0 #2027 |
+| Menus (More) hold actions only | ONE-3 [#1212](https://github.com/LPStruiksma/atlas-gallery/issues/1212): Settings is out of every ⋮ and is the gear of Collections only; Select is the first item in Pictures, the pages of Collections, albums, Search results and a person's photos. Left: selecting whole albums and people | EDITORIAL-0 #2027 |
 | Empty, loading and error states | ONE-12 [#1230](https://github.com/LPStruiksma/atlas-gallery/issues/1230), hold | BRAND-V15 [#801](https://github.com/LPStruiksma/atlas-gallery/issues/801) |
 | Selection bar | ONE-9 [#1226](https://github.com/LPStruiksma/atlas-gallery/issues/1226): one bar on every grid, the order of `MediaActionSet`; what has no room for its name is in More | #1226 with BRAND-V10 [#794](https://github.com/LPStruiksma/atlas-gallery/issues/794): the count is the headline where the page's name stood, a cross leaves, named actions on paper under one rule, More is a sheet |
 | Slab, search sphere, held sphere | BRAND-L4 #657, done | unchanged by Editorial, done |
@@ -26,7 +26,7 @@ This map gives each component its owning unit for each part. A component without
 
 | Component | Structure (One Atlas) | Look (Editorial) |
 |---|---|---|
-| Pictures, day zoom | BRAND-L8 #661, done | EDITORIAL-1 [#2028](https://github.com/LPStruiksma/atlas-gallery/issues/2028): month headline, day ledes, one large photo on days of 20 or more. The large photo is the best one of the day. Done; place names follow in [#2569](https://github.com/LPStruiksma/atlas-gallery/issues/2569) |
+| Pictures, day zoom | BRAND-L8 #661, done | EDITORIAL-1 [#2028](https://github.com/LPStruiksma/atlas-gallery/issues/2028): month headline, day ledes, one large photo on days of 20 or more. The large photo is the best one of the day. Days away from home say where they were ([#2569](https://github.com/LPStruiksma/atlas-gallery/issues/2569)). Done |
 | Pictures, month and year zoom | BRAND-L8 #661, done | EDITORIAL-0 #2027 |
 | Atlas overlay (pull down) | BRAND-L6 [#659](https://github.com/LPStruiksma/atlas-gallery/issues/659), next:dev | BRAND-L6 #659 (amended) |
 | Collections home, Trash, Hidden, Favourites, Settings gear | ONE-5 [#1219](https://github.com/LPStruiksma/atlas-gallery/issues/1219): gear in the header, no ⋮, every place a row, bands "By type" and "Look after your library"; the chip row and Settings are off People with ONE-6 #1221 and off Albums with ONE-10 #1227, and hidden or ignored people and hidden folders are rows of Hidden | ONE-5 #1219: one large photo of the person or album pictured last, rows with name, count and three photos (page grammar 6) |

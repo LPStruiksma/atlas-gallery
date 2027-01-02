@@ -794,6 +794,18 @@ internal fun NativePersonAlbumRoute(
             }
         }
     }
+    // #2690: the photos of before stay on screen while the next list is being sorted. What is held on them
+    // in that moment is selected as soon as that list is reported, right above.
+    var early by remember(request.opening) { mutableStateOf<Set<String>?>(null) }
+    LaunchedEffect(orderedMedia == null, early) {
+        val chosen = early ?: return@LaunchedEffect
+        val shown = orderedMedia ?: return@LaunchedEffect
+        val still = withContext(Dispatchers.Default) {
+            shown.mapNotNullTo(HashSet()) { photo -> photo.uri.takeIf { it in chosen } }
+        }
+        early = null
+        if (chosen.isEmpty() || still.isNotEmpty()) hosted?.onSelectionChange?.invoke(still)
+    }
     // The app's Settings hold Library status, but open below a Details layer
     // (the page without a way to the Search tab), so that one says where to go.
     val pages = LocalViewModelStoreOwner.current
@@ -990,7 +1002,8 @@ internal fun NativePersonAlbumRoute(
         hostedSelection = hosted != null,
         onSelectionChange = {
             if (hosted != null) {
-                hosted.onSelectionChange(it)
+                early = it.takeIf { orderedMedia == null && hosted.selectedUris == null }
+                if (early == null) hosted.onSelectionChange(it)
             } else {
                 selected = it
                 activeSelectionFence = if (it != null) selectionFence else null

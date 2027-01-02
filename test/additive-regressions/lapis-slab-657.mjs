@@ -92,8 +92,10 @@ test('the journey uses real pointer taps and waits for a still screen', () => {
   assert.match(journey, /compose\.openCollectionsCategory\("stories",/);
   assert.match(journey, /compose\.openCollectionsCategory\("albums", hasTestTag\("atlas-album-grid"\)\)/);
   assert.match(journey, /compose\.openCollectionsCategory\("people", hasTestTag\("atlas-people-home"\)\)/);
-  assert.match(categoryHelper, /performScrollToNode\(category\)/);
-  assert.match(categoryHelper, /tap\(category, timeoutMs = timeoutMillis\) \{ exists\(destination\) \}/);
+  assert.match(categoryHelper, /tapInList\(category, "atlas-collections-list", timeoutMillis\) \{ exists\(destination\) \}/);
+  const listHelper = categoryHelper.slice(categoryHelper.indexOf('fun ComposeTestRule.tapInList('));
+  assert.match(listHelper, /tap\(row, timeoutMs = timeoutMillis, clearOf = hasTestTag\("atlas-nav-pill"\), bringIn = \{/);
+  assert.match(listHelper, /onNodeWithTag\(listTag\)\.performScrollToNode\(row\)/);
   assert.match(categoryHelper, /waitForNode\(destination, timeoutMillis\)/);
   assert.doesNotMatch(categoryHelper, /performClick/);
   assert.match(journey, /typeText\(hasTestTag\("atlas-search-field"\), "a", KeyboardAfter\.Shown\)/);

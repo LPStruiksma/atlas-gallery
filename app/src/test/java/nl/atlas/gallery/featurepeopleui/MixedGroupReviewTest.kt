@@ -184,6 +184,37 @@ class MixedGroupReviewTest {
             setOf(PersonPageTarget.Named(person), stale))))
     }
 
+    /** #2702: People asks this while it opens, so it may not go through the faces of everybody. */
+    @Test fun onlyThePeopleAnAnswerCanBeAboutAreFingerprinted() {
+        val random = Random(2702)
+        var marked = 0
+        repeat(300) { round ->
+            val people = List(4) { PersonKey("native-person-$it") }
+            // Also faces that are confirmed but not in the state any more, and people of one face.
+            val gone = listOf(900L, 901L, 2000L, 2001L).map { NativeFaceObservationId("%032x".format(it)) }
+            val confirmed = (strangers.map { it.observation } + gone).filter { random.nextInt(4) > 0 }
+                .shuffled(random).associateWith { people[random.nextInt(4)] }
+            fun inState(person: PersonKey) = confirmed.keys.filter { confirmed[it] == person && it !in gone }
+            val facts = HashSet<MixedGroup>()
+            for (person in people.filter { random.nextBoolean() }) {
+                val own = inState(person)
+                // The answer as it was given, or from before a face came or went.
+                val then = if (random.nextBoolean()) own else own.drop(random.nextInt(2)) + ids(random.nextInt(12))
+                if (then.toSet().size >= 2) facts += MixedGroup.of(then.toSet())
+            }
+            val state = FaceClusterer.restore("m", policy, strangers, emptyList(),
+                ClusterReviewFacts(confirmed = confirmed, mixedGroups = facts))
+            val expected = people.filter { person -> inState(person).let { it.size >= 2 && MixedGroup.of(it) in facts } }
+            val asked = ArrayList<Collection<NativeFaceObservationId>>()
+            val found = MixedGroupMarks.markedPeople(state) { asked += it; MixedGroup.of(it) }
+            assertEquals("round $round", expected.associateWith { inState(it).toSet() }, found.mapValues { it.value.toSet() })
+            val whose = facts.mapNotNullTo(HashSet()) { confirmed[it.anchor] }
+            assertTrue("round $round", asked.all { confirmed.getValue(it.first()) in whose } && asked.size <= whose.size)
+            marked += found.size
+        }
+        assertTrue("$marked people marked", marked > 100)
+    }
+
     @Test fun sameInputIsIdempotentAndBadInputMarksNothing() {
         val s = state()
         val once = requireNotNull(mark(s, listOf(s.group(5).id)))
