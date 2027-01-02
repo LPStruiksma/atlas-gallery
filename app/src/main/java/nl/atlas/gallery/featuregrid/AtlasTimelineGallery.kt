@@ -647,10 +647,11 @@ fun AtlasTimelineGallery(
             .dragSelectHold(dragSelect, frameScope)) {
             val widthPx = with(localDensity) { maxWidth.roundToPx() }
             val heightPx = with(localDensity) { maxHeight.roundToPx() }
-            // #1441: every size keeps the same room at its end, so none of them moves when the button comes or goes.
-            val endPadding = LocalAtlasBottomChrome.current + if (precisionOffered) with(localDensity) { precisionPillRoom() } else 0.dp
-            val endPaddingPx = with(localDensity) { endPadding.roundToPx() }
-            val dayEndPaddingPx = with(localDensity) { LocalAtlasBottomChrome.current.roundToPx() }
+            val barPx = with(localDensity) { LocalAtlasBottomChrome.current.roundToPx() }
+            val pillRoomPx = if (precisionOffered) with(localDensity) { precisionPillRoom().roundToPx() } else 0
+            // #1441: where the button stands, the rows keep room for it at their end.
+            fun endPaddingFor(level: GridDensity, visit: Boolean): Int =
+                barPx + if (level.isOverview() || visit && level == PRECISION_LEVEL) pillRoomPx else 0
             fun columnsFor(level: GridDensity): Int = landscapeGridColumns(
                 widthPx, heightPx, level.columns, gapPx)
             if (widthPx < 64 || heightPx <= 0) return@BoxWithConstraints
@@ -976,7 +977,7 @@ fun AtlasTimelineGallery(
                             val targets = LinkedHashMap<Int, Int>()
                             if (anchors.isNotEmpty()) for ((index, y) in
                                 listOf(anchors.first(), anchors[anchors.size / 2], anchors.last()))
-                                dayPlan.ladderGhost(index, .5f, y, info.beforeContentPadding, dayEndPaddingPx)?.warmTargets(targets)
+                                dayPlan.ladderGhost(index, .5f, y, info.beforeContentPadding, barPx)?.warmTargets(targets)
                             warmMediaTiles(warmContext, items, warmEpoch, targets, intArrayOf(previewPixels),
                                 "#1912 squares")
                         }
@@ -990,10 +991,11 @@ fun AtlasTimelineGallery(
                 fun ghostFor(c: CrossPinch, level: Int, focusY: Float = c.focus.y): LadderGhost? {
                     if (c.anchorIndex !in items.indices) return null
                     if (isDayLevel(level)) return dayPlans[stopAtLevel(level)]
-                        ?.ladderGhost(c.anchorIndex, c.fractionY, focusY, c.topPaddingPx, dayEndPaddingPx)
+                        ?.ladderGhost(c.anchorIndex, c.fractionY, focusY, c.topPaddingPx, barPx)
                     val d = GridDensity.entries.getOrNull(level) ?: return null
                     return recentPlans.peek(d)?.takeIf { matchingPlanFor(it, d) }?.geometry
-                        ?.ladderGhost(c.anchorIndex, c.fractionY, focusY, c.topPaddingPx, endPaddingPx)
+                        ?.ladderGhost(c.anchorIndex, c.fractionY, focusY, c.topPaddingPx,
+                            endPaddingFor(d, visit = c.enters != null))
                 }
                 val crossNow = cross
                 val pair = crossLevels
@@ -1189,7 +1191,8 @@ fun AtlasTimelineGallery(
                         c.focus.y, sourceKey, bounds)
                     precision.spoken = null
                     // At its own height, but not at the foot, where the button lies over it.
-                    val lowest = heightPx - endPaddingPx - bounds.cellSidePx(columnsFor(PRECISION_LEVEL)) / 2f
+                    val lowest = heightPx - endPaddingFor(PRECISION_LEVEL, visit = true) -
+                        bounds.cellSidePx(columnsFor(PRECISION_LEVEL)) / 2f
                     goPrecisely(c, PRECISION_LEVEL, lowest.takeIf { c.focus.y > it })
                 }
                 fun leavePrecisely() {
@@ -1258,7 +1261,8 @@ fun AtlasTimelineGallery(
                             planSquareStop(next.items, next.order?.timelineSort() ?: TimelineSort.RANDOM, next.order,
                                 level, columnsFor(level), boundsOf(next.items.size),
                                 headerHeightPx, zone, locale, mergeSparseDays) { ensureActive() }
-                        }.ladderGhost(index, fraction, y, info.beforeContentPadding, endPaddingPx)
+                        }.ladderGhost(index, fraction, y, info.beforeContentPadding,
+                            endPaddingFor(level, visit = precision.visit != null))
                     }
                 }
                 // #555: warm the rows the grid is about to show.
@@ -1345,7 +1349,8 @@ fun AtlasTimelineGallery(
                     state = gridState,
                     contentPadding = PaddingValues(start = 3.dp, end = 3.dp,
                         top = with(localDensity) { shellHeaderPx.toDp() },
-                        bottom = endPadding).aboveResultCards(),
+                        bottom = with(localDensity) { endPaddingFor(ready.density, visiting != null).toDp() })
+                        .aboveResultCards(),
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = Modifier.zIndex(if (liveOnTop) 1f else 0f)
