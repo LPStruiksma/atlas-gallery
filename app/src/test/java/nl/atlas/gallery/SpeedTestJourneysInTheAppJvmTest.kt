@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.ViewTreeObserver
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -127,6 +128,9 @@ class SpeedTestJourneysInTheAppJvmTest {
 
     private fun frame() {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+        // Compose tells of changed state by a dispatcher of its own, which a test before this one can leave waiting
+        // for a message that went with it: then Back was made and the page never heard of it.
+        Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(16)
     }
 
