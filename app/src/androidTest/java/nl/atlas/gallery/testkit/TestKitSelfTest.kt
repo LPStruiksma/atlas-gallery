@@ -475,6 +475,9 @@ class TestKitSelfTest {
         assertEquals("scales after a failing block", before, motionScales())
     }
 
+    /** #2467: fails when Android refuses the call, which the listener only logs. */
+    @Test fun theCodecServicesGetMoreThanOneAnswerThread() = CodecAnswerThreads.raise()
+
     // REAL-USE-1 (#1925): a busy library really is busy while the block runs:
     // MediaStore keeps changing and the People scan and thumbnail warm work
     // both ran through their real schedulers. After it, no row is left.
