@@ -1,0 +1,211 @@
+{
+ "before": {
+  "installed": false,
+  "blocked": false,
+  "downloadBytes": 563003656,
+  "peakBytesNeeded": 737387516,
+  "availableBytes": 5139836928,
+  "enoughSpace": true,
+  "modelFiles": [],
+  "work": []
+ },
+ "afterDownload": {
+  "watchedMillis": 8000,
+  "failedAfterMillis": -1,
+  "workSeenAfterMillis": 459
+ },
+ "workAfterNotNow": [
+  {
+   "state": "ENQUEUED",
+   "attempts": 0,
+   "needsNetwork": "CONNECTED",
+   "stopReason": -256,
+   "progress": "{}",
+   "output": "{}"
+  }
+ ],
+ "fixture": {
+  "scenario": "setup-1203",
+  "fixture": {
+   "path": "Pictures/ATLAS-Swap-P1E-1298/",
+   "plainNewest": 0,
+   "faceNewer": 5,
+   "referenceAgeDays": 730,
+   "referenceFaces": 1,
+   "referenceEligible": true,
+   "rowsNewestFirstVerified": 6,
+   "galleryImagesTotal": 6,
+   "galleryImagesNewerThanReference": 5
+  }
+ },
+ "offline": {
+  "wifiBefore": "1",
+  "dataBefore": "1",
+  "offlineBeforeTap": true
+ },
+ "steps": [
+  {
+   "step": "offer",
+   "atMillis": 10361,
+   "screen": [
+    "tag=swap-setup-sheet",
+    "tag=swap-setup-sheet-handle",
+    "text=Get Swap person ready",
+    "text=A one-time download of about 564 MB. Your photos never leave this phone.",
+    "tag=swap-setup-download",
+    "text=Download",
+    "tag=swap-setup-not-now",
+    "text=Not now"
+   ],
+   "work": [],
+   "installer": "NotInstalled",
+   "modelFiles": [],
+   "network": false,
+   "notifications": 0
+  },
+  {
+   "step": "after-download",
+   "atMillis": 19645,
+   "screen": [
+    "tag=swap-setup-sheet",
+    "tag=swap-setup-sheet-handle",
+    "text=Get Swap person ready",
+    "text=A one-time download of about 564 MB. Your photos never leave this phone.",
+    "tag=swap-setup-progress progress=0.0",
+    "text=Downloading…",
+    "tag=swap-setup-not-now",
+    "text=Not now"
+   ],
+   "work": [
+    {
+     "state": "ENQUEUED",
+     "attempts": 0,
+     "needsNetwork": "CONNECTED",
+     "stopReason": -256,
+     "progress": "{}",
+     "output": "{}"
+    }
+   ],
+   "installer": "Downloading(bytes=0, total=563003656)",
+   "modelFiles": [],
+   "network": false,
+   "notifications": 0
+  },
+  {
+   "step": "person-again",
+   "atMillis": 22428,
+   "screen": [
+    "tag=swap-person-sheet",
+    "tag=swap-person-sheet-handle",
+    "text=Swap person",
+    "tag=swap-person-grid",
+    "tag=swap-person-tile desc=Noor",
+    "text=Noor",
+    "tag=swap-choose-photos",
+    "text=Choose photos"
+   ],
+   "work": [
+    {
+     "state": "ENQUEUED",
+     "attempts": 0,
+     "needsNetwork": "CONNECTED",
+     "stopReason": -256,
+     "progress": "{}",
+     "output": "{}"
+    }
+   ],
+   "installer": "Downloading(bytes=0, total=563003656)",
+   "modelFiles": [],
+   "network": false,
+   "notifications": 0
+  },
+  {
+   "step": "reopened",
+   "atMillis": 23745,
+   "screen": [
+    "tag=swap-setup-sheet",
+    "tag=swap-setup-sheet-handle",
+    "text=Get Swap person ready",
+    "text=A one-time download of about 564 MB. Your photos never leave this phone.",
+    "tag=swap-setup-download",
+    "text=Download",
+    "tag=swap-setup-not-now",
+    "text=Not now"
+   ],
+   "work": [
+    {
+     "state": "ENQUEUED",
+     "attempts": 0,
+     "needsNetwork": "CONNECTED",
+     "stopReason": -256,
+     "progress": "{}",
+     "output": "{}"
+    }
+   ],
+   "installer": "Downloading(bytes=0, total=563003656)",
+   "modelFiles": [],
+   "network": false,
+   "notifications": 0
+  },
+  {
+   "step": "settings-open",
+   "atMillis": 26961,
+   "screen": [
+    "tag=atlas-settings-swap-screen",
+    "tag=atlas-header-headline",
+    "tag=atlas-header-title text=Swap person",
+    "tag=atlas-header-rule",
+    "tag=atlas-settings-swap-state text=Downloading, 0 of 564 MB",
+    "tag=atlas-settings-swap-progress progress=0.0",
+    "tag=atlas-settings-swap-cancel",
+    "tag=atlas-settings-swap-cancel-label text=Cancel"
+   ],
+   "work": [
+    {
+     "state": "ENQUEUED",
+     "attempts": 0,
+     "needsNetwork": "CONNECTED",
+     "stopReason": -256,
+     "progress": "{}",
+     "output": "{}"
+    }
+   ],
+   "installer": "Downloading(bytes=0, total=563003656)",
+   "modelFiles": [],
+   "network": false,
+   "notifications": 0
+  },
+  {
+   "step": "settings-cancelled",
+   "atMillis": 28211,
+   "screen": [
+    "tag=atlas-settings-swap-screen",
+    "tag=atlas-header-headline",
+    "tag=atlas-header-title text=Swap person",
+    "tag=atlas-header-rule",
+    "tag=atlas-settings-swap-download",
+    "tag=atlas-settings-swap-download-label text=Download",
+    "tag=atlas-settings-swap-download-value text=One time, 563 MB. Your photos never leave this phone."
+   ],
+   "work": [
+    {
+     "state": "CANCELLED",
+     "attempts": 0,
+     "needsNetwork": "CONNECTED",
+     "stopReason": -256,
+     "progress": "{}",
+     "output": "{}"
+    }
+   ],
+   "installer": "NotInstalled",
+   "modelFiles": [],
+   "network": false,
+   "notifications": 0
+  }
+ ],
+ "installerLog": [
+  "01-02 18:48:31.744 W/AtlasModelInstall( 2921): setup run settled as NotInstalled"
+ ],
+ "installerLogNote": "1 of 284 lines: those of the app's own process (2921). The others are background work of other apps on the emulator. All lines: artifact ATLAS-android-UI-evidence-shard-2 of run 53336928646.",
+ "restored": "restored: work [{\"state\":\"CANCELLED\",\"attempts\":0,\"needsNetwork\":\"CONNECTED\",\"stopReason\":-256,\"progress\":\"{}\",\"output\":\"{}\"}], network back true, {\"wifiBefore\":\"1\",\"dataBefore\":\"1\",\"offlineBeforeTap\":true}"
+}

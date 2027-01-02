@@ -318,8 +318,17 @@ internal fun NativePersonAlbumRoute(
     // before the page follows its new one. Until the edit has reported back, a missing
     // target is this page's own change, not a person who left.
     var ownEdits by remember(request.opening) { mutableIntStateOf(0) }
-    val gone = !host.discoveryOptedIn() ||
-        (state != null && facts == null && !undoingName && ownEdits == 0)
+    // #2577: the page can be drawn once more with the old request after that report, because the
+    // host that holds the request hears of it a frame later. The target this page itself left is
+    // not a person who left either.
+    var left by remember(request.opening) { mutableStateOf<PersonPageTarget?>(null) }
+    val current by rememberUpdatedState(request)
+    fun follow(next: NativePersonAlbumRequest) {
+        left = current.target.takeIf { it != next.target }
+        retarget(next)
+    }
+    val gone = !host.discoveryOptedIn() || (state != null && facts == null && !undoingName &&
+        ownEdits == 0 && request.target != left)
     LaunchedEffect(gone, galleryGrant, request) {
         if (!gone) return@LaunchedEffect
         // A People catalogue that is still following the library says nothing about the
@@ -459,7 +468,7 @@ internal fun NativePersonAlbumRoute(
         personFeedbackScope.launch {
             val outcome = withContext(Dispatchers.IO) { host.undoReview(plan.token) }
             if (back != null && outcome is PeopleReviewOutcome.Accepted && pageActive.get()) {
-                retarget(back)
+                follow(back)
             }
             undoingName = false
             post(personUndoFeedback(outcome, plan)) {}
@@ -577,7 +586,7 @@ internal fun NativePersonAlbumRoute(
             describe = { personPageChange(before, it) },
             // Undo of a first name returns to the unnamed group.
             returnTo = request.takeIf { naming is PeopleReviewAction.NameCluster }) { action ->
-            retarget(request.retargeted(targetAfter(request.target, action), typed.trim()))
+            follow(request.retargeted(targetAfter(request.target, action), typed.trim()))
         }
     }
     fun mergeInto(into: NativePersonAlbum) {
@@ -585,7 +594,7 @@ internal fun NativePersonAlbumRoute(
         val before = facts
         commit({ mergeAction(request.target, into.person) },
             describe = { personPageChange(before, it, into.name) }) { action ->
-            retarget(request.retargeted(targetAfter(request.target, action), into.name))
+            follow(request.retargeted(targetAfter(request.target, action), into.name))
         }
     }
 
@@ -825,7 +834,7 @@ internal fun NativePersonAlbumRoute(
                     // A yes can rename the group (its smallest face): follow it.
                     val next = targetAfter(request.target, done)
                     if (next != request.target) {
-                        retarget(request.retargeted(next, request.name))
+                        follow(request.retargeted(next, request.name))
                     }
                 }
             }

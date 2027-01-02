@@ -50,12 +50,15 @@ private val bestOfPerson: Comparator<YearsCandidate> = compareBy<YearsCandidate>
     .thenBy { it.takenAtMillis }
     .thenBy { it.uri }
 
-/** The photos on screen that [faces] are in and that say when they were taken. A table has no videos. */
+/**
+ * The photos on screen that [faces] are in and that say when they were taken. A table has no videos,
+ * and its small pictures are not turned (#2344): they go by the face alone.
+ */
 internal fun tablePhotos(person: PersonKey, name: String, faces: PersonYearsFaces, records: RecordsByUri,
                          nowMillis: Long): List<TablePhotoOf> =
     yearsCandidates(faces, records)
         .filter { !it.isVideo && it.face != null && it.takenAtMillis in 1..nowMillis && it.uri.startsWith("content://") }
-        .map { TablePhotoOf(person.value, name, it) }
+        .map { TablePhotoOf(person.value, name, it.copy(face = it.face?.copy(eyes = null))) }
 
 internal fun planTables(photos: List<TablePhotoOf>, zone: ZoneId, checkpoint: () -> Unit = {}): TableYearsPlan {
     // The planner takes the photo with the highest number, so each photo gets its place among the person's own.

@@ -1,0 +1,25 @@
+# YEARS-EYES (#2344): Through the years of photos with tilted heads, before and after their eyes are known: the row on the person's page and the player with its strip of years; tilted to both sides, a profile, a head without eyes, one at the edge and a close one; light and dark, drawn heads.
+2344-level-eyes-page-before-light
+2344-level-eyes-page-before-dark
+2344-level-eyes-right-before-light
+2344-level-eyes-right-before-dark
+2344-level-eyes-left-before-light
+2344-level-eyes-left-before-dark
+2344-level-eyes-edge-before-light
+2344-level-eyes-edge-before-dark
+2344-level-eyes-page-light
+2344-level-eyes-page-dark
+2344-level-eyes-upright-light
+2344-level-eyes-upright-dark
+2344-level-eyes-right-light
+2344-level-eyes-right-dark
+2344-level-eyes-left-light
+2344-level-eyes-left-dark
+2344-level-eyes-profile-light
+2344-level-eyes-profile-dark
+2344-level-eyes-no-eyes-light
+2344-level-eyes-no-eyes-dark
+2344-level-eyes-edge-light
+2344-level-eyes-edge-dark
+2344-level-eyes-close-light
+2344-level-eyes-close-dark

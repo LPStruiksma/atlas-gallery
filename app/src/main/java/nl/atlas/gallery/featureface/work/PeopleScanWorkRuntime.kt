@@ -40,6 +40,9 @@ interface PeopleScanSession : AutoCloseable {
     /** Optional maintenance within the SAME charging-constrained worker, never a second work chain. */
     val qualityBackfill: PeopleQualityBackfillStep? get() = null
     fun afterQualityBackfill(result: FaceQualityBackfillResult) {}
+
+    /** #2344: the eyes in the photos of "Through the years", once the maintenance above has nothing to do. */
+    val storyEyes: PeopleStoryEyesStep? get() = null
     /**
      * As [afterBatch], with what the visual stage did in this batch (null when
      * it did not run). Faces and visual vectors progress independently.
@@ -59,6 +62,11 @@ interface PeopleScanSession : AutoCloseable {
 /** One source maximum per call, guarded between frames and before writing any score. */
 fun interface PeopleQualityBackfillStep {
     fun run(canContinue: () -> Boolean): FaceQualityBackfillResult
+}
+
+/** One photo at most, under the same guards. Returns how many faces it looked at. */
+fun interface PeopleStoryEyesStep {
+    fun run(canContinue: () -> Boolean): Int
 }
 
 fun interface PeopleVisualScanStep {

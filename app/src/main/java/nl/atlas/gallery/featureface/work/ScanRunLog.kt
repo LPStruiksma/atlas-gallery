@@ -16,7 +16,9 @@ import java.time.temporal.ChronoUnit
 internal enum class ScanWork(val words: String) {
     FACES("faces"), SCENES("scenes"), COVERS("covers"), GROUPS("people groups"),
     /** #2539: the time it stood still because Atlas was being used. */
-    WAITS("waits while Atlas was used")
+    WAITS("waits while Atlas was used"),
+    /** #2344: closer looks at the eyes in the photos of "Through the years". */
+    EYES("eyes for Stories")
 }
 
 /** What the batches of this process did since it started; [ScanRunLog] keeps the differences. */
@@ -137,8 +139,8 @@ internal data class ScanStretch(
             if (parts.first() != "v1") return null
             val at = parts.drop(1).associate { it.substringBefore('=') to it.substringAfter('=', "") }
             val work = ScanWork.entries.map { w ->
-                // A record from before #2539 has no waits.
-                (at[w.name] ?: if (w == ScanWork.WAITS) "0/0" else null)?.split('/')?.map { it.toLongOrNull() ?: return null }?.takeIf { it.size == 2 } ?: return null
+                // A record from before #2539 has no waits, one from before #2344 no eyes.
+                (at[w.name] ?: if (w == ScanWork.WAITS || w == ScanWork.EYES) "0/0" else null)?.split('/')?.map { it.toLongOrNull() ?: return null }?.takeIf { it.size == 2 } ?: return null
             }
             return ScanStretch(
                 startedAt = at["start"]?.toLongOrNull() ?: return null,

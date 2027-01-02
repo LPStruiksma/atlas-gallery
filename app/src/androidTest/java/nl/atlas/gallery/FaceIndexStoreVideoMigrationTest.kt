@@ -10,6 +10,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.UUID
+import nl.atlas.gallery.featureface.FaceEyes
 import nl.atlas.gallery.featureface.FaceQuality
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featureface.onnx.SFaceModel
@@ -260,6 +261,42 @@ class FaceIndexStoreVideoMigrationTest {
             assertEquals(listOf<FaceQuality?>(sharp, small),
                 store.qualityRecords("epoch-quality-restart", video.key))
             assertEquals(mapOf(ana to "Ana"), store.peopleReview("epoch-quality-restart")?.names)
+        }
+    }
+
+    /**
+     * #2344: the additive eye columns on the shipped v3 file. Old faces stay without eyes until a
+     * closer look finds them, and a build from before this one opens the file and adds faces to it.
+     */
+    @Test fun shippedV3GainsNullableEyesAndARevertedBuildStillWritesFaces() = withFile { file ->
+        writeShippedV3(file)
+        val eyes = FaceEyes(.2f, .3f, .3f, .32f)
+        fun years(store: FaceIndexStore, epoch: String) =
+            requireNotNull(store.servedPersonYears(epoch, ana, uids = true)).faces.single { it.media.key == photo.key }
+        FaceIndexStore(contextFor(file)).use { store ->
+            val db = store.writableDatabase
+            assertEquals(3, db.version)
+            assertTrue(columns(db, "faces").containsAll(setOf("eyes", "eyes_looks")))
+            assertEquals(shippedCounts, reviewCounts(db))
+            grant(store, "epoch-eyes", listOf(photo))
+            val old = years(store, "epoch-eyes")
+            assertNull(old.eyes)
+            assertFalse(old.eyesSettled)
+            assertTrue(store.storeStoryEyes("epoch-eyes", ana, old, eyes, settled = true))
+        }
+        RevertedV3Helper(contextFor(file)).use { reverted ->
+            val db = reverted.writableDatabase
+            assertEquals(3, db.version)
+            db.execSQL("""INSERT INTO faces(media_key,ordinal,face_uid,l,t,r,b,frame_ms,quality_score,quality_version,
+                quality_below_size_floor) VALUES(?,9,'${"9".repeat(32)}',0.1,0.1,0.2,0.2,NULL,NULL,NULL,NULL)""", arrayOf(photo.key))
+            db.execSQL("DELETE FROM faces WHERE ordinal=9")
+            assertEquals(shippedCounts, reviewCounts(db))
+        }
+        FaceIndexStore(contextFor(file)).use { store ->
+            grant(store, "epoch-eyes-again", listOf(photo))
+            val kept = years(store, "epoch-eyes-again")
+            assertEquals(eyes.packed(), kept.eyes?.packed())
+            assertTrue(kept.eyesSettled)
         }
     }
 

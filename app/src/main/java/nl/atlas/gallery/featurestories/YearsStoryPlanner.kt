@@ -31,14 +31,21 @@ data class YearsCandidate(
     val isTrashed: Boolean = false
 )
 
-/** A face in its photo as the photo is shown: fractions of its width and height, 0..1. */
-data class YearsFace(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+/**
+ * A face in its photo as the photo is shown: fractions of its width and height, 0..1. [eyes] are
+ * null when they are not known: only the box then says where the face is.
+ */
+data class YearsFace(val left: Float, val top: Float, val right: Float, val bottom: Float,
+                     val eyes: YearsEyes? = null) {
     init {
         require(listOf(left, top, right, bottom).all { it in 0f..1f } && left < right && top < bottom) {
             "Not a face box: $left,$top,$right,$bottom"
         }
     }
 }
+
+/** #2344: both eyes of a [YearsFace], in the same fractions; "right" is the person's own right eye. */
+data class YearsEyes(val rightX: Float, val rightY: Float, val leftX: Float, val leftY: Float)
 
 /** One photo of the Story. */
 data class YearsFrame(
