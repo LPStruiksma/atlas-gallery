@@ -45,6 +45,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
+import androidx.activity.setViewTreeOnBackPressedDispatcherOwner
 import nl.atlas.gallery.featureintents.ExternalEntry
 import nl.atlas.gallery.featureintents.ExternalPickerHost
 import nl.atlas.gallery.featureintents.PickResultPlan
@@ -865,8 +866,11 @@ class MainActivity : ComponentActivity() {
     // Background work gives way while someone is using Atlas ([AtlasInUse]).
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
         AtlasInUse.touched()
-        return super.dispatchTouchEvent(event)
+        return !moves.keeps(event) || super.dispatchTouchEvent(event)
     }
+
+    /** #2688: what is done while Atlas is held does not pile up. */
+    internal val moves = MovesInAHold()
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         AtlasInUse.touched()
@@ -929,6 +933,7 @@ class MainActivity : ComponentActivity() {
                 val galleryVm: GalleryViewModel = viewModel()
                 val imageScope by decodedImageFence.generation.collectAsState()
             CompositionLocalProvider(LocalGalleryPublicationEpoch provides imageScope,
+                LocalMovesInAHold provides moves,
                 LocalUserEdits provides (application as AtlasApplication).userEdits) {
                 val dark = atlasDark()
                 AtlasSystemBarIcons(dark)
@@ -955,6 +960,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+            moves.attach(this)
+            findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0)
+                .setViewTreeOnBackPressedDispatcherOwner(moves.owner)
             startupTrace?.mark(StartupPhase.REGISTERED)
         } finally {
             android.os.Trace.endSection()
@@ -4127,6 +4135,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     vm.rotation.TopOfEachPlace("person", personGridState, personFilter)
 
+    val moves = LocalMovesInAHold.current
     fun openViewer(items: List<MediaRecord>, uri: String, hiddenMode: Boolean = false,
         startPositions: Map<String, Long>? = null, membership: MediaMembershipIndex? = null) {
         // #2303: a photo that has just left the page can still be on screen. Another one is not opened for it.
@@ -4169,6 +4178,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         viewerGrantAtOpen = grants
         viewerReturnScopeAtOpen = viewerReturnScope
         viewerUri = uri
+        moves?.screenChanges()
     }
     fun closeViewer(keepReturnAnchor: Boolean = false) {
         if (viewerUri != null) {
@@ -4176,6 +4186,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             if (grants.hasAny && publishedGallery.showable(grants)) {
                 viewerReturnStartNs = android.os.SystemClock.elapsedRealtimeNanos()
             }
+            moves?.screenChanges()
         }
         viewerUri = null
         detailsLayers = emptyList()
@@ -5591,7 +5602,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     fun finishViewerReturn() {
         val request = returnPreparation?.request
-        if (request != null && viewerReturnPlaceIsOpen(request, shownInventory.behind, measuredReturnOrigin != null))
+        if (request != null && viewerReturnPlaceIsOpen(shownInventory.behind, measuredReturnOrigin != null))
             closeViewerWithPlainReturn(request)
         else closeViewer()
     }
@@ -5625,7 +5636,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             cutToGallery()
             return@LaunchedEffect
         }
-        val target = awaitMeasuredViewerReturn(snapshotFlow {
+        // A video has no still that could travel to its tile: it goes at once (#2687).
+        val still = preparation.request.source.firstWithUri(preparation.request.uri)?.isVideo != true
+        val target = if (!still) null else awaitMeasuredViewerReturn(snapshotFlow {
             preparation.measured?.takeIf {
                 pendingViewerReturn == null && pendingRatioReturn == null &&
                     pendingRatioAnchor == null
@@ -6445,7 +6458,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     // Special routes do not have a measurable grid destination. Preserve their
     // existing return path; never mount them as a shared-element underlay.
+    val pageUnder = remember { PageUnderPhoto() }
     if (currentUri == null) {
+    pageUnder.stays = false
     // #1944: after a rotation the lists are new objects, so this goes by photo, not
     // by list identity, on the current grant and publication only.
     searchReturn?.takeIf { similarStep == null && faceStep == null }?.let {
@@ -6772,12 +6787,15 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         else -> emptyList()
     }
     Box(Modifier.fillMaxSize()) {
-    if (currentUri == null || returnAuthorized) {
+    if (currentUri == null) pageUnder.stays = true
+    if (pageUnder.stays || returnAuthorized) {
     MeasuresViewerReturn({ returnPreparation }) {
     Box(Modifier.fillMaxSize().then(if (currentUri != null)
         Modifier.clearAndSetSemantics {} else Modifier)) {
     CompositionLocalProvider(LocalSearchHistory provides searchHistory,
+        LocalPageCovered provides (currentUri != null),
         LocalAtlasBottomSearch provides bottomSearch) {
+    LetsGoOfFocusUnderPhoto()
     Box(Modifier.fillMaxSize()) {
     // #2200: the last row of a page scrolls clear of the result cards above the bar.
     val resultClearance = rememberAtlasResultClearance()
@@ -8527,14 +8545,14 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 search = vm.rotation.rememberPersonSearch(nativeAlbum.opening, grants)
                             )
                             // Registered after the page's Back, so Back ends selection first.
-                            BackHandler(enabled = batchSelection != null &&
+                            CoverableBackHandler(enabled = batchSelection != null &&
                                 selectionHome.personOpening == nativeAlbum.opening) {
                                 batchSelection = null
                                 pendingSelectionRestore = null
                             }
                         } else if (needsSplittingOpen || hiddenNeedsSplittingOpen) {
                             val hiddenOnly = hiddenNeedsSplittingOpen
-                            BackHandler {
+                            CoverableBackHandler {
                                 needsSplittingOpen = false
                                 hiddenNeedsSplittingOpen = false
                             }
