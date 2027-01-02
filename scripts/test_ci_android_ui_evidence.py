@@ -48,6 +48,126 @@ def remote_names(*names: str) -> dict[str, bytes]:
     return {PREFIX + n + ".png": PNG for n in names}
 
 
+class UpgradeTeardownTest(unittest.TestCase):
+    script = SCRIPT.with_name("ci_android_upgrade_emulator.sh").read_text()
+    seed = "nl.atlas.gallery.PerformanceProcessRelaunchTest#seedBeforeForceStop"
+    brand = "nl.atlas.gallery.SystemDarkThemeJourneyTest#brandL2PairedEvidence"
+    paused = ('java.lang.AssertionError: Activity never becomes requested state "[DESTROYED]" '
+              '(last lifecycle transition = "PAUSED")')
+    close = "\n\tat androidx.test.core.app.ActivityScenario.close(ActivityScenario.java:421)"
+    wrapped = "java.lang.AssertionError: S24 display / ActivityScenario teardown diagnostics:\nOriginal failure: "
+
+    def output(self, target, failure=""):
+        cls, method = target.split("#")
+        status = f"INSTRUMENTATION_STATUS: class={cls}\nINSTRUMENTATION_STATUS: test={method}\n"
+        stack = f"INSTRUMENTATION_STATUS: stack={failure}\n" if failure else ""
+        summary = "FAILURES!!!\nTests run: 1,  Failures: 1" if failure else "OK (1 test)"
+        return (status + "INSTRUMENTATION_STATUS_CODE: 1\n" + status + stack +
+                f"INSTRUMENTATION_STATUS_CODE: {-2 if failure else 0}\n"
+                f"INSTRUMENTATION_RESULT: stream=\n{summary}\nINSTRUMENTATION_CODE: -1\n")
+
+    def invoke(self, target, *outputs, scale="1.25", clear=0):
+        def part(start, end):
+            i = self.script.index(start)
+            return self.script[i:self.script.index(end, i)]
+
+        body = (part("RUNNER=", "# #377") + part("# #2585:", "# #143:") +
+                part("diag_full_1110()", "launcher_anr_report_1110()"))
+        if target == self.seed:
+            body += part("  # #1021: lifecycle", "  # #1788")
+            outputs += (self.output(self.seed.replace("seedBefore", "verifyAfter")),)
+        else:
+            body += "capture_brand_l2 before dark 200"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for i, output in enumerate(outputs, 1):
+                (root / str(i)).write_text(output)
+            proc = subprocess.run(["bash", "-euo", "pipefail", "-c", r"""
+timeout() { shift; "$@"; }
+adb() {
+  echo "$*" >> calls
+  case "$*" in
+    "shell settings get system font_scale") echo "$SCALE" ;;
+    "shell pm clear "*) return "$CLEAR" ;;
+    "shell am instrument "*)
+      cat "$(grep -c '^shell am instrument ' calls)" ;;
+    "logcat "*|"shell dumpsys "*) echo "device evidence" ;;
+  esac
+}
+""" + body], cwd=root, env=dict(os.environ, SCALE=scale, CLEAR=str(clear)),
+                                  text=True, capture_output=True)
+            self.calls = (root / "calls").read_text().splitlines()
+            self.runs = [line for line in self.calls if "am instrument" in line]
+            self.records = [p.read_text() for p in root.glob("ui-evidence/*.txt")]
+            return proc
+
+    def test_clean_seed_force_stop_and_verify(self):
+        proc = self.invoke(self.seed, self.output(self.seed))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(len(self.runs), 2)
+        self.assertIn("-e listener nl.atlas.gallery.testkit.AtlasRunListener", self.runs[0])
+        self.assertIn("-e atlasPerfPersistencePhase seed", self.runs[0])
+        self.assertIn("verifyAfterForceStop", self.runs[1])
+        self.assertEqual(self.calls[self.calls.index(self.runs[1])-1], "shell am force-stop nl.atlas.gallery")
+
+    def test_seed_replay_restores_disposable_fixture(self):
+        first = self.output(self.seed, self.paused + self.close)
+        proc = self.invoke(self.seed, first, self.output(self.seed))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(len(self.runs), 3)
+        self.assertEqual(self.runs[0], self.runs[1])
+        retry = self.calls.index(self.runs[1], self.calls.index(self.runs[0]) + 1)
+        self.assertEqual(self.calls[retry-3:retry], [
+            "shell pm clear nl.atlas.gallery",
+            "shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_IMAGES",
+            "shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_VIDEO"])
+        self.assertIn(first, self.records)
+        self.assertTrue(any("device evidence" in r for r in self.records))
+        self.assertIn("replay pass", proc.stdout)
+        self.assertTrue(any("first fail" in r and "replay pass" in r for r in self.records))
+        self.assertNotEqual(self.invoke(self.seed, first, clear=7).returncode, 0)
+        self.assertEqual(len(self.runs), 1)
+
+    def test_failed_seed_replay_never_verifies(self):
+        first = self.output(self.seed, self.paused + self.close)
+        proc = self.invoke(self.seed, first, first)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertEqual(len(self.runs), 2)
+        self.assertEqual(self.runs[0], self.runs[1])
+        self.assertIn("replay fail", proc.stdout)
+
+    def test_wrapped_brand_replay_and_font_cleanup(self):
+        first = self.output(self.brand, self.wrapped + self.paused + "\nCaused by: " + self.paused + self.close)
+        for replay, scale, restore in [(self.output(self.brand), "1.25", "put system font_scale 1.25"),
+                                       (first, "null", "delete system font_scale")]:
+            proc = self.invoke(self.brand, first, replay, scale=scale)
+            self.assertEqual(proc.returncode == 0, replay != first, proc.stderr)
+            self.assertEqual(len(self.runs), 2)
+            self.assertEqual(self.runs[0], self.runs[1])
+            for arg in (self.brand, "-e atlasBrandRevision before", "-e atlasBrandScale 200",
+                        "-e listener nl.atlas.gallery.testkit.AtlasRunListener"):
+                self.assertIn(arg, self.runs[0])
+            self.assertEqual(self.calls.count("shell settings put system font_scale 2.0"), 2)
+            self.assertIn("shell settings " + restore, self.calls)
+            self.assertIn("replay fail" if replay == first else "replay pass", proc.stdout)
+
+    def test_no_retry_for_unrelated_mixed_crashed_or_incomplete(self):
+        close = self.paused + self.close
+        failure = self.output(self.brand, close)
+        for output in (self.output(self.brand, "java.lang.AssertionError: missing photo"),
+                       self.output(self.brand, close + "\nSuppressed: java.lang.AssertionError: missing photo"),
+                       failure.replace("PAUSED", "RESUMED"), failure.replace(self.close, ""),
+                       failure.split("INSTRUMENTATION_CODE:")[0],
+                       "INSTRUMENTATION_RESULT: shortMsg=Process crashed.\n" + failure,
+                       self.output(self.brand).split("INSTRUMENTATION_CODE:")[0],
+                       failure.replace("stream=", "shortMsg=Process crashed."),
+                       failure.replace("Failures: 1", "Failures: 2"),
+                       failure + self.output(self.brand)):
+            with self.subTest(output=output):
+                self.assertNotEqual(self.invoke(self.brand, output).returncode, 0)
+                self.assertEqual(len(self.runs), 1)
+
+
 class PerfA1AdbTest(unittest.TestCase):
     script = SCRIPT.with_name("ci_android_upgrade_emulator.sh").read_text()
     pull = "30 adb pull remote sample.pftrace.part"
