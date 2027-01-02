@@ -1,0 +1,8 @@
+# #1204: the people of Swap person, their photos and their names. SwapPersonManageJourneyTest drives the real
+# MainActivity at S24+ size (1080x2340) with 66 synthetic people (SwapManyPeople). "before" is the app
+# as it was before the repair.
+1204-before-people
+1204-before-people-end
+1204-before-thrown-failure
+1204-before-partial-failure
+1204-before-photos-used
