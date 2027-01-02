@@ -3507,10 +3507,26 @@ internal class PeopleDiscoveryHost(
             company?.takeIf { it.edits == edits && it.hidden === hidden && (it.token == token ||
                 it.token.authorizationEpoch == token.authorizationEpoch && it.token.modelVersion == token.modelVersion &&
                 clockElapsedMs() - it.readAtMs < COMPANY_GOOD_MS) }?.days
-                ?: coOccurrenceGraph(galleryGrant).orLog()?.company(token, ZoneId.systemDefault(), hidden.keys)?.orLog()
+                ?: readCompany(token.authorizationEpoch, hidden.keys)
                     ?.also { company = Company(token, edits, hidden, it, clockElapsedMs()) } ?: return emptyList()
         }
         return AssociationSuggestions.of(person.value, known, days, declinedAssociations.of(person.value))
+    }
+
+    /** Who was with whom in the photos and videos that Atlas may show now and the owner did not hide. */
+    private fun readCompany(epoch: String, hidden: Set<String>): CompanyDays? {
+        val directory = synchronized(lock) { scope?.takeIf { it.epoch == epoch } }?.directory ?: return null
+        val started = clockElapsedMs()
+        val shared = store.peopleTogether(epoch)
+        readStats.togetherRead(clockElapsedMs() - started)
+        if (shared == null) {
+            Log.i(PEOPLE_DETAILS_TAG, "Who is on a photo together is not known yet: " +
+                if (store.peopleFacesPending(epoch)) "the faces of each person are still being written down" else "no readable People")
+            return null
+        }
+        val shown = shared.filter { it.mediaKey !in hidden && directory.placeOf(it.mediaKey) >= 0 }
+        if (!scopeCurrent(epoch) || !directory.isCurrent()) return null
+        return CompanyDays.of(shown, ZoneId.systemDefault())
     }
 
     private fun <T> CoOccurrenceResult<T>.orLog(): T? = when (this) {
