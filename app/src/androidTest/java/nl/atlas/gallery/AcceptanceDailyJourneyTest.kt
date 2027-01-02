@@ -313,6 +313,11 @@ class AcceptanceDailyJourneyTest : AcceptanceJourney() {
                 val before = countText()
                 compose.awaitThat("a synthetic photo on the person page") { tiles().any { it in personIds } }
                 val id = tiles().first { it in personIds }
+                // After the third yes to Android in the steps before, the offer to let Atlas delete and move
+                // without asking lies over the first row for some seconds, and takes a touch on it (#2690).
+                compose.awaitThat("the card over the first photos to leave") {
+                    !compose.exists(hasTestTag("atlas-selection-result"))
+                }
                 compose.onNode(tileMatcher(id)).performTouchInput { longClick() }
                 compose.waitForNode(hasText("1 selected"))
                 compose.tapFavouriteOfSelection()
