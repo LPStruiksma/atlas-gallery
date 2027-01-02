@@ -189,6 +189,9 @@ private class CrossPinch(
 
 private const val CROSS_MAX_LEVEL = 4 // GridDensity.YEAR.ordinal
 
+/** What a tap on a photo does, in TalkBack's words. */
+private fun tileAction(media: MediaRecord, selecting: Boolean) = (if (selecting) "Select " else "Open ") + media.name
+
 /** #1912: the ladder's stop at density level [level]; the one-photo rows are level -1. */
 private fun stopAtLevel(level: Int): GalleryZoomStop =
     GalleryZoomStop.entries[(level + 1).coerceIn(0, GalleryZoomStop.entries.lastIndex)]
@@ -618,19 +621,19 @@ fun AtlasTimelineGallery(
         (density.isOverview() || visiting != null)
     LaunchedEffect(selectedMediaUris == null) { if (selectedMediaUris == null) precision.pressed = null }
     val gridPlace = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    SpokenFocus(precisionPill && visiting == null) { read ->
+    SpokenFocus(precisionPill && visiting == null) { action, read ->
         val grid = gridPlace[0]?.takeIf { it.isAttached } ?: return@SpokenFocus
         val at = grid.localPositionOf(grid.findRootCoordinates(), read.center)
         val info = gridState.layoutInfo
-        // Only a photo itself: the button, which lies over the photos, is read out on the way to it.
-        val cell = info.visibleItemsInfo.firstOrNull {
-            val x = at.x - with(localDensity) { 3.dp.toPx() } - it.offset.x
-            val y = at.y - info.beforeContentPadding - it.offset.y
-            x >= 0f && y >= 0f && x < it.size.width && y < it.size.height &&
-                read.width <= it.size.width + 2 && read.height <= it.size.height + 2
-        } ?: return@SpokenFocus
-        (displayedPlan?.geometry?.timeline?.slots?.getOrNull(cell.index) as? TimelineSlot.Media)
-            ?.let { items.getOrNull(it.mediaIndex) }?.let { precision.spoken = it.uri }
+        // By its name, for the area read out is not the tile's own; the nearest one where two have that name.
+        // The button, which TalkBack passes on the way, has none.
+        val slots = displayedPlan?.geometry?.timeline?.slots ?: return@SpokenFocus
+        info.visibleItemsInfo.mapNotNull { cell ->
+            val media = (slots.getOrNull(cell.index) as? TimelineSlot.Media)?.let { items.getOrNull(it.mediaIndex) }
+            if (media == null || action != tileAction(media, false) && action != tileAction(media, true)) null
+            else media to (at - Offset(cell.offset.x + cell.size.width / 2f,
+                info.beforeContentPadding + cell.offset.y + cell.size.height / 2f)).getDistanceSquared()
+        }.minByOrNull { it.second }?.let { precision.spoken = it.first.uri }
     }
     PrecisionBackHandler(enabled = visiting != null) {
         precision.leave?.invoke() ?: precision.visit?.let {
@@ -1504,13 +1507,12 @@ fun AtlasTimelineGallery(
                                     // detector; TalkBack gets the same start as an action.
                                     // Labels stay inside semantics so flings do not build them per frame (#1216).
                                     .semantics {
-                                        onClick(label = if (selecting) "Select ${media.name}"
-                                            else "Open ${media.name}") {
+                                        onClick(label = tileAction(media, selecting)) {
                                             handleClick()
                                             true
                                         }
                                         if (canSelect && !selecting) {
-                                            onLongClick("Select ${media.name}") {
+                                            onLongClick(tileAction(media, true)) {
                                                 precision.pressed = mediaUri
                                                 selectionChangeCurrent?.invoke(
                                                     selectionCurrent.orEmpty() + mediaUri)

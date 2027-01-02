@@ -1,0 +1,18 @@
+# #1441: "Select precisely" in the overviews of 12 and 28 columns, the photo it points out in seven columns, with a
+# selection made there and brought along, light and dark at 200 % text (SelectionModeJourneyTest.kt).
+precision-1441-month-light
+precision-1441-month-focus-light
+precision-1441-month-prior-light
+precision-1441-month-prior-focus-light
+precision-1441-year-light
+precision-1441-year-focus-light
+precision-1441-month-selected-light
+precision-1441-month-back-light
+precision-1441-month-dark-200
+precision-1441-month-focus-dark-200
+precision-1441-month-prior-dark-200
+precision-1441-month-prior-focus-dark-200
+precision-1441-year-dark-200
+precision-1441-year-focus-dark-200
+precision-1441-month-selected-dark-200
+precision-1441-month-back-dark-200

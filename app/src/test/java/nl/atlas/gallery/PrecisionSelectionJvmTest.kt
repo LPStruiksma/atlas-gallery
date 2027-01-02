@@ -1,5 +1,8 @@
 package nl.atlas.gallery
 
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -15,6 +18,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -24,6 +28,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
 import nl.atlas.gallery.featuregrid.PRECISION_FOCUS_TAG
 import nl.atlas.gallery.featuregrid.PRECISION_PILL_TAG
+import nl.atlas.gallery.featuregrid.SMALLER_TILES_ACTION
 import nl.atlas.gallery.testkit.FakePicture
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -33,6 +38,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -110,6 +116,42 @@ internal class PrecisionSelectionJvmTest : PrecisionDriver("MONTH", 12) {
         assertTrue("still in the seven columns", exists(RETURN))
         back()
         arrive(before)
+    }
+
+    @Test fun thePhotoTalkBackIsOnIsPointedOut() = pointsOutWhatTalkBackReads()
+
+    @Test fun aDragInTheOverviewStillSelectsARange() {
+        val at = places().entries.toList()
+        val grid = compose.onNodeWithTag(GRID).fetchSemanticsNode().boundsInRoot.topLeft
+        val (from, to) = at[40].value - grid to at[44].value - grid
+        compose.onNodeWithTag(GRID).performTouchInput {
+            down(from); advanceEventTime(viewConfiguration.longPressTimeoutMillis + 150L)
+            repeat(12) { moveTo(from + (to - from) * ((it + 1) / 12f)); advanceEventTime(16) }
+            up()
+        }
+        waitFor("five photos") { exists(COUNT and hasText("5 selected")) }
+        assertTrue("still the overview", exists(PILL))
+    }
+
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @Test fun insideAnAlbumBackStaysInTheAlbum() {
+        openAlbum(HARBOUR)
+        // An album opens with four across: two sizes smaller is the month overview.
+        repeat(2) {
+            compose.onNodeWithTag(GRID).performCustomAccessibilityActionWithLabel(SMALLER_TILES_ACTION)
+            frames(40)
+        }
+        scrollSome()
+        val before = places()
+        enter()
+        tap(focused())
+        waitFor("a selection") { exists(COUNT and hasText("1 selected")) }
+        back()
+        arrive(before)
+        assertTrue(exists(COUNT and hasText("1 selected")))
+        back()
+        waitFor("no selection") { !exists(COUNT) }
+        assertTrue("still the album", exists(hasTestTag("atlas-header-title") and hasText(HARBOUR)))
     }
 
     @Test fun theVisitIsNotRememberedAsASize() {
@@ -194,6 +236,8 @@ internal class PrecisionSelectionFromYearJvmTest : PrecisionDriver("YEAR", 28) {
         assertTrue(exists(COUNT and hasText("1 selected")))
         assertEquals("YEAR", savedStop())
     }
+
+    @Test fun thePhotoTalkBackIsOnIsPointedOut() = pointsOutWhatTalkBackReads()
 
     @Test fun rendersLight() = renders("light-100")
     @Test fun rendersDarkAt200Percent() = renders("dark-200", night = true, font = 2f)
@@ -293,6 +337,28 @@ internal abstract class PrecisionDriver(private val stop: String, private val co
         waitFor("the overview") { exists(PILL) && columns() == columns }
         frames(30)
         assertEquals(at, places())
+    }
+
+    protected fun pointsOutWhatTalkBackReads() {
+        val app = RuntimeEnvironment.getApplication()
+        shadowOf(app.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE) as AccessibilityManager).apply {
+            setEnabledAccessibilityServiceList(listOf(AccessibilityServiceInfo()))
+            setEnabled(true); setTouchExplorationEnabled(true)
+        }
+        scrollSome()
+        val before = places()
+        val read = before.keys.toList().let { it[it.size / 3] }
+        assertNotEquals("not the one in the middle", read, nearestToTheMiddle(before))
+        val node = compose.onNode(tile(read), useUnmergedTree = true).fetchSemanticsNode()
+        val view = (node.root as androidx.compose.ui.platform.ViewRootForTest).view
+        compose.runOnUiThread {
+            assertTrue(view.accessibilityNodeProvider.performAction(node.id,
+                AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null))
+        }
+        frames(5)
+        enter()
+        assertEquals(read, focused())
+        assertFalse("nothing is selected by it", exists(COUNT))
     }
 
     protected fun renders(look: String, night: Boolean = false, font: Float = 1f) {

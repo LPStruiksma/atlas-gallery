@@ -230,11 +230,12 @@ internal fun PrecisionBackHandler(enabled: Boolean, onBack: () -> Unit) {
 }
 
 /**
- * Tells where the thing is that TalkBack has just read out, from the top left of the window's content.
- * Compose tells no one; its events for screen readers do pass the view around it.
+ * Tells what a double tap does to the thing that TalkBack has just read out, and about where it is, from the
+ * top left of the window's content. Compose tells no one; its events for screen readers do pass the view around
+ * it. About: small tiles are given a larger area, which runs over their neighbours to the left and above.
  */
 @Composable
-internal fun SpokenFocus(enabled: Boolean, onFocus: (Rect) -> Unit) {
+internal fun SpokenFocus(enabled: Boolean, onFocus: (action: String, place: Rect) -> Unit) {
     val view = LocalView.current
     val focus by rememberUpdatedState(onFocus)
     if (enabled) DisposableEffect(view) {
@@ -245,11 +246,12 @@ internal fun SpokenFocus(enabled: Boolean, onFocus: (Rect) -> Unit) {
             ): Boolean {
                 if (child === view && event.eventType == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED) {
                     val node = view.accessibilityNodeProvider?.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)
-                    if (node != null) {
+                    val action = node?.actionList?.firstOrNull { it.id == AccessibilityNodeInfo.ACTION_CLICK }?.label
+                    if (node != null && action != null) {
                         val place = android.graphics.Rect().also(node::getBoundsInScreen)
                         val at = IntArray(2).also(view::getLocationOnScreen)
                         place.offset(-at[0], -at[1])
-                        focus(place.toComposeRect())
+                        focus(action.toString(), place.toComposeRect())
                     }
                 }
                 return super.onRequestSendAccessibilityEvent(host, child, event)
