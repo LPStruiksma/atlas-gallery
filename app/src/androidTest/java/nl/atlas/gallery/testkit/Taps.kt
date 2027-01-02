@@ -142,12 +142,31 @@ fun SemanticsNodeInteraction.assertFullyVisible(): SemanticsNodeInteraction {
  * captureToImage() for pixel checks (rule 9): it copies only the clipped part of a
  * node, so a tile half under a header gives pixels of the wrong place.
  * Scrolls the node into view and refuses a node that is still not whole.
+ *
+ * #2571: captureToImage() reads where the node is, then runs the test clock until the window has
+ * been drawn again, and copies the place it read before. A row that arrives above the node in those
+ * frames moves it away, and the picture shows what is there now. So a node that is somewhere else
+ * after its picture is photographed again. One that never stands still keeps its last picture.
  */
 fun SemanticsNodeInteraction.captureWhole(): ImageBitmap {
     val node = fetchSemanticsNode("captureWhole(): the node does not exist")
     if (node.visibilityProblem() != null && node.hasScrollParent()) performScrollTo()
-    return assertFullyVisible().captureToImage()
+    var place = assertFullyVisible().fetchSemanticsNode().boundsInWindow
+    var picture = captureToImage()
+    repeat(CAPTURE_AGAIN) {
+        // A node that is gone by now was there for its picture; the next look at it says so.
+        val now = runCatching { fetchSemanticsNode() }.getOrNull() ?: return picture
+        if (now.boundsInWindow == place) return picture
+        Log.i(TEST_KIT_LOG_TAG, "captureWhole: ${now.label()} moved from ${place.px()} to " +
+            "${now.boundsInWindow.px()} while its picture was taken; taking it again")
+        place = assertFullyVisible().fetchSemanticsNode().boundsInWindow
+        picture = captureToImage()
+    }
+    return picture
 }
+
+/** How often [captureWhole] starts again for a node that moved meanwhile. */
+private const val CAPTURE_AGAIN = 5
 
 private fun ComposeTestRule.awaitTappable(
     matcher: SemanticsMatcher, useUnmergedTree: Boolean

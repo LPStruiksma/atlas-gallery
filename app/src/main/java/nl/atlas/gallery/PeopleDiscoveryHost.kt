@@ -272,7 +272,14 @@ internal data class PeopleDiscoveryStatus(
     val manualScanActive: Boolean = false,
     val manualScanStopping: Boolean = false,
     val manualNotificationDenied: Boolean = false,
-    val manualForegroundError: String? = null
+    val manualForegroundError: String? = null,
+    /**
+     * #2676: false when the numbers of the scan could not be read at this moment (the faces are being
+     * grouped, or the catalogue is being replaced). [ui] and [actions] then say nothing about the faces.
+     */
+    val counted: Boolean = ui.eligible > 0,
+    /** The [PeopleDiscoveryHost.photoAccess] of a status People shows; null: nothing may be kept from it. */
+    val photoAccess: String? = null
 )
 
 /**
@@ -330,13 +337,44 @@ internal fun holdPendingPeople(
 }
 
 /**
- * What People shows after [previous] when the host reports [next]: the one
+ * What People shows after [previous] when the host reports [next] for [galleryGrant]: the one
  * hold rule [rememberPeopleDiscoveryOf] applies to every status read.
  */
 internal fun shownPeopleStatus(
-    host: PeopleDiscoveryHost, previous: PeopleDiscoveryStatus?, next: PeopleDiscoveryStatus?
-): PeopleDiscoveryStatus? =
-    holdPendingPeople(previous, next, next != null && host.restageReadGap(next.displayEpoch))
+    host: PeopleDiscoveryHost, previous: PeopleDiscoveryStatus?, next: PeopleDiscoveryStatus?,
+    galleryGrant: String?
+): PeopleDiscoveryStatus? {
+    val access = if (host.retainsPeopleDisplay()) host.photoAccess(galleryGrant) else null
+    return holdFacesToName(previous, holdPendingPeople(previous, next,
+        readGap = next != null && host.restageReadGap(next.displayEpoch))?.copy(photoAccess = access))
+}
+
+/**
+ * #2571: after every step of a scan the faces are grouped, and a status made in that moment has no
+ * counts ([PeopleDiscoveryHost.status] does not wait for the database then). The faces that wait for a
+ * name are still there, so People keeps their number. Without it the row "New faces to name" went away
+ * and came back, and everything below it moved up and down each time.
+ * The same happened at every change of the library (#2676): then no number of the scan can be read, so the
+ * page keeps the whole scan line too. Each change is a new epoch, so this goes by the photo access.
+ */
+internal fun holdFacesToName(
+    previous: PeopleDiscoveryStatus?, next: PeopleDiscoveryStatus?
+): PeopleDiscoveryStatus? {
+    if (previous == null || next == null || next.counted ||
+        next.photoAccess == null || next.photoAccess != previous.photoAccess) return next
+    return when (next.ui.phase) {
+        FaceDiscoveryPhase.GROUPING -> next.copy(
+            ui = next.ui.copy(unknownObservations = previous.ui.unknownObservations),
+            actions = next.actions.copy(mayOpenReview = previous.actions.mayOpenReview))
+        FaceDiscoveryPhase.QUEUED -> next.copy(
+            ui = previous.ui.copy(observedPermissionEpoch = next.ui.observedPermissionEpoch),
+            actions = previous.actions,
+            manualScanActive = previous.manualScanActive, manualScanStopping = previous.manualScanStopping,
+            manualNotificationDenied = previous.manualNotificationDenied,
+            manualForegroundError = previous.manualForegroundError)
+        else -> next
+    }
+}
 
 /**
  * The visual search index panel's facts. It rides on the face discovery run
@@ -2922,7 +2960,7 @@ internal class PeopleDiscoveryHost(
             manualScanActive = manualForegroundActive,
             manualScanStopping = manualStopping,
             manualNotificationDenied = manualNotificationDenied,
-            manualForegroundError = manualForegroundError)
+            manualForegroundError = manualForegroundError, counted = true)
     }
 
     /**
@@ -4298,13 +4336,13 @@ internal fun <T> rememberPeopleDiscoveryOf(
             if (!host.serves(galleryGrant)) {
                 withContext(Dispatchers.IO) {
                     host.status(galleryGrant).takeIf { host.serves(galleryGrant) || !host.discoveryOptedIn() }
-                }?.let { value = shownPeopleStatus(host, value, it) }
+                }?.let { value = shownPeopleStatus(host, value, it, galleryGrant) }
             }
             val published = withContext(Dispatchers.IO) {
                 host.onGalleryPublication(galleryGrant) { project(inventory) }
                 host.status(galleryGrant)
             }
-            value = shownPeopleStatus(host, value, published)
+            value = shownPeopleStatus(host, value, published, galleryGrant)
         }
     }
     // #2389: not beside the start of the app, and at most this often while a scan or answers go on.
