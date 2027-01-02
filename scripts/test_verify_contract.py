@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fictional read-only fixtures for ATLAS's static Android release floor."""
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -86,6 +87,23 @@ FIXTURES = {
 
 
 class StaticReleaseFloorRegression(unittest.TestCase):
+    def test_pictures_scan_boundary_by_build_type(self):
+        src = SCRIPT.parents[1] / 'app/src'
+        seam = 'java/nl/atlas/gallery/PicturesScanTestSeam.kt'
+        boundary = 'picturesScanTestBoundary(ticket: Long)'
+        debug = (src / 'debug' / seam).read_text()
+        self.assertIn(f'internal suspend fun {boundary}', debug)
+        self.assertIn('PicturesScanTestSeam.hook?.invoke(ticket)', debug)
+
+        for variant in ('release', 'shareProof'):
+            with self.subTest(variant=variant):
+                path = src / variant / seam
+                self.assertTrue(path.is_file(), path)
+                # Only the no-op may be declared, with no mutable hook state.
+                code = re.sub(r'/\*.*?\*/|//[^\n]*|@Suppress\([^)]*\)', '', path.read_text(), flags=re.S)
+                self.assertEqual(' '.join(code.split()),
+                                 f'package nl.atlas.gallery internal inline fun {boundary} = Unit')
+
     def run_fixture(self, changes=None):
         with tempfile.TemporaryDirectory(prefix='atlas-source-floor-') as tmp:
             root = Path(tmp)
