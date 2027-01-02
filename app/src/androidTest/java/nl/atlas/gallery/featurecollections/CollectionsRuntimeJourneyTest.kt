@@ -70,7 +70,7 @@ class CollectionsRuntimeJourneyTest {
                 db.version = version
             }
             CollectionLedger(context, name).use { ledger ->
-                assertEquals(3, ledger.readableDatabase.version)
+                assertEquals(4, ledger.readableDatabase.version)
                 assertEquals(listOf(
                     AtlasCollection(3, "album-003", CollectionKind.LIST, "Trip", 11, 22),
                     AtlasCollection(4, "album-004", CollectionKind.LIST, "Best", 12, 23)
@@ -93,7 +93,7 @@ class CollectionsRuntimeJourneyTest {
                         assertEquals(33L, it.getLong(0))
                     }
                 } else assertTrue(ledger.livingRules().isEmpty())
-                Log.i("ATLAS_COLLECTIONS", "upgrade=$version->3 counts=${ledger.counts()} reason=${ref.reason}")
+                Log.i("ATLAS_COLLECTIONS", "upgrade=$version->4 counts=${ledger.counts()} reason=${ref.reason}")
             }
         } finally {
             context.deleteDatabase(name)
@@ -108,6 +108,83 @@ class CollectionsRuntimeJourneyTest {
         db.execSQL("INSERT INTO living_rules VALUES(5,'{}',31,0)")
         db.execSQL("INSERT INTO exclusions VALUES(5,7,32)")
         db.execSQL("INSERT INTO living_seen VALUES(5,'external_primary',9,33,1)")
+    }
+
+    @Test fun ledgerMergePublishesTheOldestRefAndUndoSurvivesReopen() = runBlocking {
+        for (permission in listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)) {
+            if (context.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED)
+                instrumentation.uiAutomation.grantRuntimePermission(context.packageName, permission)
+        }
+        val suffix = UUID.randomUUID().toString()
+        val name = "org-merge-$suffix.db"
+        val path = "/sdcard/Pictures/org-merge-$suffix.jpg"
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val environment = AndroidCollectionsEnvironment(context, name)
+        val runtime = CollectionsRuntime(environment, scope, pauseMillis = 0)
+        try {
+            val bytes = jpeg(Color.BLUE, "2021:03:04 05:06:01")
+            shell("mkdir -p /sdcard/Pictures")
+            write(path, bytes)
+            scan(path)
+            val repository = GalleryRepository(context)
+            val photo = settledLoad(repository).single { it.name == File(path).name }
+            val records = listOf(photo)
+            val access = MediaCatalogueScope(setOf(photo.volumeName), fullAccess = true)
+            val catalogue = CollectionsCatalogue(records, 1, records, access)
+            val shared: Long
+            val removed: Long
+            val oldest: StoredMediaRef
+            val undo: List<Pair<Long, Long>>
+            CollectionLedger(context, name).use { ledger ->
+                val sample = checkNotNull(environment.fingerprint(photo, environment.currentView()) {})
+                shared = ledger.createList("Shared", 1).id
+                removed = ledger.createList("Removed", 1).id
+                ledger.add(shared, records, 50)
+                oldest = ledger.refs().single()
+                assertTrue(ledger.setFingerprint(oldest.id, sample))
+                ledger.applyResolutions(listOf(oldest), MediaRefResolver.resolve(listOf(oldest.ref), emptyList(), access))
+                ledger.add(shared, records, 20)
+                val losing = ledger.add(removed, records, 10).refIds
+                assertTrue(ledger.setFingerprint(losing.single(), sample))
+                undo = ledger.membershipsOf(removed, losing)
+                assertEquals(1, ledger.remove(removed, losing, 60))
+                assertEquals(2, ledger.counts().refs)
+                // Reopen the populated schema 3 layout through the runtime.
+                ledger.writableDatabase.execSQL("DROP TABLE ref_aliases")
+                ledger.writableDatabase.version = 3
+            }
+            runtime.refresh(catalogue)
+            val merged = runtime.snapshot.value!!
+            assertEquals(LedgerCounts(2, 1, 1, 0), merged.counts)
+            assertEquals(listOf(oldest.id), merged.views.getValue(shared).refIds)
+            assertEquals(0, merged.views.getValue(removed).total)
+            assertEquals(1, runtime.edit { it.readd(removed, undo, 70) }!!)
+            repeat(2) {
+                val snapshot = runtime.snapshot.value!!
+                assertEquals(LedgerCounts(2, 1, 2, 0), snapshot.counts)
+                for (view in snapshot.views.values) {
+                    assertEquals(listOf(oldest.id), view.refIds)
+                    assertEquals(records, view.records)
+                }
+                CollectionLedger(context, name).use { ledger ->
+                    assertEquals(snapshot.counts, ledger.counts())
+                    val exported = ledger.exportManifest(80)
+                    assertEquals(oldest.ref.uid, exported.refs.single().uid)
+                    assertEquals(listOf(20L, 10L).map { ManifestItem(oldest.ref.uid, it) },
+                        exported.collections.map { it.items.single() })
+                    assertEquals(0, ledger.readd(removed, undo, 90))
+                }
+                runtime.refresh(catalogue)
+            }
+            runtime.awaitBackground()
+            assertEquals(bytes.size.toLong(), settledLoad(repository).single { it.name == photo.name }.sizeBytes)
+        } finally {
+            runtime.close()
+            scope.cancel()
+            shell("rm -f $path")
+            scan(path)
+            context.deleteDatabase(name)
+        }
     }
 
     @Test fun anAlbumFollowsAMoveAndADeleteAndRestore() = runBlocking {

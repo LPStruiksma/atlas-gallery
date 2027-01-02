@@ -5,3 +5,4 @@ viewer-after-swipe
 header-photos
 header-albums
 header-photos-menu
+one3-pictures-select

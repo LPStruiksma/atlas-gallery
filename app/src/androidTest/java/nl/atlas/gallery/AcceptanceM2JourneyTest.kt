@@ -291,7 +291,7 @@ class AcceptanceM2JourneyTest : AcceptanceJourney(traces = true) {
     private val viewer = hasTestTag("atlas-viewer")
 
     /** Pictures, whatever the step before left open. */
-    private fun home() = pictures(listOf("atlas-photos-sort-menu", "atlas-library-status", "atlas-viewer",
+    private fun home() = pictures(listOf("atlas-photos-sort-menu", "atlas-photos-select", "atlas-folder-select", "atlas-viewer",
         JourneyTags.INSIDE_RESULTS, JourneyTags.INSIDE, "atlas-selection-bottom-bar", "atlas-trash-preview",
         "atlas-trash", JourneyTags.SEARCH_BAR, "atlas-search-bar", "atlas-person-page", "atlas-header-back"))
 
