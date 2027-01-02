@@ -266,6 +266,8 @@ class AcceptanceM4JourneyTest : AcceptanceJourney(traces = true) {
         home()
         awaitPublished(photo)
         awaitLibraryStill()
+        // The line that says what was done with a selection lies over the last rows, and takes the tap there.
+        compose.awaitThat("the last result is gone", WAIT_MS) { !compose.exists(hasTestTag("atlas-selection-result-text")) }
         val tile = showPhoto(photo)
         compose.liftAboveNavPill(tile, listOf("atlas-timeline-grid", "atlas-ratio-gallery", "atlas-feature-grid")
             .first { compose.exists(hasTestTag(it)) })
