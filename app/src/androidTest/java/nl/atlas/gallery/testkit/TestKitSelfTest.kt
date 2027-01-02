@@ -4,6 +4,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -32,17 +34,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.delay
 import nl.atlas.gallery.UserEditFeedback
 import nl.atlas.gallery.featureorganization.SelectionResultMessages
+import nl.atlas.gallery.tapInList
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -191,6 +198,55 @@ class TestKitSelfTest {
     // Rule 3: a node that moves while the pointer is down is a failed tap,
     // not a silent miss. A product timer that fires inside the click's own
     // frame is the case the stillness check before the tap cannot see.
+    @Test fun aRowThatMovesDuringTheChecksIsNeverMissed() {
+        // #2697: Clean up puts a line above its rows when it starts to look for copies. Here that line
+        // arrives at each single reading of the row, from the first check to the touch.
+        var line by mutableStateOf(false)
+        var rows = 0
+        var bars = 0
+        compose.setContent {
+            Box(Modifier.size(300.dp, 400.dp)) {
+                LazyColumn(Modifier.fillMaxSize().testTag("list")) {
+                    item(key = "head") { Spacer(Modifier.fillMaxWidth().height(60.dp)) }
+                    if (line) item(key = "line") { Spacer(Modifier.fillMaxWidth().height(99.dp)) }
+                    item(key = "others") { Spacer(Modifier.fillMaxWidth().height(160.dp)) }
+                    item(key = "row") {
+                        Spacer(Modifier.fillMaxWidth().height(60.dp).testTag("row").clickable { rows++ })
+                    }
+                    item(key = "more") { Spacer(Modifier.fillMaxWidth().height(400.dp)) }
+                }
+                Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(100.dp)
+                    .testTag("atlas-nav-pill").clickable { bars++ })
+            }
+        }
+        var readings = 0
+        var moveAt = 0
+        val row = SemanticsMatcher("the row") { node ->
+            (node.config.getOrNull(SemanticsProperties.TestTag) == "row").also {
+                if (it && ++readings == moveAt) line = true
+            }
+        }
+        fun tapTheRow() = runCatching { compose.tapInList(row, "list", 1_000L) { rows == 1 } }.exceptionOrNull()
+        assertEquals(null, tapTheRow())
+        val all = readings
+        val outcomes = (1..all).map { at ->
+            line = false
+            compose.waitForIdle()
+            compose.onNodeWithTag("list").performScrollToIndex(0)
+            rows = 0; bars = 0; readings = 0; moveAt = at
+            val refusal = tapTheRow()
+            when {
+                bars > 0 -> "$at: the bar took the touch"
+                rows == 1 -> "$at: landed"
+                refusal?.message?.contains("moved while the pointer was down") == true -> "$at: refused"
+                else -> "$at: lost, ${refusal?.message}"
+            }
+        }
+        Log.i(TEST_KIT_LOG_TAG, "a line at each of $all readings of the row: $outcomes")
+        assertTrue("$outcomes", outcomes.all { it.endsWith("landed") || it.endsWith("refused") })
+        assertTrue("$outcomes", outcomes.count { it.endsWith("refused") } <= 2)
+    }
+
     @Test fun tapFailsWhenTheNodeMovesWhileThePointerIsDown() {
         var moved by mutableStateOf(false)
         compose.setContent {
