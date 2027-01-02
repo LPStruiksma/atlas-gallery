@@ -1,1520 +1,5363 @@
 {
-  "synthetic": true,
-  "selectedCount": 248,
-  "estimatedBytesToTrash": 496000000,
-  "requestCap": 200,
-  "members": [
-    {
-      "id": "A001",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "keep"
-    },
-    {
-      "id": "A002",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "protected"
-    },
-    {
-      "id": "A003",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A004",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A005",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A006",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A007",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A008",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A009",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A010",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A011",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A012",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A013",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A014",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A015",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A016",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A017",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A018",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A019",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A020",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A021",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A022",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A023",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A024",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A025",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A026",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A027",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A028",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A029",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A030",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A031",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A032",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A033",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A034",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A035",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A036",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A037",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A038",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A039",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A040",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A041",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A042",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A043",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A044",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A045",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A046",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A047",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A048",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A049",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A050",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A051",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A052",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A053",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A054",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A055",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A056",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A057",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A058",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A059",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A060",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A061",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A062",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A063",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A064",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A065",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A066",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A067",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A068",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A069",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A070",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A071",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A072",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A073",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A074",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A075",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A076",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A077",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A078",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A079",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A080",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A081",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A082",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A083",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A084",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A085",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A086",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A087",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A088",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A089",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A090",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A091",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A092",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A093",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A094",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A095",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A096",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A097",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A098",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A099",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A100",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A101",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A102",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A103",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A104",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A105",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A106",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A107",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A108",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A109",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A110",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A111",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A112",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A113",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A114",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A115",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A116",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A117",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A118",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A119",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A120",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A121",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A122",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A123",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A124",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A125",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A126",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A127",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A128",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A129",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A130",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A131",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A132",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A133",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A134",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A135",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A136",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A137",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A138",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A139",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A140",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A141",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A142",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A143",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A144",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A145",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A146",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A147",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A148",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A149",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A150",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A151",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A152",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A153",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A154",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A155",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A156",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A157",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A158",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A159",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A160",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A161",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A162",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A163",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A164",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A165",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A166",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A167",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A168",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A169",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A170",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A171",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A172",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A173",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A174",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A175",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A176",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A177",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A178",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A179",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A180",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A181",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A182",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A183",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A184",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A185",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A186",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A187",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A188",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A189",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A190",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A191",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A192",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A193",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A194",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A195",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A196",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A197",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A198",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A199",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A200",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A201",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A202",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A203",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A204",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A205",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A206",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A207",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A208",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A209",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A210",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A211",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A212",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A213",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A214",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A215",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A216",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A217",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A218",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A219",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A220",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A221",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A222",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A223",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A224",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A225",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A226",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A227",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A228",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A229",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A230",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A231",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A232",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A233",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A234",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A235",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A236",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A237",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A238",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A239",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A240",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A241",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A242",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A243",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A244",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A245",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A246",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A247",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A248",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A249",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "A250",
-      "group": "A",
-      "bytes": 2000000,
-      "state": "selected"
-    },
-    {
-      "id": "B01",
-      "group": "B",
-      "bytes": 2400000,
-      "state": "keep"
-    },
-    {
-      "id": "B02",
-      "group": "B",
-      "bytes": 2400000,
-      "state": "protected"
-    }
+ "fixture": {
+  "groups": 126,
+  "reviewed": 125,
+  "files": 248,
+  "bytes": 1095331000,
+  "protectedToo": 1,
+  "untouchedGroups": 1,
+  "rounds": [
+   200,
+   48
+  ],
+  "checkedFiles": 374,
+  "changedKeeperFiles": 247,
+  "leftOutFiles": 247,
+  "afterSecondCancel": {
+   "groups": 46,
+   "files": 48,
+   "bytes": 232226000
+  },
+  "unknown": 18,
+  "partial": {
+   "groups": 18,
+   "files": 31,
+   "bytes": 116890000
+  },
+  "limited": {
+   "groups": 3,
+   "files": 4,
+   "bytes": 17100000
+  }
+ },
+ "stock": {
+  "10": "docs/design/one14-fold-frames/photos/picsum-10.jpg",
+  "28": "docs/design/one14-fold-frames/photos/picsum-28.jpg",
+  "49": "docs/design/one14-fold-frames/photos/picsum-49.jpg",
+  "116": "docs/design/one14-fold-frames/photos/picsum-116.jpg",
+  "164": "docs/design/one14-fold-frames/photos/picsum-164.jpg",
+  "177": "docs/design/one14-fold-frames/photos/picsum-177.jpg",
+  "188": "docs/design/world-start-1777/photos/picsum-188.jpg",
+  "235": "docs/design/one14-fold-frames/photos/picsum-235.jpg",
+  "244": "docs/design/one14-fold-frames/photos/picsum-244.jpg",
+  "287": "docs/design/one14-fold-frames/photos/picsum-287.jpg",
+  "308": "docs/design/one14-fold-frames/photos/picsum-308.jpg",
+  "399": "docs/design/one14-fold-frames/photos/picsum-399.jpg",
+  "823": "docs/design/one14-fold-frames/photos/picsum-823.jpg",
+  "1011": "docs/design/one14-fold-frames/photos/picsum-1011.jpg"
+ },
+ "scale200": {
+  "sp": [
+   8,
+   10,
+   12,
+   14,
+   18,
+   20,
+   24,
+   30,
+   100
+  ],
+  "dp": [
+   16,
+   20,
+   24,
+   26,
+   30,
+   34,
+   36,
+   38,
+   100
   ]
+ },
+ "themes": {
+  "light": {
+   "paper": "#FBFBF8",
+   "surface": "#F2F3F8",
+   "ink": "#0E1030",
+   "muted": "#5A5F7A",
+   "rule": "#E3E4EC",
+   "fill": "#2639C9"
+  },
+  "dark": {
+   "paper": "#000000",
+   "surface": "#14152A",
+   "ink": "#F2F3F8",
+   "muted": "#9AA0B8",
+   "rule": "#24263A",
+   "fill": "#3448E0"
+  }
+ },
+ "frames": [
+  {
+   "file": "frames/populated-tall-light-100-top.webp",
+   "state": "populated",
+   "theme": "light",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "e874c37423331c9cc9ad82c78bff382e2f434272c02f9f1f1c87412fc59b55ee",
+   "shown": [
+    "Exact copies",
+    "126 groups",
+    "248 extra copies, 1.1 GB",
+    "Clear all duplicates",
+    "41 copies, up to 125 MB to free",
+    "20261201_112451.jpg",
+    "Keep",
+    "20261201_112451(1).jpg",
+    "20261201_112451(2).jpg",
+    "Review selected…",
+    "Keep or delete, one by one"
+   ]
+  },
+  {
+   "file": "frames/populated-tall-dark-100-top.webp",
+   "state": "populated",
+   "theme": "dark",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "0856efbf0611443dfc8fb9cb71fe2f4c1a8557edf159eab80a4a50685b488298",
+   "shown": [
+    "Exact copies",
+    "126 groups",
+    "248 extra copies, 1.1 GB",
+    "Clear all duplicates",
+    "41 copies, up to 125 MB to free",
+    "20261201_112451.jpg",
+    "Keep",
+    "20261201_112451(1).jpg",
+    "20261201_112451(2).jpg",
+    "Review selected…",
+    "Keep or delete, one by one"
+   ]
+  },
+  {
+   "file": "frames/populated-tall-dark-200-top.webp",
+   "state": "populated",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "f4bc371dd02c48ee74ab15e076843b2501e00b1329b5e7acd60747b837ebf471",
+   "shown": [
+    "Exact copies",
+    "126 groups",
+    "248 extra copies, 1.1 GB",
+    "Clear all duplicates",
+    "41 copies, up to 125 MB to free"
+   ]
+  },
+  {
+   "file": "frames/populated-tall-light-200-top.webp",
+   "state": "populated",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "91a39e29829cf2aa22d2401f20b0b96cf4dcc92f7c9a5f4960c440747d11bc64",
+   "shown": [
+    "Exact copies",
+    "126 groups",
+    "248 extra copies, 1.1 GB",
+    "Clear all duplicates",
+    "41 copies, up to 125 MB to free"
+   ]
+  },
+  {
+   "file": "frames/single-tall-dark-100-top.webp",
+   "state": "single",
+   "theme": "dark",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "8ed3f5275bf575f99d9e74be4012a54e0c2ab13b3e7bdba30225a97d48d1c117",
+   "shown": [
+    "Exact copies",
+    "1 extra copy, 8.4 MB",
+    "Clear all duplicates",
+    "2 copies, up to 8.4 MB to free",
+    "20260801_151647.jpg",
+    "Keep",
+    "20260801_151647(1).jpg",
+    "Review selected…",
+    "Keep or delete, one by one"
+   ]
+  },
+  {
+   "file": "frames/single-tall-light-100-top.webp",
+   "state": "single",
+   "theme": "light",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "ab669459830953f676c2641a1dae16ad3a42f5e1b5d58db7d7594b92cb854a5d",
+   "shown": [
+    "Exact copies",
+    "1 extra copy, 8.4 MB",
+    "Clear all duplicates",
+    "2 copies, up to 8.4 MB to free",
+    "20260801_151647.jpg",
+    "Keep",
+    "20260801_151647(1).jpg",
+    "Review selected…",
+    "Keep or delete, one by one"
+   ]
+  },
+  {
+   "file": "frames/single-tall-light-200-top.webp",
+   "state": "single",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "ec17b2cf742383382eb04fc74b7146068b688e593f50673251cbd4f01dd85c49",
+   "shown": [
+    "Exact copies",
+    "1 extra copy, 8.4 MB",
+    "Clear all duplicates",
+    "2 copies, up to 8.4 MB to free",
+    "20260801_151647.jpg",
+    "20260801_151647(1).jpg"
+   ]
+  },
+  {
+   "file": "frames/single-tall-dark-200-top.webp",
+   "state": "single",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "c7edc550396b39090f824fa485d2f9cabdec7dca50e0561d80e974ea17e42a49",
+   "shown": [
+    "Exact copies",
+    "1 extra copy, 8.4 MB",
+    "Clear all duplicates",
+    "2 copies, up to 8.4 MB to free",
+    "20260801_151647.jpg",
+    "20260801_151647(1).jpg"
+   ]
+  },
+  {
+   "file": "frames/partial-tall-light-100-top.webp",
+   "state": "partial",
+   "theme": "light",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "37824724d36449dd47473735fddfbf5843c469bd2e358e1e27c7b8cd40805c59",
+   "shown": [
+    "Exact copies",
+    "18 groups so far",
+    "31 extra copies so far, 117 MB",
+    "Clear all duplicates",
+    "3 copies, up to 6.2 MB to free",
+    "20260401_194431.jpg",
+    "Keep",
+    "20260401_194431(1).jpg",
+    "20260401_194431(2).jpg",
+    "Review selected…",
+    "Keep or delete, one by one"
+   ]
+  },
+  {
+   "file": "frames/partial-tall-dark-100-top.webp",
+   "state": "partial",
+   "theme": "dark",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "a0cf9c5950ba5e7ca980e108d571e5a74bbb97f8a9b93fcbafee41b87f97d190",
+   "shown": [
+    "Exact copies",
+    "18 groups so far",
+    "31 extra copies so far, 117 MB",
+    "Clear all duplicates",
+    "3 copies, up to 6.2 MB to free",
+    "20260401_194431.jpg",
+    "Keep",
+    "20260401_194431(1).jpg",
+    "20260401_194431(2).jpg",
+    "Review selected…",
+    "Keep or delete, one by one"
+   ]
+  },
+  {
+   "file": "frames/partial-tall-dark-200-top.webp",
+   "state": "partial",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "ef588e320ada9fda0ddf0759f0ea7a51b31a21622d7456debfc45c20c32551d5",
+   "shown": [
+    "Exact copies",
+    "18 groups so far",
+    "31 extra copies so far, 117 MB",
+    "Clear all duplicates",
+    "3 copies, up to 6.2 MB to free"
+   ]
+  },
+  {
+   "file": "frames/partial-tall-light-200-top.webp",
+   "state": "partial",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "6be5dfbd71656652db809957f1968201fe498fbe48d60f62beb2617f33b51b45",
+   "shown": [
+    "Exact copies",
+    "18 groups so far",
+    "31 extra copies so far, 117 MB",
+    "Clear all duplicates",
+    "3 copies, up to 6.2 MB to free"
+   ]
+  },
+  {
+   "file": "frames/limited-tall-dark-100-top.webp",
+   "state": "limited",
+   "theme": "dark",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "dd9e4a65514bf416a51f03eb56adeb3754e1832c9316ef20ab8ba7c74a2943b5",
+   "shown": [
+    "Exact copies",
+    "Selected access only",
+    "3 groups",
+    "4 extra copies, 17.1 MB",
+    "Clear all duplicates",
+    "3 copies, up to 9.6 MB to free",
+    "20260801_151647.jpg",
+    "Keep",
+    "20260801_151647(1).jpg",
+    "20260801_151647(2).jpg",
+    "Review selected…",
+    "Keep or delete, one by one"
+   ]
+  },
+  {
+   "file": "frames/limited-tall-light-100-top.webp",
+   "state": "limited",
+   "theme": "light",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "1e4513437bec917b1b5e6d2e6f61c59cb6bbde95b3882e111194684515a89327",
+   "shown": [
+    "Exact copies",
+    "Selected access only",
+    "3 groups",
+    "4 extra copies, 17.1 MB",
+    "Clear all duplicates",
+    "3 copies, up to 9.6 MB to free",
+    "20260801_151647.jpg",
+    "Keep",
+    "20260801_151647(1).jpg",
+    "20260801_151647(2).jpg",
+    "Review selected…",
+    "Keep or delete, one by one"
+   ]
+  },
+  {
+   "file": "frames/limited-tall-light-200-top.webp",
+   "state": "limited",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "973565de4473354b9b17d4eb45317a08f91e8007a961ec497460a0b0a6a0ad55",
+   "shown": [
+    "Exact copies",
+    "Selected access only",
+    "3 groups",
+    "4 extra copies, 17.1 MB",
+    "Clear all duplicates",
+    "3 copies, up to 9.6 MB to free"
+   ]
+  },
+  {
+   "file": "frames/limited-tall-dark-200-top.webp",
+   "state": "limited",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "b9c1eca083949182259f594e48d86540a00eefc95b7096b21ab1251f45c52df1",
+   "shown": [
+    "Exact copies",
+    "Selected access only",
+    "3 groups",
+    "4 extra copies, 17.1 MB",
+    "Clear all duplicates",
+    "3 copies, up to 9.6 MB to free"
+   ]
+  },
+  {
+   "file": "frames/empty-tall-light-100-top.webp",
+   "state": "empty",
+   "theme": "light",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "1c5ca328cf1ec5d1ef869e3a2b5983026a0f5cefd5062c112b8a1432518c80a2",
+   "shown": [
+    "Exact copies",
+    "No exact copies"
+   ]
+  },
+  {
+   "file": "frames/empty-tall-dark-100-top.webp",
+   "state": "empty",
+   "theme": "dark",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "739f9c7b147ee398681d80906c044505080a1d23ae3b03ba0fad510f49a6b33d",
+   "shown": [
+    "Exact copies",
+    "No exact copies"
+   ]
+  },
+  {
+   "file": "frames/empty-tall-light-200-top.webp",
+   "state": "empty",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "729354ab97635d6ab50a9eaa89ff7d599b2b2528e132820c9ca492f6cf5f1311",
+   "shown": [
+    "Exact copies",
+    "No exact copies"
+   ]
+  },
+  {
+   "file": "frames/empty-tall-dark-200-top.webp",
+   "state": "empty",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "b4e9b09649d2a5c85f8c853aa3a2cf625c075fd06ec53b2d98c5f89e84381ca4",
+   "shown": [
+    "Exact copies",
+    "No exact copies"
+   ]
+  },
+  {
+   "file": "frames/all-protected-tall-dark-100-top.webp",
+   "state": "all-protected",
+   "theme": "dark",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "c858b5c20d6d27f3f933023d1dc736193bb738c0755762fbd648e9045e21ac52",
+   "shown": [
+    "Exact copies",
+    "2 groups",
+    "Nothing to clear",
+    "Every copy here is one you keep or one that is protected.",
+    "2 copies, nothing to clear",
+    "20261201_112451.jpg",
+    "Keep",
+    "20261201_112451(3).jpg",
+    "Protected",
+    "Review selected…",
+    "Keep or delete, one by one"
+   ]
+  },
+  {
+   "file": "frames/all-protected-tall-light-100-top.webp",
+   "state": "all-protected",
+   "theme": "light",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "0bf5722891a04f6bbb2bb2002d0c1250133edd52ac0cc739be7db8bf62ce6a60",
+   "shown": [
+    "Exact copies",
+    "2 groups",
+    "Nothing to clear",
+    "Every copy here is one you keep or one that is protected.",
+    "2 copies, nothing to clear",
+    "20261201_112451.jpg",
+    "Keep",
+    "20261201_112451(3).jpg",
+    "Protected",
+    "Review selected…",
+    "Keep or delete, one by one"
+   ]
+  },
+  {
+   "file": "frames/all-protected-tall-dark-200-top.webp",
+   "state": "all-protected",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "3acd1fd220e0de7e40b91ace637159ce27cec86516a752d8e63d3644b5464cf9",
+   "shown": [
+    "Exact copies",
+    "2 groups",
+    "Nothing to clear",
+    "Every copy here is one you keep or one that is protected.",
+    "2 copies, nothing to clear"
+   ]
+  },
+  {
+   "file": "frames/all-protected-tall-light-200-top.webp",
+   "state": "all-protected",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "31e1765c4034ec3c5a24d229cac52351b9219f790cd19b06b76b66696865521a",
+   "shown": [
+    "Exact copies",
+    "2 groups",
+    "Nothing to clear",
+    "Every copy here is one you keep or one that is protected.",
+    "2 copies, nothing to clear"
+   ]
+  },
+  {
+   "file": "frames/review-tall-dark-100-top.webp",
+   "state": "review",
+   "theme": "dark",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "51c8ca3331f6ead3bdd13e40b907e76ceffad2e0c73ac7b38367e0f19ba2c7a5",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "Keeps this one",
+    "1 protected copy stays",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/review-tall-light-100-top.webp",
+   "state": "review",
+   "theme": "light",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "8f6e12aa1a843618a314d659a0efc6b39d00590c22258cf61e98cf89a88dbd7d",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "Keeps this one",
+    "1 protected copy stays",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/review-tall-dark-100-end.webp",
+   "state": "review",
+   "theme": "dark",
+   "font": 100,
+   "wide": false,
+   "fold": "end",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "86d9783bb8b307b2f60c9dbbe3d85d0cab95a7abac752cce98e10738319dd43a",
+   "shown": [
+    "Clear all duplicates",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 more group stays as it is. Its copies are all protected.",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/review-tall-light-100-end.webp",
+   "state": "review",
+   "theme": "light",
+   "font": 100,
+   "wide": false,
+   "fold": "end",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "3ff829ead2930d668c4b1cc11787622472432489ad2354a1e7af30db4fc9438a",
+   "shown": [
+    "Clear all duplicates",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 more group stays as it is. Its copies are all protected.",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/review-tall-light-200-top.webp",
+   "state": "review",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "e3a6657646ec57ae1dac8ca2f08971d1a9bcafde39118563bbeae477b72dc918",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "Keeps this one",
+    "1 protected copy stays",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/review-tall-dark-200-top.webp",
+   "state": "review",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "6c879904b69e873f65dfe4803012edf3d937b0ca087d067629734d298ed12e98",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "Keeps this one",
+    "1 protected copy stays",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/review-tall-light-200-end.webp",
+   "state": "review",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "end",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "42d14dc194359eb5a5b14e30e894e71102a9232152aa3f70b63b836a697c4990",
+   "shown": [
+    "Clear all duplicates",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 more group stays as it is. Its copies are all protected.",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/review-tall-dark-200-end.webp",
+   "state": "review",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "end",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "f4f0656db04e19a9fbf37348e0ed69c43099cd6a681e04ec415d7a65f5e6e020",
+   "shown": [
+    "Clear all duplicates",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 more group stays as it is. Its copies are all protected.",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/review-partial-tall-light-100-top.webp",
+   "state": "review-partial",
+   "theme": "light",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "ec9de44cf87faf54f44d766b17d313b0c9cb411ba49d657701ff838878bc5a4c",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each.",
+    "Some files are not checked yet, so there can be more copies.",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "31 files go to Trash, 117 MB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/review-partial-tall-dark-100-top.webp",
+   "state": "review-partial",
+   "theme": "dark",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "d6a391a871c2a821f8af8d8f4ca8c4747b1fa8ffb49130efdb079587c83f78f9",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each.",
+    "Some files are not checked yet, so there can be more copies.",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "31 files go to Trash, 117 MB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/review-partial-tall-dark-200-top.webp",
+   "state": "review-partial",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "a336a7cb9c0aab49b8bd1197016dc4d3fd97b769c5fe181e8c3fd86f155c81af",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each.",
+    "Some files are not checked yet, so there can be more copies.",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "31 files go to Trash, 117 MB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/review-partial-tall-light-200-top.webp",
+   "state": "review-partial",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "a7385f2135f39a5bd5147d3211f454381598e6ebaad2f5b91abdfecaae1534a4",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each.",
+    "Some files are not checked yet, so there can be more copies.",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "31 files go to Trash, 117 MB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/expanded-tall-dark-100-top.webp",
+   "state": "expanded",
+   "theme": "dark",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "ecd7efdb894c2196c4435e4563c6b9afbafbdc24f762b7a83de4a0069e1f717e",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "Keeps this one",
+    "1 protected copy stays",
+    "20261201_112451.jpg",
+    "Keep",
+    "20261201_112451(1).jpg",
+    "Selected",
+    "20261201_112451(2).jpg",
+    "Selected",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/expanded-tall-light-100-top.webp",
+   "state": "expanded",
+   "theme": "light",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "4480cfe7d5d6cba082acfdfdf522dc50e878c768082097feeec396b93fd1e37f",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "Keeps this one",
+    "1 protected copy stays",
+    "20261201_112451.jpg",
+    "Keep",
+    "20261201_112451(1).jpg",
+    "Selected",
+    "20261201_112451(2).jpg",
+    "Selected",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/expanded-tall-light-100-strip.webp",
+   "state": "expanded",
+   "theme": "light",
+   "font": 100,
+   "wide": false,
+   "fold": "strip",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "08f6e8a58a74672d92b07d5327cdfef295e869b7a4640702a4753bf2ae2ae240",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "Keeps this one",
+    "1 protected copy stays",
+    "20261201_112451(38).jpg",
+    "Selected",
+    "20261201_112451(39).jpg",
+    "Selected",
+    "20261201_112451(40).jpg",
+    "Selected",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/expanded-tall-dark-100-strip.webp",
+   "state": "expanded",
+   "theme": "dark",
+   "font": 100,
+   "wide": false,
+   "fold": "strip",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "e7e8f760830ce4e568c6c0417dd156f36dd2e5c6c2e36faf07b40e9632598091",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "Keeps this one",
+    "1 protected copy stays",
+    "20261201_112451(38).jpg",
+    "Selected",
+    "20261201_112451(39).jpg",
+    "Selected",
+    "20261201_112451(40).jpg",
+    "Selected",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/expanded-tall-light-200-top.webp",
+   "state": "expanded",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "97bd5e24fad25b27c6cb00865b0a5ac783891be84a7040bfa48aed9f249ad6d4",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "Keeps this one",
+    "1 protected copy stays",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/expanded-tall-dark-200-top.webp",
+   "state": "expanded",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "dfae231f3e6bacb909b529dbc83d6b342048f29953fb2e31af88fab7478443b3",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "Keeps this one",
+    "1 protected copy stays",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/expanded-tall-dark-200-open.webp",
+   "state": "expanded",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "open",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "5fd76e6dca279312ad6f07b062817a243516a577bb767c6d9b9c69d95341c134",
+   "shown": [
+    "Clear all duplicates",
+    "39 copies go to Trash",
+    "Keeps this one",
+    "1 protected copy stays",
+    "20261201_112451.jpg",
+    "Keep",
+    "20261201_112451(1).jpg",
+    "Selected",
+    "20261201_112451(2).jpg",
+    "Selected",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/expanded-tall-light-200-open.webp",
+   "state": "expanded",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "open",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "572d26ab53c6759a8b178a65dc66f8291dc07fc37f250619c10127c5e8f6f65d",
+   "shown": [
+    "Clear all duplicates",
+    "39 copies go to Trash",
+    "Keeps this one",
+    "1 protected copy stays",
+    "20261201_112451.jpg",
+    "Keep",
+    "20261201_112451(1).jpg",
+    "Selected",
+    "20261201_112451(2).jpg",
+    "Selected",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/expanded-tall-dark-200-strip.webp",
+   "state": "expanded",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "strip",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "9ede3d9d561e3a72ad6a03ea981355ae0e5c25f4e8849978dbb0afdb31f7f765",
+   "shown": [
+    "Clear all duplicates",
+    "39 copies go to Trash",
+    "Keeps this one",
+    "1 protected copy stays",
+    "20261201_112451(38).jpg",
+    "Selected",
+    "20261201_112451(39).jpg",
+    "Selected",
+    "20261201_112451(40).jpg",
+    "Selected",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/expanded-tall-light-200-strip.webp",
+   "state": "expanded",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "strip",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "4f8d4ef68b7c2dc4bf3b0ac7c89a224d9d9ca2753531f4f4b3997aa4bb245e4d",
+   "shown": [
+    "Clear all duplicates",
+    "39 copies go to Trash",
+    "Keeps this one",
+    "1 protected copy stays",
+    "20261201_112451(38).jpg",
+    "Selected",
+    "20261201_112451(39).jpg",
+    "Selected",
+    "20261201_112451(40).jpg",
+    "Selected",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/changed-keeper-tall-dark-100-top.webp",
+   "state": "changed-keeper",
+   "theme": "dark",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "b8ae86f262619310898e337519b1e60f99718e6cba693e4981bae1d3805d4123",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 2 protected copies.",
+    "Android will ask twice.",
+    "38 copies go to Trash",
+    "Keeps this one",
+    "2 protected copies stay",
+    "20261201_112451.jpg",
+    "Protected",
+    "20261201_112451(1).jpg",
+    "Selected",
+    "20261201_112451(2).jpg",
+    "Keep",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/changed-keeper-tall-light-100-top.webp",
+   "state": "changed-keeper",
+   "theme": "light",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "7eae62ee040e1a00e6a4d6f40ecb89eba00b94a28057bdea37e5a8f4ebf63c31",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 2 protected copies.",
+    "Android will ask twice.",
+    "38 copies go to Trash",
+    "Keeps this one",
+    "2 protected copies stay",
+    "20261201_112451.jpg",
+    "Protected",
+    "20261201_112451(1).jpg",
+    "Selected",
+    "20261201_112451(2).jpg",
+    "Keep",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/changed-keeper-tall-dark-100-strip.webp",
+   "state": "changed-keeper",
+   "theme": "dark",
+   "font": 100,
+   "wide": false,
+   "fold": "strip",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "a9bfdfed0381aa160c5d0f7084b3f7e2105668dc3b391963712984996b93e385",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 2 protected copies.",
+    "Android will ask twice.",
+    "38 copies go to Trash",
+    "Keeps this one",
+    "2 protected copies stay",
+    "20261201_112451.jpg",
+    "Protected",
+    "20261201_112451(1).jpg",
+    "Selected",
+    "20261201_112451(2).jpg",
+    "Keep",
+    "20261201_112451(3).jpg",
+    "Protected",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/changed-keeper-tall-light-100-strip.webp",
+   "state": "changed-keeper",
+   "theme": "light",
+   "font": 100,
+   "wide": false,
+   "fold": "strip",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "585b9ffe79694b048a766f39439c8c2e67eca21ecdcfec68bcc20edea8b405be",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 2 protected copies.",
+    "Android will ask twice.",
+    "38 copies go to Trash",
+    "Keeps this one",
+    "2 protected copies stay",
+    "20261201_112451.jpg",
+    "Protected",
+    "20261201_112451(1).jpg",
+    "Selected",
+    "20261201_112451(2).jpg",
+    "Keep",
+    "20261201_112451(3).jpg",
+    "Protected",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/changed-keeper-tall-dark-200-top.webp",
+   "state": "changed-keeper",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "bd8f6d79d4c902adb762b6ac52780c24f7e1c55e0eb64e5b05c2326db7ca2e20",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 2 protected copies.",
+    "Android will ask twice.",
+    "38 copies go to Trash",
+    "Keeps this one",
+    "2 protected copies stay",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/changed-keeper-tall-light-200-top.webp",
+   "state": "changed-keeper",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "e8221614e3159d2e866470953b523e319e5f5581293643515c2a5d8c42e780b0",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 2 protected copies.",
+    "Android will ask twice.",
+    "38 copies go to Trash",
+    "Keeps this one",
+    "2 protected copies stay",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/changed-keeper-tall-dark-200-open.webp",
+   "state": "changed-keeper",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "open",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "ecc496da04b659b9cdfbc1368cb2b5d0a9c6b2f80139ea4768ebafbe61ed667f",
+   "shown": [
+    "Clear all duplicates",
+    "38 copies go to Trash",
+    "Keeps this one",
+    "2 protected copies stay",
+    "20261201_112451.jpg",
+    "Protected",
+    "20261201_112451(1).jpg",
+    "Selected",
+    "20261201_112451(2).jpg",
+    "Keep",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/changed-keeper-tall-light-200-open.webp",
+   "state": "changed-keeper",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "open",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "f931a84652433557665f32deeea3cae6315beeb6aa9c5adfea66ac6e65e7d051",
+   "shown": [
+    "Clear all duplicates",
+    "38 copies go to Trash",
+    "Keeps this one",
+    "2 protected copies stay",
+    "20261201_112451.jpg",
+    "Protected",
+    "20261201_112451(1).jpg",
+    "Selected",
+    "20261201_112451(2).jpg",
+    "Keep",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/changed-keeper-tall-light-200-strip.webp",
+   "state": "changed-keeper",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "strip",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "0182001a17e1fc0a6b419c70d63a731b7f01b172715e6a26ac66180fe838527c",
+   "shown": [
+    "Clear all duplicates",
+    "38 copies go to Trash",
+    "Keeps this one",
+    "2 protected copies stay",
+    "20261201_112451.jpg",
+    "Protected",
+    "20261201_112451(1).jpg",
+    "Selected",
+    "20261201_112451(2).jpg",
+    "Keep",
+    "20261201_112451(3).jpg",
+    "Protected",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/changed-keeper-tall-dark-200-strip.webp",
+   "state": "changed-keeper",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "strip",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "3e61299e4c558a8499670280e82866c779eb657cadf11c1f3b8b049ed19d4bd6",
+   "shown": [
+    "Clear all duplicates",
+    "38 copies go to Trash",
+    "Keeps this one",
+    "2 protected copies stay",
+    "20261201_112451.jpg",
+    "Protected",
+    "20261201_112451(1).jpg",
+    "Selected",
+    "20261201_112451(2).jpg",
+    "Keep",
+    "20261201_112451(3).jpg",
+    "Protected",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/left-out-tall-dark-100-top.webp",
+   "state": "left-out",
+   "theme": "dark",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "7da8c98bd0218553aef3869f29fff26733474598ae78e5cf86ef43836d80f772",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "Keeps this one",
+    "1 protected copy stays",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 copy left out",
+    "20261201_110039.jpg",
+    "Keep",
+    "20261201_110039(1).jpg",
+    "Selected",
+    "20261201_110039(2).jpg",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/left-out-tall-light-100-top.webp",
+   "state": "left-out",
+   "theme": "light",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "da211605db2b1e03d0e243741efba6e9a2091fc10cd36841d52322dfae84592c",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "Keeps this one",
+    "1 protected copy stays",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 copy left out",
+    "20261201_110039.jpg",
+    "Keep",
+    "20261201_110039(1).jpg",
+    "Selected",
+    "20261201_110039(2).jpg",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/left-out-tall-light-100-strip.webp",
+   "state": "left-out",
+   "theme": "light",
+   "font": 100,
+   "wide": false,
+   "fold": "strip",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "8e22c7686170a620a0a9675551412f90d5c5699e6f0ab2508cab28d6f21c3671",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "Keeps this one",
+    "1 protected copy stays",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 copy left out",
+    "20261201_110039.jpg",
+    "Keep",
+    "20261201_110039(1).jpg",
+    "Selected",
+    "20261201_110039(2).jpg",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/left-out-tall-dark-100-strip.webp",
+   "state": "left-out",
+   "theme": "dark",
+   "font": 100,
+   "wide": false,
+   "fold": "strip",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "669c771263cc8499b44f7294e3e485236b6feb03e84014fc418d90a3f7e58e99",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "Keeps this one",
+    "1 protected copy stays",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 copy left out",
+    "20261201_110039.jpg",
+    "Keep",
+    "20261201_110039(1).jpg",
+    "Selected",
+    "20261201_110039(2).jpg",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/left-out-tall-dark-200-top.webp",
+   "state": "left-out",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "6bd4eba535a197258f0069bfd853bf866958daef71b636f5abd85ac9cce8cd39",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "Keeps this one",
+    "1 protected copy stays",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/left-out-tall-light-200-top.webp",
+   "state": "left-out",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "34be83d73953e1606f70bc1f36d6f68e5a96bdc611f070890700072cb2c9a1ad",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "Keeps this one",
+    "1 protected copy stays",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/left-out-tall-dark-200-open.webp",
+   "state": "left-out",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "open",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "1ead87e22f24dabbef7f11f3abfefef1a8e0b2e0422db7dcbd6a155d6ead5c63",
+   "shown": [
+    "Clear all duplicates",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 copy left out",
+    "20261201_110039.jpg",
+    "Keep",
+    "20261201_110039(1).jpg",
+    "Selected",
+    "20261201_110039(2).jpg",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/left-out-tall-light-200-open.webp",
+   "state": "left-out",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "open",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "bcb10c65dc6229cc960c846d7ef7905506374028135fd10026f6b0172e9e16ef",
+   "shown": [
+    "Clear all duplicates",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 copy left out",
+    "20261201_110039.jpg",
+    "Keep",
+    "20261201_110039(1).jpg",
+    "Selected",
+    "20261201_110039(2).jpg",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/left-out-tall-dark-200-strip.webp",
+   "state": "left-out",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "strip",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "a26f45983e47dc6cfc0d0b15d4179b38b9c07468584e577258752f0f54d80882",
+   "shown": [
+    "Clear all duplicates",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 copy left out",
+    "20261201_110039.jpg",
+    "Keep",
+    "20261201_110039(1).jpg",
+    "Selected",
+    "20261201_110039(2).jpg",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/left-out-tall-light-200-strip.webp",
+   "state": "left-out",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "strip",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "002dd4eb7892f2e77f09520ca09a35838323b3ce56c51615744ecf8d88847195",
+   "shown": [
+    "Clear all duplicates",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 copy left out",
+    "20261201_110039.jpg",
+    "Keep",
+    "20261201_110039(1).jpg",
+    "Selected",
+    "20261201_110039(2).jpg",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/all-left-out-tall-light-100-top.webp",
+   "state": "all-left-out",
+   "theme": "light",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "a782df40ffb385a7ee5b704aac66a2cacefe605c6d836ea76774ac786e29dfb1",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each.",
+    "Nothing goes to Trash",
+    "Keeps this one",
+    "2 copies left out",
+    "20260801_151647.jpg",
+    "Keep",
+    "20260801_151647(1).jpg",
+    "20260801_151647(2).jpg",
+    "No files chosen",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/all-left-out-tall-dark-100-top.webp",
+   "state": "all-left-out",
+   "theme": "dark",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "71974812f7fe95e65255fe7e2be7a6f82a917a71cef53e12c25af94d6f69af0e",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each.",
+    "Nothing goes to Trash",
+    "Keeps this one",
+    "2 copies left out",
+    "20260801_151647.jpg",
+    "Keep",
+    "20260801_151647(1).jpg",
+    "20260801_151647(2).jpg",
+    "No files chosen",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/all-left-out-tall-dark-200-top.webp",
+   "state": "all-left-out",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "ae5f449b9ca168157f8298717057b76811f5951f9100d4e8030b1792f7c4f015",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each.",
+    "Nothing goes to Trash",
+    "Keeps this one",
+    "2 copies left out",
+    "No files chosen",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/all-left-out-tall-light-200-top.webp",
+   "state": "all-left-out",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "6a40414f3e89a60cb3a36c2725ba7724ebb498c252701786c4dfdfb867d55279",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each.",
+    "Nothing goes to Trash",
+    "Keeps this one",
+    "2 copies left out",
+    "No files chosen",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/all-left-out-tall-light-200-open.webp",
+   "state": "all-left-out",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "open",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "928d0ad7b07e1f4e40f2e2db0858ca019b5ddb9a88f7963a3e9dd78db45dcf93",
+   "shown": [
+    "Clear all duplicates",
+    "Nothing goes to Trash",
+    "Keeps this one",
+    "2 copies left out",
+    "20260801_151647.jpg",
+    "Keep",
+    "20260801_151647(1).jpg",
+    "20260801_151647(2).jpg",
+    "No files chosen",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/all-left-out-tall-dark-200-open.webp",
+   "state": "all-left-out",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "open",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "e4571495fa2be13280165f2806644ef38f18f5cf2f8dc946b1e6eb0c49aab925",
+   "shown": [
+    "Clear all duplicates",
+    "Nothing goes to Trash",
+    "Keeps this one",
+    "2 copies left out",
+    "20260801_151647.jpg",
+    "Keep",
+    "20260801_151647(1).jpg",
+    "20260801_151647(2).jpg",
+    "No files chosen",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/checking-tall-light-100-top.webp",
+   "state": "checking",
+   "theme": "light",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "4395a7635147f6a09c0b8b34c12864ffe142a536ae79e26c085d7de5fbd53ac8",
+   "shown": [
+    "Clear all duplicates",
+    "Checking the files again, 140 of 374",
+    "Nothing has moved yet.",
+    "Cancel"
+   ]
+  },
+  {
+   "file": "frames/checking-tall-dark-100-top.webp",
+   "state": "checking",
+   "theme": "dark",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "2f8aaa1afb2fb9644f758d5cd1749c29b36884646251012869b228b9378c2975",
+   "shown": [
+    "Clear all duplicates",
+    "Checking the files again, 140 of 374",
+    "Nothing has moved yet.",
+    "Cancel"
+   ]
+  },
+  {
+   "file": "frames/checking-tall-light-200-top.webp",
+   "state": "checking",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "0290de4e900d6d56f7f664a0f37d61a2210b1bcb36840bb06b30b28689ab54a5",
+   "shown": [
+    "Clear all duplicates",
+    "Checking the files again, 140 of 374",
+    "Nothing has moved yet.",
+    "Cancel"
+   ]
+  },
+  {
+   "file": "frames/checking-tall-dark-200-top.webp",
+   "state": "checking",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "721da054a8e3bb0e3d3d12f4dcfcf218c1cf97f3c02f8480704a5fa07825da10",
+   "shown": [
+    "Clear all duplicates",
+    "Checking the files again, 140 of 374",
+    "Nothing has moved yet.",
+    "Cancel"
+   ]
+  },
+  {
+   "file": "frames/between-tall-light-100-top.webp",
+   "state": "between",
+   "theme": "light",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "316ba949d24451f9199fe0b877203b268294fb46a911d58313c90636a9f0c31f",
+   "shown": [
+    "200 of 248 in Trash",
+    "Checking the last 48 files. Then Android asks again.",
+    "Stop"
+   ]
+  },
+  {
+   "file": "frames/between-tall-dark-100-top.webp",
+   "state": "between",
+   "theme": "dark",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "f2df08d4eb005ea099849d72d1f40d1aa6082a0d5fc0b223926bcf5458d8349c",
+   "shown": [
+    "200 of 248 in Trash",
+    "Checking the last 48 files. Then Android asks again.",
+    "Stop"
+   ]
+  },
+  {
+   "file": "frames/between-tall-light-200-top.webp",
+   "state": "between",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "4f8385134b2bdcc2aa16ef0c3ad97518b1f0c02b8b96a4b810f414b73738ca38",
+   "shown": [
+    "200 of 248 in Trash",
+    "Checking the last 48 files. Then Android asks again.",
+    "Stop"
+   ]
+  },
+  {
+   "file": "frames/between-tall-dark-200-top.webp",
+   "state": "between",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "ec8d278b3c551b03fb0f18bc7dd93a6402c379dc7a28dece924f7b4432f0301c",
+   "shown": [
+    "200 of 248 in Trash",
+    "Checking the last 48 files. Then Android asks again.",
+    "Stop"
+   ]
+  },
+  {
+   "file": "frames/cancelled-first-tall-dark-100-top.webp",
+   "state": "cancelled-first",
+   "theme": "dark",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "6e974f3b4c2f00196fcff84fd2ea343e3a73e978074716b078d81512e2e1d5da",
+   "shown": [
+    "Nothing moved",
+    "You cancelled when Android asked. All 248 files are still in Pictures.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/cancelled-first-tall-light-100-top.webp",
+   "state": "cancelled-first",
+   "theme": "light",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "2f6c0ce600e97ba036b7d8124dded9bcb3646b39cdad938fb905361e10adb430",
+   "shown": [
+    "Nothing moved",
+    "You cancelled when Android asked. All 248 files are still in Pictures.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/cancelled-first-tall-dark-200-top.webp",
+   "state": "cancelled-first",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "f6b73ba8c5d275ca869109ab1eef4222861202d4d7cf173710bf4db9b44764a5",
+   "shown": [
+    "Nothing moved",
+    "You cancelled when Android asked. All 248 files are still in Pictures.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/cancelled-first-tall-light-200-top.webp",
+   "state": "cancelled-first",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "c4444436d938a0f0cbda1d267368089871a3f67bae5c8509894a652dd26f74af",
+   "shown": [
+    "Nothing moved",
+    "You cancelled when Android asked. All 248 files are still in Pictures.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/cancelled-second-tall-dark-100-top.webp",
+   "state": "cancelled-second",
+   "theme": "dark",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "449775868e218f116e74c0c1d0e60eaf156991e9288a3581602397f208aed9c7",
+   "shown": [
+    "200 of 248 in Trash",
+    "48 files did not move",
+    "You cancelled the second time Android asked.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/cancelled-second-tall-light-100-top.webp",
+   "state": "cancelled-second",
+   "theme": "light",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "40cf5de44df2c5dee9791651ef352833b555e0db6082691b57c6a2c9788e21c1",
+   "shown": [
+    "200 of 248 in Trash",
+    "48 files did not move",
+    "You cancelled the second time Android asked.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/cancelled-second-tall-dark-200-top.webp",
+   "state": "cancelled-second",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "a0b323ee9fc8e7926c089efd1437b7b44273b24ef39920355f7a6161365854cc",
+   "shown": [
+    "200 of 248 in Trash",
+    "48 files did not move",
+    "You cancelled the second time Android asked.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/cancelled-second-tall-light-200-top.webp",
+   "state": "cancelled-second",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "8970c3a982cf1600643223d52b8747d2d0fd2112fc8bdaad204fe02fc85d4494",
+   "shown": [
+    "200 of 248 in Trash",
+    "48 files did not move",
+    "You cancelled the second time Android asked.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-first-tall-dark-100-top.webp",
+   "state": "check-failed-first",
+   "theme": "dark",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "f559e4f0eca1bab0dedffe04a514fc1f0a0fbee052b20f48f386b6c1b2247268",
+   "shown": [
+    "Nothing moved",
+    "20261108_121308.jpg changed after you looked at it, so Atlas stopped. All 248 files are still in Pictures.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-first-tall-light-100-top.webp",
+   "state": "check-failed-first",
+   "theme": "light",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "a3050cb9ee3d6cd2aefb83d8e89287da7a31c8e17742812a13e0ae09d33d7e93",
+   "shown": [
+    "Nothing moved",
+    "20261108_121308.jpg changed after you looked at it, so Atlas stopped. All 248 files are still in Pictures.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-first-tall-dark-200-top.webp",
+   "state": "check-failed-first",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "773f959defb15910687ab1bad9e25769af6b7eae6599dc5adac7f3fdad575fe1",
+   "shown": [
+    "Nothing moved",
+    "20261108_121308.jpg changed after you looked at it, so Atlas stopped. All 248 files are still in Pictures.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-first-tall-light-200-top.webp",
+   "state": "check-failed-first",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "7242e5922123390f7de1810107f2e62cf611d91622718fe7d2b45c159ae41aa8",
+   "shown": [
+    "Nothing moved",
+    "20261108_121308.jpg changed after you looked at it, so Atlas stopped. All 248 files are still in Pictures.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-later-tall-dark-100-top.webp",
+   "state": "check-failed-later",
+   "theme": "dark",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "b0b31f3b65ffd1a5e8641561f9be0ae829ef8d4ed2221197ce0b46e521284702",
+   "shown": [
+    "200 of 248 in Trash",
+    "48 files did not move",
+    "20261108_121308.jpg is a copy to keep, and it changed after you looked at it. Atlas stopped before Android asked again.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-later-tall-dark-200-top.webp",
+   "state": "check-failed-later",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "db86e4fe138b2ef95076f87d7bdc10be59f744876f5f17f3ceda8528ed2c090c",
+   "shown": [
+    "200 of 248 in Trash",
+    "48 files did not move",
+    "20261108_121308.jpg is a copy to keep, and it changed after you looked at it. Atlas stopped before Android asked again.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-later-tall-light-100-top.webp",
+   "state": "check-failed-later",
+   "theme": "light",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "50990bff62a0103cb21546d52c8c0705db2a04a6f6c78c3a37e95aa308b2db3d",
+   "shown": [
+    "200 of 248 in Trash",
+    "48 files did not move",
+    "20261108_121308.jpg is a copy to keep, and it changed after you looked at it. Atlas stopped before Android asked again.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-later-tall-dark-200-end.webp",
+   "state": "check-failed-later",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "end",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "7adb9ad74b5be0f724f9a026f58a362737a15cc589f2977b98a5ac185ae4e04b",
+   "shown": [
+    "200 of 248 in Trash",
+    "48 files did not move",
+    "20261108_121308.jpg is a copy to keep, and it changed after you looked at it. Atlas stopped before Android asked again.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-later-tall-light-200-top.webp",
+   "state": "check-failed-later",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "5b273ec8325254f35e63787a1cde011226418a627c7df037767e1ed0ebdf753a",
+   "shown": [
+    "200 of 248 in Trash",
+    "48 files did not move",
+    "20261108_121308.jpg is a copy to keep, and it changed after you looked at it. Atlas stopped before Android asked again.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-later-tall-light-200-end.webp",
+   "state": "check-failed-later",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "end",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "8c38c316c6a952d8ccf701c7d7a00885178d5316d067c7327d2cf8116cc401a8",
+   "shown": [
+    "200 of 248 in Trash",
+    "48 files did not move",
+    "20261108_121308.jpg is a copy to keep, and it changed after you looked at it. Atlas stopped before Android asked again.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/unknown-tall-dark-100-top.webp",
+   "state": "unknown",
+   "theme": "dark",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "d5d9f30234a74f4c3e6ca010bfa42c19b5fb3f24580810e1676ba81c1a70877d",
+   "shown": [
+    "230 of 248 in Trash",
+    "18 files are uncertain",
+    "Android did not say where they are. Look in Trash before you clear more.",
+    "Open Trash",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/unknown-tall-dark-200-top.webp",
+   "state": "unknown",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "226c7af2890ac7d4cf6098f710da49f74da73c631e10504dd0437eef8d195d0a",
+   "shown": [
+    "230 of 248 in Trash",
+    "18 files are uncertain",
+    "Android did not say where they are. Look in Trash before you clear more.",
+    "Open Trash",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/unknown-tall-light-100-top.webp",
+   "state": "unknown",
+   "theme": "light",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "6e6f03b18e45659ad00666b74f4e54605021bbe543c00d907142e4b992643f60",
+   "shown": [
+    "230 of 248 in Trash",
+    "18 files are uncertain",
+    "Android did not say where they are. Look in Trash before you clear more.",
+    "Open Trash",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/unknown-tall-light-200-top.webp",
+   "state": "unknown",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "70a3b0ee2b478dfa6cbee0d40bfaf7feaf0f9ccac4861463aa86a95afff82352",
+   "shown": [
+    "230 of 248 in Trash",
+    "18 files are uncertain",
+    "Android did not say where they are. Look in Trash before you clear more.",
+    "Open Trash",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/complete-tall-dark-100-top.webp",
+   "state": "complete",
+   "theme": "dark",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "7acbcc98b0e8a6d91a4062cafd1095325694c4f59378116ed03252f1a23a2326",
+   "shown": [
+    "248 files in Trash",
+    "One of each is still in Pictures. You can restore the rest from Trash.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/complete-tall-dark-200-top.webp",
+   "state": "complete",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "65bb9212377244e9ab75675530197c79086896ed1fc0630b3d4fbc679278de52",
+   "shown": [
+    "248 files in Trash",
+    "One of each is still in Pictures. You can restore the rest from Trash.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/complete-tall-light-100-top.webp",
+   "state": "complete",
+   "theme": "light",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "75b777b87c28c346be01088e272a4f75c269f98b36bc218c1669eda453b047ea",
+   "shown": [
+    "248 files in Trash",
+    "One of each is still in Pictures. You can restore the rest from Trash.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/complete-tall-light-200-top.webp",
+   "state": "complete",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "3d6487d01b11948f10cd65b523b89181fe9bd9439ab26a115013c3ab9431f333",
+   "shown": [
+    "248 files in Trash",
+    "One of each is still in Pictures. You can restore the rest from Trash.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/returned-tall-dark-100-top.webp",
+   "state": "returned",
+   "theme": "dark",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "f46f0a7750c32c41ef58eb90019d88927940da5c88d5e3448a2510552a226343",
+   "shown": [
+    "Exact copies",
+    "46 groups",
+    "48 extra copies, 232 MB",
+    "Clear all duplicates",
+    "3 copies, up to 7.5 MB to free",
+    "20261015_135049.jpg",
+    "Keep",
+    "20261015_135049(1).jpg",
+    "20261015_135049(2).jpg",
+    "Review selected…",
+    "Keep or delete, one by one"
+   ]
+  },
+  {
+   "file": "frames/returned-tall-dark-200-top.webp",
+   "state": "returned",
+   "theme": "dark",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "1ce145be47d0597fb2a7744aa1339e805c9f2d2106cbbe240c60b83ec3fb3dc6",
+   "shown": [
+    "Exact copies",
+    "46 groups",
+    "48 extra copies, 232 MB",
+    "Clear all duplicates",
+    "3 copies, up to 7.5 MB to free"
+   ]
+  },
+  {
+   "file": "frames/returned-tall-light-100-top.webp",
+   "state": "returned",
+   "theme": "light",
+   "font": 100,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "35dc09a8d938da89fc68a7d54e5080caf0263c542d3457693c63fc4187e42b94",
+   "shown": [
+    "Exact copies",
+    "46 groups",
+    "48 extra copies, 232 MB",
+    "Clear all duplicates",
+    "3 copies, up to 7.5 MB to free",
+    "20261015_135049.jpg",
+    "Keep",
+    "20261015_135049(1).jpg",
+    "20261015_135049(2).jpg",
+    "Review selected…",
+    "Keep or delete, one by one"
+   ]
+  },
+  {
+   "file": "frames/returned-tall-light-200-top.webp",
+   "state": "returned",
+   "theme": "light",
+   "font": 200,
+   "wide": false,
+   "fold": "top",
+   "width": 1080,
+   "height": 2340,
+   "sha256": "7bc9ca7775b92e72983aa7ab4520c6357320624de059c28497e59b0b9b52b0f2",
+   "shown": [
+    "Exact copies",
+    "46 groups",
+    "48 extra copies, 232 MB",
+    "Clear all duplicates",
+    "3 copies, up to 7.5 MB to free"
+   ]
+  },
+  {
+   "file": "frames/populated-wide-dark-100-top.webp",
+   "state": "populated",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "fc2c3f515f58b5b13e03c6bfb474881182f47927b59c219561a46f6f2463038c",
+   "shown": [
+    "Exact copies",
+    "126 groups",
+    "248 extra copies, 1.1 GB",
+    "Clear all duplicates",
+    "41 copies, up to 125 MB to free"
+   ]
+  },
+  {
+   "file": "frames/populated-wide-light-100-top.webp",
+   "state": "populated",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "49aa0ea79cea20c05b5908295c18e27f01a57d63d78d18ec3762b5945a99764f",
+   "shown": [
+    "Exact copies",
+    "126 groups",
+    "248 extra copies, 1.1 GB",
+    "Clear all duplicates",
+    "41 copies, up to 125 MB to free"
+   ]
+  },
+  {
+   "file": "frames/populated-wide-dark-200-top.webp",
+   "state": "populated",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "a22634a3a861bc60d9e1b62286d5e2fc09eb53d06e58b8e0741a571fabdd7e91",
+   "shown": [
+    "Exact copies",
+    "126 groups",
+    "248 extra copies, 1.1 GB",
+    "Clear all duplicates"
+   ]
+  },
+  {
+   "file": "frames/populated-wide-light-200-top.webp",
+   "state": "populated",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "a5994701c268336c3f91c7d14dbea4917a8505d034d5d5cb758145cd7cfbcb29",
+   "shown": [
+    "Exact copies",
+    "126 groups",
+    "248 extra copies, 1.1 GB",
+    "Clear all duplicates"
+   ]
+  },
+  {
+   "file": "frames/single-wide-dark-100-top.webp",
+   "state": "single",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "1c5d5364e39e168288d330e6dd85b386a25574549543efc4a40ac95ab360aaec",
+   "shown": [
+    "Exact copies",
+    "1 extra copy, 8.4 MB",
+    "Clear all duplicates",
+    "2 copies, up to 8.4 MB to free"
+   ]
+  },
+  {
+   "file": "frames/single-wide-light-100-top.webp",
+   "state": "single",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "f1208c0e08c80e93316ae69ee6c1e353d7caee57e345a2896051f280a9834217",
+   "shown": [
+    "Exact copies",
+    "1 extra copy, 8.4 MB",
+    "Clear all duplicates",
+    "2 copies, up to 8.4 MB to free"
+   ]
+  },
+  {
+   "file": "frames/single-wide-dark-200-top.webp",
+   "state": "single",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "a68e07039d6035975b2c2ccbe171ca49b743c475b8e5c2488bd8fd0f30cbe933",
+   "shown": [
+    "Exact copies",
+    "1 extra copy, 8.4 MB",
+    "Clear all duplicates"
+   ]
+  },
+  {
+   "file": "frames/single-wide-light-200-top.webp",
+   "state": "single",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "70eabbaf84e6492d3bfc507575382623ffc6295ff4464a96d23a7d6fb7be7cef",
+   "shown": [
+    "Exact copies",
+    "1 extra copy, 8.4 MB",
+    "Clear all duplicates"
+   ]
+  },
+  {
+   "file": "frames/partial-wide-light-100-top.webp",
+   "state": "partial",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "92116940d19a108eb6c8dd2d1156a6982ae80ed3a585708eb76d052c03af34a0",
+   "shown": [
+    "Exact copies",
+    "18 groups so far",
+    "31 extra copies so far, 117 MB",
+    "Clear all duplicates",
+    "3 copies, up to 6.2 MB to free"
+   ]
+  },
+  {
+   "file": "frames/partial-wide-dark-100-top.webp",
+   "state": "partial",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "66889f184158b264744d50312c3d245ef43967a6291635e32c8ba3967f30adcc",
+   "shown": [
+    "Exact copies",
+    "18 groups so far",
+    "31 extra copies so far, 117 MB",
+    "Clear all duplicates",
+    "3 copies, up to 6.2 MB to free"
+   ]
+  },
+  {
+   "file": "frames/partial-wide-light-200-top.webp",
+   "state": "partial",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "d96c48a7caa4941d7f9b1ae7f50752b151005e83fb29540842a9e9c51146ad31",
+   "shown": [
+    "Exact copies",
+    "18 groups so far",
+    "31 extra copies so far, 117 MB",
+    "Clear all duplicates"
+   ]
+  },
+  {
+   "file": "frames/partial-wide-dark-200-top.webp",
+   "state": "partial",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "d4045755637284beadf8daf13b8f684ed6a023d2a2f4feddf1e36309252c637c",
+   "shown": [
+    "Exact copies",
+    "18 groups so far",
+    "31 extra copies so far, 117 MB",
+    "Clear all duplicates"
+   ]
+  },
+  {
+   "file": "frames/limited-wide-dark-100-top.webp",
+   "state": "limited",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "998812e772b0f7be556eba14f1638d8d56ee1458d59862ecc11e2129e7ab77ec",
+   "shown": [
+    "Exact copies",
+    "Selected access only",
+    "3 groups",
+    "4 extra copies, 17.1 MB",
+    "Clear all duplicates"
+   ]
+  },
+  {
+   "file": "frames/limited-wide-light-100-top.webp",
+   "state": "limited",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "516230dccf790b5d9cde6b454e3495b9e886c96ee68ea0a80d57112cd09bd688",
+   "shown": [
+    "Exact copies",
+    "Selected access only",
+    "3 groups",
+    "4 extra copies, 17.1 MB",
+    "Clear all duplicates"
+   ]
+  },
+  {
+   "file": "frames/limited-wide-light-200-top.webp",
+   "state": "limited",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "832df3742f75b58ac1459901128b6ec76841bfe27acbad791e827fc1e8386698",
+   "shown": [
+    "Exact copies",
+    "Selected access only",
+    "3 groups",
+    "4 extra copies, 17.1 MB"
+   ]
+  },
+  {
+   "file": "frames/limited-wide-dark-200-top.webp",
+   "state": "limited",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "de4533eeb4b7f1de47ded3c1bec3a78a04af8c4d4e97d01d51baf1883b5b247d",
+   "shown": [
+    "Exact copies",
+    "Selected access only",
+    "3 groups",
+    "4 extra copies, 17.1 MB"
+   ]
+  },
+  {
+   "file": "frames/limited-wide-dark-200-action.webp",
+   "state": "limited",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "action",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "7594ddec8ed0205f0ca9cf254e6268c8bc6ccc267772e3c13e435dbacdfebf92",
+   "shown": [
+    "Exact copies",
+    "3 groups",
+    "4 extra copies, 17.1 MB",
+    "Clear all duplicates"
+   ]
+  },
+  {
+   "file": "frames/limited-wide-light-200-action.webp",
+   "state": "limited",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "action",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "d834b6b8f8eaeffa5e9bdcd7441a61e80481aa809c6804b2a324105b541cd6f6",
+   "shown": [
+    "Exact copies",
+    "3 groups",
+    "4 extra copies, 17.1 MB",
+    "Clear all duplicates"
+   ]
+  },
+  {
+   "file": "frames/empty-wide-dark-100-top.webp",
+   "state": "empty",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "2d57ad23364ef9f988fc3bd50dd0d8cd6d51ef2fd64dcc04be3fd278f8c266fa",
+   "shown": [
+    "Exact copies",
+    "No exact copies"
+   ]
+  },
+  {
+   "file": "frames/empty-wide-light-100-top.webp",
+   "state": "empty",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "850747ba385588cdcd2b8076b6162b9adc4f4d8a49f0bfc11a26d4fe1eecabfb",
+   "shown": [
+    "Exact copies",
+    "No exact copies"
+   ]
+  },
+  {
+   "file": "frames/empty-wide-dark-200-top.webp",
+   "state": "empty",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "4fc840255fc98e492789b2b3d3621e61f342826f8a72b9025cc072330754eefe",
+   "shown": [
+    "Exact copies",
+    "No exact copies"
+   ]
+  },
+  {
+   "file": "frames/empty-wide-light-200-top.webp",
+   "state": "empty",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "3c991313abbe3cd1bd4be54bdba5d7ecca94383359b69aec41d516138d88e6bf",
+   "shown": [
+    "Exact copies",
+    "No exact copies"
+   ]
+  },
+  {
+   "file": "frames/all-protected-wide-dark-100-top.webp",
+   "state": "all-protected",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "e5e63e00b407aa79518b6c509a982ea3083a170ae6aea1047e9a044e57161010",
+   "shown": [
+    "Exact copies",
+    "2 groups",
+    "Nothing to clear",
+    "Every copy here is one you keep or one that is protected.",
+    "2 copies, nothing to clear"
+   ]
+  },
+  {
+   "file": "frames/all-protected-wide-light-100-top.webp",
+   "state": "all-protected",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "789ad5e260a7be0e25ffbf1984083eabb5d5030a9bc002bf5a2d984080219322",
+   "shown": [
+    "Exact copies",
+    "2 groups",
+    "Nothing to clear",
+    "Every copy here is one you keep or one that is protected.",
+    "2 copies, nothing to clear"
+   ]
+  },
+  {
+   "file": "frames/all-protected-wide-light-200-top.webp",
+   "state": "all-protected",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "6b54fd206774bc800eef17c47e700488f78105153cf2f7083a33cea6f9f4e417",
+   "shown": [
+    "Exact copies",
+    "2 groups",
+    "Nothing to clear",
+    "Every copy here is one you keep or one that is protected."
+   ]
+  },
+  {
+   "file": "frames/all-protected-wide-dark-200-top.webp",
+   "state": "all-protected",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "ece5d9a8125adc737bfcb6581928c403799ac34d34f7dabc8c2e09daa68aa05c",
+   "shown": [
+    "Exact copies",
+    "2 groups",
+    "Nothing to clear",
+    "Every copy here is one you keep or one that is protected."
+   ]
+  },
+  {
+   "file": "frames/review-wide-light-100-top.webp",
+   "state": "review",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "fa95bdb4f297cab245f90d497ce6022ed1d014eca6330917b7bbeec15b3853d4",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "Keeps this one",
+    "1 protected copy stays",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/review-wide-dark-100-top.webp",
+   "state": "review",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "b2035110204bb8051ae0ada7b8179c1185c353917d58c588254eb0a2b68ff2a2",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "Keeps this one",
+    "1 protected copy stays",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/review-wide-light-100-end.webp",
+   "state": "review",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "end",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "8c1a4c3701664eccd3fc737998eb05f1e56028b81ce8a2b208cf284cf7a4e9d4",
+   "shown": [
+    "Clear all duplicates",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 more group stays as it is. Its copies are all protected.",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/review-wide-dark-100-end.webp",
+   "state": "review",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "end",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "711b46c3c7c36a1882ac4e3506fe87b9bffd5255c8d0f0491d8f72dc7a968896",
+   "shown": [
+    "Clear all duplicates",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 more group stays as it is. Its copies are all protected.",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/review-wide-light-200-top.webp",
+   "state": "review",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "f2e08eec9553190ffae33d41f673998a33139a520ee0c9c1ed6e7bde060a698c",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/review-wide-dark-200-top.webp",
+   "state": "review",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "d66c4b40e806d50bf55b8596d80227fcb4494e6d1f846ce5f3eb1f0b25e6ec7f",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/review-wide-light-200-end.webp",
+   "state": "review",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "end",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "a690b546e4c497cd7141ed0475e7524305ba8a4bb5b7995b2b3b90652cf8abba",
+   "shown": [
+    "Clear all duplicates",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 more group stays as it is. Its copies are all protected.",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/review-wide-dark-200-end.webp",
+   "state": "review",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "end",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "6f7a388f1310609279808139c734997384710087ce407041aa3cceae54d4faa1",
+   "shown": [
+    "Clear all duplicates",
+    "1 copy goes to Trash",
+    "Keeps this one",
+    "1 more group stays as it is. Its copies are all protected.",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/review-partial-wide-light-100-top.webp",
+   "state": "review-partial",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "1cf88e4258eac1307d841bbb5f3d79a14e89e6f290e171de6511067c915b13e2",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each.",
+    "Some files are not checked yet, so there can be more copies.",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "31 files go to Trash, 117 MB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/review-partial-wide-dark-100-top.webp",
+   "state": "review-partial",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "8b88d15ef1bd9910f4d70c162ba0b6b98fcb8f261d331c39cbc62009d7a0503c",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each.",
+    "Some files are not checked yet, so there can be more copies.",
+    "2 copies go to Trash",
+    "Keeps this one",
+    "31 files go to Trash, 117 MB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/review-partial-wide-light-200-top.webp",
+   "state": "review-partial",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "9193e99c917729d4e0092ac7781094fbeb0aa19d662c23c554e415bf2e2489e5",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each.",
+    "Some files are not checked yet, so there can be more copies.",
+    "31 files go to Trash, 117 MB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/review-partial-wide-dark-200-top.webp",
+   "state": "review-partial",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "fd6a62ec293af9c2b927d429c915698bf6eb34c4bed4b8005b0d408b4c473052",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each.",
+    "Some files are not checked yet, so there can be more copies.",
+    "31 files go to Trash, 117 MB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/expanded-wide-light-100-top.webp",
+   "state": "expanded",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "180cd1ad2f5917af54bbc340c9bb073128e1f0ed818273c13f0035b076ea29d0",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "Keeps this one",
+    "1 protected copy stays",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/expanded-wide-dark-100-top.webp",
+   "state": "expanded",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "5ea030bb85cb2dabd462444cb87f926be0e5f565c42499e69295ab3f7831f8fe",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "Keeps this one",
+    "1 protected copy stays",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/expanded-wide-light-100-open.webp",
+   "state": "expanded",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "open",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "2ef394728b271c8a22b882056fd47f84cad76e3b457a4de5b185f400afd26379",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_112451.jpg",
+    "Keep",
+    "20261201_112451(1).jpg",
+    "Selected",
+    "20261201_112451(2).jpg",
+    "Selected",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/expanded-wide-dark-100-open.webp",
+   "state": "expanded",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "open",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "9d439bfd65e93ea06198319d8b136d5b6d6ec3276ab0ce82d289afa3416d05e2",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_112451.jpg",
+    "Keep",
+    "20261201_112451(1).jpg",
+    "Selected",
+    "20261201_112451(2).jpg",
+    "Selected",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/expanded-wide-light-100-strip.webp",
+   "state": "expanded",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "strip",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "37750f321ae684fe76fdb72b2efe6097aa26066feb4b804f2fe699bd50f1d840",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_112451(38).jpg",
+    "Selected",
+    "20261201_112451(39).jpg",
+    "Selected",
+    "20261201_112451(40).jpg",
+    "Selected",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/expanded-wide-dark-100-strip.webp",
+   "state": "expanded",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "strip",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "5beb4401fc4a5148fd86ff5073a20d2189c923b90b02ddd6d9899b7d1e68f892",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_112451(38).jpg",
+    "Selected",
+    "20261201_112451(39).jpg",
+    "Selected",
+    "20261201_112451(40).jpg",
+    "Selected",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/expanded-wide-dark-200-top.webp",
+   "state": "expanded",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "0036ea1826056311f2023022d617c35320d496b4d09ba0a92446df94c1616751",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/expanded-wide-light-200-top.webp",
+   "state": "expanded",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "6535b38162fc219e234ff652ef771f0b56ee3f3af4478e784d920485d0ca2f67",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/expanded-wide-light-200-open.webp",
+   "state": "expanded",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "open",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "dfb50729808710bd6a06b8889b4a8fbc97f06fc61a760b2cdbf3cb6151d3d09d",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_112451.jpg",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/expanded-wide-dark-200-open.webp",
+   "state": "expanded",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "open",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "dc366678a7a6cf05bbde825b9c1709482bfc34478e7911d4f49476db85703405",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_112451.jpg",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/expanded-wide-dark-200-names.webp",
+   "state": "expanded",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "names",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "b3be64203aa57c623ddf6438383e80db5a8491907254a07d2539d0a4eb8d5d0c",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_112451.jpg",
+    "Keep",
+    "20261201_112451(1).jpg",
+    "Selected",
+    "20261201_112451(2).jpg",
+    "Selected",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/expanded-wide-light-200-names.webp",
+   "state": "expanded",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "names",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "accf2a941671958b673410bbc7213218d77625e75830902bf3a262eedd12855b",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_112451.jpg",
+    "Keep",
+    "20261201_112451(1).jpg",
+    "Selected",
+    "20261201_112451(2).jpg",
+    "Selected",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/expanded-wide-dark-200-strip.webp",
+   "state": "expanded",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "strip",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "677363e0f0b847f497e302c69b88182a5f184c4ff06c329482799dec71787723",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_112451(38).jpg",
+    "Selected",
+    "20261201_112451(39).jpg",
+    "Selected",
+    "20261201_112451(40).jpg",
+    "Selected",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/expanded-wide-light-200-strip.webp",
+   "state": "expanded",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "strip",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "19df2232d94699afeaa77c0e73822fe5a9ff8bfd8fc12f95a6b2a4b7c30fbd2f",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_112451(38).jpg",
+    "Selected",
+    "20261201_112451(39).jpg",
+    "Selected",
+    "20261201_112451(40).jpg",
+    "Selected",
+    "248 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/changed-keeper-wide-dark-100-top.webp",
+   "state": "changed-keeper",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "e0bb91fdd92863f92c69bc482a1c4037ca0607f1676498720c89b9ce9546a4fd",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 2 protected copies.",
+    "Android will ask twice.",
+    "38 copies go to Trash",
+    "Keeps this one",
+    "2 protected copies stay",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/changed-keeper-wide-light-100-top.webp",
+   "state": "changed-keeper",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "ed0d260315403cb8572921d5a70e7c46cb44086fae5c5c5b680e9b7df0d57e97",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 2 protected copies.",
+    "Android will ask twice.",
+    "38 copies go to Trash",
+    "Keeps this one",
+    "2 protected copies stay",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/changed-keeper-wide-dark-100-open.webp",
+   "state": "changed-keeper",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "open",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "19a9626d2654ad645c8baab1ea01773d3b55bcb5d04716a45f1036a5b5f0c63c",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_112451.jpg",
+    "Protected",
+    "20261201_112451(1).jpg",
+    "Selected",
+    "20261201_112451(2).jpg",
+    "Keep",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/changed-keeper-wide-light-100-open.webp",
+   "state": "changed-keeper",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "open",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "d376ece939c6a68ab6f3f83b0597873d1bba5214ca83d9ab42258d6eefdf2d8f",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_112451.jpg",
+    "Protected",
+    "20261201_112451(1).jpg",
+    "Selected",
+    "20261201_112451(2).jpg",
+    "Keep",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/changed-keeper-wide-dark-100-strip.webp",
+   "state": "changed-keeper",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "strip",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "f296daca32f6488f44d0943aafc369a459237a1fcf9966f50af89bda34133b99",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_112451.jpg",
+    "Protected",
+    "20261201_112451(1).jpg",
+    "Selected",
+    "20261201_112451(2).jpg",
+    "Keep",
+    "20261201_112451(3).jpg",
+    "Protected",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/changed-keeper-wide-light-100-strip.webp",
+   "state": "changed-keeper",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "strip",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "7cc5d43cc01ddf816dabf91d7a8361ab4847caba414f77c400ac4dc438908514",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_112451.jpg",
+    "Protected",
+    "20261201_112451(1).jpg",
+    "Selected",
+    "20261201_112451(2).jpg",
+    "Keep",
+    "20261201_112451(3).jpg",
+    "Protected",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/changed-keeper-wide-light-200-top.webp",
+   "state": "changed-keeper",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "8f9c84b30befbdf23b6b4134467f2075311ec1ac01375107769a286ea0069ff2",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 2 protected copies.",
+    "Android will ask twice.",
+    "38 copies go to Trash",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/changed-keeper-wide-dark-200-top.webp",
+   "state": "changed-keeper",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "03c5757b7dd388ebd9d17a8234a83a4909dc94ce921fbefcf4b7dcd11dacee4d",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 2 protected copies.",
+    "Android will ask twice.",
+    "38 copies go to Trash",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/changed-keeper-wide-light-200-open.webp",
+   "state": "changed-keeper",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "open",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "8c9e669f051b76052ea04a9578780ad93739c9c3a763201f3894d1071ca258ef",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_112451.jpg",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/changed-keeper-wide-dark-200-open.webp",
+   "state": "changed-keeper",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "open",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "d51e7dc238d7594e6dc15df33a2e5120ad6cfc1ae89808de8537e96aa71b0ad3",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_112451.jpg",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/changed-keeper-wide-dark-200-names.webp",
+   "state": "changed-keeper",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "names",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "c6bd25f076913d020a109c5af96d7695e47b3e1cdfda800835823010bebabbae",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_112451.jpg",
+    "Protected",
+    "20261201_112451(1).jpg",
+    "Selected",
+    "20261201_112451(2).jpg",
+    "Keep",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/changed-keeper-wide-light-200-names.webp",
+   "state": "changed-keeper",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "names",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "e7af1654aea30b28705d81a58eeee54ed07bda1dfa89f0db60c0ea29bc389c4d",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_112451.jpg",
+    "Protected",
+    "20261201_112451(1).jpg",
+    "Selected",
+    "20261201_112451(2).jpg",
+    "Keep",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/changed-keeper-wide-light-200-strip.webp",
+   "state": "changed-keeper",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "strip",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "990eb3593421400636a345bdbbbde81f41270492a5115f2da67b6c7fbb4d8446",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_112451.jpg",
+    "Protected",
+    "20261201_112451(1).jpg",
+    "Selected",
+    "20261201_112451(2).jpg",
+    "Keep",
+    "20261201_112451(3).jpg",
+    "Protected",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/changed-keeper-wide-dark-200-strip.webp",
+   "state": "changed-keeper",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "strip",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "4cadd74c4a0b1b28b96f793e7af8eae039ce3e6cf22eef29f64462f56d7d2d0b",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_112451.jpg",
+    "Protected",
+    "20261201_112451(1).jpg",
+    "Selected",
+    "20261201_112451(2).jpg",
+    "Keep",
+    "20261201_112451(3).jpg",
+    "Protected",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/left-out-wide-dark-100-top.webp",
+   "state": "left-out",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "8da8160868e9f3c1fbfdf746f0d269e9a473dc5d04490208d5a160fd911aa700",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "Keeps this one",
+    "1 protected copy stays",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/left-out-wide-light-100-top.webp",
+   "state": "left-out",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "a66d422b8ab14e61f17d1a4f0f5714f5eb1a06cdbfadb8eac6e953b1b59b862d",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "Keeps this one",
+    "1 protected copy stays",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/left-out-wide-dark-100-open.webp",
+   "state": "left-out",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "open",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "02c0b44f57f023928b478be812b8683cbbb297521d9abf064530007c606497d7",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_110039.jpg",
+    "Keep",
+    "20261201_110039(1).jpg",
+    "Selected",
+    "20261201_110039(2).jpg",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/left-out-wide-light-100-open.webp",
+   "state": "left-out",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "open",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "7ece115085f2a44879dc9962e656f07358c41113e8ba5c7301e70b3c23bca709",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_110039.jpg",
+    "Keep",
+    "20261201_110039(1).jpg",
+    "Selected",
+    "20261201_110039(2).jpg",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/left-out-wide-light-100-strip.webp",
+   "state": "left-out",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "strip",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "e641528b31a0b914158e35750980bc898e6702f83f8e74ff14ba1512708751fb",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_110039.jpg",
+    "Keep",
+    "20261201_110039(1).jpg",
+    "Selected",
+    "20261201_110039(2).jpg",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/left-out-wide-dark-100-strip.webp",
+   "state": "left-out",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "strip",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "1dc24fb9d9485bc2ff0c7f3cfbc9d44037dcf62fb1330c42ff29e0387d317e64",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_110039.jpg",
+    "Keep",
+    "20261201_110039(1).jpg",
+    "Selected",
+    "20261201_110039(2).jpg",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/left-out-wide-dark-200-top.webp",
+   "state": "left-out",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "cc48041d51c6c79af97c053b71f939abbacec9a3a2472895bed633e6e0801c60",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/left-out-wide-light-200-top.webp",
+   "state": "left-out",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "69cc32f6329708b6e4ec7de07336a942a2338147178e471138880fc633acfd8d",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each, and 1 protected copy.",
+    "Android will ask twice.",
+    "39 copies go to Trash",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/left-out-wide-dark-200-open.webp",
+   "state": "left-out",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "open",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "e956266fc0bfce4f62f65b99a3b57d177da8c13bf98cf7908e1cdf2aea5ad066",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_110039.jpg",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/left-out-wide-light-200-open.webp",
+   "state": "left-out",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "open",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "a5202db6a2cc8e754ec64417a854bafecf892c5dd07b3b824cd1c43c1c7d41d4",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_110039.jpg",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/left-out-wide-light-200-names.webp",
+   "state": "left-out",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "names",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "5b775a7fe44b816f35b9247ef7c1485236862d19f76d08df26fc0118f1fe9fd6",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_110039.jpg",
+    "Keep",
+    "20261201_110039(1).jpg",
+    "Selected",
+    "20261201_110039(2).jpg",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/left-out-wide-dark-200-names.webp",
+   "state": "left-out",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "names",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "4a267dbfc227a81c3bb553afa8ddd0ec867a91714f3f8e9ece22f427924d8301",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_110039.jpg",
+    "Keep",
+    "20261201_110039(1).jpg",
+    "Selected",
+    "20261201_110039(2).jpg",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/left-out-wide-dark-200-strip.webp",
+   "state": "left-out",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "strip",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "1859a0cceffe48f519ccbb6640105cc4435c3810314751308e46af521ffef21a",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_110039.jpg",
+    "Keep",
+    "20261201_110039(1).jpg",
+    "Selected",
+    "20261201_110039(2).jpg",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/left-out-wide-light-200-strip.webp",
+   "state": "left-out",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "strip",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "dbf2245ab6aee18690d78c4ecdfc1629ec5781190160c2d2fdc8d78a25ffd56d",
+   "shown": [
+    "Clear all duplicates",
+    "20261201_110039.jpg",
+    "Keep",
+    "20261201_110039(1).jpg",
+    "Selected",
+    "20261201_110039(2).jpg",
+    "247 files go to Trash, 1.1 GB",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/all-left-out-wide-dark-100-top.webp",
+   "state": "all-left-out",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "3532eca8fef021e7c9ffda8030d24aa034f790b7046d81260346b32156e93f55",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each.",
+    "Nothing goes to Trash",
+    "Keeps this one",
+    "2 copies left out",
+    "No files chosen",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/all-left-out-wide-light-100-top.webp",
+   "state": "all-left-out",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "e8629e3420dc18fac7facce5a84a10d3c525f0553540356f799cb2b59ccbaaaa",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each.",
+    "Nothing goes to Trash",
+    "Keeps this one",
+    "2 copies left out",
+    "No files chosen",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/all-left-out-wide-dark-100-open.webp",
+   "state": "all-left-out",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "open",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "79fc99d4797ab3307d0f817f9015d2a1f653c4526da593f9969059588a10bd41",
+   "shown": [
+    "Clear all duplicates",
+    "20260801_151647.jpg",
+    "Keep",
+    "20260801_151647(1).jpg",
+    "20260801_151647(2).jpg",
+    "No files chosen",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/all-left-out-wide-light-100-open.webp",
+   "state": "all-left-out",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "open",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "d81ccb09edc0b2278817020e8d8687d9000ef543158bd2dfab5943db7f614700",
+   "shown": [
+    "Clear all duplicates",
+    "20260801_151647.jpg",
+    "Keep",
+    "20260801_151647(1).jpg",
+    "20260801_151647(2).jpg",
+    "No files chosen",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/all-left-out-wide-dark-200-top.webp",
+   "state": "all-left-out",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "0936be3a3585222007dfe0606ed1b5bd25b252f2c72c2356c1832474908e1a49",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each.",
+    "Nothing goes to Trash",
+    "Keeps this one",
+    "No files chosen",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/all-left-out-wide-light-200-top.webp",
+   "state": "all-left-out",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "6a01aa4d45b05a3a29e3440c36c14a995444dc3d8cb4f2e665ed495ed41bb6f2",
+   "shown": [
+    "Clear all duplicates",
+    "Keeps one of each.",
+    "Nothing goes to Trash",
+    "Keeps this one",
+    "No files chosen",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/all-left-out-wide-dark-200-open.webp",
+   "state": "all-left-out",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "open",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "3ab252f8f2891b9abde59ea585ca17be1577231164f22e476202c08fd28cbb6a",
+   "shown": [
+    "Clear all duplicates",
+    "20260801_151647.jpg",
+    "No files chosen",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/all-left-out-wide-light-200-open.webp",
+   "state": "all-left-out",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "open",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "76b7c62707d76d92518b93cb1132ae42b105fdfdf5e29053a833319eb8589bbf",
+   "shown": [
+    "Clear all duplicates",
+    "20260801_151647.jpg",
+    "No files chosen",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/all-left-out-wide-light-200-names.webp",
+   "state": "all-left-out",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "names",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "09dd9644affb6bfdf65c540caf6d8191cfa7e8096f3be8369d838e7885379461",
+   "shown": [
+    "Clear all duplicates",
+    "20260801_151647.jpg",
+    "Keep",
+    "20260801_151647(1).jpg",
+    "20260801_151647(2).jpg",
+    "No files chosen",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/all-left-out-wide-dark-200-names.webp",
+   "state": "all-left-out",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "names",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "10a2e6638e65ca53a802b05b9afcacabfc817dafe3ab2b05102b7bad0473bec4",
+   "shown": [
+    "Clear all duplicates",
+    "20260801_151647.jpg",
+    "Keep",
+    "20260801_151647(1).jpg",
+    "20260801_151647(2).jpg",
+    "No files chosen",
+    "Cancel",
+    "Move to Trash"
+   ]
+  },
+  {
+   "file": "frames/checking-wide-light-100-top.webp",
+   "state": "checking",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "6d04794a51632c74fabaa1f24a1911c94badf8c5d6b8906a99c06bca382d9e5c",
+   "shown": [
+    "Clear all duplicates",
+    "Checking the files again, 140 of 374",
+    "Cancel"
+   ]
+  },
+  {
+   "file": "frames/checking-wide-dark-100-top.webp",
+   "state": "checking",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "70d01c611037fa31518897cc5d78139766cb28bc9f1ddbbf47cfda74a5318e48",
+   "shown": [
+    "Clear all duplicates",
+    "Checking the files again, 140 of 374",
+    "Cancel"
+   ]
+  },
+  {
+   "file": "frames/checking-wide-light-100-end.webp",
+   "state": "checking",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "end",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "6205b4ad34d67839647c7bb1e30d461d4497fc7037c7344fbf95c6b23a14db67",
+   "shown": [
+    "Clear all duplicates",
+    "Checking the files again, 140 of 374",
+    "Nothing has moved yet.",
+    "Cancel"
+   ]
+  },
+  {
+   "file": "frames/checking-wide-dark-100-end.webp",
+   "state": "checking",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "end",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "c20747cf82ee8a548831c76f9d7e53e60a7147373ae39a31337a4c4445a0a298",
+   "shown": [
+    "Clear all duplicates",
+    "Checking the files again, 140 of 374",
+    "Nothing has moved yet.",
+    "Cancel"
+   ]
+  },
+  {
+   "file": "frames/checking-wide-light-200-top.webp",
+   "state": "checking",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "30e80aabad316e59a0b744d53e837a5c0ac11192b9576d0fbb56a4beb1b43e10",
+   "shown": [
+    "Clear all duplicates",
+    "Checking the files again, 140 of 374",
+    "Cancel"
+   ]
+  },
+  {
+   "file": "frames/checking-wide-dark-200-top.webp",
+   "state": "checking",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "2bad5d329c5abc089c5a01708b4056dfe52f05932accd58332394b473947567b",
+   "shown": [
+    "Clear all duplicates",
+    "Checking the files again, 140 of 374",
+    "Cancel"
+   ]
+  },
+  {
+   "file": "frames/checking-wide-light-200-end.webp",
+   "state": "checking",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "end",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "6b2111150e304fed49e58008c0f0f5264ab812912c991118cd969d7ce5080aa6",
+   "shown": [
+    "Clear all duplicates",
+    "Checking the files again, 140 of 374",
+    "Nothing has moved yet.",
+    "Cancel"
+   ]
+  },
+  {
+   "file": "frames/checking-wide-dark-200-end.webp",
+   "state": "checking",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "end",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "473a3e1ba90bc3254e572abe91acb20e7993e9753c372b86f27406c9c4e0d8ac",
+   "shown": [
+    "Clear all duplicates",
+    "Checking the files again, 140 of 374",
+    "Nothing has moved yet.",
+    "Cancel"
+   ]
+  },
+  {
+   "file": "frames/between-wide-light-100-top.webp",
+   "state": "between",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "2f157dda4d37bd9dc63b221b062a9a26e2e65348ab73db9b354f75bcc8aca7ad",
+   "shown": [
+    "200 of 248 in Trash",
+    "Checking the last 48 files. Then Android asks again.",
+    "Stop"
+   ]
+  },
+  {
+   "file": "frames/between-wide-dark-100-top.webp",
+   "state": "between",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "cb33e30b67a16f96bd4e075e32512956d7643ca25f0ff168248a7185a6f06ce8",
+   "shown": [
+    "200 of 248 in Trash",
+    "Checking the last 48 files. Then Android asks again.",
+    "Stop"
+   ]
+  },
+  {
+   "file": "frames/between-wide-light-200-top.webp",
+   "state": "between",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "7742d64c6f6a934571f1b57cce71e940cfe3b1faaa47f28964003f072e1c8a22",
+   "shown": [
+    "200 of 248 in Trash",
+    "Checking the last 48 files. Then Android asks again.",
+    "Stop"
+   ]
+  },
+  {
+   "file": "frames/between-wide-dark-200-top.webp",
+   "state": "between",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "47bb3927bef9c616a665f91f83b03d52d960ab8d45c9790a710a32bea12dfc83",
+   "shown": [
+    "200 of 248 in Trash",
+    "Checking the last 48 files. Then Android asks again.",
+    "Stop"
+   ]
+  },
+  {
+   "file": "frames/cancelled-first-wide-dark-100-top.webp",
+   "state": "cancelled-first",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "cb50a1e1de3d378154bf0c90a73cf674b63a48b340cab5d33e51bdca11ca3319",
+   "shown": [
+    "Nothing moved",
+    "You cancelled when Android asked. All 248 files are still in Pictures.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/cancelled-first-wide-light-100-top.webp",
+   "state": "cancelled-first",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "6b9515bd583d46bb536c78d754f3a1aec185cd20a02d0eb5a51b0c4b40a8b780",
+   "shown": [
+    "Nothing moved",
+    "You cancelled when Android asked. All 248 files are still in Pictures.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/cancelled-first-wide-light-200-top.webp",
+   "state": "cancelled-first",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "8c7ba181f7010cf142c720ebf2533453c46dfa0b870233f963928cf5ff1f3661",
+   "shown": [
+    "Nothing moved",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/cancelled-first-wide-dark-200-top.webp",
+   "state": "cancelled-first",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "6df3f3460088d95234e672087c2ab4a5b758d5d752950a2e962a82721f27c17d",
+   "shown": [
+    "Nothing moved",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/cancelled-first-wide-light-200-end.webp",
+   "state": "cancelled-first",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "end",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "7a771891a7a88fe20f4d15e953c7e7d283c305156cd721bf4d1ef7374de3c56c",
+   "shown": [
+    "Nothing moved",
+    "You cancelled when Android asked. All 248 files are still in Pictures.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/cancelled-first-wide-dark-200-end.webp",
+   "state": "cancelled-first",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "end",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "ca640fdffd517057d92d19cec40c30b8bf5010ff879a77c40ac05acf16392830",
+   "shown": [
+    "Nothing moved",
+    "You cancelled when Android asked. All 248 files are still in Pictures.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/cancelled-second-wide-light-100-top.webp",
+   "state": "cancelled-second",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "b6baf33181d0119abd7a9201e586448edd917874c4c79998be521ee07940fdac",
+   "shown": [
+    "200 of 248 in Trash",
+    "48 files did not move",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/cancelled-second-wide-dark-100-top.webp",
+   "state": "cancelled-second",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "e239e441c7d7d9466b60d981016c7ef024178fe66f9c961d8e700867039f5e28",
+   "shown": [
+    "200 of 248 in Trash",
+    "48 files did not move",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/cancelled-second-wide-light-100-mid1.webp",
+   "state": "cancelled-second",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "mid1",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "4253a58c7ae823283e3bd0fcb95e4566b16b0dbed0d2a0432826aa5fede1feb1",
+   "shown": [
+    "200 of 248 in Trash",
+    "48 files did not move",
+    "You cancelled the second time Android asked.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/cancelled-second-wide-dark-100-mid1.webp",
+   "state": "cancelled-second",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "mid1",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "979409b0ff2466e0514143ff42054d9890de82549a300af6e53bc5b7d91c3303",
+   "shown": [
+    "200 of 248 in Trash",
+    "48 files did not move",
+    "You cancelled the second time Android asked.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/cancelled-second-wide-light-200-top.webp",
+   "state": "cancelled-second",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "77e362fb264f7c07f3279bb26d53c6aaac9ce8531890e2f2405fb95a994be22c",
+   "shown": [
+    "200 of 248 in Trash",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/cancelled-second-wide-dark-200-top.webp",
+   "state": "cancelled-second",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "05699c07c92f0d1142f844d45f241f1bac344eca3d15a71576684bc4b52eaf48",
+   "shown": [
+    "200 of 248 in Trash",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/cancelled-second-wide-light-200-mid1.webp",
+   "state": "cancelled-second",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "mid1",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "2ab898d87a6bffad57af16661682e8bb39dfa2019426920d6402cc1bbd96b03b",
+   "shown": [
+    "200 of 248 in Trash",
+    "48 files did not move",
+    "You cancelled the second time Android asked.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/cancelled-second-wide-dark-200-mid1.webp",
+   "state": "cancelled-second",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "mid1",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "f1634d9efb1bd02985b3dede6a8f5be176806549390f351b52d256229be8f93f",
+   "shown": [
+    "200 of 248 in Trash",
+    "48 files did not move",
+    "You cancelled the second time Android asked.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/cancelled-second-wide-light-200-end.webp",
+   "state": "cancelled-second",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "end",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "9d1d86114e186157fd2491162c716a643b3b994b38a5b63861f93fa0b6e4fbbb",
+   "shown": [
+    "200 of 248 in Trash",
+    "You cancelled the second time Android asked.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/cancelled-second-wide-dark-200-end.webp",
+   "state": "cancelled-second",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "end",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "6fef6ab5a5c23a911c7c62ce2343b0f88155a798772c580c177fa94544421d65",
+   "shown": [
+    "200 of 248 in Trash",
+    "You cancelled the second time Android asked.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-first-wide-dark-100-top.webp",
+   "state": "check-failed-first",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "2f5ad413520da9b825c42199bc5b0a054bd89ed0e96fcac94663b5575b11c7e8",
+   "shown": [
+    "Nothing moved",
+    "20261108_121308.jpg changed after you looked at it, so Atlas stopped. All 248 files are still in Pictures.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-first-wide-light-100-top.webp",
+   "state": "check-failed-first",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "a2ab04977a319fa3e2b26b774bcd25d06d00c8d0a6c1ba192905eaf962062360",
+   "shown": [
+    "Nothing moved",
+    "20261108_121308.jpg changed after you looked at it, so Atlas stopped. All 248 files are still in Pictures.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-first-wide-dark-200-top.webp",
+   "state": "check-failed-first",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "1120f682dd311f9bdc62f9cb881be66c02ef5d73200b30fd3c2c57788253656a",
+   "shown": [
+    "Nothing moved",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-first-wide-light-200-top.webp",
+   "state": "check-failed-first",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "699aa29a485117c1110c53352fb715615bd0b01b22d95b906fdbecd0c27e6297",
+   "shown": [
+    "Nothing moved",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-first-wide-dark-200-end.webp",
+   "state": "check-failed-first",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "end",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "4374006abc893f12f9c0a6d42e8e0cc77e476efa604a1c5213f27d6194345b61",
+   "shown": [
+    "Nothing moved",
+    "20261108_121308.jpg changed after you looked at it, so Atlas stopped. All 248 files are still in Pictures.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-first-wide-light-200-end.webp",
+   "state": "check-failed-first",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "end",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "c38fa85f6c3a1704f73fd192bb038337a611642339b6e396cae1a29aa6cdb71c",
+   "shown": [
+    "Nothing moved",
+    "20261108_121308.jpg changed after you looked at it, so Atlas stopped. All 248 files are still in Pictures.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-later-wide-light-100-top.webp",
+   "state": "check-failed-later",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "3f307f4e67ebb95ccb1dc3ddc270c5639508b3fd0c0df9942ab1c4534dcac515",
+   "shown": [
+    "200 of 248 in Trash",
+    "48 files did not move",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-later-wide-dark-100-top.webp",
+   "state": "check-failed-later",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "8c96216bd93e513502d5c6374f509a5a82fff294826ddf9a34b9c9038d048cea",
+   "shown": [
+    "200 of 248 in Trash",
+    "48 files did not move",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-later-wide-light-100-mid1.webp",
+   "state": "check-failed-later",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "mid1",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "5f4c6ed7346ee204e2edccd41b0f0c4b821c5527a4e5f71dd893c320cdea2c91",
+   "shown": [
+    "200 of 248 in Trash",
+    "48 files did not move",
+    "20261108_121308.jpg is a copy to keep, and it changed after you looked at it. Atlas stopped before Android asked again.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-later-wide-dark-100-mid1.webp",
+   "state": "check-failed-later",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "mid1",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "4de1b80dc7a6d974c503dd2aa1c18b8381dbfafeeedecbef07e926a2914a03fc",
+   "shown": [
+    "200 of 248 in Trash",
+    "48 files did not move",
+    "20261108_121308.jpg is a copy to keep, and it changed after you looked at it. Atlas stopped before Android asked again.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-later-wide-light-100-end.webp",
+   "state": "check-failed-later",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "end",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "97e0858aa3a36e071e20e2dd12b941a32d5012902e19226a4d255eb001f25d80",
+   "shown": [
+    "200 of 248 in Trash",
+    "20261108_121308.jpg is a copy to keep, and it changed after you looked at it. Atlas stopped before Android asked again.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-later-wide-dark-100-end.webp",
+   "state": "check-failed-later",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "end",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "f01f7d5adb036383c62ac4baae4bb8d4cbe06c8bed4077d1c099cc4a1ebe6569",
+   "shown": [
+    "200 of 248 in Trash",
+    "20261108_121308.jpg is a copy to keep, and it changed after you looked at it. Atlas stopped before Android asked again.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-later-wide-light-200-top.webp",
+   "state": "check-failed-later",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "77e362fb264f7c07f3279bb26d53c6aaac9ce8531890e2f2405fb95a994be22c",
+   "shown": [
+    "200 of 248 in Trash",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-later-wide-dark-200-top.webp",
+   "state": "check-failed-later",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "05699c07c92f0d1142f844d45f241f1bac344eca3d15a71576684bc4b52eaf48",
+   "shown": [
+    "200 of 248 in Trash",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-later-wide-dark-200-mid1.webp",
+   "state": "check-failed-later",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "mid1",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "f438d40f4f80a03383e5bf9529b06466bf3db366e592b406e0a8a0d5631d3559",
+   "shown": [
+    "200 of 248 in Trash",
+    "48 files did not move",
+    "20261108_121308.jpg is a copy to keep, and it changed after you looked at it. Atlas stopped before Android asked again.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-later-wide-light-200-mid1.webp",
+   "state": "check-failed-later",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "mid1",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "7b16343a21175abbda8c2ec6340ab306ed14855b62d0930945af358a856d915d",
+   "shown": [
+    "200 of 248 in Trash",
+    "48 files did not move",
+    "20261108_121308.jpg is a copy to keep, and it changed after you looked at it. Atlas stopped before Android asked again.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-later-wide-dark-200-end.webp",
+   "state": "check-failed-later",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "end",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "7143883383dd88cac877e4de4f7cfed0ad0d3284c608f48e8dd0ec399d02156d",
+   "shown": [
+    "200 of 248 in Trash",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/check-failed-later-wide-light-200-end.webp",
+   "state": "check-failed-later",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "end",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "853f7c2d5f975ea8cb5d3124e8b7e37c8fa2200e226aea55092e9a1cfcdba8e7",
+   "shown": [
+    "200 of 248 in Trash",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/unknown-wide-light-100-top.webp",
+   "state": "unknown",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "baab73c8fd40370a663fba2ab4c3a97409740483c5b70b3cae68a73c486eccea",
+   "shown": [
+    "230 of 248 in Trash",
+    "18 files are uncertain",
+    "Open Trash",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/unknown-wide-dark-100-top.webp",
+   "state": "unknown",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "32da90c3664ae7537ad0f370897479d0393a23e0fb4bd17af3ad9f1f77102751",
+   "shown": [
+    "230 of 248 in Trash",
+    "18 files are uncertain",
+    "Open Trash",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/unknown-wide-light-100-mid1.webp",
+   "state": "unknown",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "mid1",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "b40b593792349d89ff8795c3bf70b39adf8b67e7304d92458713639984d2ae6f",
+   "shown": [
+    "230 of 248 in Trash",
+    "18 files are uncertain",
+    "Android did not say where they are. Look in Trash before you clear more.",
+    "Open Trash",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/unknown-wide-dark-100-mid1.webp",
+   "state": "unknown",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "mid1",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "02bfe4c1cfb8c7a8e6418973ab6f3d9cb06d39c42eebdc01a7bed17ad54e0491",
+   "shown": [
+    "230 of 248 in Trash",
+    "18 files are uncertain",
+    "Android did not say where they are. Look in Trash before you clear more.",
+    "Open Trash",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/unknown-wide-dark-200-top.webp",
+   "state": "unknown",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "fb66a13b682e2cfc7a2198e37f06cd573d699c226b08afd370a7d82cce707fbd",
+   "shown": [
+    "230 of 248 in Trash",
+    "Open Trash",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/unknown-wide-light-200-top.webp",
+   "state": "unknown",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "c13f5a99f9ce89a12afa9e0aa0f4506e03feb9a30152ea2a1a9fb3206c79cdbb",
+   "shown": [
+    "230 of 248 in Trash",
+    "Open Trash",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/unknown-wide-light-200-mid1.webp",
+   "state": "unknown",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "mid1",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "aad85128fe95c31180d4705973d00abc9f627997450f70d314927efee8aec781",
+   "shown": [
+    "230 of 248 in Trash",
+    "18 files are uncertain",
+    "Android did not say where they are. Look in Trash before you clear more.",
+    "Open Trash",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/unknown-wide-dark-200-mid1.webp",
+   "state": "unknown",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "mid1",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "06712e9ed6a06979d07aeb8641cdc2939bb15de8d33cb8911f51813a43762817",
+   "shown": [
+    "230 of 248 in Trash",
+    "18 files are uncertain",
+    "Android did not say where they are. Look in Trash before you clear more.",
+    "Open Trash",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/unknown-wide-light-200-end.webp",
+   "state": "unknown",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "end",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "22976f622ac3f00b6dd114c82627b0a913688655eb8bf553dadd9546e8503f2d",
+   "shown": [
+    "230 of 248 in Trash",
+    "Open Trash",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/unknown-wide-dark-200-end.webp",
+   "state": "unknown",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "end",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "8ce97febfaa57b87fec765a548713a46cd55a1e45417ec08106eaf7e45da173a",
+   "shown": [
+    "230 of 248 in Trash",
+    "Open Trash",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/complete-wide-dark-100-top.webp",
+   "state": "complete",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "8570dfe5c25fbb434e17fec3545f538ffd223a61b9aed8508e5cf0f84c9b5270",
+   "shown": [
+    "248 files in Trash",
+    "One of each is still in Pictures. You can restore the rest from Trash.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/complete-wide-light-100-top.webp",
+   "state": "complete",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "9197dd6cd48653bb3f86dbdf17b45a9104045e317de10469d6322916aeb19074",
+   "shown": [
+    "248 files in Trash",
+    "One of each is still in Pictures. You can restore the rest from Trash.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/complete-wide-dark-200-top.webp",
+   "state": "complete",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "7e2e2a327d367291d60555f0516192de42bb52db05bafd41eee3d6e764b0733b",
+   "shown": [
+    "248 files in Trash",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/complete-wide-light-200-top.webp",
+   "state": "complete",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "73a1f0a651ec1f28b79c9d77d93f9524eb2d0920dce69c41ccf79dd04be69310",
+   "shown": [
+    "248 files in Trash",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/complete-wide-dark-200-end.webp",
+   "state": "complete",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "end",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "95995eaa716a7b3f0cd1d4680cedd79fea258d7352f839b7306102473dc4ee27",
+   "shown": [
+    "248 files in Trash",
+    "One of each is still in Pictures. You can restore the rest from Trash.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/complete-wide-light-200-end.webp",
+   "state": "complete",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "end",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "6462a90b42a7c38ba6215273b8f29af4f9728f3c3874689cea2cd0b0ed87cf5d",
+   "shown": [
+    "248 files in Trash",
+    "One of each is still in Pictures. You can restore the rest from Trash.",
+    "Done"
+   ]
+  },
+  {
+   "file": "frames/returned-wide-dark-100-top.webp",
+   "state": "returned",
+   "theme": "dark",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "9a5a1e29700cf9b7770178ad741f25716e46909ea4e9f352b191c436611a4721",
+   "shown": [
+    "Exact copies",
+    "46 groups",
+    "48 extra copies, 232 MB",
+    "Clear all duplicates",
+    "3 copies, up to 7.5 MB to free"
+   ]
+  },
+  {
+   "file": "frames/returned-wide-light-100-top.webp",
+   "state": "returned",
+   "theme": "light",
+   "font": 100,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "da23db1d8ffcb5edbf2f10ebca8fd174d398b797bda8d525cf0033a9942557f4",
+   "shown": [
+    "Exact copies",
+    "46 groups",
+    "48 extra copies, 232 MB",
+    "Clear all duplicates",
+    "3 copies, up to 7.5 MB to free"
+   ]
+  },
+  {
+   "file": "frames/returned-wide-dark-200-top.webp",
+   "state": "returned",
+   "theme": "dark",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "156e95cd72e9a7aaa2d54e7f15179e337b81ef9c2a6383cd7351bbb13cbb04f9",
+   "shown": [
+    "Exact copies",
+    "46 groups",
+    "48 extra copies, 232 MB",
+    "Clear all duplicates"
+   ]
+  },
+  {
+   "file": "frames/returned-wide-light-200-top.webp",
+   "state": "returned",
+   "theme": "light",
+   "font": 200,
+   "wide": true,
+   "fold": "top",
+   "width": 2340,
+   "height": 1080,
+   "sha256": "d4845487ca32bfe2a752d9f3522593c8b1d32735a18814fa08ab5b4a65dec8c8",
+   "shown": [
+    "Exact copies",
+    "46 groups",
+    "48 extra copies, 232 MB",
+    "Clear all duplicates"
+   ]
+  }
+ ]
 }
