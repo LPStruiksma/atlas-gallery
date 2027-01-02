@@ -547,6 +547,28 @@ class SwapPersonLookJvmTest {
         finds("garden on $day", scopedMediaMatches(records, records, emptyList(), "garden", facets = onThatDay))
     }
 
+    /** #1202: a search that is opened far down shows what it found right under the field. */
+    @Test fun aSearchFromFarDown() {
+        show(Flow(Host())) { machine.choosePhotos(); drain() }
+        repeat(8) {
+            compose.onNodeWithTag("swap-choose-grid").performTouchInput {
+                swipe(Offset(centerX, bottom - 200f), Offset(centerX, bottom - 1100f), 300)
+            }
+            act { }
+        }
+        assertFalse(exists(mediaTile(1)))
+        val there = firstTiles(1)
+        type("IMG_796_17")
+        waitFor("only that photo") { firstTiles(9) == listOf(18) }
+        everyLook("choose-search-far-down")
+        val field = compose.onNodeWithTag("atlas-scoped-search-field").fetchSemanticsNode().boundsInRoot
+        val tile = compose.onNode(mediaTile(18)).fetchSemanticsNode().boundsInRoot
+        assertTrue("right under the field: $field $tile", tile.top - field.bottom < 330f)
+        assertTrue("as wide as before: $tile", tile.width > 250f)
+        back()
+        waitFor("the photos where they were") { !exists("atlas-scoped-search-field") && firstTiles(1) == there }
+    }
+
     /** #1202: a search in an open album stays in that album, and the album list and Pictures have their own. */
     @Test fun aSearchInsideAnAlbum() {
         search = withMila()

@@ -223,7 +223,7 @@ internal fun ChoosePhotosPage(state: SwapPersonUiState, pick: SwapPickState, mac
 }
 
 /** Photos in the order [sort], of one access to the library; never compared by content. */
-private class ChooserPhotos(val items: List<MediaRecord>, val sort: MediaSort, val of: Any)
+private class ChooserPhotos(val items: List<MediaRecord>, val sort: MediaSort, val of: Any, val searched: Boolean = false)
 
 /**
  * The photos of one place of the chooser for [of], in the order of [sort]: null before the first answer.
@@ -242,6 +242,17 @@ private fun rememberChooserPhotos(
         }
     }
     return arranged?.takeIf { it.of == of }
+}
+
+/** Runs [then] with the value before, each time that [value] is another one; not for the first. */
+@Composable
+private fun <T> OnChange(value: T, then: (before: T) -> Unit) {
+    val before = remember { arrayOfNulls<Any>(1).also { it[0] = value } }
+    LaunchedEffect(value) {
+        @Suppress("UNCHECKED_CAST") val old = before[0] as T
+        before[0] = value
+        if (old != value) then(old)
+    }
 }
 
 @Composable
@@ -272,21 +283,21 @@ private fun PhotoChooser(pick: SwapPickState, who: String?, machine: SwapPersonM
         atlas.people, atlas.epoch, atlas.galleryGrant, atlas.named, atlas.roster)
     val searching = search.active && matches == null
     val found = if (!search.active) page else if (page == null || matches == null) null
-        else remember(page, CatalogSourceKey(matches)) { ChooserPhotos(matches, page.sort, page.of) }
+        else remember(page, CatalogSourceKey(matches)) { ChooserPhotos(matches, page.sort, page.of, searched = true) }
     // While other words are looked for, the photos before them stay.
     val shown = rememberLastLoaded(Triple(pick.session, pick.access, route), found)
     val nobody = atlas.named.groups.whyNothing(search.facets)
     val noMatch = steadyNoMatchText(if (!search.active || searching || found?.items?.isEmpty() != true) null
         else nobody ?: "No photos match ${search.described}", pending = searching, page = search)
 
+    // What a search finds has its own place: it opens at its top, right under the field, and the
+    // photos are where they were once it closes.
     val timelineGridState = rememberAtlasGridState()
-    // Other words or another order are another list: it opens at its top.
-    val asked = listOf(search, search.query, search.facets, sort)
-    val askedBefore = remember(pick.session) { arrayOf<Any>(asked) }
-    LaunchedEffect(asked) {
-        if (askedBefore[0] != asked && route == null) timelineGridState.requestScrollToItem(0)
-        askedBefore[0] = asked
-    }
+    val albumGridState = key(route) { rememberAtlasGridState() }
+    val foundGridState = key(route) { rememberAtlasGridState() }
+    val pageGridState = if (route == null) timelineGridState else albumGridState
+    OnChange(search to sort) { if (it.first === search) pageGridState.requestScrollToItem(0) }
+    OnChange(listOf(search, search.query, search.facets, sort)) { foundGridState.requestScrollToItem(0) }
     val selectedUris = remember(pick.chosen) { pick.chosen.mapTo(LinkedHashSet()) { it.first.id } }
     val pickNumbers = remember(pick.chosen) { pick.chosen.withIndex().associate { (i, chosen) -> chosen.first.id to i + 1 } }
     val toggle = { record: MediaRecord -> machine.togglePick(pick.photos.pick(record)) }
@@ -379,7 +390,7 @@ private fun PhotoChooser(pick: SwapPickState, who: String?, machine: SwapPersonM
                     AtlasTimelineGallery(
                         items = shown.items,
                         sort = shown.sort.timelineSort(),
-                        gridState = if (route == null) timelineGridState else rememberAtlasGridState(),
+                        gridState = if (shown.searched) foundGridState else pageGridState,
                         onOpen = toggle,
                         modifier = Modifier.fillMaxSize().testTag("swap-choose-grid"),
                         viewKey = "swap-choose-photos",

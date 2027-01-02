@@ -161,6 +161,8 @@ class SwapChoosePhotosWholeLibraryTest {
         compose.tap(chooserTile(ContentUris.parseId(fixtures.olderUris[1]))) { compose.exists(chosen(2)) }
         compose.awaitThat("the file of that photo to go") { pickFiles() == 2 }
         compose.tap(hasTestTag("swap-choose-album-back")) { !compose.exists(hasTestTag("swap-choose-album-back")) }
+        // The album list still has its search open, over the page's own Back.
+        compose.tap(inChooser(hasTestTag("atlas-search-close"))) { compose.exists(hasTestTag("swap-choose-close")) }
         compose.tap(hasTestTag("swap-choose-close")) { compose.exists(hasTestTag("swap-choose-discard")) }
         shot("leave")
         compose.tap(hasTestTag("swap-choose-discard")) { !compose.exists(hasTestTag("swap-choose-sheet")) }
@@ -275,9 +277,11 @@ class SwapChoosePhotos150kTest {
             compose.setContent { AtlasGalleryTheme(dark = false) { SwapPersonFlow(state, source, machine, onFinished = {}, onView = {}) } }
             compose.runOnUiThread { machine.start() }
             compose.waitForNode(hasTestTag("swap-person-tile"))
+            // Too few photos of Noor: the way to "Choose photos" that puts hers first.
+            compose.tap(hasTestTag("swap-person-tile")) { state.person != null && state.busy == null }
             report.put("heap_before_mb", heapMb())
 
-            timed("open", { compose.runOnUiThread { machine.choosePhotos("%032x".format(1)) } }) {
+            timed("open", { compose.runOnUiThread { machine.choosePhotos(state.person!!.profileId) } }) {
                 compose.exists(tile(0)) && compose.exists(inChooser(hasTestTag("swap-choose-person-strip")))
             }
             report.put("heap_open_mb", heapMb())
@@ -295,13 +299,15 @@ class SwapChoosePhotos150kTest {
                 report.put("fling", frames.stats().also { assertTrue("frames were recorded", it.getInt("frames") > 0) })
             }
 
-            timed("last_photo", {
-                compose.onNode(inChooser(hasTestTag("atlas-timeline-date-scrub")))
-                    .performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
-            }) { compose.exists(tile(COUNT - 1)) }
+            fun scrubTo(part: Float) = compose.onNode(inChooser(hasTestTag("atlas-timeline-date-scrub")))
+                .performSemanticsAction(SemanticsActions.SetProgress) { it(part) }
+            timed("last_photo", { scrubTo(1f) }) { compose.exists(tile(COUNT - 1)) }
             assertEquals("no faces are looked for while browsing", 0, host.prepared)
-            timed("choose", { compose.tap(tile(COUNT - 1)) }) { compose.exists(chosen(1)) }
+            // Not the very last one: the thumb of the date line lies over it here.
+            timed("choose", { compose.tap(tile(COUNT - 3)) }) { compose.exists(chosen(1)) }
 
+            // The line with the order left with the photos: it is there again at the top.
+            timed("first_photo", { scrubTo(0f) }) { compose.exists(tile(0)) && compose.exists(inChooser(hasTestTag("atlas-photos-sort-direction"))) }
             timed("oldest_first", { compose.tap(inChooser(hasTestTag("atlas-photos-sort-direction"))) }) {
                 compose.exists(tile(COUNT - 1)) && compose.exists(tile(COUNT - 2)) && !compose.exists(tile(0))
             }
