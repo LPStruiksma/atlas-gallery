@@ -705,10 +705,12 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Download shard evidence
-        uses: actions/download-artifact@v4
-        with:
-          pattern: ATLAS-android-UI-evidence-shard-*
-          path: shards
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci_latest_artifacts.py "$GITHUB_RUN_ID" 'ATLAS-android-UI-evidence-shard-*' shards
       - name: Download the earlier run and carry plan (U6 carry run only)
         if: ${{ env.CARRY == 'true' }}
         shell: bash
@@ -716,7 +718,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh run download "$PRIOR_RUN" -R "$GITHUB_REPOSITORY" -p 'ATLAS-android-UI-evidence-shard-[0-9]' -D prior
+          python3 scripts/ci_latest_artifacts.py "$PRIOR_RUN" 'ATLAS-android-UI-evidence-shard-[0-9]' prior
           gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n ATLAS-emulator-carry-plan -D carry-plan
           cat carry-plan/decision.txt
       - name: Verify the full unfiltered class and test identity union
