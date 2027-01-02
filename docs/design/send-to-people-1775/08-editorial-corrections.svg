@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2340" viewBox="0 0 1080 2340" role="img" aria-label="Synthetic Editorial correction study: selected grid, held sphere, person actions, accessible footer">
+<defs><clipPath id="round"><rect x="64" y="630" width="280" height="310" rx="12"/></clipPath><clipPath id="round2"><rect x="362" y="630" width="280" height="310" rx="12"/></clipPath><clipPath id="round3"><rect x="660" y="630" width="350" height="310" rx="12"/></clipPath></defs>
+<rect width="1080" height="2340" fill="#FBFBF8"/>
+<text x="54" y="130" font-family="Arial,sans-serif" font-size="54" font-weight="700" fill="#2639C9">Atlas</text>
+<text x="58" y="245" font-family="Arial,sans-serif" font-size="86" font-weight="700" fill="#0E1030">18 selected</text>
+<line x1="58" x2="1024" y1="279" y2="279" stroke="#E3E4EC" stroke-width="3"/>
+<rect x="58" y="335" width="965" height="140" rx="70" fill="#2639C9"/>
+<text x="540" y="425" font-size="52" font-weight="700" font-family="Arial,sans-serif" text-anchor="middle" fill="#FFFFFF">Share selected photos</text>
+<text x="58" y="572" font-size="43" font-family="Arial,sans-serif" fill="#5A5F7A">Sunday, Amsterdam</text>
+<rect x="64" y="630" width="280" height="310" rx="12" fill="#B5C6CC"/><path d="M64 860 Q150 695 222 815 T344 740V940H64Z" fill="#798D7D"/>
+<rect x="362" y="630" width="280" height="310" rx="12" fill="#DBBBB0"/><path d="M362 830 Q500 670 642 815V940H362Z" fill="#9B827E"/>
+<rect x="660" y="630" width="350" height="310" rx="12" fill="#C5C6AB"/><path d="M660 820 Q840 705 1010 825V940H660Z" fill="#8F9382"/>
+<g fill="#2639C9" stroke="#FFFFFF" stroke-width="5"><circle cx="305" cy="667" r="34"/><circle cx="602" cy="667" r="34"/><circle cx="970" cy="667" r="34"/></g>
+<g fill="#FFFFFF" font-size="36" font-weight="700" font-family="Arial,sans-serif" text-anchor="middle"><text x="305" y="679">1</text><text x="602" y="679">2</text><text x="970" y="679">3</text></g>
+<rect x="0" y="982" width="1080" height="1358" rx="64" fill="#FBFBF8"/>
+<rect x="492" y="1015" width="96" height="9" rx="5" fill="#E3E4EC"/>
+<text x="58" y="1128" font-family="Arial,sans-serif" font-size="62" font-weight="700" fill="#0E1030">Send to people in them</text>
+<text x="58" y="1196" font-family="Arial,sans-serif" font-size="36" fill="#5A5F7A">Reviewed people in these photos</text>
+<rect x="58" y="1260" width="965" height="170" rx="12" fill="#F1F1EE"/>
+<rect x="74" y="1272" width="148" height="146" rx="12" fill="#C7B6AA"/>
+<path d="M85 1396 Q145 1306 209 1397" fill="none" stroke="#806D66" stroke-width="38"/>
+<text x="254" y="1334" font-family="Arial,sans-serif" font-size="48" font-weight="700" fill="#0E1030">Mila</text>
+<text x="254" y="1386" font-family="Arial,sans-serif" font-size="36" fill="#5A5F7A">in 18</text><text x="968" y="1357" font-size="50" text-anchor="end" fill="#0E1030">›</text><rect x="58" y="1445" width="965" height="170" rx="12" fill="#FBFBF8"/>
+<rect x="74" y="1457" width="148" height="146" rx="12" fill="#ADBAC0"/>
+<path d="M85 1581 Q145 1491 209 1582" fill="none" stroke="#677C82" stroke-width="38"/>
+<text x="254" y="1519" font-family="Arial,sans-serif" font-size="48" font-weight="700" fill="#0E1030">Daan</text>
+<text x="254" y="1571" font-family="Arial,sans-serif" font-size="36" fill="#5A5F7A">in 9</text><text x="968" y="1542" font-size="50" text-anchor="end" fill="#0E1030">›</text><rect x="58" y="1630" width="965" height="170" rx="12" fill="#F1F1EE"/>
+<rect x="74" y="1642" width="148" height="146" rx="12" fill="#D1BDB2"/>
+<path d="M85 1766 Q145 1676 209 1767" fill="none" stroke="#A18F85" stroke-width="38"/>
+<text x="254" y="1704" font-family="Arial,sans-serif" font-size="48" font-weight="700" fill="#0E1030">Parents</text>
+<text x="254" y="1756" font-family="Arial,sans-serif" font-size="36" fill="#5A5F7A">in 4</text><text x="968" y="1727" font-size="50" text-anchor="end" fill="#0E1030">›</text><rect x="58" y="1815" width="965" height="170" rx="12" fill="#FBFBF8"/>
+<rect x="74" y="1827" width="148" height="146" rx="12" fill="#B2BAAB"/>
+<path d="M85 1951 Q145 1861 209 1952" fill="none" stroke="#71816A" stroke-width="38"/>
+<text x="254" y="1889" font-family="Arial,sans-serif" font-size="48" font-weight="700" fill="#0E1030">Sanne</text>
+<text x="254" y="1941" font-family="Arial,sans-serif" font-size="36" fill="#5A5F7A">in 2</text><text x="968" y="1912" font-size="50" text-anchor="end" fill="#0E1030">›</text><rect x="0" y="2040" width="1080" height="300" fill="#FBFBF8"/>
+<line x1="0" y1="2040" x2="1080" y2="2040" stroke="#E3E4EC" stroke-width="3"/>
+<rect x="55" y="2076" width="970" height="114" rx="57" fill="#2639C9"/>
+<text x="540" y="2147" font-family="Arial,sans-serif" font-size="46" font-weight="700" text-anchor="middle" fill="white">Send to all 4</text>
+<rect x="55" y="2200" width="970" height="110" rx="55" fill="#F2F3F8"/>
+<text x="540" y="2270" font-family="Arial,sans-serif" font-size="43" font-weight="700" text-anchor="middle" fill="#0E1030">Other ways</text>
+</svg>

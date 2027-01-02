@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2340" viewBox="0 0 1080 2340" role="img" aria-label="Synthetic SEND-TO-PEOPLE Editorial light preflight frame, not Android output">
+<rect x="0" y="0" width="1080" height="2340" rx="0" fill="#FBFBF8"/>
+<text x="54" y="132" font-family="Arial,sans-serif" font-size="54" font-weight="700" fill="#2639C9" text-anchor="start">Atlas</text>
+<text x="54" y="250" font-family="Arial,sans-serif" font-size="83" font-weight="700" fill="#0E1030" text-anchor="start">6 selected</text>
+<line x1="54" y1="285" x2="1026" y2="285" stroke="#E3E4EC" stroke-width="3"/>
+<rect x="54" y="319" width="972" height="132" rx="60" fill="#2639C9"/>
+<text x="540" y="402" font-family="Arial,sans-serif" font-size="51" font-weight="700" fill="#FFFFFF" text-anchor="middle">Share selected photos</text>
+<text x="54" y="501" font-family="Arial,sans-serif" font-size="39" font-weight="500" fill="#5A5F7A" text-anchor="start">Sunday, Amsterdam</text>
+<defs><clipPath id="img0"><rect x="54" y="521" width="312" height="174" rx="12"/></clipPath></defs><g clip-path="url(#img0)"><svg x="54" y="521" width="312" height="174" viewBox="382 441 245 262" preserveAspectRatio="xMidYMid slice"><image x="0" y="0" width="1080" height="2337" href="source-editorial.jpg"/></svg></g>
+<circle cx="331" cy="558" r="30" fill="#2639C9" stroke="#FFFFFF" stroke-width="5"/>
+<text x="331" y="570" font-family="Arial,sans-serif" font-size="32" font-weight="700" fill="#FFFFFF" text-anchor="middle">1</text>
+<defs><clipPath id="img1"><rect x="379" y="521" width="312" height="174" rx="12"/></clipPath></defs><g clip-path="url(#img1)"><svg x="379" y="521" width="312" height="174" viewBox="735 820 232 264" preserveAspectRatio="xMidYMid slice"><image x="0" y="0" width="1080" height="2337" href="source-editorial.jpg"/></svg></g>
+<circle cx="656" cy="558" r="30" fill="#2639C9" stroke="#FFFFFF" stroke-width="5"/>
+<text x="656" y="570" font-family="Arial,sans-serif" font-size="32" font-weight="700" fill="#FFFFFF" text-anchor="middle">2</text>
+<defs><clipPath id="img2"><rect x="704" y="521" width="312" height="174" rx="12"/></clipPath></defs><g clip-path="url(#img2)"><svg x="704" y="521" width="312" height="174" viewBox="575 1768 146 139" preserveAspectRatio="xMidYMid slice"><image x="0" y="0" width="1080" height="2337" href="source-editorial.jpg"/></svg></g>
+<circle cx="981" cy="558" r="30" fill="#2639C9" stroke="#FFFFFF" stroke-width="5"/>
+<text x="981" y="570" font-family="Arial,sans-serif" font-size="32" font-weight="700" fill="#FFFFFF" text-anchor="middle">3</text>
+<defs><clipPath id="img3"><rect x="54" y="705" width="312" height="174" rx="12"/></clipPath></defs><g clip-path="url(#img3)"><svg x="54" y="705" width="312" height="174" viewBox="814 1767 146 139" preserveAspectRatio="xMidYMid slice"><image x="0" y="0" width="1080" height="2337" href="source-editorial.jpg"/></svg></g>
+<circle cx="331" cy="742" r="30" fill="#2639C9" stroke="#FFFFFF" stroke-width="5"/>
+<text x="331" y="754" font-family="Arial,sans-serif" font-size="32" font-weight="700" fill="#FFFFFF" text-anchor="middle">4</text>
+<defs><clipPath id="img4"><rect x="379" y="705" width="312" height="174" rx="12"/></clipPath></defs><g clip-path="url(#img4)"><svg x="379" y="705" width="312" height="174" viewBox="69 475 241 247" preserveAspectRatio="xMidYMid slice"><image x="0" y="0" width="1080" height="2337" href="source-editorial.jpg"/></svg></g>
+<circle cx="656" cy="742" r="30" fill="#2639C9" stroke="#FFFFFF" stroke-width="5"/>
+<text x="656" y="754" font-family="Arial,sans-serif" font-size="32" font-weight="700" fill="#FFFFFF" text-anchor="middle">5</text>
+<defs><clipPath id="img5"><rect x="704" y="705" width="312" height="174" rx="12"/></clipPath></defs><g clip-path="url(#img5)"><svg x="704" y="705" width="312" height="174" viewBox="429 1145 238 262" preserveAspectRatio="xMidYMid slice"><image x="0" y="0" width="1080" height="2337" href="source-editorial.jpg"/></svg></g>
+<circle cx="981" cy="742" r="30" fill="#2639C9" stroke="#FFFFFF" stroke-width="5"/>
+<text x="981" y="754" font-family="Arial,sans-serif" font-size="32" font-weight="700" fill="#FFFFFF" text-anchor="middle">6</text>
+<rect x="0" y="955" width="1080" height="1385" rx="52" fill="#FBFBF8"/>
+<rect x="485" y="974" width="110" height="8" rx="4" fill="#E3E4EC"/>
+<text x="54" y="1090" font-family="Arial,sans-serif" font-size="55" font-weight="700" fill="#0E1030" text-anchor="start">Send to the people in them</text>
+<text x="54" y="1164" font-family="Arial,sans-serif" font-size="37" font-weight="500" fill="#5A5F7A" text-anchor="start">4 reviewed people</text>
+<defs><clipPath id="peopleScroll"><rect x="46" y="1220" width="990" height="760"/></clipPath></defs><g clip-path="url(#peopleScroll)">
+<rect x="54" y="1225" width="972" height="172" rx="12" fill="#F1F1EE"/>
+<defs><clipPath id="img6"><rect x="74" y="1240" width="142" height="142" rx="12"/></clipPath></defs><g clip-path="url(#img6)"><svg x="74" y="1240" width="142" height="142" viewBox="382 441 245 262" preserveAspectRatio="xMidYMid slice"><image x="0" y="0" width="1080" height="2337" href="source-editorial.jpg"/></svg></g>
+<text x="247" y="1303" font-family="Arial,sans-serif" font-size="45" font-weight="700" fill="#0E1030" text-anchor="start">Mila</text>
+<text x="247" y="1358" font-family="Arial,sans-serif" font-size="35" font-weight="500" fill="#5A5F7A" text-anchor="start">in 1 photo</text>
+<text x="982" y="1325" font-family="Arial,sans-serif" font-size="56" font-weight="500" fill="#0E1030" text-anchor="end">›</text>
+<rect x="54" y="1411" width="972" height="172" rx="12" fill="#FBFBF8"/>
+<defs><clipPath id="img7"><rect x="74" y="1426" width="142" height="142" rx="12"/></clipPath></defs><g clip-path="url(#img7)"><svg x="74" y="1426" width="142" height="142" viewBox="735 820 232 264" preserveAspectRatio="xMidYMid slice"><image x="0" y="0" width="1080" height="2337" href="source-editorial.jpg"/></svg></g>
+<text x="247" y="1489" font-family="Arial,sans-serif" font-size="45" font-weight="700" fill="#0E1030" text-anchor="start">Daan</text>
+<text x="247" y="1544" font-family="Arial,sans-serif" font-size="35" font-weight="500" fill="#5A5F7A" text-anchor="start">in 1 photo</text>
+<text x="982" y="1511" font-family="Arial,sans-serif" font-size="56" font-weight="500" fill="#0E1030" text-anchor="end">›</text>
+<rect x="54" y="1597" width="972" height="172" rx="12" fill="#F1F1EE"/>
+<defs><clipPath id="img8"><rect x="74" y="1612" width="142" height="142" rx="12"/></clipPath></defs><g clip-path="url(#img8)"><svg x="74" y="1612" width="142" height="142" viewBox="575 1768 146 139" preserveAspectRatio="xMidYMid slice"><image x="0" y="0" width="1080" height="2337" href="source-editorial.jpg"/></svg></g>
+<text x="247" y="1675" font-family="Arial,sans-serif" font-size="45" font-weight="700" fill="#0E1030" text-anchor="start">Mum and Dad</text>
+<text x="247" y="1730" font-family="Arial,sans-serif" font-size="35" font-weight="500" fill="#5A5F7A" text-anchor="start">in 1 photo</text>
+<text x="982" y="1697" font-family="Arial,sans-serif" font-size="56" font-weight="500" fill="#0E1030" text-anchor="end">›</text>
+<rect x="54" y="1783" width="972" height="172" rx="12" fill="#FBFBF8"/>
+<defs><clipPath id="img9"><rect x="74" y="1798" width="142" height="142" rx="12"/></clipPath></defs><g clip-path="url(#img9)"><svg x="74" y="1798" width="142" height="142" viewBox="814 1767 146 139" preserveAspectRatio="xMidYMid slice"><image x="0" y="0" width="1080" height="2337" href="source-editorial.jpg"/></svg></g>
+<text x="247" y="1861" font-family="Arial,sans-serif" font-size="45" font-weight="700" fill="#0E1030" text-anchor="start">Sanne</text>
+<text x="247" y="1916" font-family="Arial,sans-serif" font-size="35" font-weight="500" fill="#5A5F7A" text-anchor="start">in 1 photo</text>
+<text x="982" y="1883" font-family="Arial,sans-serif" font-size="56" font-weight="500" fill="#0E1030" text-anchor="end">›</text>
+</g>
+<rect x="0" y="1998" width="1080" height="342" rx="0" fill="#FBFBF8"/>
+<line x1="0" y1="1998" x2="1080" y2="1998" stroke="#E3E4EC" stroke-width="3"/>
+<rect x="54" y="2033" width="972" height="118" rx="59" fill="#2639C9"/>
+<text x="540" y="2110" font-family="Arial,sans-serif" font-size="51" font-weight="700" fill="#FFFFFF" text-anchor="middle">Send to all 4</text>
+<rect x="54" y="2173" width="972" height="113" rx="56" fill="#F1F1EE"/>
+<text x="540" y="2246" font-family="Arial,sans-serif" font-size="48" font-weight="700" fill="#0E1030" text-anchor="middle">Other ways</text>
+</svg>
