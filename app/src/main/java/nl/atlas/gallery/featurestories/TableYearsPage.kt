@@ -5,7 +5,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.util.Log
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -69,6 +68,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
+import nl.atlas.gallery.CoverableBackHandler
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasSpace
@@ -162,7 +162,7 @@ internal fun tableCell(room: Dp, people: Int, largeText: Boolean = false): Dp {
 @Composable
 internal fun TableYearsPage(table: TableYears, open: OpenTable, onBack: () -> Unit, onOpenPhoto: (String) -> Unit,
                             modifier: Modifier = Modifier) {
-    BackHandler(onBack = onBack)
+    CoverableBackHandler(onBack = onBack)
     val large = LocalDensity.current.fontScale > 1.3f
     val yearStyle = MaterialTheme.typography.displayMedium.copy(fontWeight = FontWeight.Light, fontSize = 32.sp,
         lineHeight = 36.sp, letterSpacing = (-0.5).sp, color = MaterialTheme.colorScheme.primary)

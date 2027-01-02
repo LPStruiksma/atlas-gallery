@@ -1,10 +1,15 @@
 package nl.atlas.gallery
 
+import android.content.Context
 import android.graphics.PixelFormat
 import android.view.Window
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalView
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
 
 /**
  * FLOW-6 (#1938): the first video player in a window must not blank the screen.
@@ -27,6 +32,18 @@ import androidx.compose.ui.platform.LocalView
  */
 internal fun viewerVideoWindowFormat(current: Int): Int =
     if (pixelFormatHasAlpha(current)) current else PixelFormat.TRANSLUCENT
+
+/**
+ * The player of the viewer's videos. #2696: it does not ask the screen for the video's own rate. Android gives
+ * the app that asks one rate for everything it draws, so while a video of 30 pictures a second played, the swipe
+ * to the next photo, the seek bar and the controls had 30 a second too, except under a finger.
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun viewerVideoPlayer(appContext: Context): ExoPlayer = ExoPlayer.Builder(appContext)
+    .setAudioAttributes(AudioAttributes.DEFAULT, true)
+    .setHandleAudioBecomingNoisy(true)
+    .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
+    .build()
 
 /** Same list as android.graphics.PixelFormat.formatHasAlpha, kept pure for JVM tests. */
 internal fun pixelFormatHasAlpha(format: Int): Boolean = when (format) {
