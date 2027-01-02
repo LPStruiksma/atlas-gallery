@@ -194,6 +194,7 @@ internal suspend fun captureAtlasDiagnostics(
         visualThroughput = if (current && (visual?.enabled ?: faceHost.isVisualOptedIn())) {
             faceHost.visualThroughput.snapshot()
         } else emptyList(),
+        searchCopy = nl.atlas.gallery.featurevisual.store.VisualCodeSnapshots.stats.line(),
         batteryPercent = percent,
         charging = charging,
         thermalStatus = if (Build.VERSION.SDK_INT >= 29) power?.currentThermalStatus else null,
@@ -225,7 +226,7 @@ internal suspend fun captureAtlasDiagnostics(
             peoplePending = null, peopleOptIn = null, lastPublicationMs = null,
             publicationDurationMs = null, publicationWay = null, visualOptIn = null,
             visualDone = null, visualTotal = null, visualSkipped = null,
-            visualThroughput = emptyList()
+            visualThroughput = emptyList(), searchCopy = null
         ))
     } else formatAtlasDiagnostics(snapshot)
     // USAGE-2 (#2160): whether the daily upload works, with the whole record when it does not.

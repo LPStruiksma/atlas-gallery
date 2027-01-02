@@ -313,6 +313,23 @@ class SameSpotService(
         prepare(library)
     }
 
+    /**
+     * Returns once every position in [library] that can be read is known, whoever else asks for a reading
+     * meanwhile; false without access.
+     */
+    suspend fun readAll(library: List<MediaRecord>): Boolean {
+        while (true) {
+            val running = synchronized(this) {
+                if (!hasAccess()) { forget(); return false }
+                if (filledFor === library && fill?.run { isCompleted && !isCancelled } == true) return true
+                prepareIfIdle(library)
+                fill
+            }
+            running?.join()
+            coroutineContext.ensureActive()
+        }
+    }
+
     /** [knownLocation], of a video too. */
     fun knownPlace(record: MediaRecord): SameSpotCoordinate? {
         index.load()

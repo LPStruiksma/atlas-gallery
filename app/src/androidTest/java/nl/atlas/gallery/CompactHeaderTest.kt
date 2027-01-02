@@ -39,7 +39,6 @@ class CompactHeaderTest {
                         subtitle = photosHeaderStatus(false, false, 123_456),
                         onBack = { calls += "back" },
                         backDescription = "All albums",
-                        onOpenLibraryStatus = { calls += "status" },
                         menuItems = menuOfAFolder { calls += "declutter" },
                         // SORT-UI #1797: the order line sits under the slim row.
                         orderLine = {
@@ -59,13 +58,10 @@ class CompactHeaderTest {
         rule.onNodeWithTag("atlas-media-sort-random").assertIsSelected()
         rule.onNodeWithTag("atlas-media-sort-size").performClick()
         rule.onNodeWithTag("atlas-photos-sort-direction").performClick()
-        listOf("atlas-open-declutter", "atlas-library-status").forEach { tag ->
-            rule.onNodeWithTag("atlas-header-more").performClick()
-            rule.onNodeWithTag(tag).performClick()
-        }
+        rule.onNodeWithTag("atlas-header-more").performClick()
+        rule.onNodeWithTag("atlas-open-declutter").performClick()
         rule.runOnIdle {
-            assertEquals(listOf("back", "sort:SIZE:DESCENDING", "shuffle",
-                "declutter", "status"), calls)
+            assertEquals(listOf("back", "sort:SIZE:DESCENDING", "shuffle", "declutter"), calls)
         }
     }
 

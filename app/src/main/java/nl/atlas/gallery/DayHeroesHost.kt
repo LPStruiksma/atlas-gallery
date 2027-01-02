@@ -32,11 +32,12 @@ import nl.atlas.gallery.featurepersistence.IndexedMedia
  * app and after the page has come to rest. Rules: featuregrid/DayHeroes.kt.
  */
 
-private val background = Executors.newSingleThreadExecutor { task ->
+/** What the day page finds out about its days, one thing at a time. */
+internal val dayPagesWorker = Executors.newSingleThreadExecutor { task ->
     Thread({
         Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
         task.run()
-    }, "atlas-day-heroes")
+    }, "atlas-day-pages")
 }.asCoroutineDispatcher()
 
 /** How long Pictures stands before the choosing starts; tests shorten it. */
@@ -103,7 +104,7 @@ internal fun KeepDayHeroes(items: List<MediaRecord>?, dateOf: ((MediaRecord) -> 
         val heroes = DayHeroes.forApp(context)
         val dateNow = date
         if (items == null || dateNow == null || heroes.chosen) return@LaunchedEffect
-        withContext(background) {
+        withContext(dayPagesWorker) {
             delay(dayHeroesWaitMillis)
             if (galleryPhotoGrantToken(context) == null) {
                 heroes.clear()

@@ -2,6 +2,8 @@ package nl.atlas.gallery
 
 import android.content.Context
 import nl.atlas.gallery.featuregrid.DayHeroes
+import nl.atlas.gallery.featureplaces.DayPlaces
+import nl.atlas.gallery.featureplaces.hasMediaLocationAccess
 
 /**
  * #435 (PERF-7b): the first Photos grid reads these app-private preference
@@ -36,5 +38,7 @@ internal object StartupPreferenceWarmup {
         }
         // #2028: the photos that open the big days, for the rows of the first screens.
         DayHeroes.forApp(app).load()
+        // #2569: where the days of Pictures were. Taking the permission away ends the app.
+        DayPlaces.forApp(app).run { if (hasMediaLocationAccess(app)) load() else clear() }
     }
 }

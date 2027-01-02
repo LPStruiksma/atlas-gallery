@@ -217,9 +217,10 @@ abstract class SwapChoosePhotosBaseline(
         val parts = report.toString().chunked(LOG_PART_CHARS)
         parts.forEachIndexed { i, part -> Log.i(TAG, "part ${i + 1}/${parts.size} $part") }
 
-        // Close: the app removes its own session folder; the fixture rule removes the rows.
+        // Close: Back asks first, because a photo is chosen (#1202). The app removes its own session
+        // folder; the fixture rule removes the rows.
         back()
-        back()
+        compose.tap(hasTestTag("swap-choose-discard")) { !compose.exists(hasTestTag("swap-choose-sheet")) }
     }
 
     companion object {
@@ -228,16 +229,21 @@ abstract class SwapChoosePhotosBaseline(
     }
 }
 
+/** One more photo with a face, older than all others, called [name], in [path]. */
+internal class OlderPhoto(val name: String, val ageDays: Long, val look: Int, val band: Int, val path: String = ChooserFixtures.PATH)
+
 /**
  * Synthetic MediaStore rows, newest first: [plainNewest] photos without a face, [faceNewer] face
- * photos, then one face photo two years older (green band). Only these rows are removed
- * afterwards; the shared media grants stay as they were.
+ * photos, then one face photo two years older (green band), then [older]. Only these rows are
+ * removed afterwards; the shared media grants stay as they were.
  */
-private class ChooserFixtures(
+internal class ChooserFixtures(
     private val scenario: String,
     private val plainNewest: Int,
-    private val faceNewer: Int
+    private val faceNewer: Int,
+    private val older: List<OlderPhoto> = emptyList()
 ) : TestRule {
+    lateinit var olderUris: List<Uri>
     lateinit var newer: List<Uri>
     lateinit var reference: Uri
     val report = JSONObject()
@@ -263,6 +269,12 @@ private class ChooserFixtures(
                 reference = face(context, "p1e-reference.jpg", 7, refTaken, GREEN) { bitmap ->
                     referenceFaces = detector.detectFaces(bitmap).count { it.width >= 12f && it.height >= 12f }
                 }
+                olderUris = older.map { photo ->
+                    var faces = 0
+                    face(context, photo.name, photo.look, now - photo.ageDays * 86_400_000L, photo.band, photo.path) { bitmap ->
+                        faces = detector.detectFaces(bitmap).count { it.width >= 12f && it.height >= 12f }
+                    }.also { assertEquals("${photo.name} has one detectable face", 1, faces) }
+                }
                 record(context, referenceFaces, refTaken)
                 base.evaluate()
             } finally {
@@ -272,7 +284,9 @@ private class ChooserFixtures(
         }
     }
 
-    fun orderStillHolds(context: Context): Boolean = idsNewestFirst(context) == (newer + reference).map(ContentUris::parseId)
+    fun orderStillHolds(context: Context): Boolean = idsNewestFirst(context) == inPath().map(ContentUris::parseId)
+
+    private fun inPath() = newer + reference + olderUris.filterIndexed { i, _ -> older[i].path == PATH }
 
     private fun idsNewestFirst(context: Context): List<Long> {
         val ordered = ArrayList<Long>()
@@ -286,7 +300,7 @@ private class ChooserFixtures(
     private fun record(context: Context, referenceFaces: Int, refTaken: Long) {
         val resolver = context.contentResolver
         val ordered = idsNewestFirst(context)
-        val expected = (newer + reference).map(ContentUris::parseId)
+        val expected = inPath().map(ContentUris::parseId)
         assertEquals("fixture rows, newest first by date taken", expected, ordered)
 
         val header = resolver.openInputStream(reference)!!.use {
@@ -330,13 +344,14 @@ private class ChooserFixtures(
         return try { insertJpeg(context, "p1e-plain-$i.jpg", taken, bitmap) } finally { bitmap.recycle() }
     }
 
-    private fun face(context: Context, name: String, i: Int, taken: Long, band: Int? = null, inspect: (Bitmap) -> Unit = {}): Uri {
+    private fun face(context: Context, name: String, i: Int, taken: Long, band: Int? = null, path: String = PATH,
+                     inspect: (Bitmap) -> Unit = {}): Uri {
         val spec = SyntheticFace.Spec(480, 480, 0.44f + (i % 7) * 0.02f, 0.5f, 0.82f + (i % 5) * 0.04f)
         val bitmap = SyntheticFace.bitmap(spec)
         return try {
             if (band != null) Canvas(bitmap).drawRect(0f, 0f, 480f, 24f, Paint().apply { color = band })
             inspect(bitmap)
-            insertJpeg(context, name, taken, bitmap)
+            insertJpeg(context, name, taken, bitmap, path)
         } finally { bitmap.recycle() }
     }
 
@@ -344,7 +359,7 @@ private class ChooserFixtures(
      * A JPEG with EXIF DateTimeOriginal (UTC, with its offset) equal to [taken], like a camera
      * photo, so a later media rescan derives the same date taken instead of clearing it.
      */
-    private fun insertJpeg(context: Context, name: String, taken: Long, bitmap: Bitmap): Uri {
+    private fun insertJpeg(context: Context, name: String, taken: Long, bitmap: Bitmap, path: String = PATH): Uri {
         val temp = File(context.cacheDir, "p1e-" + UUID.randomUUID() + ".jpg")
         try {
             temp.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it)) }
@@ -357,16 +372,16 @@ private class ChooserFixtures(
                 setAttribute(ExifInterface.TAG_OFFSET_TIME, "+00:00")
                 saveAttributes()
             }
-            return insert(context, name, taken) { out -> temp.inputStream().use { it.copyTo(out) } }
+            return insert(context, name, taken, path) { out -> temp.inputStream().use { it.copyTo(out) } }
         } finally { temp.delete() }
     }
 
-    private fun insert(context: Context, name: String, taken: Long, write: (java.io.OutputStream) -> Unit): Uri {
+    private fun insert(context: Context, name: String, taken: Long, path: String, write: (java.io.OutputStream) -> Unit): Uri {
         val resolver = context.contentResolver
         val uri = requireNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
-            put(MediaStore.MediaColumns.RELATIVE_PATH, PATH)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, path)
             put(MediaStore.MediaColumns.DATE_TAKEN, taken)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         })) { "Could not create synthetic fixture" }

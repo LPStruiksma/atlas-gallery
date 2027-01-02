@@ -359,8 +359,7 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
         val target = InstrumentationRegistry.getInstrumentation().targetContext
         try {
             waitFor(hasTestTag("atlas-nav-photos"))
-            openMenuItem("atlas-header-more", "atlas-library-status")
-            waitFor(hasTestTag("atlas-settings-screen"))
+            compose.openSettingsFromCollections()
             assertBars(dark)
             chooseTheme(other, "$shot-sheet")
             settle()
@@ -372,11 +371,12 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
             assertBars(!dark)
             compose.onNodeWithTag("atlas-header-back").performClick()
             waitFor(hasTestTag("atlas-nav-photos"))
+            compose.tap(hasTestTag("atlas-nav-photos"))
+            waitFor(hasTestTag("atlas-photos-view"))
             settle()
             assertBars(!dark)
             saveUiEvidence("$shot-pictures.png")
-            openMenuItem("atlas-header-more", "atlas-library-status")
-            waitFor(hasTestTag("atlas-settings-screen"))
+            compose.openSettingsFromCollections()
             chooseTheme("phone")
             settle()
             assertBars(dark)
@@ -412,64 +412,38 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
         }
     }
 
-    /** Settings is reached from the gear of Collections (ONE-5, #1219) and, until its part 2, the ⋮ of Pictures. */
-    @Test fun settingsFromPhotosAndCollectionsFollowSystemTheme() {
+    /** Settings is reached from the gear of Collections, and from there only (ONE-5 #1219, ONE-3 #1212). */
+    @Test fun settingsFromCollectionsFollowsSystemTheme() {
         waitFor(hasTestTag("atlas-nav-photos"))
-        listOf("photos", "albums").forEach { tab ->
-            openPlace(tab)
-            val opener = if (tab == "albums") "atlas-collections-settings" else "atlas-header-more"
-            waitFor(hasTestTag(opener))
-            if (tab == "photos") {
-                // The Photos sort icon remains available on the Photos route.
-                compose.onNodeWithTag("atlas-photos-sort").assertExists()
-            }
-            if (tab == "albums") {
-                settle()
-                saveUiEvidence("settings-664-menu-$tab-$mode.png")
-                compose.tap(hasTestTag(opener))
-            } else {
-                compose.tap(hasTestTag(opener))
-                compose.awaitThat("the $tab overflow menu open") {
-                    compose.exists(hasTestTag("atlas-library-status"))
-                }
-                settle()
-                saveUiEvidence("settings-664-menu-$tab-$mode.png")
-                // Assert the Settings menu entry is still visible before tapping,
-                // then observe the destination header before inspecting its content.
-                compose.onNodeWithTag("atlas-library-status").assertIsDisplayed()
-                compose.tap(hasTestTag("atlas-library-status"))
-            }
-            waitFor(hasTestTag("atlas-header-title") and hasText("Settings"))
-            waitFor(hasTestTag("atlas-settings-screen"))
-            if (tab == "photos") {
-                // #664 review: Photos actions must not leak into the Settings header.
-                compose.onNodeWithTag("atlas-photos-sort").assertDoesNotExist()
-            }
-            listOf("atlas-settings-face-scanning", "atlas-settings-theme", "atlas-settings-whats-new",
-                "atlas-settings-help").forEach {
-                compose.onNodeWithTag(it).assertExists()
-            }
-            settle()
-            saveUiEvidence("settings-664-$tab-$mode.png")
-            if (tab == "photos") {
-                compose.openSettingsPages("atlas-settings-help")
-                settle()
-                saveUiEvidence("settings-664-help-$mode.png")
-                compose.openSettingsPages("atlas-settings-report", "atlas-settings-diagnostics")
-                waitFor(hasTestTag("atlas-header-title") and hasText("Library status"))
-                waitFor(hasTestTag("atlas-header-back"))
-                settle()
-                saveUiEvidence("settings-664-diagnostics-$mode.png")
-                // Back goes the same way back, to Settings and not to the Photos route.
-                listOf("atlas-settings-report-screen", "atlas-settings-help-screen",
-                    "atlas-settings-screen").forEach { page ->
-                    compose.onNodeWithTag("atlas-header-back").performClick()
-                    waitFor(hasTestTag(page))
-                }
-            }
-            compose.onNodeWithTag("atlas-header-back").performClick()
-            waitFor(hasTestTag("atlas-nav-$tab"))
+        openPlace("albums")
+        waitFor(hasTestTag("atlas-collections-settings"))
+        settle()
+        saveUiEvidence("settings-664-menu-albums-$mode.png")
+        compose.tap(hasTestTag("atlas-collections-settings"))
+        waitFor(hasTestTag("atlas-header-title") and hasText("Settings"))
+        waitFor(hasTestTag("atlas-settings-screen"))
+        listOf("atlas-settings-face-scanning", "atlas-settings-theme", "atlas-settings-whats-new",
+            "atlas-settings-help").forEach {
+            compose.onNodeWithTag(it).assertExists()
         }
+        settle()
+        saveUiEvidence("settings-664-albums-$mode.png")
+        compose.openSettingsPages("atlas-settings-help")
+        settle()
+        saveUiEvidence("settings-664-help-$mode.png")
+        compose.openSettingsPages("atlas-settings-report", "atlas-settings-diagnostics")
+        waitFor(hasTestTag("atlas-header-title") and hasText("Library status"))
+        waitFor(hasTestTag("atlas-header-back"))
+        settle()
+        saveUiEvidence("settings-664-diagnostics-$mode.png")
+        // Back goes the same way back, to Settings and then to Collections.
+        listOf("atlas-settings-report-screen", "atlas-settings-help-screen",
+            "atlas-settings-screen").forEach { page ->
+            compose.onNodeWithTag("atlas-header-back").performClick()
+            waitFor(hasTestTag(page))
+        }
+        compose.onNodeWithTag("atlas-header-back").performClick()
+        waitFor(hasTestTag("atlas-nav-albums"))
     }
 
     /** BRAND-L4 (#657): People is a Collections section; the rest are slab places. */
