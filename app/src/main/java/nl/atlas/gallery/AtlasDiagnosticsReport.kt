@@ -104,6 +104,8 @@ internal data class AtlasDiagnosticsSnapshot(
     val visualModelVerified: Boolean? = null,
     /** SPEED-TEST-4 (#2192): per-model visual indexing throughput from actual indexed counts and elapsed time. */
     val visualThroughput: List<VisualModelThroughput> = emptyList(),
+    /** #2726: who made the copy a scene search reads, the scan or the search, and how long it took. */
+    val searchCopy: String? = null,
     val batteryPercent: Int? = null,
     val charging: Boolean? = null,
     val thermalStatus: Int? = null,
@@ -338,6 +340,7 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     line("Visual model present", yesNo(s.visualModelPresent))
     line("Visual model verified", yesNo(s.visualModelVerified))
     formatVisualThroughput(s, ::line)
+    line("Scene search copy", s.searchCopy ?: "unavailable")
     line("Battery percent", s.batteryPercent?.takeIf { it in 0..100 }?.toString() ?: "unavailable")
     line("Charging", yesNo(s.charging))
     line("Thermal status", count(s.thermalStatus))

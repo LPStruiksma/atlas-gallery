@@ -185,8 +185,10 @@ internal object PlaceStories : StorySource {
                 if (cell in taken) return@mapNotNull null
                 val around = (-1..1).flatMap { r -> (-1..1).map { c -> cell + key(r.toLong(), c.toLong()) } }
                     .filter { it in cells && taken.add(it) }
-                val days = around.flatMap { cells.getValue(it) }.groupBy({ it.date }, { it.items }).toSortedMap()
-                    .map { (date, items) -> StoryDay(date, items.singleOrNull() ?: items.flatten().sortedWith(storyTime)) }
+                // Mostly there is nothing in the cells around it, and the days of one cell are in order already.
+                val days = if (around.size == 1) own.map { StoryDay(it.date, it.items) }
+                    else around.flatMap { cells.getValue(it) }.groupBy({ it.date }, { it.items }).toSortedMap()
+                        .map { (date, items) -> StoryDay(date, items.singleOrNull() ?: items.flatten().sortedWith(storyTime)) }
                 val years = days.mapTo(HashSet()) { it.date.year }
                 if (years.size < 2 || days.size > MAX_DAYS_A_YEAR * years.size) return@mapNotNull null
                 val visits = ArrayList<MutableList<StoryDay>>()
@@ -226,15 +228,17 @@ internal object TimeOfDayStories : StorySource {
     override fun find(library: StoryLibrary, checkpoint: () -> Unit): List<StoryCard> {
         val home = library.home ?: return emptyList()
         val rules = library.zone.rules
+        fun offsetAt(item: StoryMedia) = rules.getOffset(Instant.ofEpochMilli(item.takenAtMillis)).totalSeconds
         val early = ArrayList<StoryDay>()
         val late = ArrayList<StoryDay>()
         for (day in library.days) {
             checkpoint()
             val before = ArrayList<StoryMedia>()
             val after = ArrayList<StoryMedia>()
+            // Only on the day the clock changes does every photo have to be asked for its own offset.
+            val offset = offsetAt(day.items.first()).takeIf { it == offsetAt(day.items.last()) }
             for (item in day.items) {
-                val second = Math.floorMod(item.takenAtMillis / 1000 +
-                    rules.getOffset(Instant.ofEpochMilli(item.takenAtMillis)).totalSeconds, 86_400L)
+                val second = Math.floorMod(item.takenAtMillis / 1000 + (offset ?: offsetAt(item)), 86_400L)
                 // A day is in order of time: the rest of it is later still.
                 if (second >= EARLY_ENDS) break
                 // Exactly midnight is what a date without a time looks like.

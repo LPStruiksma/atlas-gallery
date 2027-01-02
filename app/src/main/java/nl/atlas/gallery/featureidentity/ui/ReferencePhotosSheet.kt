@@ -72,15 +72,19 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import java.time.Instant
-import java.time.ZoneId
 import kotlin.math.max
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import nl.atlas.gallery.CatalogSourceKey
 import nl.atlas.gallery.MediaPreview
+import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.MediaSort
 import nl.atlas.gallery.MediaSortKey
+import nl.atlas.gallery.OverviewFacetPanel
 import nl.atlas.gallery.PhotosOrderLine
+import nl.atlas.gallery.Same
+import nl.atlas.gallery.WantSearchPlaces
 import nl.atlas.gallery.asSelection
 import nl.atlas.gallery.asStandardSort
 import nl.atlas.gallery.featurealbums.AlbumRoute
@@ -103,10 +107,15 @@ import nl.atlas.gallery.featureidentity.engine.FaceBox
 import nl.atlas.gallery.featureintents.PickerAlbums
 import nl.atlas.gallery.featureintents.PickerBar
 import nl.atlas.gallery.featureintents.PickerPlace
-import nl.atlas.gallery.featureintents.PickerSearch
+import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.ScopedSearchState
-import nl.atlas.gallery.sortMedia
+import nl.atlas.gallery.featuresearch.whyNothing
+import nl.atlas.gallery.overviewOwn
+import nl.atlas.gallery.rememberLastLoaded
+import nl.atlas.gallery.rememberOverviewMatches
+import nl.atlas.gallery.rememberOverviewScopeChip
 import nl.atlas.gallery.standardMediaSortOptions
+import nl.atlas.gallery.steadyNoMatchText
 import nl.atlas.gallery.timelineSort
 
 /** "8 photos of Ada": what a page about somebody's reference photos says under its headline. */
@@ -203,8 +212,9 @@ internal fun ChoosePhotosPage(state: SwapPersonUiState, pick: SwapPickState, mac
         Box(if (covered) Modifier.fillMaxSize().clearAndSetSemantics { } else Modifier.fillMaxSize()) {
             PhotoChooser(pick, who, machine, active = !covered)
         }
-        // Registered after the chooser's own: Back answers the question, and leaves the search under it open.
-        BackHandler(covered) { machine.close() }
+        // Made only when a page opens, so that it comes after the handler of an open search:
+        // Back answers the question, and leaves the search under it open.
+        if (covered) BackHandler { machine.close() }
         val focus = LocalFocusManager.current
         LaunchedEffect(asking != null) { if (asking != null) focus.clearFocus() } // The keyboard goes with the search.
         if (pick.naming) NamingPage(pick, machine)
@@ -212,62 +222,93 @@ internal fun ChoosePhotosPage(state: SwapPersonUiState, pick: SwapPickState, mac
     }
 }
 
+/** Photos in the order [sort], of one access to the library; never compared by content. */
+private class ChooserPhotos(val items: List<MediaRecord>, val sort: MediaSort, val of: Any, val searched: Boolean = false)
+
+/**
+ * The photos of one place of the chooser for [of], in the order of [sort]: null before the first answer.
+ * The last ones stay while another order or a changed library is laid out, but never those of another place
+ * or of another access to the library.
+ */
 @Composable
-private fun PhotoChooser(pick: SwapPickState, who: String?, machine: SwapPersonMachine, active: Boolean) {
-    val search = remember(pick.photos) { ScopedSearchState() }
-    val query = search.query
-    var sort by remember(pick.photos) { mutableStateOf(MediaSort.default) }
-    var albumSort by remember(pick.photos) { mutableStateOf(AlbumSort.RECENT) }
-    var album by remember(pick.photos) { mutableStateOf<AlbumRoute?>(null) }
-    var place by remember(pick.photos) { mutableStateOf(SwapPickerPlace.PICTURES) }
-    val route = album.takeIf { place == SwapPickerPlace.ALBUMS }
-    BackHandler(active && route != null) { album = null }
-    val visiblePhotos by produceState(pick.photos, pick.photos, query, sort, route, pick.personPhotoUris, who) {
-        value = withContext(Dispatchers.Default) {
-            val tokens = query.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-            val peopleUris = pick.personPhotoUris.orEmpty()
-            val selected = pick.photos.filter { photo ->
-                val media = photo.media ?: return@filter tokens.isEmpty() && route == null
-                if (route != null && (media.volumeName != route.volumeName || media.relativePath != route.relativePath))
-                    return@filter false
-                val date = Instant.ofEpochMilli(media.takenAtMillis).atZone(ZoneId.systemDefault()).toLocalDate()
-                val personText = if (photo.id in peopleUris) who.orEmpty() else ""
-                val searchable = media.name + " " + media.relativePath + " " + date.toString() + " " +
-                    date.month.name + " " + date.year + " " + personText
-                tokens.all { searchable.contains(it, ignoreCase = true) }
-            }
-            // The shared timeline sorts full MediaStore catalogues itself. Avoid an
-            // additional 150k-item sort/copy here; only non-MediaStore test fallback is ordered
-            // locally because it cannot be passed to AtlasTimelineGallery.
-            val records = selected.mapNotNull { it.media }
-            if (records.size == selected.size) selected
-            else {
-                val byUri = selected.mapNotNull { photo -> photo.media?.let { it.uri to photo } }.toMap()
-                val sorted = sortMedia(records, sort, seed = 0L).mapNotNull { byUri[it.uri] }
-                sorted + selected.filter { it.media == null }
-            }
+private fun rememberChooserPhotos(
+    source: List<MediaRecord>?, sort: MediaSort, of: Any, arrange: (List<MediaRecord>, () -> Unit) -> List<MediaRecord>
+): ChooserPhotos? {
+    val arranged by produceState<ChooserPhotos?>(null, source?.let(::CatalogSourceKey), sort, of) {
+        if (value?.of != of) value = null
+        if (source != null) value = withContext(Dispatchers.Default) {
+            val work = coroutineContext
+            ChooserPhotos(arrange(source) { work.ensureActive() }, sort, of)
         }
     }
-    val timelineGridState = rememberAtlasGridState()
-    val photoByUri = remember(visiblePhotos) {
-        visiblePhotos.mapNotNull { photo -> photo.media?.let { it.uri to photo } }.toMap()
+    return arranged?.takeIf { it.of == of }
+}
+
+/** Runs [then] with the value before, each time that [value] is another one; not for the first. */
+@Composable
+private fun <T> OnChange(value: T, then: (before: T) -> Unit) {
+    val before = remember { arrayOfNulls<Any>(1).also { it[0] = value } }
+    LaunchedEffect(value) {
+        @Suppress("UNCHECKED_CAST") val old = before[0] as T
+        before[0] = value
+        if (old != value) then(old)
     }
-    val records = remember(pick.photos) { pick.photos.mapNotNull { it.media } }
-    val visibleRecords = remember(visiblePhotos) { visiblePhotos.mapNotNull { it.media } }
-    // Also with no photo left: the search stays the same one, with its words and its keyboard.
-    val canUseTimeline = records.isNotEmpty() && visibleRecords.size == visiblePhotos.size
+}
+
+@Composable
+private fun PhotoChooser(pick: SwapPickState, who: String?, machine: SwapPersonMachine, active: Boolean) {
+    var sort by remember(pick.session) { mutableStateOf(MediaSort.default) }
+    var albumSort by remember(pick.session) { mutableStateOf(AlbumSort.RECENT) }
+    var album by remember(pick.session) { mutableStateOf<AlbumRoute?>(null) }
+    var place by remember(pick.session) { mutableStateOf(SwapPickerPlace.PICTURES) }
+    val route = album.takeIf { place == SwapPickerPlace.ALBUMS }
+    BackHandler(active && route != null) { album = null }
+    // As on the pages of Atlas, each place has its own search (#1920).
+    val photoSearch = remember(pick.session) { ScopedSearchState() }
+    val albumsSearch = remember(pick.session) { ScopedSearchState() }
+    val insideSearch = remember(pick.session, route) { ScopedSearchState() }
+    val search = if (route == null) photoSearch else insideSearch
+
+    val library = pick.photos.records
+    val ordered = rememberChooserPhotos(library, sort, pick.access) { all, going -> swapChooserOrder(all, sort, going) }
+    val inAlbum = rememberChooserPhotos(ordered?.items.takeIf { route != null }, ordered?.sort ?: sort, pick.access to route) { all, going ->
+        if (route == null) all else swapAlbumPhotos(all, route, going)
+    }
+    val page = if (route == null) ordered else inAlbum
+
+    // The shared search of Atlas: the same words, dates, people and albums as on Pictures, only in this place.
+    val atlas = LocalSwapChooserSearch.current
+    WantSearchPlaces(search.active)
+    val matches = rememberOverviewMatches(search, search.active && page != null, page?.items.orEmpty(), library,
+        atlas.people, atlas.epoch, atlas.galleryGrant, atlas.named, atlas.roster)
+    val searching = search.active && matches == null
+    val found = if (!search.active) page else if (page == null || matches == null) null
+        else remember(page, CatalogSourceKey(matches)) { ChooserPhotos(matches, page.sort, page.of, searched = true) }
+    // While other words are looked for, the photos before them stay.
+    val shown = rememberLastLoaded(Triple(pick.session, pick.access, route), found)
+    val nobody = atlas.named.groups.whyNothing(search.facets)
+    val noMatch = steadyNoMatchText(if (!search.active || searching || found?.items?.isEmpty() != true) null
+        else nobody ?: "No photos match ${search.described}", pending = searching, page = search)
+
+    // What a search finds has its own place: it opens at its top, right under the field, and the
+    // photos are where they were once it closes.
+    val timelineGridState = rememberAtlasGridState()
+    val albumGridState = key(route) { rememberAtlasGridState() }
+    val foundGridState = key(route) { rememberAtlasGridState() }
+    val pageGridState = if (route == null) timelineGridState else albumGridState
+    OnChange(search to sort) { if (it.first === search) pageGridState.requestScrollToItem(0) }
+    OnChange(listOf(search, search.query, search.facets, sort)) { foundGridState.requestScrollToItem(0) }
     val selectedUris = remember(pick.chosen) { pick.chosen.mapTo(LinkedHashSet()) { it.first.id } }
     val pickNumbers = remember(pick.chosen) { pick.chosen.withIndex().associate { (i, chosen) -> chosen.first.id to i + 1 } }
-    val personPhotos = remember(visiblePhotos, pick.personPhotoUris, sort) {
-        val peopleUris = pick.personPhotoUris.orEmpty()
-        val photos = if (peopleUris.isEmpty()) emptyList() else visiblePhotos.filter { it.id in peopleUris }
-        val byUri = photos.mapNotNull { photo -> photo.media?.let { it.uri to photo } }.toMap()
-        sortMedia(photos.mapNotNull { it.media }, sort, seed = 0L)
-            .mapNotNull { byUri[it.uri] } + photos.filter { it.media == null }
-    }
+    val toggle = { record: MediaRecord -> machine.togglePick(pick.photos.pick(record)) }
+    val personPhotos = rememberChooserPhotos(ordered?.items, ordered?.sort ?: sort, pick.access to Same(pick.personPhotoUris)) { all, _ ->
+        pick.personPhotoUris.orEmpty().let { theirs -> if (theirs.isEmpty()) emptyList() else all.filter { it.uri in theirs } }
+    }?.items.orEmpty()
 
+    val albumName = route?.let { it.relativePath.trimEnd('/').substringAfterLast('/').ifBlank { "Root" } }
+    val albumChip = rememberOverviewScopeChip(albumName.orEmpty(), page?.items?.firstOrNull())
     @Composable fun Header(orderLine: (@Composable () -> Unit)?, find: (@Composable () -> Unit)?) = AtlasGalleryHeader(
-        title = route?.let { it.relativePath.trimEnd('/').substringAfterLast('/').ifBlank { "Root" } } ?: "Choose photos",
+        title = albumName ?: "Choose photos",
         headline = AtlasHeadline.Sub,
         modifier = Modifier.background(MaterialTheme.colorScheme.background),
         subtitle = if (route == null) "3 to 12 photos of " + (who?.takeIf { pick.forProfile != null } ?: "one person") else null,
@@ -282,16 +323,32 @@ private fun PhotoChooser(pick: SwapPickState, who: String?, machine: SwapPersonM
             Header(
                 orderLine = { PhotosOrderLine(sort.asSelection(), { chosen -> chosen.asStandardSort()?.let { sort = it } },
                     onShuffle = {}, options = swapPickSorts) },
-                find = { PickerSearch(search, if (visiblePhotos.isEmpty() && query.isNotBlank()) "No photos match “${query.trim()}”" else null) }
+                find = {
+                    AtlasSearch(
+                        query = search.query,
+                        onQueryChange = { search.query = it },
+                        showScopeChips = false,
+                        kept = search,
+                        noMatchText = noMatch,
+                        onClosed = { search.clear() },
+                        // The Search key reads a typed name as the person, as it does on Pictures.
+                        onSubmitted = { search.submit(atlas.named.groups) },
+                        scopeChip = albumChip.takeIf { route != null },
+                        suggestionsTool = {
+                            OverviewFacetPanel(search, albumName ?: "All photos", page?.items.orEmpty(), atlas.people,
+                                atlas.named, overviewOwn(route, null))
+                        }
+                    )
+                }
             )
-            if (route == null && query.isBlank() && personPhotos.isNotEmpty() && who != null) AtlasHeaderPart {
+            if (route == null && !search.active && personPhotos.isNotEmpty() && who != null) AtlasHeaderPart {
                 Column(Modifier.background(MaterialTheme.colorScheme.background).padding(top = 8.dp, bottom = 4.dp)) {
                     GroupTitle(photosOf(personPhotos.size, who), "swap-choose-person-heading")
                     LazyRow(Modifier.fillMaxWidth().testTag("swap-choose-person-strip"),
                         contentPadding = PaddingValues(horizontal = AtlasSpace.Gutter),
                         horizontalArrangement = Arrangement.spacedBy(AtlasSpace.TileGap)) {
-                        items(personPhotos, key = { it.id }) { photo ->
-                            SwapPickPhotoTile(photo, pick.chosen, machine, Modifier.width(84.dp))
+                        items(personPhotos, key = { it.uri }) { photo ->
+                            SwapPickPhotoTile(photo, pickNumbers[photo.uri], { toggle(photo) }, Modifier.width(84.dp))
                         }
                     }
                     GroupTitle("All photos", "swap-choose-all-photos-heading")
@@ -307,48 +364,47 @@ private fun PhotoChooser(pick: SwapPickState, who: String?, machine: SwapPersonM
                     Header(null, null)
                     AtlasGalleryLoading(bottomInset = 0.dp)
                 }
+                pick.failed -> Column(Modifier.fillMaxSize()) {
+                    Header(null, null)
+                    AtlasEmptyState(title = "Your photos couldn't be loaded",
+                        explanation = if (pick.chosen.isEmpty()) "" else "Nothing you chose is lost.",
+                        actionLabel = "Try again", onAction = machine::retryPhotos, bottomInset = 0.dp)
+                }
                 pick.photos.isEmpty() -> Column(Modifier.fillMaxSize()) {
                     Header(null, null)
-                    if (pick.message == null) AtlasEmptyState(title = "No photos to choose from", bottomInset = 0.dp)
+                    AtlasEmptyState(title = "No photos to choose from", bottomInset = 0.dp)
                 }
                 place == SwapPickerPlace.ALBUMS && route == null -> PickerAlbums(
-                    items = records,
+                    items = library,
                     sort = albumSort,
                     onSort = { albumSort = it },
-                    search = search,
+                    search = albumsSearch,
                     header = { order, find -> Header(order, find) },
-                    // The words that found the album are not words in its photos.
-                    onOpen = { search.query = ""; album = it }
+                    onOpen = { album = it }
                 )
-                canUseTimeline -> key(route) {
+                shown == null -> Column(Modifier.fillMaxSize()) {
+                    header()
+                    AtlasGalleryLoading(bottomInset = 0.dp)
+                }
+                else -> key(route) {
                     AtlasTimelineGallery(
-                        items = visibleRecords,
-                        sort = sort.timelineSort(),
-                        gridState = if (route == null) timelineGridState else rememberAtlasGridState(),
-                        onOpen = { record -> photoByUri[record.uri]?.let(machine::togglePick) },
+                        items = shown.items,
+                        sort = shown.sort.timelineSort(),
+                        gridState = if (shown.searched) foundGridState else pageGridState,
+                        onOpen = toggle,
                         modifier = Modifier.fillMaxSize().testTag("swap-choose-grid"),
                         viewKey = "swap-choose-photos",
+                        catalogueEpoch = pick.access.toLong(),
+                        // New photos that arrive meanwhile do not move the ones being looked at.
+                        preserveScrollOnIncremental = !search.active,
                         selectedMediaUris = selectedUris,
                         pickNumbers = pickNumbers,
-                        onMediaToggle = { record -> photoByUri[record.uri]?.let(machine::togglePick) },
+                        onMediaToggle = toggle,
                         fastScrollAlwaysShown = true,
                         header = header,
-                        mediaSort = sort,
+                        mediaSort = shown.sort,
                         emptyTitle = "" // The search has said that nothing matches.
                     )
-                }
-                else -> {
-                    val grid = rememberLazyGridState()
-                    AtlasScrollAwayHeader(grid, Modifier.fillMaxSize(), header = header) { top ->
-                        LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize().testTag("swap-choose-grid"), state = grid,
-                            contentPadding = PaddingValues(top = top, bottom = AtlasSpace.Section),
-                            horizontalArrangement = Arrangement.spacedBy(AtlasSpace.TileGap),
-                            verticalArrangement = Arrangement.spacedBy(AtlasSpace.TileGap)) {
-                            items(visiblePhotos, key = { it.id }) { photo ->
-                                SwapPickPhotoTile(photo, pick.chosen, machine, Modifier.fillMaxWidth())
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -364,8 +420,7 @@ private fun PhotoChooser(pick: SwapPickState, who: String?, machine: SwapPersonM
             items(pick.chosen, key = { it.first.id }) { (photo, _) ->
                 Box(Modifier.size(AtlasSpace.MinimumTarget).clip(SwapPhotoShape)
                     .clickable(role = Role.Button) { machine.togglePick(photo) }.testTag("swap-choose-tray-photo")) {
-                    if (photo.media != null) MediaPreview(photo.media, Modifier.fillMaxSize(), ContentScale.Crop, 128)
-                    else FaceCropImage(photo.image, null, Modifier.fillMaxSize())
+                    MediaPreview(photo.media, Modifier.fillMaxSize(), ContentScale.Crop, 128)
                     RemoveMark("Remove selected photo", Modifier.align(Alignment.TopEnd).padding(2.dp))
                 }
             }
@@ -378,6 +433,17 @@ private fun PhotoChooser(pick: SwapPickState, who: String?, machine: SwapPersonM
             }
         }
     }
+    if (pick.leaving) AtlasConfirm(
+        question = if (pick.chosen.size == 1) "Discard the chosen photo?" else "Discard ${pick.chosen.size} chosen photos?",
+        consequence = "You can choose again later.",
+        actionLabel = "Discard",
+        onConfirm = machine::discardChoice,
+        onDismiss = machine::keepChoosing,
+        modifier = Modifier.testTag("swap-choose-leave-dialog"),
+        confirmTag = "swap-choose-discard",
+        cancelTag = "swap-choose-keep",
+        cancelLabel = "Keep choosing"
+    )
 }
 
 /** Random says nothing when you look for somebody's photos; the other orders of Pictures do. */
@@ -398,22 +464,11 @@ private fun SwapMessage(text: String, tag: String) = SelectionContainer {
 }
 
 @Composable
-private fun SwapPickPhotoTile(
-    photo: SwapPickPhoto,
-    selected: List<Pair<SwapPickPhoto, FaceBox>>,
-    machine: SwapPersonMachine,
-    modifier: Modifier
-) {
-    val number = selected.indexOfFirst { it.first.id == photo.id } + 1
-    val chosen = number > 0
-    Box(modifier.aspectRatio(1f).clip(SwapPhotoShape).clickable { machine.togglePick(photo) }
-        .testTag("swap-choose-photo").semantics { this.selected = chosen }) {
-        if (photo.media != null) {
-            MediaPreview(photo.media, Modifier.fillMaxSize(), ContentScale.Crop, 256)
-        } else {
-            FaceCropImage(photo.image, null, Modifier.fillMaxSize())
-        }
-        if (chosen) AtlasSelectionSphere(Modifier.align(Alignment.TopStart).padding(6.dp), order = number)
+private fun SwapPickPhotoTile(photo: MediaRecord, number: Int?, onToggle: () -> Unit, modifier: Modifier) {
+    Box(modifier.aspectRatio(1f).clip(SwapPhotoShape).clickable(onClick = onToggle)
+        .testTag("swap-choose-photo").semantics { this.selected = number != null }) {
+        MediaPreview(photo, Modifier.fillMaxSize(), ContentScale.Crop, 256)
+        if (number != null) AtlasSelectionSphere(Modifier.align(Alignment.TopStart).padding(6.dp), order = number)
     }
 }
 

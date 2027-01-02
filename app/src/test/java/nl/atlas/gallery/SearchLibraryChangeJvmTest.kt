@@ -79,13 +79,13 @@ class SearchLibraryChangeJvmTest {
 
     private var sceneCardAway = false
 
-    /** The Search key asks for the language file once. Its card leaves the results hardly any room; "Not now" holds. */
+    /** The Search key asks for the language file once. Short over the results (#2643); "Not now" holds. */
     private fun putTheSceneCardAway() {
         if (sceneCardAway) return
-        app.waitFor("the scene card") { app.exists(SCENE_CARD) }
+        app.waitFor("the short offer") { app.exists(SCENE_OFFER) && !app.exists(SCENE_CARD) }
         assertTrue("the photos under it keep their size", app.exists(FOUR_COLUMNS))
         compose.onNode(hasText("Not now")).performClick()
-        app.waitFor("the results alone") { !app.exists(SCENE_CARD) }
+        app.waitFor("the results alone") { !app.exists(SCENE_OFFER) && !app.exists(SCENE_CARD) }
         sceneCardAway = true
     }
 
@@ -96,7 +96,7 @@ class SearchLibraryChangeJvmTest {
     private fun assertTheSameSearch() {
         app.node("atlas-search-field").assertTextContains("Harbour")
         app.node("atlas-search-kind-PHOTOS").assertIsSelected()
-        assertFalse("the scene card stays away", app.exists(SCENE_CARD))
+        assertFalse("the scene card stays away", app.exists(SCENE_OFFER) || app.exists(SCENE_CARD))
         assertTrue("four columns, as on every page", app.exists(FOUR_COLUMNS))
     }
 
@@ -523,6 +523,7 @@ class SearchLibraryChangeJvmTest {
         const val HARBOUR = "ATLAS-Harbour"
         const val HILLS = "ATLAS-Hills"
         const val GRID = "atlas-feature-grid"
+        const val SCENE_OFFER = "atlas-scene-language-offer"
         const val SCENE_CARD = "atlas-scene-language-file"
         val FOUR_COLUMNS = hasTestTag(GRID) and hasStateDescription("4 columns")
         const val FACE = "atlas-face-result-"

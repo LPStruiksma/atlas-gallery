@@ -157,9 +157,13 @@ class SwapPersonEvidenceTest {
             val faces = if (i == 1 || i == 5) listOf(RectF(14f, 40f, 54f, 86f), RectF(70f, 46f, 104f, 86f)) else listOf(RectF(36f, 36f, 84f, 92f))
             val b = scene(120, 160, faces, tint = (i * 17) % 60)
             val f = save(b, "ids8-pick-$i.png")
-            SwapPickPhoto("pick$i", EditImage(f.path, 120, 160, ImageFormat.PNG), faces.map(::box))
+            val uri = android.net.Uri.fromFile(f).toString()
+            SwapPickPhoto(uri, EditImage(f.path, 120, 160, ImageFormat.PNG), faces.map(::box), MediaRecord(i + 1L, uri, f.name,
+                "Pictures/Lisbon/", 1_000L + i, 1_790_000_000_000L - i * 60_000L, isVideo = false))
         }
     }
+    private fun catalogue(photos: List<SwapPickPhoto>) =
+        SwapPhotoCatalogue(photos.map { it.media }) { record -> photos.first { it.media === record } }
 
     /** 30 photos over five days; photo 20, "Garden", has two faces. */
     private val libraryPhotos by lazy {
@@ -206,7 +210,7 @@ class SwapPersonEvidenceTest {
             downloadGate?.await(30, TimeUnit.SECONDS)
             return downloadOk
         }
-        override fun photosToPick() = if (library) libraryPhotos else pickPhotos
+        override fun photosToPick() = catalogue(if (library) libraryPhotos else pickPhotos)
         override fun matchFace(photo: SwapPickPhoto, chosen: List<Pair<SwapPickPhoto, FaceBox>>): Int? = null
         override fun createProfile(faces: List<Pair<SwapPickPhoto, FaceBox>>, name: String?) =
             SwapPersonChoice("%032x".format(99), name, faces.size, 0, listOf(SwapLook("cur", "Current")), avatar(99))

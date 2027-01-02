@@ -292,7 +292,7 @@ abstract class AcceptanceJourney(private val traces: Boolean = false) {
      * Return from the previous step, whatever it left open: [layers] are closed with Back, the top one
      * first, including an unsupported action's still-open menu.
      */
-    protected fun pictures(layers: List<String> = listOf("atlas-library-status", "atlas-share-location-sheet",
+    protected fun pictures(layers: List<String> = listOf("atlas-photos-select", "atlas-folder-select", "atlas-share-location-sheet",
         "atlas-viewer", "atlas-trash-preview", "atlas-trash", "atlas-selection-bottom-bar")) {
         for (tag in layers) {
             if (compose.exists(hasTestTag(tag))) dismissWithBack(compose, hasTestTag(tag))

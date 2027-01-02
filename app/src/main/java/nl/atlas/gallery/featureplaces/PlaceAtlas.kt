@@ -119,6 +119,37 @@ class PlaceAtlas private constructor(
         return found.toIntArray()
     }
 
+    /**
+     * What one position lies in, a place at most of each kind: [town] is the main town of the municipality
+     * where the position is close enough to it for its size, else the village or town nearest by; [main] is
+     * that main town however far it is. For a name that many positions have to agree on (#2569), never for
+     * the name of one photo.
+     */
+    data class Spot(val town: Int?, val main: Int?, val island: Int?, val region: Int?, val country: Int?)
+
+    fun spot(latitude: Double, longitude: Double): Spot? {
+        var nearest = -1
+        var away = Double.MAX_VALUE
+        var village = -1
+        var villageAway = Double.MAX_VALUE
+        fun look(within: Double) = around(latitude, longitude, within) { point, km ->
+            if (km < away || km == away && point < nearest) { away = km; nearest = point }
+            if (part[point].toInt() == 0 && inTown(point) >= VILLAGE &&
+                (km < villageAway || km == villageAway && point < village)) { villageAway = km; village = point }
+        }
+        look(NEAR_KM)
+        if (nearest < 0) look(FAR_KM)
+        if (nearest < 0) return null
+        val main = head[nearest]
+        val town = when {
+            main >= 0 && (main == nearest || km(latitude, longitude, main) <= reach(main)) -> main
+            village >= 0 && villageAway <= VILLAGE_KM && head[village] == main -> village
+            else -> main
+        }.takeIf { it >= 0 && km(latitude, longitude, it) <= TOWN_KM }
+        return Spot(town?.let { areas + it }, main.takeIf { it >= 0 }?.let { areas + it },
+            (island[nearest] - 1).takeIf { it >= 0 }, (region[nearest] - 1).takeIf { it >= 0 }, countryOfPoint(nearest))
+    }
+
     private fun km(latitude: Double, longitude: Double, point: Int): Double {
         var east = abs(lon[point] / 1e4 - longitude)
         if (east > 180) east = 360 - east
@@ -157,6 +188,9 @@ class PlaceAtlas private constructor(
         /** A town is not called for by a photo further from any place than this. */
         private const val TOWN_KM = 15.0
         private const val NEAR_KM = 10.0
+        /** A village gives its name to what is this near; of fewer people than this nobody knows its name. */
+        private const val VILLAGE_KM = 3.0
+        private const val VILLAGE = 1_000
         /** On a ferry or in the mountains the nearest village is far, and it is still that country. */
         private const val FAR_KM = 60.0
         private const val LEAST_KM = 1.0
