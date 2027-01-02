@@ -150,6 +150,48 @@ class PersonIgnoreModelTest {
         assertEquals(mapOf(bo to born), shown.birthDates)
     }
 
+    /** #2343: faces 1 to 3 and 4 to 5 look alike, 6 is somebody else; nobody has a name. */
+    private fun strangers() = PeopleClusterReviewState("grant-1", "rev-1", FaceClusterer.update(
+        FaceClusterState.empty("synthetic-v1", 2, ClusterPolicy.SFACE_CONSERVATIVE),
+        add = listOf(face(1, 1f, 0f), face(2, 1f, 0f), face(3, 1f, 0f),
+            face(4, 0f, 1f), face(5, 0f, 1f), face(6, -1f, 0f))))
+
+    private fun groupOf(s: PeopleClusterReviewState, n: Int) =
+        s.clusters.unknownClusters.single { id(n) in it.members }
+
+    @Test fun anIgnoredGroupWithoutANameIsOnNoListAndAskedAboutByNone() {
+        val open = strangers()
+        val s = open.copy(ignoredFaces = setOf(id(1), id(2), id(3)))
+        assertEquals(setOf(groupOf(s, 1).id), s.ignoredGroups)
+        assertEquals(listOf(groupOf(s, 4), groupOf(s, 6)), s.shownGroups)
+        assertEquals(open.clusters.unknownClusters, open.shownGroups)
+        assertTrue(personPageFacts(s, PersonPageTarget.Unnamed(groupOf(s, 1).id))!!.ignored)
+        assertFalse(personPageFacts(s, PersonPageTarget.Unnamed(groupOf(s, 4).id))!!.ignored)
+
+        val marked = apply(s, PeopleReviewAction.MarkMixedSides(setOf(
+            PersonPageTarget.Unnamed(groupOf(s, 1).id), PersonPageTarget.Unnamed(groupOf(s, 4).id))))
+        assertEquals(listOf(groupOf(s, 4).id), needsSplitting(marked).map { it.cluster })
+        val item = SamePersonQueueItem(PersonPageTarget.Unnamed(groupOf(s, 4).id), null, 2, listOf(id(4)),
+            groupOf(s, 1).id, 3, listOf(id(1)))
+        assertTrue(samePersonQueueStillAsks(open, item))
+        assertFalse(samePersonQueueStillAsks(s, item))
+    }
+
+    @Test fun aNameEndsTheIgnoringOfAGroupAndUndoBringsItBack() {
+        val s = strangers().copy(ignoredFaces = setOf(id(1), id(2), id(3), id(6)))
+        val named = apply(s, PeopleReviewAction.NameCluster(groupOf(s, 1).id, ada, "Ada"))
+        assertEquals(setOf(id(6)), named.ignoredFaces)
+        assertEquals(s.ignoredFaces, apply(named, PeopleReviewAction.Undo).ignoredFaces)
+        // Undo of an answer about others brings back nothing that was no longer ignored by then.
+        val other = apply(s, PeopleReviewAction.NameCluster(groupOf(s, 4).id, bo, "Bo")).copy(ignoredFaces = emptySet())
+        assertEquals(emptySet<NativeFaceObservationId>(), apply(other, PeopleReviewAction.Undo).ignoredFaces)
+    }
+
+    @Test fun aNameWhosePhotosAreGoneDoesNotMakeTheGroupsForgetTheirIgnore() {
+        val s = strangers().copy(ignoredFaces = setOf(id(6)))
+        assertEquals(s.ignoredFaces, peopleWithPresentFaces(s.copy(names = mapOf(ada to "Cas"))).ignoredFaces)
+    }
+
     private fun apply(s: PeopleClusterReviewState, a: PeopleReviewAction) =
         reviewPeopleCluster(s, a)!!
 }

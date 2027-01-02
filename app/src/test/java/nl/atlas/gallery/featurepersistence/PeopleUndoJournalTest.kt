@@ -219,4 +219,18 @@ class PeopleUndoJournalTest {
                 is IllegalArgumentException)
         }
     }
+
+    /** #2343: a name ends the ignoring of a group, and its Undo brings that back, also after a restart. */
+    @Test fun undoOfANameIgnoresTheSameFacesAgain() {
+        val before = people().copy(ignoredFaces = setOf(faceId(8)))
+        val group = before.clusters.unknownClusters.single()
+        val restored = inverse(before, PeopleReviewAction.NameCluster(group.id, PersonKey("synthetic-cas"), "Cas"))
+        assertEquals(before.ignoredFaces, restored.ignoredFaces)
+        assertEquals(before.ignoredGroups, restored.ignoredGroups)
+        // Only such a write needs the newer format.
+        val rename = PeopleReviewAction.RenamePerson(ada, "Ada B")
+        val after = apply(before, rename)
+        assertEquals(1, requireNotNull(PeopleUndoJournal.capture(before, after, rename)).version)
+        assertEquals(before.ignoredFaces, after.ignoredFaces)
+    }
 }
