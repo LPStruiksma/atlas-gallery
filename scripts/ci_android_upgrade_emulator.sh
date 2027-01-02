@@ -653,7 +653,7 @@ if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !=
   fi
   adb install -r "$NEW"
   adb install -r "$TEST"
-  adb logcat -G 16M || true
+  adb logcat -G 64M || true
   stress_fail=0
   stress_out=/tmp/atlas-stress.txt
   while read -r stress_count stress_target || [[ -n "${stress_count:-}${stress_target:-}" ]]; do
@@ -682,6 +682,7 @@ if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !=
           "$stress_out" | cut -c1-600 | head -60 || true
       fi
       echo "::group::STRESS $stress_target run $stress_run logcat"
+      timeout 60 adb logcat -d -v raw -s ATLAS_CODEC2467:V || true
       timeout 30 adb logcat -d -v time -s ATLAS_TESTKIT:V ATLAS_PERF602:V ATLAS_PINCH:V ATLAS_GROUP_IME:V ATLAS_EDIT2:V \
         ATLAS_TOUCH1:V ATLAS_WINDOWS:V AtlasSystemWindows:V AtlasUiWait:E ImeTracker:I ATLAS_HANG:V || true
       echo "::endgroup::"
