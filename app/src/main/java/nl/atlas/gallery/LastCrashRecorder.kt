@@ -150,7 +150,7 @@ private const val MAX_RECORD = 32_000
  * The first [max] frames, and after those only Atlas's own, up to as many again: a crash deep
  * inside a library still shows where Atlas called it. Says how many frames were left out.
  */
-private fun StringBuilder.appendFrames(frames: Array<StackTraceElement>, max: Int) {
+internal fun StringBuilder.appendFrames(frames: Array<StackTraceElement>, max: Int) {
     var written = 0
     var foreign = 0
     var more = 0

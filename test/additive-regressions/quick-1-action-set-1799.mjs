@@ -30,7 +30,8 @@ const own = ['atlas-selection-share', 'atlas-selection-trash', 'atlas-viewer-tra
   'atlas-share-media', 'atlas-edit-photo'];
 const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e =>
   e.isDirectory() ? walk(join(dir, e.name)) : e.name.endsWith('.kt') ? [join(dir, e.name)] : []);
-const allowed = new Set(['SamsungSelectionChrome.kt', 'GalleryViewer.kt']);
+// The speed test draws nothing: it looks for the viewer's own Edit, to open the editor as a finger would (#2689).
+const allowed = new Set(['SamsungSelectionChrome.kt', 'GalleryViewer.kt', 'FrameBudgetJourneys.kt']);
 for (const file of walk(new URL(main, root).pathname)) {
   const base = file.split('/').pop();
   if (allowed.has(base)) continue;
