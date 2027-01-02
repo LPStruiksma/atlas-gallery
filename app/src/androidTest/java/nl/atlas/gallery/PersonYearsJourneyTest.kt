@@ -194,7 +194,7 @@ abstract class PersonYearsSetup(dark: Boolean, private val shots: String, fontSc
     protected fun gone(tag: String) =
         compose.awaitThat("$tag is closed", WAIT_MS) { !compose.exists(hasTestTag(tag), useUnmergedTree = true) }
 
-    private fun row(name: String, tag: String) = SemanticsMatcher("$name in a row $tag") { node ->
+    protected fun row(name: String, tag: String) = SemanticsMatcher("$name in a row $tag") { node ->
         node.config.getOrNull(SemanticsProperties.TestTag) == tag && words(node).any { Regex("\\b$name\\b") in it }
     }
     private fun words(node: androidx.compose.ui.semantics.SemanticsNode): List<String> =

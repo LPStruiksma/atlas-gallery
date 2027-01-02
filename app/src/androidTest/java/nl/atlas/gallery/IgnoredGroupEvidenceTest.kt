@@ -3,8 +3,6 @@ package nl.atlas.gallery
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
@@ -66,17 +64,20 @@ abstract class IgnoredGroupEvidence(dark: Boolean, fontScale: Float = 1f) :
     }
 
     protected fun ignoreFromThePage(shot: Boolean = true) {
-        compose.awaitThat("the stranger in People", WAIT_MS) { there(STRANGER) }
-        compose.onNodeWithTag("atlas-people-home").performScrollToNode(hasTestTag(STRANGER))
+        // With large text their row stands below the screen.
+        compose.awaitInList("atlas-people-home", hasTestTag(STRANGER), WAIT_MS)
         openStranger(STRANGER)
         menu()
         if (shot) evidence("menu")
         compose.tap(hasTestTag("atlas-person-ignore"))
-        compose.awaitThat("People without the stranger", WAIT_MS) { listed("Mila", PERSON) && !there(STRANGER) }
+        compose.awaitThat("the stranger ignored", WAIT_MS) { review().ignoredFaces.isNotEmpty() }
+        compose.awaitInList("atlas-people-home", row("Mila", PERSON), WAIT_MS)
+        compose.awaitThat("People without the stranger", WAIT_MS) { !there(STRANGER) }
     }
 
     /** The list of ignored people with the stranger only, and then with somebody who has a name. */
     protected fun list() {
+        messageGone()
         compose.openLeftOutPeople(ignored = true)
         compose.awaitThat("the stranger with their photos", WAIT_MS) {
             compose.exists(hasContentDescription("Person without a name, 3 photos"), useUnmergedTree = true)
@@ -88,10 +89,15 @@ abstract class IgnoredGroupEvidence(dark: Boolean, fontScale: Float = 1f) :
     }
 
     private fun openStranger(row: String) {
+        messageGone()
         compose.awaitScreenStill(LOG)
         compose.tap(hasTestTag(row))
         compose.waitForNode(hasTestTag("atlas-person-page"), WAIT_MS, useUnmergedTree = true)
     }
+
+    /** The message of the step before lies over the lower rows for some seconds, and would take a tap on them. */
+    private fun messageGone() =
+        compose.awaitThat("no message over the rows", WAIT_MS) { !there("atlas-selection-result") }
 
     private fun menu() {
         compose.awaitScreenStill(LOG)
