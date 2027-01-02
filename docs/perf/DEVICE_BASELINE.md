@@ -137,6 +137,41 @@ The heap limit is 512 MB, and the inventory (about 53 MB per copy) and the UI co
 
 The speed test of 0.47.3 (2026-12-26) peaked at 75% (381.8 MB) after `library_refresh`. That counts the garbage of the full scans before it. From the next version on the line also says how much is still in use after a collection.
 
+## What the speed test and the diagnostics say about waiting (version 5, #2689)
+
+Frame rows count pictures that came late. A screen that stands still for 600 ms and then moves fluently has no late picture, so up to version 4 that wait was in no number. From version 5 on every smoothness row also says how long the finger waited:
+
+`answer on screen: 10 swipes after 9 ms, slowest 640 ms (number 3), still again after 410 ms, slowest 1200 ms`
+
+- **after**: from the touch (or Back, or letter) to the end of the first picture made for it. Median first, then the slowest with its place in the step. More than 100 ms feels slow, more than 250 ms feels stuck.
+- **still again**: to the last picture before nothing moved for 100 ms. Absent when the next move came first.
+- The line `Waiting for the screen, all smoothness steps:` adds all steps up and names the three slowest answers.
+
+The ten steps of version 5 follow the old nine, which keep their order and work, so their rows can still be compared:
+
+| Step | What the finger does |
+|---|---|
+| `feel_viewer_back` | opens photos and goes Back, right after opening and after a rest, also from a photo opened just before |
+| `feel_quick_swipes` | swipes on without waiting, right after opening a photo and in a photo opened again; says how many photos were passed |
+| `feel_quick_back` | three Backs one after the other from a photo; says where Atlas was left |
+| `feel_zoom` | double tap, pinch and drag in a zoomed photo |
+| `feel_video` | opens a video, lets it play, goes on to the next item and Back |
+| `feel_editor` | opens the editor and leaves it |
+| `feel_date_scrub` | drags the date handle through the library |
+| `feel_search` | opens Search and types a year letter by letter |
+| `feel_albums` | opens Albums, scrolls, opens an album, scrolls, opens a photo and goes back to the top |
+| `feel_pages` | opens and leaves every page of Collections |
+
+Coming back from another app stays in `warm_resume_ms`, which is measured in normal use.
+
+**Normal use.** The diagnostics have a line per version, `Waiting in normal use`, with the same answers counted per screen, and a `Held` line for every time the main thread was busy for 250 ms or longer: when, how long, on which screen, how long after which gesture, and the places in the code it was in. It holds fixed words and code places only, no photo, name or folder. The newest 15 and the longest 25 are kept, for three versions.
+
+**What a frame is made of.** Every smoothness row also says what a normal frame costs, not only a late one (`a normal frame: commands 12.9 ms, …`, the median of each stage), how many frames were drawn in HDR with their median beside the others, and per frame how long the main thread and the render thread were at work or waited for a core. When `commands` is much longer than the render thread was at work, the picture waited for a free place in the screen's queue: a delay, not work. A median of `commands` and the other stages together near one picture (16.7 ms at 60 Hz) is the sign of it.
+
+**A step that goes on and on.** After 1, 5 and 15 minutes in one step the speed test keeps what every thread in Atlas's own code is doing, as in a crash record. The diagnostics do the same at the moment they are written. In 0.65.0 one step waited 47 minutes for People, and nothing said for what.
+
+**The first scene search** says where its copy of the index came from: opened again from its files, renewed, or built from the database. Only the last one reads the whole index, and it happens once.
+
 ## Targets
 
 | Metric | 0.37.10 | 0.40.1 | Target |
@@ -154,6 +189,7 @@ The speed test of 0.47.3 (2026-12-26) peaked at 75% (381.8 MB) after `library_re
 
 ## History
 
+- 0.65.0 (2027-01-02, speed test v4, charging, thermal 0; 272,459 items; before it, in brackets, 0.49.15 of 2026-12-31). Better: fling 0.3% late, pinch 18.2% (81.8%), filmstrip 6.4% (8.9%), viewer with details p99 48.5 ms (946 ms), Find similar 634 ms (5.2 s), cold start 323 ms (620 ms), heap peak 84% (92%). Worse: viewer swipe 37.4% (16.2%) and open and swipe with details 36.6% (21.3%), both with a video playing in them, which slowed all of Atlas to 30 pictures a second (#2696); `people_ready` 47 minutes, `person_open` 9.3 s (1.4 s), `swap_person_photos` 8.9 s (0.8 s), `people_membership` 1.4 s (0.1 s) and the first scene search 48.1 s (18.5 s), most likely all held up by one read over the whole library that ran eighteen times (#2695).
 - 0.37.10 (2026-12-21, speed test v3, charging, People worker RUNNING; source `cmsg_019fpwdUqfs3YPXgjhfPFHReTi3bGVvcPdG2iFTChphVs2`): pinch 85.5% janky (p50 47.9 ms at a 41.7 ms deadline), fling 11.7% janky with p99 117 ms, `library_read` 38.1 s, `people_status` 5.6 s, `swap_person_photos` 5.0 s, `person_open` max 5.4 s, heap peak 73%. Units filed: #2155 scene search, #2156 speed test v4, #2157 People reads, #2158 fling stalls. The full tables are in git history of this file (PR #2159).
 - 0.19.3 (2026-12-10): People steps skipped (grant captured at tap; fixed by #1838). `library_read` 36.6 s median under power save, thermal 2.
 - 0.15.0 (2026-12-07): `library_read` median 35.3 s; cold start to cached photos 746 ms (one sample). See #1547.

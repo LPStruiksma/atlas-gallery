@@ -57,6 +57,10 @@ internal class MovesInAHold(
     var leftOut = 0
         private set
 
+    /** Told of every Back that counts, with the moment it was made, and of every move that was left out (#2689). */
+    var backMade: (atMs: Long) -> Unit = {}
+    var moveLeftOut: () -> Unit = {}
+
     private var viewers = 0
 
     /**
@@ -141,7 +145,11 @@ internal class MovesInAHold(
             val leave = if (begun) leaving else madeTooEarly()
             val open = handedOn || owner.onBackPressedDispatcher.hasEnabledCallbacks()
             over()
-            if (leave) left("back", now() - madeAt) else if (open) acts() else leavesAtlas()
+            if (leave) left("back", now() - madeAt) else {
+                // The finger came down some time before; how late Android's word of it came is what the hold took.
+                backMade(now() - if (now() - edgeSeenAt < FRESH_MS) lateMs else 0L)
+                if (open) acts() else leavesAtlas()
+            }
         }
 
         private fun over() { begun = false; handedOn = false; leaving = false }
@@ -200,6 +208,7 @@ internal class MovesInAHold(
 
     private fun left(what: String, lateMs: Long) {
         leftOut++
+        moveLeftOut()
         Log.i("ATLAS_HOLD", "$what left out: made $lateMs ms ago, before the answer to the last one was on the screen")
     }
 
