@@ -141,13 +141,43 @@ class MainMergeTest(unittest.TestCase):
         self.reviewed = self.commit({"app/src/main/Child.kt": "class Child\n"}, "child")
         self.green(self.reviewed)
         self.receipt("CLEAN", self.reviewed)
-        self.on_main({"app/src/main/Parent.kt": "class Parent\n"}, "parent (#6)")
+        squash = self.on_main({"app/src/main/Parent.kt": "class Parent\n"}, "parent (#6)")
         self.on_main({MAIN_ACTIVITY: lines((30, "theirs"))})
         head = self.merge_main()
         self.assertRuns(head, "own changes differ from the reviewed head at: app/src/main/Parent.kt")
         self.answer("pulls/7", {"body": "Refs #1\n\nStacked on: #6"})
         self.answer("pulls/6", {"merged_at": "2026-12-23T00:00:00Z", "head": {"sha": parent}})
         self.assertSkips(head)
+        for sha in (squash, "a" * 40, parent[:8]):
+            with self.subTest(merge_commit_sha=sha):
+                self.answers[f"repos/{REPO}/pulls/6"]["merge_commit_sha"] = sha
+                self.assertSkips(head)
+
+    def merge_main_again_after_review_of_stacked_child(self):
+        parent = self.reviewed
+        self.commit({"app/src/main/Child.kt": "class Child\n"}, "child")
+        self.on_main({"other.txt": "another PR\n"})
+        self.git("switch", "-q", "main")
+        self.git("merge", "-q", "--squash", parent)
+        squash = self.commit({}, "parent (#6)")
+        self.git("switch", "-q", "work")
+        self.answer("pulls/7", {"body": "Stacked on: #6"})
+        self.answer("pulls/6", {"merged_at": "2026-12-23T00:00:00Z", "head": {"sha": parent},
+                                "merge_commit_sha": squash})
+        self.reviewed = self.merge_main()
+        self.green(self.reviewed)
+        self.receipt("CLEAN", self.reviewed)
+        self.on_main({"later.txt": "main moved again\n"})
+        return self.merge_main()
+
+    def test_reviewed_child_already_contains_parent_squash_skips(self):
+        self.assertSkips(self.merge_main_again_after_review_of_stacked_child())
+
+    def test_hand_edit_after_reviewed_child_contains_parent_squash_runs(self):
+        self.merge_main_again_after_review_of_stacked_child()
+        (self.root / "app/src/main/Child.kt").write_text("class Edited\n")
+        self.git("commit", "-q", "-a", "--amend", "--no-edit")
+        self.assertRuns(self.git("rev-parse", "HEAD"), "more than the clean merge")
 
     # one test per rule
 

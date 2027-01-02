@@ -123,7 +123,7 @@ def earlier_head(head: str, main: str) -> tuple[str, str]:
 
 
 def stacked_base(repo: str, pr: int, reviewed: str) -> str | None:
-    """The final head of the merged parent this pull request names on its `Stacked on: #N` line."""
+    """Use the stacked parent's final head until the reviewed head contains its merge commit."""
     body = gh(f"repos/{repo}/pulls/{pr}").get("body") or ""
     numbers = re.findall(r"^[ \t]*Stacked on:[ \t]*#([1-9]\d*)\b", body, re.M | re.I)
     if len(numbers) != 1:
@@ -131,6 +131,11 @@ def stacked_base(repo: str, pr: int, reviewed: str) -> str | None:
     parent = gh(f"repos/{repo}/pulls/{numbers[0]}")
     tip = (parent.get("head") or {}).get("sha") or ""
     if not parent.get("merged_at") or not SHA.fullmatch(tip) or git("cat-file", "-e", tip, ok=(0, 1, 128)).returncode:
+        return None
+    merged = parent.get("merge_commit_sha")
+    if (isinstance(merged, str) and SHA.fullmatch(merged)
+            and git("cat-file", "-e", f"{merged}^{{commit}}", ok=(0, 1, 128)).returncode == 0
+            and is_ancestor(merged, reviewed)):
         return None
     return tip if is_ancestor(tip, reviewed) else None
 
