@@ -6,11 +6,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.featuresearch.PageFilter
@@ -26,8 +30,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * A search on a person's page while the library changes: the page shows no photos until the new library
- * is looked through, and then the same photos stand where they were.
+ * A search on a person's page while the library changes: under other photo access the page shows no photos until the
+ * new library is looked through, and then the same photos stand where they were. Under the same access they stay (#2729).
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -44,6 +48,7 @@ class PersonPagePlaceJvmTest {
     }
     private var shown by mutableStateOf<List<MediaRecord>?>(photos)
     private var epoch by mutableStateOf(1L)
+    private var rows = false
 
     private fun page() {
         val all = PageFilter()
@@ -54,11 +59,17 @@ class PersonPagePlaceJvmTest {
                     place = personPagePlace("still", all.takeIf { shown != null }, all),
                     portrait = {}, onBack = {}, onOpen = {}, onDialog = {}, nameDialog = {}, mergePicker = {},
                     onHide = {}, selectedUris = null, onSelectionChange = {}, onRemoveSelected = null,
-                    confirmMerge = {}, sort = bySize, onSort = {}, onShuffle = {})
+                    confirmMerge = {}, sort = bySize, onSort = {}, onShuffle = {},
+                    view = PersonPageView(SearchMediaKind.ALL, offersKind = false, onKind = {}))
             } }
         }
         waitFor { tops().isNotEmpty() }
-        compose.onNodeWithTag("atlas-timeline-grid").performScrollToIndex(40)
+        if (rows) {
+            compose.onNodeWithTag("atlas-person-view").performClick()
+            compose.onNodeWithTag("atlas-view-original").performScrollTo().performClick()
+            waitFor { compose.onAllNodesWithTag(ROWS).fetchSemanticsNodes().isNotEmpty() && tops().isNotEmpty() }
+        }
+        compose.onNodeWithTag(if (rows) ROWS else "atlas-timeline-grid").performScrollToIndex(if (rows) 15 else 40)
         compose.waitForIdle()
     }
 
@@ -66,7 +77,7 @@ class PersonPagePlaceJvmTest {
 
     /** Where each photo on screen stands, by its number. */
     private fun tops(): Map<Long, Float> = compose.onAllNodes(TILE, useUnmergedTree = true).fetchSemanticsNodes()
-        .associate { it.config[SemanticsProperties.TestTag].removePrefix(PREFIX).toLong() to it.positionInRoot.y }
+        .associate { PHOTO.find(it.config[SemanticsProperties.TestTag])!!.groupValues[1].toLong() to it.positionInRoot.y }
 
     private fun change(empty: () -> Unit) {
         page()
@@ -94,10 +105,38 @@ class PersonPagePlaceJvmTest {
         assertEquals("the old photos stay until the next are there", here, personPagePlace("still", PageFilter(), videos))
     }
 
+    /** #2729: three photos before the ones on screen go; every frame from then on shows the page's photos. */
+    private fun changedUnderTheSameAccess() {
+        page()
+        val before = tops()
+        val first = before.keys.min()
+        assertTrue("further down: $before", first > 4)
+        compose.mainClock.autoAdvance = false
+        fun frames(change: () -> Unit): List<Map<Long, Float>> {
+            compose.runOnUiThread { change(); Snapshot.sendApplyNotifications() }
+            return List(90) { compose.mainClock.advanceTimeByFrame(); Thread.sleep(3); tops() }
+        }
+        val seen = frames { shown = photos.drop(3) }
+        assertEquals("photo $first stays; $before, then ${seen.distinct()}", setOf(before[first]),
+            seen.map { it[first] }.toSet())
+        assertEquals("the others moved up to close the gap", photos.drop(3).map { it.id }.filter { it in seen.last() },
+            seen.last().keys.sorted())
+        assertTrue("and not only the same photos in the same places", seen.last() != before)
+
+        // Photo access that changed: nothing of before is kept on the page, not for one frame.
+        val anew = frames { epoch = 2L; shown = photos.drop(30) }
+        assertTrue("$anew", anew.all { tops -> tops.keys.none { it <= 30 } })
+    }
+
+    @Test fun aChangedLibraryLeavesThePhotosOnScreen() = changedUnderTheSameAccess()
+
+    @Test fun soItDoesInTheirOwnShapes() { rows = true; changedUnderTheSameAccess() }
+
     private companion object {
-        const val PREFIX = "atlas-timeline-media-"
+        const val ROWS = "atlas-ratio-gallery"
+        val PHOTO = Regex("^atlas-(?:timeline|ratio)-media-(\\d+)")
         val TILE = SemanticsMatcher("a photo") { node ->
-            node.config.getOrNull(SemanticsProperties.TestTag).orEmpty().startsWith(PREFIX)
+            PHOTO.containsMatchIn(node.config.getOrNull(SemanticsProperties.TestTag).orEmpty())
         }
     }
 }

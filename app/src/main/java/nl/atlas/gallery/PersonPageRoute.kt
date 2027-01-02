@@ -283,7 +283,7 @@ internal fun NativePersonAlbumRoute(
     /**
      * KEEP-1 (#2181): the host closes this page itself when the photo grant changes,
      * so a library change on the same grant keeps the page's photos, scroll and search
-     * text while the new ones are read. Photos that left [sorted] still go at once.
+     * text while the new ones are read. Photos that left [sorted] go once the others are laid out (#2729).
      */
     keepWhileRefreshing: Boolean = false,
     /** The grid's own identity; stable across library changes when the page is kept. */
@@ -897,8 +897,9 @@ internal fun NativePersonAlbumRoute(
         },
         onBack = onBack,
         onOpen = { record ->
-            // The viewer pages through the photos in the order shown.
-            orderedMedia?.takeIf { shown -> shown.any { it.uri == record.uri } }?.let {
+            // The viewer pages through the photos in the order shown; the ones on screen while newer ones are put in it.
+            (orderedMedia ?: onScreen?.photos?.takeIf { sorted.any { it.uri == record.uri } })
+                ?.takeIf { shown -> shown.any { it.uri == record.uri } }?.let {
                 pictureOpened = null
                 onOpen(it, record)
             }

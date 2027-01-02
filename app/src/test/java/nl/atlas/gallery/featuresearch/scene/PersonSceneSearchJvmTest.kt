@@ -707,13 +707,20 @@ class PersonSceneSearchJvmTest {
         val without3 = library.filter { it.id != 3L }
         change("2", without3, listOf(1, 3, 4, 6), "Date taken, oldest first")
         shows(6, 4, 1)
-        assertEquals(listOf(1L, 4L, 6L), onPage())
+        then(listOf(1, 3, 4, 6), listOf(1, 4, 6))
 
         search("beach")
         shows(5, 2, 4, 6, 1)
         change("3", without3.filter { it.id != 6L }, listOf(1, 2, 4, 5, 6), "Relevance")
         shows(5, 2, 4, 1)
-        assertEquals(listOf(1L, 2L, 4L, 5L), onPage())
+        then(listOf(1, 2, 4, 5, 6), listOf(1, 2, 4, 5))
+    }
+
+    /** #2729: the page goes from these photos to those once they are laid out, and never past an empty one. */
+    private fun then(before: List<Long>, after: List<Long>) = waitFor("$after on the page") {
+        val now = onPage()
+        assertTrue("$now", now == before || now == after)
+        now == after
     }
 
     /** #2266: People reads a changed library a while after the page has it, and then has nothing new to show. */

@@ -53,6 +53,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlinx.coroutines.Dispatchers
@@ -112,6 +113,8 @@ import nl.atlas.gallery.featuregrid.AtlasRatioGallery
 import nl.atlas.gallery.featuregrid.AtlasTimelineGallery
 import nl.atlas.gallery.featuregrid.GalleryZoomStop
 import nl.atlas.gallery.featuregrid.GridDensity
+import nl.atlas.gallery.featuregrid.LocalPicturesKeeper
+import nl.atlas.gallery.featuregrid.PicturesKeeper
 import nl.atlas.gallery.featuregrid.TimelineSort
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeopleui.NativePersonAlbum
@@ -298,8 +301,17 @@ internal fun PersonPageScreen(
     var returnDensity by remember(opening) { mutableStateOf<GridDensity?>(null) }
     val menuOpen = remember(opening) { mutableStateOf(false) }
     val ratioRows = originalProportions && (hostedSelection || !selecting)
+    val ranked = scene?.ranked == true
+    // #2729: as on Pictures (#1681), a changed library leaves the photos on screen until the new ones are laid
+    // out. Only the same page of photos ([place]), under the same photo access: [catalogueEpoch] moves with that.
+    val keeper = remember(opening) { PicturesKeeper() }
+    val keepFor = place?.let { listOf(it, catalogueEpoch) }
+    val drawn = items?.let { newest ->
+        keeper.show(newest, catalogueEpoch, catalogueEpoch, keepFor, pending = searching,
+            order = if (ranked) null else sort)
+    }
     // #1018: these rows have their own scroll state, not the square grid's.
-    val rows = key(items?.let(::CatalogSourceKey)) { rememberLazyListState() }
+    val rows = key(keepFor ?: items?.let(::CatalogSourceKey)) { rememberLazyListState() }
     val marked = scene?.marked?.takeIf { !selecting }
     val filtered = ui.kind != SearchMediaKind.ALL || people != null
     var viewOpen by rememberSaveable(opening) { mutableStateOf(false) }
@@ -396,7 +408,7 @@ internal fun PersonPageScreen(
             val target = returnTarget
             LaunchedEffect(target) { if (target != null) onReturnApplied(target) }
         }
-        if (items == null) {
+        CompositionLocalProvider(LocalPicturesKeeper provides keeper) { if (items == null || drawn == null) {
             Column(Modifier.fillMaxSize()) {
                 header()
                 Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
@@ -410,7 +422,7 @@ internal fun PersonPageScreen(
             // does with the squares: with a large photo in it, it would hold most of the screen.
             ObserveGridScrollFrames(rows, UsageAction.A10)
             AtlasRatioGallery(
-                items = items,
+                items = drawn.items,
                 aspectRatioOf = { it.displayAspectRatioOrNull() },
                 onOpen = onOpen,
                 state = rows,
@@ -432,6 +444,7 @@ internal fun PersonPageScreen(
                         originalProportions = false
                     }
                 },
+                keepPlaceFor = place,
                 header = header
             )
         } else {
@@ -439,7 +452,7 @@ internal fun PersonPageScreen(
             val target = returnTarget
             LaunchedEffect(target, displayed, items, catalogueEpoch) {
                 if (target == null) return@LaunchedEffect
-                // Wait for the grid's own plan of exactly this projection.
+                // Wait for the grid's own plan of exactly this projection, not of the photos it still shows (#2729).
                 val slots = displayed?.takeIf {
                     it.source === items && it.catalogueEpoch == catalogueEpoch
                 } ?: return@LaunchedEffect
@@ -450,16 +463,15 @@ internal fun PersonPageScreen(
                 }
                 onReturnApplied(target)
             }
-            val ranked = scene?.ranked == true
             val shownPlace = remember { arrayOfNulls<Any>(1) }
             val samePlace = place != null && shownPlace[0] == place
             SideEffect { if (!searching) shownPlace[0] = place }
             AtlasTimelineGallery(
-                items = items,
+                items = drawn.items,
                 // Best first is no date order: no date headers, and the scrub
                 // handle counts photos.
-                sort = if (ranked) TimelineSort.RANDOM else sort.timelineSort(),
-                mediaSort = if (ranked) null else sort,
+                sort = drawn.order?.timelineSort() ?: TimelineSort.RANDOM,
+                mediaSort = drawn.order,
                 gridState = gridState,
                 onOpen = onOpen,
                 // Under a scene panel an empty list is still a search, never "No photos yet".
@@ -497,7 +509,7 @@ internal fun PersonPageScreen(
                 entryDensity = returnDensity,
                 modifier = Modifier.fillMaxSize()
             )
-        }
+        } }
         if (selecting && !hostedSelection) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer,
