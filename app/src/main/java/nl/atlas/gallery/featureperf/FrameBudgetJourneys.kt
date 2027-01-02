@@ -461,9 +461,12 @@ internal class FrameBudgetJourneys(
             }
             QUICK_BACK -> {
                 openAlbum(act, rec)
-                tap(photoTile() ?: throw Skip("the first album shows no photo"))
+                // An album can hold only videos.
+                val photo = photoTile()
+                val item = photo ?: tappableTile { true } ?: throw Skip("the first album shows nothing to open")
+                tap(item)
                 awaitNode(TAG_PAGER, 5_000L) ?: throw Skip("viewer did not open from the album")
-                awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+                awaitQuiet(rec, SETTLE_MS, if (photo != null) SETTLE_TIMEOUT_MS else VIDEO_MS)
                 val before = leftOut(act)
                 measure(rec) {
                     // Three pages can close: the photo, the album and Albums. Atlas stays open whatever happens.
@@ -479,7 +482,8 @@ internal class FrameBudgetJourneys(
                         node(TAG_ALBUM_CARD) != null -> "Albums"
                         else -> "the album"
                     }
-                    addNote("$QUICK_BACKS swipes back, one every $QUICK_EVERY_MS ms, from a photo in an album ended on $now" +
+                    addNote("$QUICK_BACKS swipes back, one every $QUICK_EVERY_MS ms, from a ${if (photo != null) "photo" else "video"} " +
+                        "in an album ended on $now" +
                         leftOutSince(act, before))
                 }
             }
@@ -608,8 +612,17 @@ internal class FrameBudgetJourneys(
                         if (!awaitGone(COLLECTIONS_LISTS, SETTLE_TIMEOUT_MS)) { addNote("$name did not open"); continue }
                         awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
                         back(act, "from $name")
-                        awaitNode(COLLECTIONS_LISTS, SETTLE_TIMEOUT_MS) ?: throw Skip("Back from $name did not show Collections")
                         awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+                        // While the speed test runs, Settings opens on the page of the test, and Back goes through
+                        // the pages above it. Never where the nav pill shows: Back from Pictures leaves Atlas.
+                        var more = 0
+                        while (more < PAGES_OVER_THE_TEST && nodeOf(COLLECTIONS_LISTS) == null && node(TAG_NAV_PILL) == null) {
+                            back(act)
+                            more++
+                            awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+                        }
+                        if (more > 0) addNote("$name took ${more + 1} Backs to leave")
+                        awaitNode(COLLECTIONS_LISTS, SETTLE_TIMEOUT_MS) ?: throw Skip("Back from $name did not show Collections")
                     }
                     if (left.isNotEmpty()) addNote("not in Collections: " + left.joinToString(", ") { it.first })
                 }
@@ -755,7 +768,7 @@ internal class FrameBudgetJourneys(
         // grid back to the top with an animation, and a tile tapped while that
         // scroll runs only stops it (the viewer never opens). Already on the
         // grid: use it as it is, as every journey did before HABIT-1.
-        if (node(TAG_PAGER) == null) nodeOf(GRID_TAGS)?.let { grid ->
+        picturesGrid()?.let { grid ->
             closePicturesAtlas()
             return grid
         }
@@ -763,18 +776,27 @@ internal class FrameBudgetJourneys(
             val nav = node(TAG_NAV_PHOTOS)
             if (nav != null) {
                 tap(nav)
-                awaitNode(GRID_TAGS, 3_000L)?.let { grid ->
+                val until = SystemClock.uptimeMillis() + 3_000L
+                while (picturesGrid() == null && SystemClock.uptimeMillis() < until) delay(POLL_MS)
+                picturesGrid()?.let { grid ->
                     closePicturesAtlas()
                     return grid
                 }
             } else {
-                nodeOf(GRID_TAGS)?.takeIf { node(TAG_PAGER) == null }?.let { return it }
+                picturesGrid()?.let { return it }
                 back(act)
                 delay(400L)
             }
         }
         throw Skip("Pictures grid not reached")
     }
+
+    /**
+     * The grid of Pictures itself. An album and a person's page show the same kind of grid, but there the nav pill
+     * lights Collections: a step that left one open would otherwise let every later step run inside it.
+     */
+    private fun picturesGrid(): Node? =
+        if (node(TAG_PAGER) == null && node(TAG_NAV_PHOTOS)?.selected != false) nodeOf(GRID_TAGS) else null
 
     /**
      * EDITORIAL-0B (#2044): with the taller headline a short library reaches the
@@ -893,8 +915,10 @@ internal class FrameBudgetJourneys(
     }
 
     /** The first photo of the grid as it stands, in an album too. */
-    private fun photoTile(): Node? = nodeOf(GRID_TAGS)?.let { grid ->
-        tilesOf(grid).firstOrNull { !it.isVideoTile && it.canBeTapped(grid) }
+    private fun photoTile(): Node? = tappableTile { !it.isVideoTile }
+
+    private fun tappableTile(wanted: (Node) -> Boolean): Node? = nodeOf(GRID_TAGS)?.let { grid ->
+        tilesOf(grid).firstOrNull { wanted(it) && it.canBeTapped(grid) }
     }
 
     private suspend fun firstVideoTile(act: Activity, quiet: suspend () -> Unit): Node {
@@ -1029,9 +1053,12 @@ internal class FrameBudgetJourneys(
         /** How far a list or grid is scrolled down: 0 at its top, null for a node that does not scroll. */
         val scrolled: Float? = semantics.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.value?.invoke()
 
-        /** A video's tile carries the mark that TalkBack reads as "Video" (VideoTileMark). */
+        /** Whether a place in the nav pill is the current one; null for a node that cannot be. */
+        val selected: Boolean? get() = semantics.config.getOrNull(SemanticsProperties.Selected)
+
+        /** TalkBack reads "Video" on a video's tile: on its mark (VideoTileMark), or on a small tile itself. */
         val isVideoTile by lazy(LazyThreadSafetyMode.NONE) {
-            semantics.children.any {
+            (semantics.children + semantics).any {
                 it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("Video") == true
             }
         }
@@ -1547,6 +1574,8 @@ internal class FrameBudgetJourneys(
             "Stories" to "${CATEGORY_PREFIX}stories", "Videos" to "atlas-collections-type-video",
             "Screenshots" to "atlas-collections-type-screenshot",
             "Clean up" to "atlas-collections-clean-up", "Trash" to "atlas-collections-trash-row")
+        /** Speed, Help and diagnostics, Settings: the first Back leaves one of them. */
+        private const val PAGES_OVER_THE_TEST = 2
         private const val TAG_ALBUMS = "atlas-album-grid"
         private const val TAG_ALBUM_CARD = "atlas-album-card"
         private const val TAG_NAV_SEARCH = "atlas-nav-search"
