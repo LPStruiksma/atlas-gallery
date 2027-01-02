@@ -184,7 +184,7 @@ const states = {
   expanded: [() => review(full, {open: 'g0'}), 'The large group open: kept, protected, selected. The strip moves sideways.', {strip: 99}],
   'changed-keeper': [() => review(chosen, {open: 'g0'}), 'Another copy is kept. Both favourites stay protected, so 247 files go.', {strip: 1}],
   'left-out': [() => review(fewer, {open: firstPair.key}), 'One sphere tapped off. 247 files go.', {strip: 99}],
-  'all-left-out': [() => review(nothing, {open: 'g4'}), 'Nothing chosen: Move to Trash is off.'],
+  'all-left-out': [() => review(nothing, {open: 'g4'}), 'Nothing chosen: Move to Trash is off.', {strip: 99}],
   checking: [() => ({title: ACTION, body: contact(full.go) + working(.37, `Checking the files again, 140 of ${num(allMembers)}`) + text('body foot', 'Nothing has moved yet.'),
     bar: `<div class="two">${plain('Cancel')}</div>`}), 'Before the first question of Android. Back is Cancel.'],
   between: [() => ({title: '200 of 248 in Trash', body: contact(rounds[0]) + working(.5, 'Checking the last 48 files. Then Android asks again.'),
@@ -297,6 +297,15 @@ const place = selector => {
   return {top: b.top - main.top, bottom: b.bottom - main.top, room: floor - main.top}
 }
 
+/** The tiles that stand whole between the edges; with a part named, only those whose part is in view from top to bottom. */
+function wholeTiles(part) {
+  const main = document.querySelector('main').getBoundingClientRect()
+  return [...document.querySelectorAll('main [data-strip] .tile')].flatMap((t, n) => {
+    const b = t.getBoundingClientRect(), p = part && t.querySelector('.' + part).getBoundingClientRect()
+    return b.left >= -1 && b.right <= innerWidth + 1 && (!p || p.top >= main.top - 1 && p.bottom <= main.bottom + 1) ? [n] : []
+  })
+}
+
 async function main() {
   fs.mkdirSync(out, {recursive: true})
   if (!only) for (const f of fs.readdirSync(out)) fs.rmSync(path.join(out, f))
@@ -328,7 +337,7 @@ async function main() {
           const at = await tab.evaluate(place, selector)
           if (!at || at.bottom <= at.room && at.top >= 0) return false
           const now = await tab.evaluate(() => document.querySelector('main').scrollTop)
-          await go(now + (align === 'top' ? at.top - 8 : at.bottom - at.room + 12))
+          await go(now + (align === 'top' ? at.top - 8 : Math.min(at.bottom - at.room + 12, at.bottom - at.top > at.room ? Infinity : at.top)))
           await shot(fold)
           return true
         }
@@ -341,7 +350,18 @@ async function main() {
           if (tall) await see(part, 'names')
           if (extra.strip) {
             await tab.evaluate(n => { const p = document.querySelector('main [data-strip]'); p.scrollLeft = n * (p.firstElementChild.offsetWidth + 2) }, extra.strip)
+            // Moved sideways, every tile that stands whole between the edges shows its corner and its words.
+            const seen = {corner: new Set(), name: new Set()}
+            const add = async () => {
+              for (const kind of Object.keys(seen)) for (const n of await tab.evaluate(wholeTiles, kind)) seen[kind].add(n)
+            }
+            if (tall) await go(await tab.evaluate(() => document.querySelector('main').scrollTop) + (await tab.evaluate(place, part)).top - 8)
             await shot('strip')
+            await add()
+            if (tall) { await see(part, 'strip-names'); await add() }
+            const tiles = await tab.evaluate(wholeTiles, '')
+            assert.ok(tiles.length > 1, `${state} ${font} ${wide}: tiles`)
+            for (const kind of Object.keys(seen)) assert.deepEqual(tiles.filter(n => !seen[kind].has(n)), [], `${state} ${font} ${wide}: a tile without its ${kind} in view`)
           }
         }
         if (s.seeEnd) { await go(1e6); await shot('end') }
