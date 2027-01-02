@@ -748,7 +748,9 @@ private fun StoryPlayback(
         // YEARS-1 (#586): the same position, timer and steps, on the person's own page.
         PlaybackKeepScreenOn(LocalView.current, playing)
         YearsPlayer(story.years, index, playing, onPrevious = previous, onNext = next,
-            onJump = { to -> generation.commit { latestPositionChange(to, playing) } },
+            // The photo on screen is no step: it would use up the one that this moment has, and no button,
+            // not even Back, would do anything after it.
+            onJump = { to -> if (to != index) generation.commit { latestPositionChange(to, playing) } },
             onPlaying = { on -> generation.commit { latestPositionChange(index, on) } },
             onOpenPhoto = {
                 val open = { latestPositionChange(index, false); latestOpenMedia(item.uri) }

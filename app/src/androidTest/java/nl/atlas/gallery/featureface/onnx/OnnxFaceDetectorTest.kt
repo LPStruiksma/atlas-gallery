@@ -8,6 +8,7 @@ import java.util.concurrent.Executors
 import java.util.Random
 import nl.atlas.gallery.featureface.AndroidBitmapFaceFrame
 import nl.atlas.gallery.featureface.FaceDiscoveryContract
+import nl.atlas.gallery.featureface.FaceEyes
 import nl.atlas.gallery.featureface.FaceEyesLook
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -52,6 +53,10 @@ class OnnxFaceDetectorTest {
         frame.recycle()
     }
 
+    /** Degrees, in a photo of 480 x 640. */
+    private fun tiltOf(eyes: FaceEyes): Double =
+        Math.toDegrees(Math.atan2(((eyes.leftY - eyes.rightY) * 640).toDouble(), ((eyes.leftX - eyes.rightX) * 480).toDouble()))
+
     /** #2344: the real model on a drawn head: how far it is tilted, and that it says nothing when it cannot know. */
     @Test
     fun aCloserLookFindsTheTiltOfAHead() {
@@ -63,14 +68,17 @@ class OnnxFaceDetectorTest {
             for ((at, tilt) in listOf(-26f, -18f, -9f, 0f, 7f, 14f, 22f, 26f).withIndex()) {
                 val head = DrawnHead(200f + at * 10, 260f + at * 10, 130f + at * 18, tilt, hue = at * 37f)
                 val eyes = (look(head) as? FaceEyesLook.Found)?.eyes ?: error("no eyes at $tilt degrees: ${look(head)}")
-                val found = Math.toDegrees(Math.atan2(((eyes.leftY - eyes.rightY) * 640).toDouble(), ((eyes.leftX - eyes.rightX) * 480).toDouble()))
-                assertEquals("a head of ${head.height} pixels", tilt.toDouble(), found, 4.0)
+                assertEquals("a head of ${head.height} pixels", tilt.toDouble(), tiltOf(eyes), 4.0)
                 // The middle of the eyes: a little above the middle of the head, along the head.
                 val above = Math.hypot(((eyes.rightX + eyes.leftX) / 2 * 480 - head.x).toDouble(), ((eyes.rightY + eyes.leftY) / 2 * 640 - head.y).toDouble())
                 assertEquals("a head of ${head.height} pixels", 0.13, above / head.size, 0.05)
             }
-            for (nobody in DrawnHead.Look.entries - DrawnHead.Look.FRONT)
-                assertEquals("$nobody", FaceEyesLook.Unsure, look(DrawnHead(230f, 290f, 184f, 7f, nobody)))
+            assertEquals("a face without eyes", FaceEyesLook.Unsure, look(DrawnHead(230f, 290f, 184f, 7f, DrawnHead.Look.NO_EYES)))
+            // Half a face: whether its looks agree differs per device. It says nothing, or how the head is tilted.
+            when (val profile = look(DrawnHead(230f, 290f, 184f, 7f, DrawnHead.Look.PROFILE))) {
+                is FaceEyesLook.Found -> assertEquals("a head seen from the side", 7.0, tiltOf(profile.eyes), 4.0)
+                else -> assertEquals(FaceEyesLook.Unsure, profile)
+            }
         }
         near.recycle()
     }

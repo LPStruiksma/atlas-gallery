@@ -62,6 +62,33 @@ internal class PersonYearsInTheAppJvmTest : PersonYearsDriver() {
         waitFor("People") { exists(person("Mila")) }
     }
 
+    /** A tap on the year that is on screen used up the one step this photo may take: after it nothing worked any more, Back included. */
+    @Test fun aTapOnTheYearOnScreenLeavesEveryButtonWorking() {
+        openPeople()
+        openPerson("Mila")
+        openYears()
+        click("atlas-story-pause")
+        click("atlas-story-year-2018")
+        settle()
+        assertEquals("Mila, 2018, photo 1 of 10", photo())
+        click("atlas-story-year-2022")
+        settle()
+        assertEquals("Mila, 2022, photo 5 of 10", photo())
+        click("atlas-story-year-2022")
+        click("atlas-story-next")
+        settle()
+        assertEquals("Mila, 2022, photo 6 of 10", photo())
+        click("atlas-story-year-2022")
+        settle()
+        assertEquals("the first of that year", "Mila, 2022, photo 5 of 10", photo())
+        click("atlas-story-year-2022")
+        click("atlas-story-pause")
+        assertEquals("Pause", text("atlas-story-pause"))
+        click("atlas-story-year-2022")
+        systemBack()
+        waitFor("the person's page") { exists("atlas-person-page") && !exists(PLAYER) }
+    }
+
     @Test fun theLastPhotoEndsOnThePersonsPage() {
         openPeople()
         openPerson("Mila")

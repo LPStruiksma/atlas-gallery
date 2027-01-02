@@ -13,8 +13,9 @@ import nl.atlas.gallery.featureface.UnknownFaceBox
 /**
  * #2344: a photo of an invented person, drawn in code around [SyntheticFace]: a head of [height]
  * pixels at [x], [y], tilted by [tilt] degrees (clockwise), on shoulders, before a level horizon.
- * The bundled YuNet finds the eyes of [Look.FRONT] from nearby within about 2 degrees, sees nobody in
- * [Look.NO_EYES], and gives another answer at every look for [Look.PROFILE] (desktop ONNX Runtime 1.29).
+ * The bundled YuNet finds the eyes of [Look.FRONT] from nearby within about 2 degrees and sees nobody in
+ * [Look.NO_EYES]. Of [Look.PROFILE] it gives another answer at every look on a desktop (ONNX Runtime 1.29),
+ * and on the emulator of API 35 answers that agree, 2 degrees off.
  */
 data class DrawnHead(val x: Float, val y: Float, val height: Float, val tilt: Float, val look: Look = Look.FRONT,
                      val hue: Float = 200f) {
