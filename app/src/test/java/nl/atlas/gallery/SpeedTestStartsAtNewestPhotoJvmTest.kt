@@ -4,6 +4,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.Window
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -132,6 +133,9 @@ class SpeedTestStartsAtNewestPhotoJvmTest {
     private fun frame(stutterMs: Long = 0) {
         if (stutterMs > 0) SystemClock.setCurrentTimeMillis(SystemClock.uptimeMillis() + stutterMs)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+        // Compose tells of changed state by a dispatcher of its own, which a test before this one can leave waiting
+        // for a message that went with it: then Back was made and the page never heard of it.
+        Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(stutterMs + 16)
     }
 

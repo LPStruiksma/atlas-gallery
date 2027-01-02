@@ -10,13 +10,15 @@ const sort = read('app/src/main/java/nl/atlas/gallery/PersonPageSort.kt');
 assert.doesNotMatch(screen, /sort = TimelineSort\.NEWEST/);
 assert.match(screen, /PhotosOrderLine\(sort = sort, onSort = \{[\s\S]{0,600}?onSort\(it\)\s*\}, onShuffle = onShuffle, options = personSortOptions\)/);
 // FIND-1A (#2098): only a list with scene matches, which are best first, has no date order.
-assert.match(screen, /sort = if \(ranked\) TimelineSort\.RANDOM else sort\.timelineSort\(\),\s*mediaSort = if \(ranked\) null else sort,/);
+// PERSON-KEEP (#2729): the photos on screen keep their own order until the newer ones are laid out.
+assert.match(screen, /keeper\.show\(newest, [^)]*order = if \(ranked\) null else sort\)/);
+assert.match(screen, /items = drawn\.items,[\s\S]{0,200}?sort = drawn\.order\?\.timelineSort\(\) \?: TimelineSort\.RANDOM,\s*mediaSort = drawn\.order,/);
 assert.match(screen, /val ranked = scene\?\.ranked == true/);
 // The choice is kept per person, in the same file as Pictures' sort.
 assert.match(sort, /internal const val MEDIA_SORT_PREFS = "atlas_media_sort"/);
 assert.match(sort, /"person:" \+ target\.person\.value/);
 assert.match(route, /sortPrefs\.writeMediaSort\(sortPrefix, chosen\)/);
 assert.match(route, /readMediaSort\(sortPrefix\)/);
-// The viewer pages through the photos in the order shown.
-assert.match(route, /orderedMedia\?\.takeIf \{ shown -> shown\.any \{ it\.uri == record\.uri \} \}/);
+// The viewer pages through the photos in the order shown, also while newer ones are put in it (#2729).
+assert.match(route, /\(orderedMedia \?: onScreen\?\.photos\?\.takeIf \{ sorted\.any \{ it\.uri == record\.uri \} \}\)\s*\?\.takeIf \{ shown -> shown\.any \{ it\.uri == record\.uri \} \}/);
 console.log('sort-1p-person-page-1796 source contract OK');

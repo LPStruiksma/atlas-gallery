@@ -768,13 +768,22 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
         }
         var newCollections = 0
         var newMemberships = 0
+        val titleConflicts = mutableListOf<ManifestTitleConflict>()
         for (source in manifest.collections) {
-            val existing = db.rawQuery("SELECT id FROM collections WHERE uid=?", arrayOf(source.uid))
-                .use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+            val title = requireTitle(source.title)
+            val existing = db.rawQuery("SELECT id,title FROM collections WHERE uid=?", arrayOf(source.uid))
+                .use { c ->
+                    if (!c.moveToFirst()) return@use null
+                    val localTitle = c.getString(1)
+                    if (localTitle != title) {
+                        titleConflicts.add(ManifestTitleConflict(source.uid, localTitle, source.title))
+                    }
+                    c.getLong(0)
+                }
             val id = existing ?: run {
                 newCollections++
                 db.insertOrThrow("collections", null, ContentValues().apply {
-                    put("uid", source.uid); put("kind", source.kind.code); put("title", requireTitle(source.title))
+                    put("uid", source.uid); put("kind", source.kind.code); put("title", title)
                     put("created_at", source.createdAtMillis); put("updated_at", source.updatedAtMillis)
                 })
             }
@@ -793,7 +802,7 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
                 }
             }
         }
-        ManifestImportResult(newCollections, newRefs, newMemberships)
+        ManifestImportResult(newCollections, newRefs, newMemberships, titleConflicts)
     }
 
     // Internals

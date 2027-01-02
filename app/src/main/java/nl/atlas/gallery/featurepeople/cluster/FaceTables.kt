@@ -12,13 +12,13 @@ import java.util.stream.IntStream
 private const val MIN_SLOTS = 16
 
 /** The power of two that keeps [size] entries at most two thirds full. */
-private fun slotsFor(size: Int): Int {
+internal fun slotsFor(size: Int): Int {
     var slots = MIN_SLOTS
     while (slots / 3 * 2 < size) slots = Math.multiplyExact(slots, 2)
     return slots
 }
 
-private fun spread(hash: Int): Int = hash xor (hash ushr 16)
+internal fun spread(hash: Int): Int = hash xor (hash ushr 16)
 
 /**
  * Every face by its observation. The face carries its own key, so an entry is one reference, and the hash of

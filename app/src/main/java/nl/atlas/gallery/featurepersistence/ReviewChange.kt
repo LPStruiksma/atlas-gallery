@@ -1,6 +1,8 @@
 package nl.atlas.gallery.featurepersistence
 
+import nl.atlas.gallery.featurepeople.cluster.ConfirmedFaces
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterState
+import nl.atlas.gallery.featurepeople.cluster.MatchedFaces
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeople.cluster.UnknownFaceCluster
 
@@ -51,9 +53,9 @@ internal class ReviewChange private constructor(
             val matchedAfter = HashMap<String, String>()
             fun matches(of: FaceClusterState, other: FaceClusterState,
                         rows: HashMap<String, String>, members: HashMap<String, String>) {
-                for ((face, match) in of.matched) {
+                MatchedFaces.of(of.matched).eachOtherThan(other.matched) { face, match ->
                     val there = other.matched[face]?.person
-                    if (there == match.person) continue
+                    if (there == match.person) return@eachOtherThan
                     rows[face.localHex] = match.person.value
                     if (there == null) put(members, face.localHex, face.localHex)
                 }
@@ -71,8 +73,7 @@ internal class ReviewChange private constructor(
             val facesAfter = HashSet(membersAfter.keys)
             fun confirmed(of: FaceClusterState, other: FaceClusterState,
                           rows: HashMap<String, String>, faces: HashSet<String>) {
-                for ((face, person) in of.reviews.confirmed) {
-                    if (other.reviews.confirmed[face] == person) continue
+                ConfirmedFaces.of(of.reviews.confirmed).eachOtherThan(other.reviews.confirmed) { face, person ->
                     rows[face.localHex] = person.value
                     if (face in of) require(faces.add(face.localHex)) { "A confirmed face is still in an unknown cluster" }
                 }

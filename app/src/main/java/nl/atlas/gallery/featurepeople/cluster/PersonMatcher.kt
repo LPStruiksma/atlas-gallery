@@ -49,8 +49,8 @@ internal object PersonMatcher {
         minExamples: Int = MIN_EXAMPLES, only: Set<PersonKey>? = null
     ): People? {
         val membersOf = HashMap<PersonKey, ArrayList<NativeFaceObservationId>>()
-        for ((face, person) in reviews.confirmed) {
-            if (face in faces && (only == null || person in only))
+        reviews.confirmed.eachFace { face, person ->
+            if ((only == null || person in only) && face in faces)
                 membersOf.getOrPut(person) { ArrayList() }.add(face)
         }
         val heldFrames = HashMap<PersonKey, HashSet<Long>>()
@@ -193,7 +193,7 @@ internal object PersonMatcher {
 
     /** Of several faces of one picture that fit one person, only the best stands. */
     private fun resolve(tentative: List<Tentative>): Map<NativeFaceObservationId, PersonMatch> {
-        val out = HashMap<NativeFaceObservationId, PersonMatch>(tentative.size * 2)
+        val out = MatchedFaces(tentative.size)
         val perFrame = HashMap<Pair<Long, PersonKey>, Tentative>()
         for (t in tentative) {
             if (t.frame == 0L) { out[t.face] = PersonMatch(t.person, t.mean); continue }
@@ -249,7 +249,7 @@ internal object PersonMatcher {
             .takeIf { matched.isEmpty() }
         val held = held(faces, reviews, dim, policy.crowdWeight)
         val people = people(faces, reviews, dim, held)
-        val out = HashMap<NativeFaceObservationId, PersonMatch>(matched.size * 2)
+        val out = MatchedFaces(matched.size)
         // Over all cores (#2389): tens of thousands of faces, each against its person.
         val all = matched as? List ?: matched.toList()
         val means = FloatArray(all.size)
@@ -285,7 +285,8 @@ internal object PersonMatcher {
         val held = held(faces, reviews, dim, policy.crowdWeight)
         val people = people(faces, reviews, dim, held) ?: return held
         val scored = resolve(score(people, faces, faces.keys, reviews, dim, policy.crowdWeight, floor))
-        return if (held.isEmpty()) scored else scored + held
+        return if (held.isEmpty()) scored
+            else MatchedFaces.copyOf(scored).also { for ((face, match) in held) it[face] = match }
     }
 
     /**
@@ -317,11 +318,13 @@ internal object PersonMatcher {
                 old[id]?.takeIf { id !in before.placed }
             }) }.orEmpty()
         if (left == leftBefore && near.all { it in leftBefore || old[it] == fresh[it] }) return old
-        val out = HashMap(old)
-        out.keys.removeAll(leftBefore.keys)
-        out.keys.removeAll(near)
-        out += fresh
-        out += left
+        // #2736: most matches stay what they are, and so do the pages of them.
+        val out = MatchedFaces.copyOf(old)
+        for (face in leftBefore.keys + near) {
+            val match = left[face] ?: fresh[face]
+            if (match == null) out.remove(face) else out[face] = match
+        }
+        for ((face, match) in left) out[face] = match
         return out
     }
 

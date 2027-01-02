@@ -35,8 +35,7 @@ internal fun RatioLayout.firstRowReaching(y: Long): Int {
     var hi = rows.lastIndex
     while (lo < hi) {
         val mid = (lo + hi) ushr 1
-        val row = rows[mid]
-        if (row.cellsTopPx + row.heightPx <= y) lo = mid + 1 else hi = mid
+        if (rows.bottomPx(mid) <= y) lo = mid + 1 else hi = mid
     }
     return lo
 }

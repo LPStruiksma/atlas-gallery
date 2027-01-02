@@ -317,7 +317,7 @@ object FaceClusterer {
         val before = state.unknownClusters.filter { it.id.anchor in anchors }.associateTo(HashMap()) { it.id.anchor to it.members }
         val gone = before.keys.toHashSet()
         val now = before // The groups any step is about, by their anchors at that step.
-        val matched = HashMap(state.matched)
+        val matched = MatchedFaces.copyOf(state.matched)
         for (step in steps) {
             for (face in step.new) if (face.modelVersion != state.modelVersion || !faces.add(face)) return null
             for (group in step.groups) {
@@ -325,7 +325,7 @@ object FaceClusterer {
                 for (anchor in group.anchors) members += now.remove(anchor) ?: return null
                 now[members.minBy { it.localHex }] = members
             }
-            matched += step.matched
+            for ((face, match) in step.matched) matched[face] = match
         }
         val mixed = steps.last().mixedGroups
         val reviews = if (mixed == state.reviews.mixedGroups) state.reviews else state.reviews.copy(mixedGroups = mixed)
@@ -1075,8 +1075,8 @@ object FaceClusterer {
 
         init {
             val people = HashMap<PersonKey, DoubleArray>()
-            for ((face, person) in reviews.confirmed) {
-                addInto(people.getOrPut(person) { DoubleArray(dimension) }, (faces[face] ?: continue).unit)
+            reviews.confirmed.eachFace { face, person ->
+                faces[face]?.let { addInto(people.getOrPut(person) { DoubleArray(dimension) }, it.unit) }
             }
             personKeys = people.keys.toTypedArray()
             personSums = Array(personKeys.size) { people.getValue(personKeys[it]) }

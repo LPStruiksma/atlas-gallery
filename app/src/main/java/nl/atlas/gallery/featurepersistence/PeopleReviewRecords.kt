@@ -2,11 +2,13 @@ package nl.atlas.gallery.featurepersistence
 
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeople.cluster.ClusterReviewFacts
+import nl.atlas.gallery.featurepeople.cluster.ConfirmedFaces
 import nl.atlas.gallery.featurepeople.cluster.FacePair
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterState
 import nl.atlas.gallery.featurepeople.cluster.MixedGroup
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeople.cluster.RejectedPerson
+import nl.atlas.gallery.featurepeople.cluster.eachFace
 import java.time.LocalDate
 
 /**
@@ -149,8 +151,11 @@ object PeopleReviewRecords {
     /** [Rows.placed] for a face a split of an unnamed group left as Unsure. */
     const val UNSURE = " "
 
-    fun rows(facts: ClusterReviewFacts): Rows = Rows(
-        confirmed = facts.confirmed.entries.associate { (f, p) -> f.localHex to p.value },
+    /** Without [confirmed] those rows are left out: there may be 150,000 of them, and an answer is about a few. */
+    fun rows(facts: ClusterReviewFacts, confirmed: Boolean = true): Rows = Rows(
+        confirmed = if (!confirmed) emptyMap() else HashMap<String, String>(facts.confirmed.size * 2).also {
+            facts.confirmed.eachFace { face, person -> it[face.localHex] = person.value }
+        },
         cannotLink = facts.cannotLink.mapTo(HashSet()) { it.first.localHex to it.second.localHex },
         rejected = facts.rejectedPeople.mapTo(HashSet()) { it.observation.localHex to it.person.value },
         sameUnknown = facts.sameUnknown.mapTo(HashSet()) { it.first.localHex to it.second.localHex },
@@ -161,10 +166,22 @@ object PeopleReviewRecords {
         splitApart = facts.splitApart.mapTo(HashSet()) { it.first.localHex to it.second.localHex }
     )
 
-    fun facts(rows: Rows): ClusterReviewFacts = ClusterReviewFacts(
-        confirmed = rows.confirmed.entries.associate { (f, p) ->
-            NativeFaceObservationId(f) to PersonKey(p)
-        },
+    /** [Rows.confirmed], where a person is one text however many faces are theirs (#2736). */
+    class Confirmed(expected: Int) {
+        internal val faces = ConfirmedFaces(expected)
+        private val people = HashMap<String, String>()
+        fun add(face: String, person: String) {
+            faces[NativeFaceObservationId(face)] = PersonKey(people.getOrPut(person) { person })
+        }
+    }
+
+    fun facts(rows: Rows): ClusterReviewFacts = facts(rows, Confirmed(rows.confirmed.size).also {
+        for ((face, person) in rows.confirmed) it.add(face, person)
+    })
+
+    /** The facts of [rows], but the confirmed faces are [confirmed]. */
+    fun facts(rows: Rows, confirmed: Confirmed): ClusterReviewFacts = ClusterReviewFacts(
+        confirmed = confirmed.faces,
         cannotLink = rows.cannotLink.mapTo(HashSet()) { (a, b) ->
             FacePair.of(NativeFaceObservationId(a), NativeFaceObservationId(b))
         },
