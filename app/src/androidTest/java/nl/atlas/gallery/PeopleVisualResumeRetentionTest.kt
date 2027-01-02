@@ -1136,6 +1136,15 @@ class PeopleVisualResumeRetentionTest {
             check(compose.onRoot().captureWhole().asAndroidBitmap()
                 .compress(Bitmap.CompressFormat.PNG, 100, png))
             writeUiEvidenceFile(uiEvidenceDisplayName("people-busy-return.png"), png.toByteArray())
+            var looks = 0; var gone = 0; var flips = 0; var last: String? = null
+            while (writes.isActive) {
+                val rows = listOf("atlas-people-same-open", "atlas-people-review", "atlas-people-needs-splitting-open")
+                    .filter { has(it) }.joinToString(",") { it.removePrefix("atlas-people-") }
+                looks++
+                if (!has("atlas-people-help")) gone++
+                if (rows != last) { flips++; android.util.Log.i("ATLAS_TESTKIT", "PROBE2676 look=$looks rows=[$rows]"); last = rows }
+            }
+            android.util.Log.i("ATLAS_TESTKIT", "PROBE2676 total looks=$looks without_card=$gone changes=${flips - 1}")
             compose.activityRule.scenario.recreate()
             compose.awaitThat("People after recreation") { has("atlas-people-screen") }
             awaitDrawnPreview()
