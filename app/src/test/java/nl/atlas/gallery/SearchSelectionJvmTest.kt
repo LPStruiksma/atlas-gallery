@@ -84,6 +84,28 @@ class SearchSelectionJvmTest {
         assertChosen()
     }
 
+    /** ONE-3 (#1212): without knowing the long press. Before there are results, there is nothing to select. */
+    @Test fun selectInTheMenuStartsWithNothingChosen() {
+        app.waitFor("the library") { app.photos().isNotEmpty() }
+        app.tap("atlas-nav-search")
+        app.tap("atlas-search-scope-library")
+        app.tap("atlas-search-overflow")
+        app.waitFor("the menu") { app.exists("atlas-search-more-filters") }
+        assertFalse(app.exists("atlas-search-select"))
+        app.tap("atlas-search-more-filters")
+        app.node("atlas-search-field").performTextInput("Harbour")
+        app.awaitPhotos("the results", harbour)
+        app.tap("atlas-search-overflow")
+        app.tap("atlas-search-select")
+        assertChosen()
+        app.waitFor("the keyboard is gone") { !imeShown() }
+        app.tapPhoto(4)
+        assertChosen(4)
+        app.back()
+        app.awaitSelection(null)
+        app.node("atlas-search-field").assertTextContains("Harbour")
+    }
+
     /** The results are there while the words are still being typed, with the keyboard up. */
     @Test fun theKeyboardLeavesWhenAResultIsSelected() {
         search(submit = false)

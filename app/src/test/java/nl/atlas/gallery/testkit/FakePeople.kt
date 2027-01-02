@@ -6,7 +6,9 @@ import android.provider.MediaStore
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import nl.atlas.gallery.FaceCropDecoder
+import nl.atlas.gallery.KeptReview
 import nl.atlas.gallery.PeopleDiscoveryHost
 import nl.atlas.gallery.PeopleOptIn
 import nl.atlas.gallery.PeopleOptInMemory
@@ -225,6 +227,26 @@ internal class FakePeople(
     fun follow() {
         held?.countDown()
         held = null
+    }
+
+    /**
+     * The review as it is after a while in which nobody asked for it: no longer in memory, and read again
+     * only once the answer of this is called. Everything else People knows is there at once.
+     */
+    fun letReviewGo(): () -> Unit {
+        fun part(name: String) = PeopleDiscoveryHost::class.java.getDeclaredField(name).apply { isAccessible = true }.get(host)!!
+        val gone = CountDownLatch(1)
+        val read = CountDownLatch(1)
+        kotlin.concurrent.thread(isDaemon = true) {
+            synchronized(part("reviewLock")) {
+                for (kept in listOf("keptLive", "keptServed")) (KeptReview::class.java.getDeclaredField("kept")
+                    .apply { isAccessible = true }.get(part(kept)) as AtomicReference<*>).set(null)
+                gone.countDown()
+                read.await(30, TimeUnit.SECONDS)
+            }
+        }
+        check(gone.await(30, TimeUnit.SECONDS)) { "the review is still in memory" }
+        return read::countDown
     }
 
     /** The host asks this at every step, on its own threads; the main thread is never kept waiting. */
