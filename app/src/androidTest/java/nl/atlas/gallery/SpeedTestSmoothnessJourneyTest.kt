@@ -24,7 +24,6 @@ import nl.atlas.gallery.testkit.awaitInputBuffer
 import nl.atlas.gallery.testkit.closeTestClip
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
-import nl.atlas.gallery.testkit.tap
 import nl.atlas.gallery.testkit.withAnimatorScale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -91,12 +90,7 @@ class SpeedTestSmoothnessJourneyTest {
     @Test fun speedTestReportsFiveSmoothnessRows() = withAnimatorScale("1") {
         compose.runOnIdle { SpeedTestSession.resetForTest() }
         compose.awaitThat("Pictures shown") { compose.exists(hasTestTag("atlas-nav-photos")) }
-        compose.awaitThat("Pictures header menu") { compose.exists(hasTestTag("atlas-header-more")) }
-        compose.tap(hasTestTag("atlas-header-more"))
-        // The overflow menu is a separate window.
-        compose.awaitThat("overflow menu open") { compose.exists(hasTestTag("atlas-library-status")) }
-        compose.tap(hasTestTag("atlas-library-status"))
-        compose.awaitThat("Settings open") { compose.exists(hasTestTag("atlas-settings-screen")) }
+        compose.openSettingsFromCollections()
         compose.openSettingsPages("atlas-settings-help", "atlas-settings-speed", "atlas-settings-speed-test")
 
         compose.awaitThat("speed test finished", 600_000L) {

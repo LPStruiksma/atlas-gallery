@@ -95,9 +95,9 @@ internal fun listAlbumMenu(
     onDelete: (AlbumEntry) -> Unit,
     onSelect: (() -> Unit)? = null
 ): List<AtlasHeaderMenuItem> = buildList {
+    if (onSelect != null) add(AtlasHeaderMenuItem("Select", "atlas-list-album-select", onClick = onSelect))
     if (album.living != null) add(AtlasHeaderMenuItem("Edit rules", "atlas-living-edit-rules",
         onClick = { onEditRules(album) }))
-    if (onSelect != null) add(AtlasHeaderMenuItem("Select", "atlas-list-album-select", onClick = onSelect))
     add(AtlasHeaderMenuItem("Rename album", "atlas-list-album-rename", onClick = { onRename(album) }))
     add(AtlasHeaderMenuItem("Delete album", "atlas-list-album-delete",
         subtitle = "Photos stay on your phone", onClick = { onDelete(album) }))

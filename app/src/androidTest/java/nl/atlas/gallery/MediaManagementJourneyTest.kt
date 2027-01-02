@@ -104,9 +104,7 @@ class MediaManagementJourneyTest : AcceptanceJourney() {
     // ---- Atlas ----
 
     private fun openSettingsRow(on: Boolean) {
-        compose.waitForNode(hasTestTag("atlas-header-more"))
-        compose.tap(hasTestTag("atlas-header-more")) { compose.exists(hasTestTag("atlas-library-status")) }
-        compose.tap(hasTestTag("atlas-library-status")) { compose.exists(hasTestTag("atlas-settings-screen")) }
+        compose.openSettingsFromCollections()
         compose.onNodeWithTag(ROW).performScrollTo()
         awaitRow(on)
         compose.awaitWindowSettled()

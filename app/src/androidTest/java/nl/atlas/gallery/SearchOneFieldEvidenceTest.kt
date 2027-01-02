@@ -161,7 +161,7 @@ class SearchOneFieldEvidenceTest {
     }
 
     @Test fun restRecentsTypingAndPersonResults() {
-        var library = 0
+        var selects = 0
         var face = 0
         var similar = 0
         var history by mutableStateOf(EphemeralSearchHistory(permissionEpoch = "synthetic-grant"))
@@ -192,7 +192,7 @@ class SearchOneFieldEvidenceTest {
                             namedPeople = people,
                             personAvatar = { DrawnFace(it.key.hashCode().toLong()) },
                             hasResults = active && results.isNotEmpty(),
-                            onOpenLibraryStatus = { library++ }
+                            onSelect = { selects++ }
                         )
                         // As in the app: no results grid at rest.
                         if (active) LazyVerticalGrid(GridCells.Fixed(4),
@@ -218,12 +218,12 @@ class SearchOneFieldEvidenceTest {
         compose.waitForIdle()
         saveUiEvidence("search-644-rest.png")
 
-        // ⋮ holds Filters and Library status & settings.
+        // ONE-3 (#1212): ⋮ holds Filters, and Select once photos are found; never Settings.
         compose.onNodeWithTag("atlas-search-overflow").performClick()
-        waitFor("atlas-library-status")
+        waitFor("atlas-search-select")
         compose.onNodeWithTag("atlas-search-more-filters").assertExists()
-        compose.onNodeWithTag("atlas-library-status").performClick()
-        compose.runOnIdle { assertEquals(1, library) }
+        compose.onNodeWithTag("atlas-search-select").performClick()
+        compose.runOnIdle { assertEquals(1, selects) }
 
         compose.onNodeWithTag("atlas-search-by-face").performClick()
         compose.onNodeWithTag("atlas-search-find-similar").performClick()
