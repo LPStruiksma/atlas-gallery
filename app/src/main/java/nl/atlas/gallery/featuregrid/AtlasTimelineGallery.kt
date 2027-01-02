@@ -313,7 +313,12 @@ fun AtlasTimelineGallery(
      * and blank nothing: the line under the search field has said it. */
     emptyTitle: String? = null,
     /** #2028: the day rows a pinch passes stand under a headline that names their month, as on their own screen. */
-    monthInHeadline: Boolean = false
+    monthInHeadline: Boolean = false,
+    /**
+     * #2749: the photos are still being read, and this shows under the header meanwhile. A host that mounts the
+     * page with it has one header from the first frame on, also under a finger. Null: [items] are what there is.
+     */
+    loading: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
     // #435: application context reuses the file StartupPreferenceWarmup loaded off Main.
@@ -888,7 +893,8 @@ fun AtlasTimelineGallery(
                 // headline reaches past the middle of the screen (#660).
                 Box(Modifier.fillMaxSize()
                     .padding(top = with(localDensity) { shellHeaderPx.toDp() })) {
-                    if (items.isEmpty() && !busy) {
+                    if (loading != null) loading()
+                    else if (items.isEmpty() && !busy) {
                         if (emptyTitle == null) AtlasEmptyState(title = "No photos yet",
                             titleTag = "atlas-timeline-empty")
                         else if (emptyTitle.isNotBlank()) AtlasEmptyState(title = emptyTitle,

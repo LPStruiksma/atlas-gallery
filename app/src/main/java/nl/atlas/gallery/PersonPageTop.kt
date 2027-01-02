@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.LastBaseline
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -177,14 +178,36 @@ private fun PersonHeadline(title: String, unnamed: Boolean, count: String?, smal
                 onClickLabel = if (unnamed) "Add name" else "Edit name") { onName() } else Modifier)
             .semantics { heading() }
             .testTag("atlas-person-name")
-        if (count != null && widthOf(title, style) + gap + widthOf(count, beside) <= room) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(title, name.alignBy(LastBaseline), style = style, maxLines = 1)
-                Text(count, Modifier.alignBy(LastBaseline).testTag("atlas-person-album-count"), style = beside, maxLines = 1)
+        val oneLine = count != null && widthOf(title, style) + gap + widthOf(count, beside) <= room
+        // #2749: one layout for both, so the name is the same button before and after its count is there:
+        // with a Row for the one and a Column for the other, a finger on it was lost when the photos came.
+        Layout({
+            Text(title, name, style = style, maxLines = if (oneLine) 1 else 2, overflow = TextOverflow.Ellipsis)
+            if (count != null) Text(count, Modifier.testTag("atlas-person-album-count"), style = beside,
+                maxLines = if (oneLine) 1 else Int.MAX_VALUE)
+        }, Modifier.fillMaxWidth()) { parts, page ->
+            val loose = page.copy(minWidth = 0, minHeight = 0)
+            val called = parts[0].measure(loose)
+            val counted = parts.getOrNull(1)?.measure(loose)
+            when {
+                counted == null -> layout(page.maxWidth, called.height) { called.placeRelative(0, 0) }
+                oneLine -> {
+                    val line = maxOf(called[LastBaseline], counted[LastBaseline])
+                    val top = line - called[LastBaseline]
+                    val countTop = line - counted[LastBaseline]
+                    layout(page.maxWidth, maxOf(top + called.height, countTop + counted.height)) {
+                        called.placeRelative(0, top)
+                        counted.placeRelative(page.maxWidth - counted.width, countTop)
+                    }
+                }
+                else -> {
+                    val under = called.height + 4.dp.roundToPx()
+                    layout(page.maxWidth, under + counted.height) {
+                        called.placeRelative(0, 0)
+                        counted.placeRelative(0, under)
+                    }
+                }
             }
-        } else Column {
-            Text(title, name, style = style, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (count != null) Text(count, Modifier.padding(top = 4.dp).testTag("atlas-person-album-count"), style = beside)
         }
     }
 }
