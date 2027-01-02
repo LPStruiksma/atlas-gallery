@@ -175,8 +175,8 @@ class PersonPageTargetGoneTest {
     /** Names the open page's group and returns when the write is done; its report still waits. */
     private fun name(words: String) {
         compose.mainClock.autoAdvance = false
-        frames("the unnamed page") { there("atlas-person-name") }
-        repeat(20) { compose.mainClock.advanceTimeByFrame() }
+        // The header is drawn anew when the photos come in, and a click under way then opens nothing.
+        frames("the whole page") { there("atlas-person-album-count") }
         compose.onNodeWithTag("atlas-person-name").performClick()
         frames("the field") { there("atlas-person-name-field") }
         compose.onNodeWithTag("atlas-person-name-field").performTextInput(words)
