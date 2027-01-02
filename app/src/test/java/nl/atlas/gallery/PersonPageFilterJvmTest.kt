@@ -50,12 +50,12 @@ import nl.atlas.gallery.featuresearch.PageFilter
 import nl.atlas.gallery.featuresearch.ScopedNamedPeople
 import nl.atlas.gallery.featuresearch.ScopedSearchState
 import nl.atlas.gallery.featuresearch.SearchMediaKind
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -74,7 +74,6 @@ import org.robolectric.annotation.GraphicsMode
 class PersonPageFilterJvmTest {
     private val compose = createComposeRule()
     private val screens = SortScreensRule(compose)
-    @get:Rule val rules: RuleChain = RuleChain.outerRule(compose).around(screens)
 
     private val memory = object : PeopleOptInMemory {
         var optIn: PeopleOptIn? = null
@@ -140,11 +139,14 @@ class PersonPageFilterJvmTest {
             volumeName = "external_primary", widthPixels = 480, heightPixels = 480)
     } }
 
-    @After fun cleanup() {
-        host.pause()
-        PeopleScanWorkRuntime.clear()
-        store.close()
-    }
+    // Keep the store open until Compose has torn down the page and its background reads.
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(object : ExternalResource() {
+        override fun after() {
+            host.pause()
+            PeopleScanWorkRuntime.clear()
+            store.close()
+        }
+    }).around(compose).around(screens)
 
     private fun openAda() {
         val media = library.map { FaceVisibleMedia(uri = it.uri, volumeName = "external_primary", isVideo = it.isVideo,
