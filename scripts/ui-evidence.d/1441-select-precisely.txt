@@ -16,3 +16,8 @@ precision-1441-year-dark-200
 precision-1441-year-focus-dark-200
 precision-1441-month-selected-dark-200
 precision-1441-month-back-dark-200
+# Without a photo there is no button (featuregrid/PrecisionEmptyOverviewEvidenceTest.kt).
+precision-1441-month-empty-light
+precision-1441-year-empty-light
+precision-1441-month-empty-dark-200
+precision-1441-year-empty-dark-200
