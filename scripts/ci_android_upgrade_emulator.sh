@@ -8,6 +8,7 @@ BASE=upgrade-baseline/app/build/outputs/apk/debug/app-debug.apk
 NEW=app/build/outputs/apk/debug/app-debug.apk
 TEST=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 RUNNER=nl.atlas.gallery.test/androidx.test.runner.AndroidJUnitRunner
+LISTENER=nl.atlas.gallery.testkit.AtlasRunListener
 
 # #377: emulator shards resolve dependencies the build job never caches (the
 # connected-test configurations), so they hit Maven Central on every run. Gradle
@@ -29,32 +30,119 @@ gradle() {
     "$@"
 }
 
+# #2585: am instrument can exit zero on a crash. Require one complete run of
+# the requested method. Only the PAUSED close timeout may earn a second try.
+upgrade_verdict() {
+  python3 - "$@" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+capture, target = sys.argv[1:]
+out = Path(capture).read_text(errors="replace").rstrip()
+cls, method = target.split("#")
+lines = out.splitlines()
+
+def fields(prefix):
+    return [line[len(prefix):] for line in lines if line.startswith(prefix)]
+
+def verdict():
+    codes = fields("INSTRUMENTATION_STATUS_CODE: ")
+    if (fields("INSTRUMENTATION_STATUS: class=") != [cls, cls] or
+            fields("INSTRUMENTATION_STATUS: test=") != [method, method] or
+            fields("INSTRUMENTATION_RESULT: ") != ["stream="] or
+            fields("INSTRUMENTATION_CODE: ") != ["-1"] or
+            not out.endswith("\nINSTRUMENTATION_CODE: -1") or
+            re.search(r"INSTRUMENTATION_(FAILED|ABORTED)|shortMsg=|Process crashed|FATAL EXCEPTION|"
+                      r"Suppressed:|MultipleFailuresError", out)):
+        return "fail"
+    stacks = fields("INSTRUMENTATION_STATUS: stack=")
+    if codes == ["1", "0"] and lines.count("OK (1 test)") == 1:
+        return "fail" if stacks or re.search(r"FAILURES!!!|Tests run:|\w+(Error|Exception)\b", out) else "pass"
+
+    # AndroidJUnitRunner repeats the same assertion in stack, stream and summary.
+    paused = ('java.lang.AssertionError: Activity never becomes requested state "[DESTROYED]" '
+              '(last lifecycle transition = "PAUSED")')
+    wrapper = "java.lang.AssertionError: S24 display / ActivityScenario teardown diagnostics:"
+    if (codes != ["1", "-2"] or lines.count("FAILURES!!!") != 1 or
+            [line.split() for line in fields("Tests run: ")] != [["1,", "Failures:", "1"]] or "OK (" in out or
+            stacks not in ([paused], [wrapper]) or
+            (stacks == [wrapper] and "Original failure: " + paused not in lines) or
+            "at androidx.test.core.app.ActivityScenario.close(" not in out):
+        return "fail"
+    other = out.replace(paused, "").replace(wrapper, "")
+    if re.search(r"\w+(?:Error|Exception)\b|Caused by: *\S|Original failure: *\S", other):
+        return "fail"
+    return "paused"
+
+print(verdict())
+PY
+}
+
+run_upgrade_method() {
+  local label="$1" target="$2" font="$3" attempt capture diag verdict status
+  shift 3
+  mkdir -p ui-evidence || return 1
+  for attempt in first replay; do
+    capture="ui-evidence/$label-$attempt.txt"
+    if [[ -n "$font" ]]; then
+      adb shell settings put system font_scale "$font" || return 1
+      adb shell am force-stop nl.atlas.gallery || return 1
+    fi
+    status=0
+    adb shell am instrument -w -r -e listener "$LISTENER" "$@" -e class "$target" "$RUNNER" \
+      > "$capture" 2>&1 || status=$?
+    cat "$capture" || return 1
+    verdict=fail
+    if (( status == 0 )); then
+      verdict="$(upgrade_verdict "$capture" "$target")" || return 1
+    fi
+    if [[ "$verdict" == pass ]]; then
+      echo "$label $target $attempt pass" | tee -a "ui-evidence/$label-verdict.txt" || return 1
+      return 0
+    fi
+    echo "$label $target $attempt fail ($verdict, adb exit=$status)" | tee -a "ui-evidence/$label-verdict.txt" || return 1
+    diag="ui-evidence/$label-$attempt-device.txt"
+    diag_full_1110 "$diag" logcat adb logcat -d -b main -b system -b events -b crash
+    diag_full_1110 "$diag" activities adb shell dumpsys activity activities
+    diag_full_1110 "$diag" windows adb shell dumpsys window windows
+    echo "Full instrumentation and device diagnostics: $capture $diag"
+    [[ "$attempt" == first && "$verdict" == paused ]] || return 1
+    case "$target" in
+      nl.atlas.gallery.PerformanceProcessRelaunchTest#seedBeforeForceStop)
+        # The seed commits its process marker before close. Only this disposable
+        # fixture (inside the #31 emulator guard) can be reset before replay.
+        adb shell pm clear nl.atlas.gallery || return 1
+        grant_perf_media || return 1 ;;
+      nl.atlas.gallery.SystemLightThemeJourneyTest#brandL2PairedEvidence|\
+      nl.atlas.gallery.SystemDarkThemeJourneyTest#brandL2PairedEvidence) ;;
+      *) return 1 ;;
+    esac
+    echo "::warning::$label $target paused on close. Replaying once."
+  done
+}
+
 # BRAND-L2 #655: test the real installed old/new APKs with identical
 # instrumentation and synthetic fixtures. Captures are genuine S24+ renders.
 capture_brand_l2() {
-  local revision="$1" mode="$2" scale="$3" capture class_name before_scale font_scale
+  local revision="$1" mode="$2" scale="$3" status=0 class_name before_scale font_scale
   [[ "$revision" == "before" || "$revision" == "after" ]] || return 2
   [[ "$mode" == "light" || "$mode" == "dark" ]] || return 2
   [[ "$scale" == "100" || "$scale" == "200" ]] || return 2
   before_scale="$(adb shell settings get system font_scale | tr -d '\r')"
   font_scale=1.0
   [[ "$scale" == "200" ]] && font_scale=2.0
-  adb shell settings put system font_scale "$font_scale"
-  adb shell am force-stop nl.atlas.gallery || true
   class_name="nl.atlas.gallery.SystemLightThemeJourneyTest"
   [[ "$mode" == "dark" ]] && class_name="nl.atlas.gallery.SystemDarkThemeJourneyTest"
-  capture="/tmp/atlas-brand-l2-$revision-$mode-$scale.txt"
-  adb shell am instrument -w -r -e atlasBrandRevision "$revision" \
-    -e atlasBrandScale "$scale" \
-    -e class "$class_name#brandL2PairedEvidence" "$RUNNER" > "$capture" 2>&1 || true
-  cat "$capture"
+  run_upgrade_method "brand-l2-$revision-$mode-$scale" "$class_name#brandL2PairedEvidence" "$font_scale" \
+    -e atlasBrandRevision "$revision" -e atlasBrandScale "$scale" || status=$?
   if [[ "$before_scale" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
     adb shell settings put system font_scale "$before_scale"
   else
     adb shell settings delete system font_scale
   fi
   adb shell am force-stop nl.atlas.gallery || true
-  if ! grep -Fq 'OK (1 test)' "$capture"; then
+  if (( status != 0 )); then
     echo "::error::BRAND-L2 $revision $mode $scale controlled capture failed"
     timeout 30 adb logcat -d -b crash -t 300 || true
     return 1
@@ -552,9 +640,6 @@ if [[ -f scripts/ci-opt-in/thumbnail-fling && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !
   echo "NOTICE: opt-in benchmark head; full emulator suite skipped on purpose"
   exit 0
 fi
-
-# The suite's own listener: it guards every test the script runs, also in a second try and a stress run.
-LISTENER=nl.atlas.gallery.testkit.AtlasRunListener
 
 # Opt-in stress run (docs/testing/EMULATOR_TESTS.md, "Stress a test"). A
 # head that commits scripts/ci-opt-in/stress-classes runs ONLY the tests it
@@ -2930,19 +3015,17 @@ if [[ "$run_upgrade" == "1" ]]; then
   # force-stop; the verify phase runs in a newly launched target process.
   run_perf_persistence_phase() {
     local phase="$1" method="$2"
-    local capture="/tmp/atlas-perf-persistence-$phase.txt"
-    adb shell am instrument -w -r -e atlasPerfPersistencePhase "$phase" \
-      -e class "nl.atlas.gallery.PerformanceProcessRelaunchTest#$method" "$RUNNER" \
-      > "$capture" 2>&1 || true
-    cat "$capture"
-    if ! grep -Fq 'OK (1 test)' "$capture"; then
+    run_upgrade_method "perf-persistence-$phase" "nl.atlas.gallery.PerformanceProcessRelaunchTest#$method" "" \
+      -e atlasPerfPersistencePhase "$phase" || {
       echo "::error::#1021 $phase performance process persistence failed"
-      timeout 30 adb logcat -d -b crash -t 500 || true
       return 1
-    fi
+    }
   }
-  adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_IMAGES
-  adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_VIDEO
+  grant_perf_media() {
+    adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_IMAGES || return 1
+    adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_VIDEO
+  }
+  grant_perf_media
   run_perf_persistence_phase seed seedBeforeForceStop
   adb shell am force-stop nl.atlas.gallery
   run_perf_persistence_phase verify verifyAfterForceStop
