@@ -428,13 +428,16 @@ class PersonSceneSearchJourneyTest {
 
         // Language file absent: the words' own matches, the card, and nothing fetched.
         search("beach")
-        node("atlas-scene-language-file")
+        node("atlas-scene-language-offer")
         shows(5, 2)
         assertEquals("the card alone downloads nothing", 0, fetches.get())
         assertEquals("no text inference without the file", 0, encodes.get())
         val name = top("atlas-person-name")
         val order = top("atlas-photos-sort")
         evidence("language-file")
+        // Short over the matches (#2643): what it downloads is one tap away.
+        compose.tap(hasContentDescription("More about search by what\u2019s in your photos"))
+        node("atlas-scene-language-file")
 
         // Searching: the words' matches stay while the scenes are being ranked.
         val held = CountDownLatch(1)
