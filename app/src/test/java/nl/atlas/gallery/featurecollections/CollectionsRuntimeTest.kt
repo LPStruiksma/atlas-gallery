@@ -83,10 +83,13 @@ class CollectionsRuntimeTest {
     @Test
     fun withoutAnyAlbumNothingIsOpenedOrRead() {
         environment.exists = false
-        refresh(catalogue(listOf(photo(1), photo(2))))
+        assertNull("not looked yet", runtime.noneFor.value)
+        val catalogue = catalogue(listOf(photo(1), photo(2)))
+        refresh(catalogue)
         assertEquals(0, environment.opened)
         assertTrue(environment.reads.isEmpty())
         assertNull(runtime.snapshot.value)
+        assertSame("and it says for which library", catalogue.source, runtime.noneFor.value)
     }
 
     @Test

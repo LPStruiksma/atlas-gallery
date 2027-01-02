@@ -1,0 +1,10 @@
+# SAVED-1C (#2401): the row Unsorted in Albums with photos and at zero, its page and the empty page, light and
+# dark at 200 % text (UnsortedCollectionEvidenceTest).
+unsorted-2401-row-light
+unsorted-2401-page-light
+unsorted-2401-empty-light
+unsorted-2401-row-zero-light
+unsorted-2401-row-dark-200
+unsorted-2401-page-dark-200
+unsorted-2401-empty-dark-200
+unsorted-2401-row-zero-dark-200
