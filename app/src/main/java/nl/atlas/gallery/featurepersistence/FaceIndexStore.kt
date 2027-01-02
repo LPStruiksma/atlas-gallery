@@ -17,6 +17,7 @@ import nl.atlas.gallery.featureface.StoredCatalogueRow
 import nl.atlas.gallery.featureface.StoredFaceRow
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featureface.FaceQuality
+import nl.atlas.gallery.featureface.FaceEyes
 import nl.atlas.gallery.featureface.FaceMediaKey
 import nl.atlas.gallery.featureface.UnknownFaceBox
 import nl.atlas.gallery.featureface.FaceQualityBackfillFace
@@ -282,6 +283,12 @@ class FaceIndexStore(
         private const val QUALITY_SCORE_COLUMN = "quality_score REAL CHECK(quality_score IS NULL OR (quality_score>=0 AND quality_score<=1))"
         private const val QUALITY_VERSION_COLUMN = "quality_version INTEGER CHECK(quality_version IS NULL OR quality_version>0)"
         private const val QUALITY_SIZE_COLUMN = "quality_below_size_floor INTEGER CHECK(quality_below_size_floor IS NULL OR quality_below_size_floor IN (0,1))"
+        /** #2344: [FaceEyes.packed], or NULL: not known. In the face's own row, so that it goes with it. */
+        private const val EYES_COLUMN = "eyes INTEGER"
+        /** #2344: closer looks at the eyes that came to nothing so far; [EYES_LOOKS] once there is nothing more to look for. */
+        private const val EYES_LOOKS_COLUMN = "eyes_looks INTEGER"
+        /** #2344: a photo that cannot be read is tried this often, not for ever. */
+        internal const val EYES_LOOKS = 3
         private const val FRAME_MS_COLUMN =
             "frame_ms INTEGER CHECK(frame_ms IS NULL OR frame_ms>=0)"
         private const val SKIP_REASON_COLUMN =
@@ -514,6 +521,7 @@ class FaceIndexStore(
             l REAL NOT NULL, t REAL NOT NULL, r REAL NOT NULL, b REAL NOT NULL,
             $FRAME_MS_COLUMN,
             $QUALITY_SCORE_COLUMN, $QUALITY_VERSION_COLUMN, $QUALITY_SIZE_COLUMN,
+            $EYES_COLUMN, $EYES_LOOKS_COLUMN,
             PRIMARY KEY(media_key, ordinal))""")
         db.execSQL("""CREATE TABLE face_reviews(
             media_key TEXT NOT NULL, ordinal INTEGER NOT NULL,
@@ -588,6 +596,9 @@ class FaceIndexStore(
         if ("quality_below_size_floor" !in found) db.execSQL("ALTER TABLE faces ADD COLUMN $QUALITY_SIZE_COLUMN")
         // Index only the legacy rows that actually need maintenance; no per-scan cost.
         db.execSQL("CREATE INDEX IF NOT EXISTS face_quality_pending ON faces(media_key) WHERE quality_score IS NULL")
+        // #2344: the same way, without an index: only the photos of a Story are ever looked for.
+        if ("eyes" !in found) db.execSQL("ALTER TABLE faces ADD COLUMN $EYES_COLUMN")
+        if ("eyes_looks" !in found) db.execSQL("ALTER TABLE faces ADD COLUMN $EYES_LOOKS_COLUMN")
     }
 
     private fun createClusterGeneration(db: SQLiteDatabase) {
@@ -2304,12 +2315,14 @@ class FaceIndexStore(
         lease: IndexedFaceLease, boxes: List<IndexedFaceBox>,
         vectors: List<FloatArray>, embedderVersion: String,
         frameMs: List<Long?> = emptyList(),
-        qualityScores: List<FaceQuality?> = emptyList()
+        qualityScores: List<FaceQuality?> = emptyList(),
+        eyes: List<FaceEyes?> = emptyList()
     ): Boolean {
         invalidatePublicationSeed()
         require(boxes.size <= 32 && boxes.size == vectors.size) { "Embedding/box count mismatch" }
         requireFrames(boxes.size, frameMs)
         requireQuality(boxes.size, qualityScores)
+        require(eyes.isEmpty() || eyes.size == boxes.size) { "Eyes/box count mismatch" }
         validEpoch(lease.permissionEpoch); validVersion(lease.detectorVersion)
         validVersion(embedderVersion); validMedia(lease.media)
         val encoded = vectors.map(FaceEmbeddingVectorCodec::encode)
@@ -2330,6 +2343,7 @@ class FaceIndexStore(
                     put("r", box.right.toDouble()); put("b", box.bottom.toDouble())
                     putFrame(this, frameMs, ordinal)
                     putQuality(this, qualityScores, ordinal)
+                    put("eyes", eyes.getOrNull(ordinal)?.packed())
                 })
                 db.insertOrThrow("embeddings", null, ContentValues().apply {
                     put("face_uid", uid); put("source_revision", lease.media.revision)
@@ -4334,15 +4348,16 @@ class FaceIndexStore(
      * YEARS-1 (#586): the faces of [person] in photos, with what picks and lines up the photos of
      * "Through the years". The same published faces as [servedPersonMedia] (a "Same person?"
      * question is not one of them), without video frames, and the birth date the owner typed.
-     * Null while [epoch] is not the served one.
+     * Null while [epoch] is not the served one. [uids]: with what [storeStoryEyes] needs to find a face again.
      */
-    internal fun servedPersonYears(epoch: String, person: PersonKey, limit: Int = 200_000): StoredPersonYears? =
+    internal fun servedPersonYears(epoch: String, person: PersonKey, limit: Int = 200_000,
+                                   uids: Boolean = false): StoredPersonYears? =
         authorizedEmbeddingRead<StoredPersonYears?>(epoch, null) { db, version ->
             meteredStatements += 2
             val born = db.rawQuery("SELECT born FROM people_birth_dates WHERE person_key=?",
                 arrayOf(person.value)).use { c -> if (c.moveToFirst()) LocalDate.parse(c.getString(0)) else null }
             StoredPersonYears(born, db.rawQuery("""SELECT c.media_key,c.revision,p.confirmed,f.quality_score,
-                    f.quality_below_size_floor,f.l,f.t,f.r,f.b
+                    f.quality_below_size_floor,f.l,f.t,f.r,f.b,f.eyes,f.eyes_looks${if (uids) ",f.face_uid" else ""}
                 FROM (SELECT face_uid,1 AS confirmed FROM people_confirmed WHERE person_key=?2
                     UNION ALL SELECT face_uid,0 FROM people_matched WHERE person_key=?2) p
                 CROSS JOIN embeddings e ON e.face_uid=p.face_uid AND e.model_version=?1
@@ -4357,11 +4372,51 @@ class FaceIndexStore(
                             confirmed = c.getInt(2) == 1,
                             quality = if (c.isNull(3)) null else c.getFloat(3),
                             belowSizeFloor = c.getInt(4) == 1,
-                            box = IndexedFaceBox(c.getFloat(5), c.getFloat(6), c.getFloat(7), c.getFloat(8))))
+                            box = IndexedFaceBox(c.getFloat(5), c.getFloat(6), c.getFloat(7), c.getFloat(8)),
+                            eyes = if (c.isNull(9)) null else FaceEyes.unpacked(c.getLong(9)),
+                            eyesSettled = c.getInt(10) >= EYES_LOOKS,
+                            uid = if (uids) c.getString(11) else null))
                     }
                 }
             })
         }
+
+    /**
+     * #2344: what a closer look said about the eyes of [face], which [servedPersonYears] read as one of
+     * [person]'s. Null [eyes] leave what a scan stored. [settled]: there is nothing more to look for;
+     * otherwise this was one of [EYES_LOOKS] tries.
+     *
+     * One short transaction that writes nothing once anything is no longer as it was read: the grant,
+     * the photo, the model, the face, whose face it is, or whether the owner still wants to see them.
+     * Nothing else of the face changes, so People and its covers stay as they are.
+     */
+    internal fun storeStoryEyes(epoch: String, person: PersonKey, face: StoredYearsFace,
+                                eyes: FaceEyes?, settled: Boolean): Boolean {
+        validEpoch(epoch); validMedia(face.media)
+        val uid = requireNotNull(face.uid) { "This face was read without its uid" }
+        return write { db ->
+            val version = storedEmbedderVersion(db)
+            if (currentEpoch(db) != epoch || version == null) return@write false
+            meteredStatements++
+            db.compileStatement("""UPDATE faces SET eyes=COALESCE(?1,eyes),
+                    eyes_looks=CASE WHEN ?2=1 THEN $EYES_LOOKS ELSE COALESCE(eyes_looks,0)+1 END
+                WHERE face_uid=?3 AND media_key=?4 AND frame_ms IS NULL
+                AND EXISTS(SELECT 1 FROM catalog c JOIN embeddings e ON e.source_revision=c.revision
+                    WHERE c.media_key=faces.media_key AND c.state='processed' AND c.revision=?5
+                    AND e.face_uid=faces.face_uid AND e.model_version=?6)
+                AND (EXISTS(SELECT 1 FROM people_confirmed p WHERE p.face_uid=faces.face_uid AND p.person_key=?7)
+                    OR EXISTS(SELECT 1 FROM people_matched m WHERE m.face_uid=faces.face_uid AND m.person_key=?7))
+                AND EXISTS(SELECT 1 FROM people_names n WHERE n.person_key=?7)
+                AND NOT EXISTS(SELECT 1 FROM people_hidden h WHERE h.person_key=?7)
+                AND NOT EXISTS(SELECT 1 FROM people_ignored i WHERE i.person_key=?7)""").use { update ->
+                if (eyes == null) update.bindNull(1) else update.bindLong(1, eyes.packed())
+                update.bindLong(2, if (settled) 1 else 0)
+                listOf(uid, face.media.key, face.media.revision, version, person.value)
+                    .forEachIndexed { at, value -> update.bindString(at + 3, value) }
+                update.executeUpdateDelete() > 0
+            }
+        }
+    }
 
     /**
      * PERF-11: bounded keyset traversal of a person's published media.

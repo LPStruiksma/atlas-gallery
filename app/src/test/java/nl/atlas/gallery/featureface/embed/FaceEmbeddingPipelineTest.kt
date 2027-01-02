@@ -116,4 +116,49 @@ class FaceEmbeddingPipelineTest {
         next?.close()
     }
 
+    /** #2344: the eyes stay with their own face when the faces are put in order, and a port that knows none loses nothing. */
+    @Test fun theEyesOfEachFaceArriveWithItsBox() {
+        val upper = FaceEyes(.2f, .1f, .3f, .1f)
+        val lower = FaceEyes(.2f, .5f, .3f, .52f)
+        val got = ArrayList<Pair<List<UnknownFaceBox>, List<FaceEyes?>>>()
+        val plain = StorePort(ArrayDeque(listOf(lease)))
+        val port = object : FaceScanEmbeddingIndexPort by StorePort(ArrayDeque(listOf(lease))) {
+            override fun completeEmbeddingFrames(
+                lease: FaceScanLease, observations: List<UnknownFaceBox>, vectors: List<FloatArray>, embedderVersion: String,
+                frameMs: List<Long?>, qualityScores: List<FaceQuality?>, eyes: List<FaceEyes?>
+            ): Boolean { got += observations to eyes; return true }
+        }
+        val pipeline = FaceEmbeddingPipeline("yunet-v1", SFaceModel.EMBEDDER_VERSION) {
+            listOf(90 to lower, 50 to null, 10 to upper).mapIndexed { at, (top, eyes) ->
+                FaceEmbeddedDetection(FacePixelBounds(20, top, 80, top + 30), synthetic(at), eyes = eyes) }
+        }
+        for (each in listOf(port, plain)) assertEquals(FaceScanStep.INDEXED, FaceScanEngine({ epoch }, { conditions() }, { true }, each,
+            FaceFrameReader { _, _ -> Frame() }, pipeline).scanOne(epoch).step)
+        val (boxes, eyes) = got.single()
+        assertEquals(boxes.sortedBy { it.top }, boxes)
+        assertEquals(listOf(upper.packed(), null, lower.packed()), eyes.map { it?.packed() })
+        assertEquals(3, plain.saved.single().first.size)
+    }
+
+    /** #2344: one face finder, so a look at somebody's eyes waits its turn instead of running beside a scan. */
+    @Test fun aLookAtTheEyesSharesTheSlotOfTheScan() {
+        val box = UnknownFaceBox(.1f, .1f, .4f, .5f)
+        val found = FaceEyesLook.Found(FaceEyes(.2f, .3f, .3f, .3f))
+        val asked = ArrayList<UnknownFaceBox>()
+        val pipeline = FaceEmbeddingPipeline("yunet-v1", SFaceModel.EMBEDDER_VERSION,
+            eyesOnly = { _, face, _ -> asked += face; found }) { emptyList() }
+        assertTrue(pipeline.supportsEyesOnly)
+        val scan = checkNotNull(pipeline.tryReserve())
+        // The slot is a thread's own: the other user of it is on another thread.
+        var busy: FaceEyesLook? = null
+        Thread { busy = pipeline.lookAtEyes(Frame(), box) { true } }.apply { start(); join() }
+        assertEquals(FaceEyesLook.Stopped, busy)
+        assertTrue(asked.isEmpty())
+        scan.close()
+        assertEquals(found, pipeline.lookAtEyes(Frame(), box) { true })
+        assertEquals(listOf(box), asked)
+        val without = FaceEmbeddingPipeline("yunet-v1", SFaceModel.EMBEDDER_VERSION) { emptyList() }
+        assertEquals(false, without.supportsEyesOnly)
+        assertEquals(FaceEyesLook.Stopped, without.lookAtEyes(Frame(), box) { true })
+    }
 }

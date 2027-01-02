@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featurepersistence
 
+import nl.atlas.gallery.featureface.FaceEyes
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeople.cluster.ClusterReviewFacts
 import nl.atlas.gallery.featurepeople.cluster.ConfirmedFaces
@@ -61,7 +62,13 @@ data class StoredYearsFace(
     /** Best-shot quality 0..1, or null when it has not been computed. */
     val quality: Float?,
     val belowSizeFloor: Boolean,
-    val box: IndexedFaceBox
+    val box: IndexedFaceBox,
+    /** #2344: both eyes, or null when they are not known. */
+    val eyes: FaceEyes? = null,
+    /** #2344: [eyes] come from a closer look, or there is nothing to be had from one. */
+    val eyesSettled: Boolean = false,
+    /** Only when it was asked for. */
+    val uid: String? = null
 )
 
 /**

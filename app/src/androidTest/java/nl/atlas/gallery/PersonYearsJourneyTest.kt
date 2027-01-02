@@ -29,11 +29,14 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
+import kotlinx.coroutines.runBlocking
+import nl.atlas.gallery.featureface.AndroidBitmapFaceFrame
 import nl.atlas.gallery.featureface.FaceFrameReader
 import nl.atlas.gallery.featureface.FaceMediaSourceKey
 import nl.atlas.gallery.featureface.OnDeviceFaceLocator
 import nl.atlas.gallery.featureface.onnx.SFaceModel
 import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
+import nl.atlas.gallery.featureface.work.runPeopleScanBatch
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeople.groups.PersonGroupFileStore
 import nl.atlas.gallery.featurepeople.groups.PersonGroupHolder
@@ -142,8 +145,12 @@ abstract class PersonYearsJourney(dark: Boolean) : PersonYearsSetup(dark, "586-p
         compose.awaitThat("\"$words\" under the birth date", WAIT_MS) { words in text("atlas-birth-date-note") }
 }
 
-/** The photos, the two invented people and the hands of [PersonYearsJourney]. [shots] is how its frames start. */
-abstract class PersonYearsSetup(dark: Boolean, private val shots: String, fontScale: Float = 1f) {
+/**
+ * The photos, the two invented people and the hands of [PersonYearsJourney]. [shots] is how its frames start,
+ * [years] those in which Mila was photographed, four times each.
+ */
+abstract class PersonYearsSetup(dark: Boolean, private val shots: String, fontScale: Float = 1f,
+                                private val years: List<Int> = YEARS) {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val target = instrumentation.targetContext
     private val dir = File(target.cacheDir, "person-years-586-" + UUID.randomUUID())
@@ -222,6 +229,13 @@ abstract class PersonYearsSetup(dark: Boolean, private val shots: String, fontSc
 
     protected fun review() = requireNotNull(host.reviewState(requireNotNull(store.activeEpoch())))
 
+    /** #2344: the background scan as WorkManager runs it, until it had its look at [photos] photos of [name]. */
+    protected fun lookAtEyes(name: String, photos: Int) = compose.awaitThat("a look at the eyes in $photos photos", WAIT_MS) {
+        runBlocking { runPeopleScanBatch(target, thermalAllowed = { true }) { false } }
+        val person = review().names.entries.single { it.value == name }.key
+        store.servedPersonYears(requireNotNull(store.activeEpoch()), person)?.faces.orEmpty().count { it.eyesSettled } == photos
+    }
+
     /** #2343: ignored on another way than the page that is open, or no longer. */
     protected fun ignore(name: String, on: Boolean) {
         val person = review().names.entries.single { it.value == name }.key
@@ -238,7 +252,7 @@ abstract class PersonYearsSetup(dark: Boolean, private val shots: String, fontSc
     // ---- Fixture --------------------------------------------------------------
 
     private fun insertPhotos() {
-        val days = YEARS.flatMap { year -> (1..4).map { LocalDateTime.of(year, 3, it, 12, 0) } } +
+        val days = years.flatMap { year -> (1..4).map { LocalDateTime.of(year, 3, it, 12, 0) } } +
             (1..OTHERS).map { LocalDateTime.of(2021, 5, it, 12, 0) }
         days.forEachIndexed { i, day ->
             val at = day.atZone(ZoneId.systemDefault())
@@ -273,7 +287,7 @@ abstract class PersonYearsSetup(dark: Boolean, private val shots: String, fontSc
     }
 
     /** Photo [i]: a drawn head, each time elsewhere and in another size. */
-    private fun head(i: Int): Bitmap = Bitmap.createBitmap(480, 640, Bitmap.Config.ARGB_8888).also { bitmap ->
+    protected open fun head(i: Int): Bitmap = Bitmap.createBitmap(480, 640, Bitmap.Config.ARGB_8888).also { bitmap ->
         val canvas = Canvas(bitmap)
         canvas.drawColor(android.graphics.Color.HSVToColor(floatArrayOf(i * 37f % 360f, 0.35f, 0.75f)))
         val face = box(i)
@@ -285,12 +299,24 @@ abstract class PersonYearsSetup(dark: Boolean, private val shots: String, fontSc
             (face.top + (face.bottom - face.top) * 0.42f) * 640, eye, paint)
     }
 
-    private fun box(i: Int): IndexedFaceBox {
+    protected open fun box(i: Int): IndexedFaceBox {
         val left = 0.15f + i % 3 * 0.12f
         val top = 0.12f + i % 4 * 0.08f
         val size = 0.28f + i % 5 * 0.03f
         return IndexedFaceBox(left, top, left + size, top + size)
     }
+
+    /** What looks at the photos in the background; the test itself answers the scan. */
+    protected open fun locator(): OnDeviceFaceLocator = OnDeviceFaceLocator { emptyList() }
+
+    /** Photo [i] as that reads it. */
+    protected open fun read(i: Int): Bitmap = throw AssertionError("nothing is scanned")
+
+    /** Which photo of this test a key of the catalogue is. */
+    private fun numbers(): Map<String, Int> = inserted.withIndex().flatMap { (i, uri) ->
+        FaceMediaSourceKey.canonicalKeysForMediaStoreRow(MediaStore.VOLUME_EXTERNAL_PRIMARY,
+            requireNotNull(uri.lastPathSegment).toLong()).map { it to i }
+    }.toMap()
 
     private fun installHost() {
         val file = File(dir.apply { mkdirs() }, "faces.db")
@@ -309,8 +335,8 @@ abstract class PersonYearsSetup(dark: Boolean, private val shots: String, fontSc
         host = PeopleDiscoveryHost(
             store = store,
             photoGrantCurrent = { true },
-            inferenceFactory = { OnDeviceFaceLocator { emptyList() } },
-            readerFor = { FaceFrameReader { _, _ -> throw AssertionError("nothing is scanned") } },
+            inferenceFactory = { locator() },
+            readerFor = { FaceFrameReader { lease, _ -> AndroidBitmapFaceFrame(read(requireNotNull(numbers()[lease.media.canonicalMediaKey]))) } },
             power = { PeoplePowerState(true, batteryNotLow = true, storageNotLow = true) },
             scheduler = object : PeopleScanScheduling {
                 override fun start() = Unit
@@ -340,17 +366,14 @@ abstract class PersonYearsSetup(dark: Boolean, private val shots: String, fontSc
             PeopleScanWorkRuntime.acquire(target)?.use { true } == true
         }
         val epoch = requireNotNull(store.activeEpoch())
-        val places = inserted.withIndex().flatMap { (i, uri) ->
-            FaceMediaSourceKey.canonicalKeysForMediaStoreRow(MediaStore.VOLUME_EXTERNAL_PRIMARY,
-                requireNotNull(uri.lastPathSegment).toLong()).map { it to i }
-        }.toMap()
+        val places = numbers()
         var seen = 0
         while (true) {
             val lease = store.claim(epoch, 60_000) ?: break
             // Whatever else the emulator library holds shows nobody.
             val i = places[lease.media.key]
             if (i != null) seen++
-            val identity = i?.let { if (it < YEARS.size * 4) 0 else 1 }
+            val identity = i?.let { if (it < years.size * 4) 0 else 1 }
             check(store.completeEmbeddings(lease, listOfNotNull(i?.let(::box)),
                 listOfNotNull(identity?.let { own -> FloatArray(SFaceModel.DIMENSION) { if (it == own) 1f else 0f } }),
                 SFaceModel.EMBEDDER_VERSION)) { "${lease.media.key} was not stored" }

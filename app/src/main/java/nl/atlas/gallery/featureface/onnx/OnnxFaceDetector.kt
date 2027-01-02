@@ -5,13 +5,19 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.content.res.AssetManager
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
 import java.io.Closeable
 import java.nio.FloatBuffer
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
 import nl.atlas.gallery.featureface.AsyncFaceLocator
 import nl.atlas.gallery.featureface.FaceDispatchNotStarted
+import nl.atlas.gallery.featureface.FaceEyesLook
 import nl.atlas.gallery.featureface.FacePixelBounds
+import nl.atlas.gallery.featureface.UnknownFaceBox
 
 /**
  * On-device YuNet face detector on ONNX Runtime (CPU only, no NNAPI, no network).
@@ -39,13 +45,33 @@ class OnnxFaceDetector private constructor(
         return faces.map(box::faceToFrame)
     }
 
+    /**
+     * #2344: the eyes of the face at [box] in [bitmap], from nearby. [near] is a picture of
+     * [YuNetModel.INPUT_SIZE] x [YuNetModel.INPUT_SIZE] to draw in; the caller keeps both.
+     */
+    fun eyesOf(box: UnknownFaceBox, bitmap: Bitmap, near: Bitmap, canContinue: () -> Boolean): FaceEyesLook {
+        val canvas = Canvas(near)
+        val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
+        return FaceEyesFinder { view ->
+            canvas.drawColor(Color.BLACK)
+            canvas.drawBitmap(bitmap, Matrix().apply {
+                setTranslate(-view.centreX, -view.centreY)
+                postRotate(-view.tiltDegrees)
+                postScale(view.scale, view.scale)
+                postTranslate(FaceCloseUp.MIDDLE, FaceCloseUp.MIDDLE)
+            }, smooth)
+            val (letterbox, faces) = detectOnCanvas(near, FaceEyesFinder.SCORE)
+            faces.map(letterbox::faceToFrame)
+        }.find(box, bitmap.width, bitmap.height, canContinue)
+    }
+
     /** Boxes only, clipped to the frame, for [nl.atlas.gallery.featureface.FaceScanEngine]. */
     fun detect(bitmap: Bitmap): List<FacePixelBounds> {
         val (box, faces) = detectOnCanvas(bitmap)
         return faces.mapNotNull(box::toFrame)
     }
 
-    private fun detectOnCanvas(bitmap: Bitmap): Pair<YuNetLetterbox, List<YuNetFace>> = synchronized(lock) {
+    private fun detectOnCanvas(bitmap: Bitmap, atLeast: Float = scoreThreshold): Pair<YuNetLetterbox, List<YuNetFace>> = synchronized(lock) {
         check(!closed) { "Face detector closed" }
         check(!bitmap.isRecycled) { "Face frame already released" }
         val box = YuNetLetterbox(bitmap.width, bitmap.height)
@@ -58,7 +84,7 @@ class OnnxFaceDetector private constructor(
         } finally {
             if (scaled !== bitmap) scaled.recycle()
         }
-        box to YuNetDecoder.decode(run(input), scoreThreshold = scoreThreshold)
+        box to YuNetDecoder.decode(run(input), scoreThreshold = atLeast)
     }
 
     /**

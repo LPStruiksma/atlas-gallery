@@ -97,7 +97,7 @@ interface FaceInferenceReservation : Closeable {
 
 /** A detector's box and SFace vector remain paired through geometry sorting. */
 class FaceEmbeddedDetection(val bounds: FacePixelBounds, vector: FloatArray,
-    val quality: FaceQuality? = null) {
+    val quality: FaceQuality? = null, val eyes: FaceEyes? = null) {
     private val stored = vector.copyOf()
     val vector: FloatArray get() = stored.copyOf()
 }
@@ -140,6 +140,13 @@ interface FaceScanEmbeddingIndexPort : FaceScanIndexPort {
         vectors: List<FloatArray>, embedderVersion: String, frameMs: List<Long?>,
         qualityScores: List<FaceQuality?>
     ): Boolean = completeEmbeddingFrames(lease, observations, vectors, embedderVersion, frameMs)
+
+    /** #2344: [eyes] as the detector saw them in the same frame; a port may leave them out. */
+    fun completeEmbeddingFrames(
+        lease: FaceScanLease, observations: List<UnknownFaceBox>,
+        vectors: List<FloatArray>, embedderVersion: String, frameMs: List<Long?>,
+        qualityScores: List<FaceQuality?>, eyes: List<FaceEyes?>
+    ): Boolean = completeEmbeddingFrames(lease, observations, vectors, embedderVersion, frameMs, qualityScores)
 }
 
 fun interface OnDeviceFaceLocator {
@@ -232,12 +239,13 @@ private data class ScannedFaces(
     val embedderVersion: String? = null,
     /** Per box: null for a photo, the keyframe time for a video. */
     val frameMs: List<Long?> = boxes.map { null },
-    val quality: List<FaceQuality?> = boxes.map { null }
+    val quality: List<FaceQuality?> = boxes.map { null },
+    val eyes: List<FaceEyes?> = boxes.map { null }
 )
 
 /** One face of one frame, before the per-source cap and ordering. */
 private class FrameFace(val box: UnknownFaceBox, val vector: FloatArray?, val frameMs: Long?,
-    val quality: FaceQuality? = null) {
+    val quality: FaceQuality? = null, val eyes: FaceEyes? = null) {
     val area: Float get() = (box.right - box.left) * (box.bottom - box.top)
 }
 
@@ -333,7 +341,8 @@ class FaceScanEngine(
                     if (embedding != null) {
                         embedding.detectAndEmbed(frame).mapTo(faces) { detection ->
                             FrameFace(FaceGeometry.normalize(frame.widthPixels, frame.heightPixels,
-                                listOf(detection.bounds)).single(), detection.vector, timed.frameMs, detection.quality)
+                                listOf(detection.bounds)).single(), detection.vector, timed.frameMs, detection.quality,
+                                detection.eyes)
                         }
                     } else {
                         FaceGeometry.normalize(frame.widthPixels, frame.heightPixels,
@@ -347,7 +356,7 @@ class FaceScanEngine(
                     check(kept.size <= FaceDiscoveryContract.MAX_FACES_PER_IMAGE)
                     if (embedding != null) ScannedFaces(kept.map { it.box },
                         kept.map { it.vector!! }, embedding.embedderVersion, kept.map { it.frameMs },
-                        kept.map { it.quality })
+                        kept.map { it.quality }, kept.map { it.eyes })
                     else ScannedFaces(kept.map { it.box }, frameMs = kept.map { it.frameMs })
                 }
             }
@@ -398,7 +407,7 @@ class FaceScanEngine(
         val completed = if (found.embedderVersion != null) {
             (index as FaceScanEmbeddingIndexPort).completeEmbeddingFrames(
                 lease, found.boxes, found.vectors, found.embedderVersion, found.frameMs,
-                found.quality)
+                found.quality, found.eyes)
         } else index.completeFrames(lease, found.boxes, found.frameMs)
         return if (completed) FaceScanStepResult(FaceScanStep.INDEXED, found.boxes.size, decodedFrames)
         else FaceScanStepResult(FaceScanStep.RELEASED_STALE)

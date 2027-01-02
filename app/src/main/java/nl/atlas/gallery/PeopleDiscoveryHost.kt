@@ -113,6 +113,7 @@ import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
 import nl.atlas.gallery.featureface.work.PeopleScanWorkScheduler
 import nl.atlas.gallery.featureface.work.PeopleVisualScanStep
 import nl.atlas.gallery.featureface.work.PeopleQualityBackfillStep
+import nl.atlas.gallery.featureface.work.PeopleStoryEyesStep
 import nl.atlas.gallery.featurevisual.ImageEmbedder
 import nl.atlas.gallery.featurevisual.SceneModelThreads
 import nl.atlas.gallery.featurevisual.TunedImageEmbedder
@@ -2523,6 +2524,10 @@ internal class PeopleDiscoveryHost(
     /** Keyset cursor is only in memory: restart/re-arm retries skipped NULL rows. */
     private var qualityCursor: Pair<String, String>? = null
 
+    /** #2344: how far the scan is with the eyes in the photos of "Through the years". */
+    private val storyEyesWalk = StoryEyesWalk(clockElapsedMs)
+    internal val storyEyesFound: Int get() = storyEyesWalk.found
+
     private inner class Session(
         private val owned: Scope, locator: OnDeviceFaceLocator
     ) : PeopleScanSession {
@@ -2570,6 +2575,17 @@ internal class PeopleDiscoveryHost(
         override fun afterQualityBackfill(result: FaceQualityBackfillResult) {
             lastQualityBackfill = result
         }
+
+        private var moreStoryEyes = false
+        override val storyEyes: PeopleStoryEyesStep? =
+            (locator as? FaceEmbeddingPipeline)?.takeIf { it.supportsEyesOnly }?.let { pipeline ->
+                val source = StoryEyesOfPeople(owned.epoch, store, owned.directory, scanReader, pipeline) {
+                    currentHome(owned.epoch)?.let { home -> home.hidden.keys?.let { StoryEyesHome(home.state, it) } }
+                }
+                PeopleStoryEyesStep { guard ->
+                    storyEyesWalk.step(source, guard).also { moreStoryEyes = it.more }.looked
+                }
+            }
 
         override fun currentConditions(): FaceScanConditions = conditions(owned.epoch)
         override fun scopeCurrent(): Boolean = stagingEpoch == null && scopeCurrent(owned.epoch)
@@ -2777,7 +2793,7 @@ internal class PeopleDiscoveryHost(
                 combineNextBatch(when {
                     publicationContinues -> NextBatch.NOW
                     retryPublication -> NextBatch.LATER
-                    drained && qualityNext -> NextBatch.NOW
+                    drained && (qualityNext || moreStoryEyes) -> NextBatch.NOW
                     else -> nextBatchAfter(result.stop)
                 }, visualNext)) {
                 NextBatch.NOW -> scheduler.next()
