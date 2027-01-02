@@ -75,8 +75,8 @@ data class SwapPickPhoto(
     val id: String,
     val image: EditImage,
     val faces: List<FaceBox>,
-    /** Authorized MediaStore record for the lazy gallery thumbnail; null for synthetic/test picks. */
-    val media: MediaRecord? = null
+    /** The gallery's own record of it, for the thumbnail. */
+    val media: MediaRecord
 )
 
 /** A reference photo shown in "Photos used" (S7). */
@@ -92,10 +92,14 @@ interface SwapPersonHost {
     fun setupStatus(): SwapSetupStatus
     /** Downloads the one-time setup; resumes after a dropped connection. True when done. */
     fun download(onProgress: (Float) -> Unit): Boolean
-    fun photosToPick(): List<SwapPickPhoto>
+    /** Every authorized photo; read again when the library or the access to it changed. */
+    fun photosToPick(): SwapPhotoCatalogue
     /** Authorized MediaStore URIs that People currently associates with this profile, or null when unavailable. */
     fun personPhotoUris(profileId: String): Set<String>? = null
-    /** Resolve faces for one tapped tile, rather than scanning the library. */
+    /**
+     * Resolve faces for one tapped tile, rather than scanning the library. No faces, or null: no clear
+     * face in it. [SwapPickRefused] says another plain reason; any other failure keeps its record.
+     */
     fun preparePick(photo: SwapPickPhoto): SwapPickPhoto? = photo
     /** Drop the preview and embeddings when a tile is deselected or skipped. */
     fun discardPick(photoId: String) {}
@@ -201,16 +205,26 @@ sealed interface SwapOverlay {
 /** S8 / "+ Add photos": picking 3–12 photos, then naming, with the multi-face question. */
 data class SwapPickState(
     val forProfile: String?,
-    val photos: List<SwapPickPhoto> = emptyList(),
+    val photos: SwapPhotoCatalogue = SwapPhotoCatalogue.Empty,
     val personPhotoUris: Set<String>? = null,
     val loading: Boolean = true,
+    /** The photos could not be read; [message] has the record, and [SwapPersonMachine.retryPhotos] reads again. */
+    val failed: Boolean = false,
+    /** Which choice this is: a late answer for an earlier one is dropped. */
+    val session: Int = 0,
+    /** Goes up when the access to the library changes: nothing laid out before it may stay on screen. */
+    val access: Int = 0,
+    /** Tapped photos whose faces are being looked for. */
+    val preparing: Set<String> = emptySet(),
+    /** Asked before leaving, because something is chosen. */
+    val leaving: Boolean = false,
     val chosen: List<Pair<SwapPickPhoto, FaceBox>> = emptyList(),
     val asking: SwapPickPhoto? = null,
     val naming: Boolean = false,
     val name: String = "",
     val message: String? = null
 ) {
-    val canContinue: Boolean get() = chosen.size in MIN_PICK..MAX_PICK
+    val canContinue: Boolean get() = chosen.size in MIN_PICK..MAX_PICK && preparing.isEmpty()
 
     companion object {
         const val MIN_PICK = 3
@@ -829,108 +843,146 @@ class SwapPersonMachine(
 
     /** "Choose photos" (S8) for a new person, or "+ Add photos" for [forProfile]. */
     fun choosePhotos(forProfile: String? = null) {
-        update { it.copy(sheet = SwapSheet.CHOOSE_PHOTOS, pick = SwapPickState(forProfile), notice = null) }
-        val personProfile = forProfile ?: state.person?.profileId
-        background {
-            val photos = try {
-                host.photosToPick()
-            } catch (stopped: CancellationException) {
-                throw stopped
-            } catch (failure: Exception) {
-                onMain {
-                    update { s ->
-                        s.copy(pick = s.pick?.copy(
-                            photos = emptyList(),
-                            loading = false,
-                            message = "Photo catalogue failed:\n${failure.stackTraceToString()}"
-                        ))
-                    }
-                }
-                return@background
-            }
-            var peopleFailure: Exception? = null
-            val personUris = if (personProfile == null) null else try {
-                host.personPhotoUris(personProfile)
-            } catch (stopped: CancellationException) {
-                throw stopped
-            } catch (failure: Exception) {
-                peopleFailure = failure
-                null
-            }
-            onMain {
-                update { s ->
-                    s.copy(pick = s.pick?.copy(
-                        photos = photos,
-                        personPhotoUris = personUris,
-                        loading = false,
-                        message = peopleFailure?.let {
-                            "People photos could not be read:\n${it.stackTraceToString()}"
-                        }
-                    ))
-                }
-            }
+        pickPerson = forProfile ?: state.person?.profileId
+        waiting.clear()
+        update { it.copy(sheet = SwapSheet.CHOOSE_PHOTOS, notice = null,
+            pick = SwapPickState(forProfile, session = ++pickSession)) }
+        background { host.clearPickSession() }
+        readPhotos()
+    }
+
+    /** Whose photos come first in the chooser. */
+    private var pickPerson: String? = null
+    private var pickSession = 0
+    /** Counts the readings of the library: only the last one is shown. */
+    private var photosRead = 0
+    /** Photos that got their faces while a question about another one was open. */
+    private val waiting = ArrayDeque<SwapPickPhoto>()
+
+    /** Changes the choice [session]; nothing when it is over. */
+    private fun onPick(session: Int, change: (SwapPickState) -> SwapPickState) {
+        if (state.pick?.session == session) update { it.copy(pick = it.pick?.let(change)) }
+    }
+
+    /** Runs [work] on the worker; a failure goes to [failed] with everything it says. */
+    private fun <T> reading(work: () -> T, failed: (Exception) -> Unit, done: (T) -> Unit) = background {
+        val result = try {
+            work()
+        } catch (stopped: CancellationException) {
+            throw stopped
+        } catch (failure: Exception) {
+            onMain { failed(failure) }
+            return@background
         }
+        onMain { done(result) }
+    }
+
+    private fun readPhotos() {
+        val session = state.pick?.session ?: return
+        val read = ++photosRead
+        reading(host::photosToPick, { failure ->
+            if (read == photosRead) onPick(session) {
+                it.copy(photos = SwapPhotoCatalogue.Empty, loading = false, failed = true,
+                    message = "Photo catalogue failed:\n${failure.stackTraceToString()}")
+            }
+        }) { photos -> if (read == photosRead) showPhotos(session, photos) }
+        readPersonPhotos()
+    }
+
+    /** What was chosen and is not in the library any more, or may not be seen any more, is not chosen either. */
+    private fun showPhotos(session: Int, photos: SwapPhotoCatalogue) {
+        val pick = state.pick?.takeIf { it.session == session } ?: return
+        val gone = photos.missing(pick.chosen.map { it.first.id } + listOfNotNull(pick.asking?.id) + waiting.map { it.id })
+        waiting.removeAll { it.id in gone }
+        if (gone.isNotEmpty()) background { gone.forEach(host::discardPick) }
+        onPick(session) {
+            it.copy(photos = photos, loading = false, failed = false, message = if (it.failed) null else it.message,
+                chosen = it.chosen.filterNot { (photo, _) -> photo.id in gone }, preparing = it.preparing - gone)
+        }
+        if (pick.asking?.id in gone) answerWhichFace(null)
+    }
+
+    private fun readPersonPhotos() {
+        val session = state.pick?.session ?: return
+        val person = pickPerson ?: return
+        reading({ host.personPhotoUris(person) }, { failure ->
+            onPick(session) { it.copy(message = "People photos could not be read:\n${failure.stackTraceToString()}") }
+        }) { uris ->
+            // While People cannot answer, the last answer stays; another access has emptied it.
+            if (uris != null) onPick(session) { if (it.personPhotoUris == uris) it else it.copy(personPhotoUris = uris) }
+        }
+    }
+
+    fun retryPhotos() {
+        val pick = state.pick ?: return
+        if (!pick.failed) return
+        onPick(pick.session) { it.copy(loading = true, failed = false, message = null) }
+        readPhotos()
+    }
+
+    private var librarySeen: Triple<Any, Any?, Any?>? = null
+
+    /**
+     * The gallery as it is now: its list, the access to it and what People knows, each as a key that is
+     * equal for as long as nothing was published anew. An open chooser follows it, with its choice.
+     */
+    fun libraryIs(library: Any, access: Any?, people: Any?) {
+        val seen = librarySeen
+        librarySeen = Triple(library, access, people)
+        val pick = state.pick ?: return
+        if (closed || seen == null || seen == librarySeen) return
+        if (seen.second != access) onPick(pick.session) {
+            it.copy(photos = SwapPhotoCatalogue.Empty, personPhotoUris = null, loading = true, failed = false, access = it.access + 1)
+        }
+        if (seen.first == library && seen.second == access) readPersonPhotos() else readPhotos()
     }
 
     fun togglePick(photo: SwapPickPhoto) {
         val pick = state.pick ?: return
+        // A second tap while its faces are looked for is the same wish.
+        if (photo.id in pick.preparing) return
         if (pick.chosen.any { it.first.id == photo.id }) {
             background { host.discardPick(photo.id) }
-            return update { it.copy(pick = pick.copy(chosen = pick.chosen.filterNot { c -> c.first.id == photo.id })) }
+            return onPick(pick.session) { it.copy(chosen = it.chosen.filterNot { c -> c.first.id == photo.id }, message = null) }
         }
-        if (pick.chosen.size >= SwapPickState.MAX_PICK) {
-            return update { it.copy(pick = pick.copy(message = "Choose up to 12 photos.")) }
-        }
-        background {
-            var preparationFailure: Exception? = null
-            val resolved = try {
-                host.preparePick(photo)
-            } catch (failure: Exception) {
-                preparationFailure = failure
-                null
+        if (pick.chosen.size >= SwapPickState.MAX_PICK) return onPick(pick.session) { it.copy(message = TWELVE) }
+        onPick(pick.session) { it.copy(preparing = it.preparing + photo.id) }
+        reading({ host.preparePick(photo) }, { failure ->
+            onPick(pick.session) {
+                it.copy(preparing = it.preparing - photo.id, message = if (failure is SwapPickRefused) failure.message
+                    else "Photo preparation failed:\n${failure.stackTraceToString()}")
             }
-            onMain {
-                val current = state.pick
-                val prepareFailure = preparationFailure
-                if (state.sheet != SwapSheet.CHOOSE_PHOTOS || current == null) {
-                    background { host.discardPick(photo.id) }
-                    return@onMain
+        }) { prepared ->
+            // Of an earlier choice: its files went when it was left.
+            if (state.pick?.session == pick.session) settle(prepared?.copy(id = photo.id) ?: photo.copy(faces = emptyList()))
+        }
+    }
+
+    /** A photo with its faces: chosen, refused, or a question. One question at a time; the others wait for it. */
+    private fun settle(photo: SwapPickPhoto) {
+        val pick = state.pick ?: return
+        if (pick.asking != null) { waiting += photo; return }
+        fun then(change: (SwapPickState) -> SwapPickState) =
+            onPick(pick.session) { change(it.copy(preparing = it.preparing - photo.id)) }
+        when {
+            photo.faces.isEmpty() -> then { it.copy(message = "No clear face in this photo. Try another one.") }
+            pick.chosen.size >= SwapPickState.MAX_PICK -> {
+                background { host.discardPick(photo.id) }
+                then { it.copy(message = TWELVE) }
+            }
+            photo.faces.size == 1 -> then { it.copy(chosen = it.chosen + (photo to photo.faces[0]), message = null) }
+            else -> {
+                var problem: String? = null
+                val match = if (pick.chosen.isEmpty()) null else try {
+                    host.matchFace(photo, pick.chosen)
+                } catch (failure: Exception) {
+                    problem = "Face matching failed:\n${failure.stackTraceToString()}"
+                    null
                 }
-                if (current.chosen.any { it.first.id == photo.id }) return@onMain
-                when {
-                    prepareFailure != null -> update {
-                        it.copy(pick = current.copy(message =
-                            "Photo preparation failed:\n${prepareFailure.stackTraceToString()}"))
-                    }
-                    resolved == null || resolved.faces.isEmpty() -> update {
-                        it.copy(pick = current.copy(message = "No clear face in this photo. Try another one."))
-                    }
-                    current.chosen.size >= SwapPickState.MAX_PICK -> {
-                        background { host.discardPick(photo.id) }
-                        update { it.copy(pick = current.copy(message = "Choose up to 12 photos.")) }
-                    }
-                    resolved.faces.size == 1 -> update {
-                        it.copy(pick = current.copy(chosen = current.chosen + (resolved to resolved.faces[0]), message = null))
-                    }
-                    else -> {
-                        var matchFailure: Exception? = null
-                        val match = if (current.chosen.isEmpty()) null else try {
-                            host.matchFace(resolved, current.chosen)
-                        } catch (failure: Exception) {
-                            matchFailure = failure
-                            null
-                        }
-                        val matchingFailure = matchFailure
-                        if (matchingFailure != null) update {
-                            it.copy(sheet = SwapSheet.WHICH_FACE, pick = current.copy(asking = resolved,
-                                message = "Face matching failed:\n${matchingFailure.stackTraceToString()}"))
-                        } else if (match != null && match in resolved.faces.indices) update {
-                            it.copy(pick = current.copy(chosen = current.chosen + (resolved to resolved.faces[match]), message = null))
-                        } else update {
-                            it.copy(sheet = SwapSheet.WHICH_FACE, pick = current.copy(asking = resolved, message = null))
-                        }
-                    }
-                }
+                val face = match?.let(photo.faces::getOrNull)
+                if (face != null) then { it.copy(chosen = it.chosen + (photo to face), message = null) }
+                else update { it.copy(sheet = SwapSheet.WHICH_FACE, pick = pick.copy(
+                    asking = photo, message = problem, preparing = pick.preparing - photo.id)) }
             }
         }
     }
@@ -938,10 +990,24 @@ class SwapPersonMachine(
     fun answerWhichFace(face: FaceBox?) {
         val pick = state.pick ?: return
         val photo = pick.asking ?: return
-        val chosen = if (face == null) pick.chosen else pick.chosen + (photo to face)
         if (face == null) background { host.discardPick(photo.id) }
-        update { it.copy(sheet = SwapSheet.CHOOSE_PHOTOS, pick = pick.copy(asking = null, chosen = chosen,
+        update { it.copy(sheet = SwapSheet.CHOOSE_PHOTOS, pick = pick.copy(asking = null,
+            chosen = if (face == null) pick.chosen else pick.chosen + (photo to face),
             message = if (face == null) pick.message else null)) }
+        while (waiting.isNotEmpty() && state.pick?.asking == null) settle(waiting.removeFirst())
+    }
+
+    /**
+     * The choice [pick] could not be saved: it comes back as it was, with its files, to try again. Unless
+     * another choice was begun or ended meanwhile, which took the files; then only the record is shown.
+     */
+    private fun keepPick(pick: SwapPickState, message: String) {
+        val open = state.pick
+        if (open != null) return onPick(open.session) { it.copy(message = message) }
+        val whole = pick.session == pickSession
+        update { it.copy(sheet = SwapSheet.CHOOSE_PHOTOS, pick = if (whole) pick.copy(message = message)
+            else pick.copy(message = message, chosen = emptyList(), naming = false, session = ++pickSession)) }
+        readPhotos()
     }
 
     fun pickNext() {
@@ -951,24 +1017,12 @@ class SwapPersonMachine(
             val profile = pick.forProfile
             references.keys.removeAll { it.first == profile }
             update { it.copy(sheet = SwapSheet.PHOTOS_USED, pick = null, photosUsed = null) }
-            background {
-                val photos = try {
-                    host.addReferences(profile, pick.chosen)
-                    host.referencePhotos(profile)
-                } catch (stopped: CancellationException) {
-                    throw stopped
-                } catch (failure: Exception) {
-                    // Keep the choice on screen with the full record; never let a
-                    // reference write crash the swap-person worker thread.
-                    onMain {
-                        update { it.copy(sheet = SwapSheet.CHOOSE_PHOTOS, pick = pick.copy(
-                            message = "Adding photos failed:\n${failure.stackTraceToString()}")) }
-                    }
-                    return@background
-                } finally {
-                    host.clearPickSession()
-                }
-                onMain { update { it.copy(photosUsed = photos) } }
+            reading({
+                host.addReferences(profile, pick.chosen)
+                // Only once they are saved: after a failure the same photos are saved again.
+                host.referencePhotos(profile).also { host.clearPickSession() }
+            }, { failure -> keepPick(pick, "Adding photos failed:\n${failure.stackTraceToString()}") }) { photos ->
+                update { it.copy(photosUsed = photos) }
             }
         } else update { it.copy(pick = pick.copy(naming = true)) }
     }
@@ -978,22 +1032,16 @@ class SwapPersonMachine(
     fun pickDone() {
         val pick = state.pick ?: return
         update { it.copy(sheet = SwapSheet.NONE, pick = null) }
-        background {
-            val person = try {
-                host.createProfile(pick.chosen, pick.name.trim().ifEmpty { null })
-            } catch (stopped: CancellationException) {
-                throw stopped
-            } catch (failure: Exception) {
-                onMain {
-                    update { it.copy(sheet = SwapSheet.CHOOSE_PHOTOS, pick = pick.copy(
-                        message = "Creating the person failed:\n${failure.stackTraceToString()}")) }
-                }
-                return@background
-            } finally {
-                host.clearPickSession()
-            }
-            onMain { if (person != null) pickPerson(person) }
-        }
+        reading({ host.createProfile(pick.chosen, pick.name.trim().ifEmpty { null }).also { host.clearPickSession() } },
+            { failure -> keepPick(pick, "Creating the person failed:\n${failure.stackTraceToString()}") }) { pickPerson(it) }
+    }
+
+    /** "Keep choosing", and the other answer. */
+    fun keepChoosing() = update { it.copy(pick = it.pick?.copy(leaving = false)) }
+    fun discardChoice() {
+        val pick = state.pick ?: return
+        update { it.copy(sheet = if (pick.forProfile != null) SwapSheet.PHOTOS_USED else SwapSheet.NONE, pick = null) }
+        background { host.clearPickSession() }
     }
 
     fun closeSheet() {
@@ -1002,14 +1050,12 @@ class SwapPersonMachine(
             SwapSheet.WHICH_FACE -> answerWhichFace(null)
             SwapSheet.CHOOSE_PHOTOS -> {
                 val pick = s.pick
-                if (pick?.naming == true) {
-                    update { it.copy(pick = pick.copy(naming = false)) }
-                } else if (pick?.forProfile != null) {
-                    update { it.copy(sheet = SwapSheet.PHOTOS_USED, pick = null) }
-                    background { host.clearPickSession() }
-                } else {
-                    update { it.copy(sheet = SwapSheet.NONE, pick = null) }
-                    background { host.clearPickSession() }
+                when {
+                    pick == null -> update { it.copy(sheet = SwapSheet.NONE) }
+                    pick.naming -> update { it.copy(pick = pick.copy(naming = false)) }
+                    // What was chosen does not go without a question.
+                    pick.chosen.isNotEmpty() && !pick.leaving -> update { it.copy(pick = pick.copy(leaving = true)) }
+                    else -> discardChoice()
                 }
             }
             SwapSheet.PHOTOS_USED -> {
@@ -1133,6 +1179,7 @@ class SwapPersonMachine(
     }
 
     companion object {
+        private const val TWELVE = "Choose up to ${SwapPickState.MAX_PICK} photos."
         const val FIRST_BATCH = 4
     }
 }
@@ -1157,6 +1204,8 @@ class SwapPersonViewModel(private val handle: SavedStateHandle) : ViewModel() {
     var ui by mutableStateOf(SwapPersonUiState())
         private set
     private var machine: SwapPersonMachine? = null
+    /** The gallery of the Activity on screen: the flow outlives a rotation, its first Activity does not. */
+    internal var ports: SwapPersonEntryPorts? = null
     private val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "atlas-swap-person").apply { isDaemon = true } }
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
