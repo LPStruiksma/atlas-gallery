@@ -32,6 +32,7 @@ import nl.atlas.gallery.featuredesign.AtlasDestination
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasGalleryNavigation
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
+import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
 import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featuredesign.navigationSelection
@@ -152,7 +153,8 @@ class NavigationFontScaleEvidenceTest {
                         .safeDrawingPadding()) {
                         listOf("Pictures", "Santorini").zip(lines).forEach { (title, line) ->
                             AtlasGalleryHeader(title, Modifier.width(320.dp), subtitle = line,
-                                headline = AtlasHeadline.Page, onOpenLibraryStatus = {})
+                                headline = AtlasHeadline.Page,
+                                menuItems = listOf(AtlasHeaderMenuItem("Select", "atlas-photos-select") {}))
                         }
                     }
                 }

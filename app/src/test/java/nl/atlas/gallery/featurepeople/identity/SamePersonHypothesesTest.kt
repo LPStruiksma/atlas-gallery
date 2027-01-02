@@ -3,10 +3,13 @@ package nl.atlas.gallery.featurepeople.identity
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeople.cluster.ClusterPolicy
 import nl.atlas.gallery.featurepeople.cluster.ClusterReviewFacts
+import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterState
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterer
 import nl.atlas.gallery.featurepeople.cluster.FaceEmbedding
 import nl.atlas.gallery.featurepeople.cluster.FacePair
+import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepeople.cluster.UnknownFaceCluster
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -148,5 +151,51 @@ class SamePersonHypothesesTest {
             fail("a source claimed the face layer")
         } catch (_: IllegalArgumentException) { }
         assertTrue(SamePersonHypotheses.of(s.state, limit = 0).isEmpty())
+    }
+
+    /** #2736: a vector is read when its pair is asked about, in any order, and the scores are those of all vectors at once. */
+    @Test fun theScoresAreThoseOfTheVectorsThemselves() {
+        val rng = Random(2736)
+        val looks = List(12) { unit(rng) }
+        val people = looks.indices.associate { PersonKey("person-$it") to List(3 + rng.nextInt(90)) { _ -> face(looks[it], rng) } }
+        val groups = List(60) { g ->
+            val look = mix(looks[g % looks.size], unit(rng), 0.35 + 0.4 * rng.nextDouble())
+            List(1 + rng.nextInt(if (g < 20) 100 else 6)) { face(look, rng) }
+        }.map { own -> own.sortedBy { it.observation.localHex } }
+            .sortedWith(compareByDescending<List<FaceEmbedding>> { it.size }.thenBy { it[0].observation.localHex })
+        val faces = (people.values + groups).flatten().associateBy { it.observation }
+        val state = FaceClusterState(model, dim, policy, faces,
+            groups.map { own -> UnknownFaceCluster(FaceClusterId(own[0].observation), own.map { it.observation }, null) },
+            ClusterReviewFacts(confirmed = people.entries.flatMap { (who, own) -> own.map { it.observation to who } }.toMap()))
+
+        fun sum(own: List<FaceEmbedding>) = FloatArray(dim).also { for (f in own) for (d in 0 until dim) it[d] += f.unit[d] }
+        fun dot(a: FloatArray, b: FloatArray): Float { var s = 0f; for (d in 0 until dim) s += a[d] * b[d]; return s }
+        fun some(own: List<FaceEmbedding>) = minOf(own.size, 48).let { n -> List(n) { own[it * own.size / n].unit } }
+        /** The mean and the best match of [small] in [large], or null when that is no question. */
+        fun scores(small: List<FaceEmbedding>, large: List<FaceEmbedding>): Pair<Float, Float>? {
+            val mean = dot(sum(small), sum(large)) / (large.size.toFloat() * small.size)
+            if (mean < SamePersonHypotheses.PREFILTER) return null
+            val best = some(small).map { a -> some(large).maxOf { b -> dot(a, b) } }.sorted()
+            val n = best.size
+            val median = if (n % 2 == 1) best[n / 2] else (best[n / 2 - 1] + best[n / 2]) / 2f
+            return (mean to median).takeIf { mean >= SamePersonHypothesis.MEAN_PAIR_FLOOR ||
+                median >= SamePersonHypothesis.BEST_MATCH_FLOOR }
+        }
+
+        val named = HashMap<Pair<PersonKey, FaceClusterId>, Pair<Float, Float>>()
+        for (own in groups.filter { it.size >= 2 }) for ((who, all) in people)
+            scores(own, all.sortedBy { it.observation.localHex })?.let { named[who to FaceClusterId(own[0].observation)] = it }
+        val asked = SamePersonHypotheses.forPeople(state, limit = 10_000).filter { it.groupFaces >= 2 }
+        assertTrue("${named.size}", named.size > 20)
+        assertEquals(named, asked.associate { (it.person to it.group) to (it.meanPair to it.bestMatch) })
+
+        val unnamed = HashMap<Pair<FaceClusterId, FaceClusterId>, Pair<Float, Float>>()
+        for ((b, small) in groups.withIndex()) for (a in 0 until b) if (groups[a].size >= 3 && small.size >= 2)
+            scores(small, groups[a])?.let {
+                unnamed[FaceClusterId(groups[a][0].observation) to FaceClusterId(small[0].observation)] = it
+            }
+        assertTrue("${unnamed.size}", unnamed.size > 10)
+        assertEquals(unnamed, SamePersonHypotheses.of(state, limit = 10_000)
+            .associate { (it.first to it.second) to (it.meanPair to it.bestMatch) })
     }
 }

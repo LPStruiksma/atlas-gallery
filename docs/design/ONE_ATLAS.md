@@ -14,7 +14,7 @@
 - The slab (Pictures, Collections, search) from BRAND-L4.
 - A chip row under Collections (Albums, People, Stories), a stopgap until BRAND-L5 (`AtlasCollectionsSections`). **Gone:** from People with #1221 and from Albums with #1227.
 - Overflow menus that hold **places**: Albums ⋮ has Stories, Photo DNA and Hide albums (`AtlasAlbumsScreen.kt:340-348`); People ⋮ has Hidden, Same person?, Needs splitting (N), Show skipped, Scan now, Discover faces, Review unknown faces (`MainActivity.kt:4805-4830`, `PeopleHomeScreen.kt:211-224`); Stories is reachable from a chip and from a menu. **Gone:** People has no ⋮ since #1221, and Albums ⋮ holds only New album, New folder and Reorder folders since #1227.
-- **Settings is an item in four menus** (Pictures, Albums, People, Search), appended by `AtlasGalleryHeader` and `LocalSearchControls.kt:177`. It has no fixed home. **Since #1227** it is out of the menus of Albums and People, with the gear in Collections (#1219).
+- **Settings is an item in four menus** (Pictures, Albums, People, Search), appended by `AtlasGalleryHeader` and `LocalSearchControls.kt:177`. It has no fixed home. **Since #1227** it is out of the menus of Albums and People, with the gear in Collections (#1219). **Since #1212** it is in no menu at all.
 - Cleanup has three unrelated homes and names: Declutter (Pictures ⋮, only inside an album folder), Photo DNA (Albums ⋮), Library insights (Settings → Library).
 
 ### 1.2 Settings is ordered by merge date

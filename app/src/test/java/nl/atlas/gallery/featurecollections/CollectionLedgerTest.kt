@@ -166,6 +166,87 @@ class CollectionLedgerTest {
     }
 
     @Test
+    fun duplicateOrderNeverChoosesTheUidOrTheMembershipTime() {
+        val records = listOf(photo(1))
+        val shared = ledger.createList("Shared", 1)
+        val left = ledger.createList("Left", 1)
+        val right = ledger.createList("Right", 1)
+        ledger.add(shared.id, records, 50)
+        ledger.add(left.id, records, 10)
+        val oldest = ledger.refs().single()
+        ledger.applyResolutions(listOf(oldest), MediaRefResolver.resolve(listOf(oldest.ref), emptyList(), FULL))
+        ledger.add(shared.id, records, 20)
+        ledger.add(right.id, records, 30)
+        val before = ledger.exportManifest(60)
+        val stored = ledger.refs().reversed()
+        val resolved = MediaRefResolver.resolve(stored.map { it.ref }, records, FULL)
+        repeat(2) {
+            ledger.applyResolutions(stored, resolved)
+            assertEquals(oldest.id, ledger.refs().single().id)
+            val exported = ledger.exportManifest(70)
+            assertEquals(oldest.ref.uid, exported.refs.single().uid)
+            assertEquals(listOf(20L, 10L, 30L).map { ManifestItem(oldest.ref.uid, it) },
+                exported.collections.map { it.items.single() })
+            assertEquals(ManifestImportResult(0, 0, 0), ledger.importManifest(before))
+            assertEquals(exported, ledger.exportManifest(70))
+        }
+    }
+
+    @Test
+    fun removeUndoFollowsTwoMergesAndRestoresTheEarliestTimeOnlyOnce() {
+        val records = listOf(photo(1))
+        val shared = ledger.createList("Shared", 1)
+        val removed = ledger.createList("Removed", 1)
+        for (time in listOf(50L, 40L, 12L)) {
+            val refs = ledger.refs()
+            ledger.applyResolutions(refs, MediaRefResolver.resolve(refs.map { it.ref }, emptyList(), FULL))
+            ledger.add(shared.id, records, time)
+        }
+        val ids = ledger.add(removed.id, records, 12).refIds
+        val earlier = ledger.membershipsOf(shared.id, ids)
+        ledger.remove(shared.id, ids, 52)
+        ledger.add(shared.id, records, 30)
+        val undo = ledger.membershipsOf(removed.id, ids)
+        assertEquals(1, ledger.remove(removed.id, ids, 60))
+        val oldest = ledger.refs().first()
+        val newest = ledger.refs().drop(1)
+        ledger.applyResolutions(newest, MediaRefResolver.resolve(newest.map { it.ref }, records, FULL))
+        val remaining = ledger.refs()
+        assertEquals(2, remaining.size)
+        ledger.applyResolutions(remaining, MediaRefResolver.resolve(remaining.map { it.ref }, records, FULL))
+        assertEquals(listOf(oldest.id to 30L), ledger.membershipsOf(shared.id, listOf(oldest.id)))
+        assertEquals(0, ledger.readd(shared.id, earlier, 70))
+        assertEquals(listOf(oldest.id to 12L), ledger.membershipsOf(shared.id, listOf(oldest.id)))
+        assertEquals(1, ledger.readd(removed.id, undo, 70))
+        assertEquals(0, ledger.readd(removed.id, undo, 80))
+        assertEquals(listOf(oldest.id to 12L), ledger.membershipsOf(removed.id, listOf(oldest.id)))
+        assertEquals(LedgerCounts(2, 1, 2, 0), ledger.counts())
+    }
+
+    @Test
+    fun failedMergeRollsBackRedirectsAndBothMemberships() {
+        val records = listOf(photo(1))
+        val album = ledger.createList("Both", 1)
+        ledger.add(album.id, records, 50)
+        val first = ledger.refs().single()
+        ledger.applyResolutions(listOf(first), MediaRefResolver.resolve(listOf(first.ref), emptyList(), FULL))
+        ledger.add(album.id, records, 20)
+        val before = ledger.exportManifest(60)
+        val stored = ledger.refs()
+        val resolved = MediaRefResolver.resolve(stored.map { it.ref }, records, FULL)
+        val db = ledger.writableDatabase
+        db.execSQL("CREATE TRIGGER fail_merge BEFORE DELETE ON refs BEGIN SELECT RAISE(ABORT, 'merge failed'); END")
+        assertThrows(android.database.sqlite.SQLiteException::class.java) {
+            ledger.applyResolutions(stored, resolved)
+        }
+        assertEquals(before, ledger.exportManifest(60))
+        assertEquals(stored, ledger.refs())
+        db.execSQL("DROP TRIGGER fail_merge")
+        ledger.applyResolutions(stored, resolved)
+        assertEquals(20L, ledger.members(album.id).single().addedAtMillis)
+    }
+
+    @Test
     fun aProviderResetThatHandsOneRowToAnotherAlbumsPhotoKeepsEachAlbumOnItsOwnPhoto() {
         // Review finding on #1571: P1 was row 5 and P2 row 9; after the reset P1 is row 9 and P2 row 12.
         val p1 = photo(5, name = "A.jpg")
@@ -376,10 +457,25 @@ class CollectionLedgerTest {
         assertEquals(1, result.newMemberships)
         assertEquals("Local title", ledger.collection(existing.id)!!.title)
         assertEquals(before.memberships + 1, ledger.counts().memberships)
-        assertEquals(ManifestImportResult(0, 0, 0), ledger.importManifest(parsed))
+        val conflicts = listOf(ManifestTitleConflict("album-0001", "Local title", "Foreign rename"))
+        assertEquals(conflicts, result.titleConflicts)
+        assertEquals(ManifestImportResult(0, 0, 0, conflicts), ledger.importManifest(parsed))
         assertEquals("Local title", ledger.collection(existing.id)!!.title)
         assertTrue(ledger.refs().any { it.ref.uid == "photo-0001" && it.state == MediaRefState.MISSING })
         assertTrue(ledger.refs().any { it.id == ref })
+    }
+
+    @Test
+    fun invalidTitleOnExistingUidRollsBackNewRefs() {
+        ledger.createList("Local title", 1, uid = "album-0001")
+        val before = ledger.exportManifest(3)
+        val parsed = CollectionManifestCodec.decode(
+            java.io.File("../test-fixtures/collections-v1/same-uid-title.json").readText())
+        val invalid = parsed.collections.single().copy(title = "   ")
+        assertThrows(IllegalArgumentException::class.java) {
+            ledger.importManifest(parsed.copy(collections = listOf(invalid)))
+        }
+        assertEquals(before, ledger.exportManifest(3))
     }
 
     @Test

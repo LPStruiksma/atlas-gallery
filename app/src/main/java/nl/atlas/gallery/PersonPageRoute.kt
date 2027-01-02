@@ -283,7 +283,7 @@ internal fun NativePersonAlbumRoute(
     /**
      * KEEP-1 (#2181): the host closes this page itself when the photo grant changes,
      * so a library change on the same grant keeps the page's photos, scroll and search
-     * text while the new ones are read. Photos that left [sorted] still go at once.
+     * text while the new ones are read. Photos that left [sorted] go once the others are laid out (#2729).
      */
     keepWhileRefreshing: Boolean = false,
     /** The grid's own identity; stable across library changes when the page is kept. */
@@ -794,6 +794,18 @@ internal fun NativePersonAlbumRoute(
             }
         }
     }
+    // #2690: the photos of before stay on screen while the next list is being sorted. What is held on them
+    // in that moment is selected as soon as that list is reported, right above.
+    var early by remember(request.opening) { mutableStateOf<Set<String>?>(null) }
+    LaunchedEffect(orderedMedia == null, early) {
+        val chosen = early ?: return@LaunchedEffect
+        val shown = orderedMedia ?: return@LaunchedEffect
+        val still = withContext(Dispatchers.Default) {
+            shown.mapNotNullTo(HashSet()) { photo -> photo.uri.takeIf { it in chosen } }
+        }
+        early = null
+        if (chosen.isEmpty() || still.isNotEmpty()) hosted?.onSelectionChange?.invoke(still)
+    }
     // The app's Settings hold Library status, but open below a Details layer
     // (the page without a way to the Search tab), so that one says where to go.
     val pages = LocalViewModelStoreOwner.current
@@ -897,8 +909,9 @@ internal fun NativePersonAlbumRoute(
         },
         onBack = onBack,
         onOpen = { record ->
-            // The viewer pages through the photos in the order shown.
-            orderedMedia?.takeIf { shown -> shown.any { it.uri == record.uri } }?.let {
+            // The viewer pages through the photos in the order shown; the ones on screen while newer ones are put in it.
+            (orderedMedia ?: onScreen?.photos?.takeIf { sorted.any { it.uri == record.uri } })
+                ?.takeIf { shown -> shown.any { it.uri == record.uri } }?.let {
                 pictureOpened = null
                 onOpen(it, record)
             }
@@ -990,7 +1003,8 @@ internal fun NativePersonAlbumRoute(
         hostedSelection = hosted != null,
         onSelectionChange = {
             if (hosted != null) {
-                hosted.onSelectionChange(it)
+                early = it.takeIf { orderedMedia == null && hosted.selectedUris == null }
+                if (early == null) hosted.onSelectionChange(it)
             } else {
                 selected = it
                 activeSelectionFence = if (it != null) selectionFence else null
