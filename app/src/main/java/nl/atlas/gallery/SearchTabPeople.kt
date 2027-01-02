@@ -88,7 +88,7 @@ internal fun rememberSearchTabPeople(
 internal fun rememberSearchPeopleUris(
     host: PeopleDiscoveryHost, grant: String?, facets: LocalSearchFacets, words: SearchPeople, people: PeopleHomeSummary?
 ): Map<String, Set<String>>? {
-    val needed = remember(facets.nativePersonKeys, facets.groupIds, words) { words.needed(facets) }
+    val needed = remember(facets.nativePersonKeys, facets.excludedNativePersonKeys, facets.groupIds, words) { words.needed(facets) }
     val photos = rememberNativePersonUris(host, grant, needed, people)
     return remember(photos, facets.groupIds, facets.placeIds, words) {
         photos?.takeIf { words.knows(facets) }?.let { words.withPlacePhotos(words.withGroupPhotos(it, facets.groupIds), facets) }

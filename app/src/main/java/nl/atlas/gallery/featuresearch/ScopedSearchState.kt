@@ -62,14 +62,18 @@ open class ScopedSearchState(query: String = "", scope: AtlasSearchScope = Atlas
     /**
      * Keeps the people chips to who is still named. Somebody merged into another
      * person or forgotten has no photos and no name any more, so their chip
-     * goes; a roster that cannot be read now changes nothing.
+     * goes; a roster that cannot be read now changes nothing. With People off nobody can be chosen, but who is
+     * left out (#578) stays left out: without their chip their photos would be back unasked.
      */
     internal fun follow(people: ScopedNamedPeople) {
-        if (people.roster != NamedRoster.COMPLETE || facets.nativePersonKeys.isEmpty()) return
-        val now = people.named.filter { it.key in facets.nativePersonKeys }.associate { it.key to it.name }
+        val chosen = facets.nativePersonKeys + facets.excludedNativePersonKeys
+        val off = people.roster == NamedRoster.OFF
+        if (people.roster != NamedRoster.COMPLETE && !off || chosen.isEmpty()) return
+        val now = people.named.filter { it.key in chosen }.associate { it.key to it.name } +
+            if (off) facets.excludedNativePersonKeys.associateWith { personNames[it] ?: "Person" } else emptyMap()
         personNames = now
-        if (now.size < facets.nativePersonKeys.size)
-            facets = facets.copy(nativePersonKeys = now.keys).normalizedPeopleMode()
+        if (now.size < chosen.size) facets = facets.copy(nativePersonKeys = facets.nativePersonKeys intersect now.keys,
+            excludedNativePersonKeys = facets.excludedNativePersonKeys intersect now.keys).normalizedPeopleMode()
     }
 
     /** The search was last open in the bar above the slab, not in the header. */

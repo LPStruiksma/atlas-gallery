@@ -65,5 +65,5 @@ test('names that cannot be read yet are a wait, never "nobody is named"', () => 
 test('a suggestion is counted next to the chosen chips and says where a same-named album is', () => {
   assert.match(panel, /countInside\(left, people, planned/);
   assert.match(peopleAlbum, /chosen\.copy\(albumLocations = emptySet\(\)\)\.withSuggestion\(suggestion\.source\)/);
-  assert.match(panel, /albumTwins\(facets\.albumLocations \+ suggestions\.mapNotNull/);
+  assert.match(panel, /albumTwins\(facets\.albumLocations \+ facets\.excludedAlbumLocations \+ suggestions\.mapNotNull/);
 });

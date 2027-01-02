@@ -214,6 +214,7 @@ internal class ViewerPage(
 
     private fun finds(search: LocalSearchFacets, item: MediaRecord): Boolean = searchWithFacets(listOf(item), emptyList(),
         LocalSearchFacets(text = search.text, albumPaths = search.albumPaths, albumLocations = search.albumLocations,
+            excludedAlbumLocations = search.excludedAlbumLocations,
             quickFacet = search.quickFacet?.takeIf { it == SearchQuickFacet.SCREENSHOTS }),
         mediaVolumeOf = { it.volumeName }).isNotEmpty()
 }

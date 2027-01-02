@@ -9,6 +9,7 @@ import nl.atlas.gallery.featuresearch.SearchPeopleMode
 import nl.atlas.gallery.featuresearch.SearchQuickFacet
 import nl.atlas.gallery.featuresearch.SearchStartChoice
 import nl.atlas.gallery.featuresearch.describeSearchDateWindow
+import nl.atlas.gallery.featuresearch.notLabel
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.TimeZone
@@ -72,14 +73,20 @@ data class LivingRule(
     }
 
     fun withPerson(person: LivingRulePerson): LivingRule =
-        if (people.any { it.key == person.key }) this else copy(people = people + person)
+        if (people.any { it.key == person.key }) this else copy(people = people + person,
+            excludedPeople = excludedPeople.filterNot { it.key == person.key })
 
     fun withoutPerson(key: String): LivingRule = copy(people = people.filterNot { it.key == key })
 
     fun withFolder(folder: LivingRuleFolder): LivingRule =
-        if (folder in folders) this else copy(folders = folders + folder)
+        if (folder in folders) this else copy(folders = folders + folder, excludedFolders = excludedFolders - folder)
 
     fun withoutFolder(folder: LivingRuleFolder): LivingRule = copy(folders = folders - folder)
+
+    /** The same rule with [name] as the kept name of everybody in it, picked or left out. */
+    fun withPeopleNamed(name: (LivingRulePerson) -> String): LivingRule = copy(
+        people = people.map { it.copy(nameWhenPicked = name(it)) },
+        excludedPeople = excludedPeople.map { it.copy(nameWhenPicked = name(it)) })
 
     /**
      * The search engine's view of this rule. Mode only matters with two or
@@ -108,7 +115,9 @@ data class LivingRule(
 }
 
 /** One chip as the album header and the rule sheet show it. */
-data class LivingRuleChip(val kind: Kind, val label: String, val key: String?, val folder: LivingRuleFolder? = null) {
+data class LivingRuleChip(val kind: Kind, val label: String, val key: String?, val folder: LivingRuleFolder? = null,
+    /** #578: the name alone where [label] says it is left out; null on a chip that says what is shown. */
+    val leftOut: String? = null) {
     enum class Kind { PEOPLE, PERSON, DATE, FOLDER, CATEGORY, MEDIA, UNSUPPORTED }
 }
 
@@ -127,7 +136,7 @@ fun livingMediaKindLabel(kind: SearchMediaKind): String = when (kind) {
 }
 
 /**
- * The chips of [rule], in rule order: people first, then the date. On the
+ * The chips of [rule], in rule order: people first, then the date, and last who and what is left out. On the
  * album header two or more people read as one chip ("Mila or Daan", "Mila and
  * Daan"), so the logic is in the words; the rule sheet shows them one by one
  * with the Either / Together switch.
@@ -150,6 +159,14 @@ fun livingRuleChips(
     rule.category?.let { chips.add(LivingRuleChip(LivingRuleChip.Kind.CATEGORY, livingCategoryLabel(it), it.name)) }
     if (rule.mediaKind != SearchMediaKind.ALL)
         chips.add(LivingRuleChip(LivingRuleChip.Kind.MEDIA, livingMediaKindLabel(rule.mediaKind), rule.mediaKind.name))
+    rule.excludedPeople.forEach { person ->
+        val name = nameOf(person.key) ?: person.nameWhenPicked
+        chips.add(LivingRuleChip(LivingRuleChip.Kind.PERSON, notLabel(name), person.key, leftOut = name))
+    }
+    rule.excludedFolders.forEach { folder ->
+        val name = albumDisplayName(folder.relativePath)
+        chips.add(LivingRuleChip(LivingRuleChip.Kind.FOLDER, notLabel(name), null, folder, leftOut = name))
+    }
     rule.unsupported.forEach { _ -> chips.add(LivingRuleChip(LivingRuleChip.Kind.UNSUPPORTED, "Newer rule", null)) }
     return chips
 }

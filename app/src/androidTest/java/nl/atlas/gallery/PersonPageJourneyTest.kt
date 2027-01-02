@@ -639,7 +639,7 @@ class PersonPageJourneyTest {
         compose.awaitScreenStill("find-combo-1757-chip")
         saveUiEvidence("find-combo-1757-person-album-chip.png")
         // Removing the chip restores the person's whole set.
-        compose.tap(hasTestTag("atlas-scoped-chip"))
+        compose.tap(hasTestTag("atlas-scoped-chip-remove"))
         compose.awaitThat("chip removal restores the prior scoped set", WAIT_MS) {
             visibleTileIds() == before
         }

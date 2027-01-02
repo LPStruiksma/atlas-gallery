@@ -1686,9 +1686,7 @@ private fun LivingRuleSheetHost(
     val summary = discovery.status?.people
     fun close() { living.setDraftKeys(emptySet()); onClose() }
     // The names were left out of the saved sheet state; fill them in from People.
-    val searchRule = fromSearch?.let { rule ->
-        rule.copy(people = rule.people.map { it.copy(nameWhenPicked = living.nameOf(it.key) ?: it.nameWhenPicked) })
-    }
+    val searchRule = fromSearch?.withPeopleNamed { living.nameOf(it.key) ?: it.nameWhenPicked }
     if (searchRule != null && newName == null) {
         LaunchedEffect(searchRule) { living.setDraftKeys(searchRule.personKeys) }
         NewAlbumSheet(existing = living.albums.map { it.collection },
@@ -1740,7 +1738,7 @@ internal const val LIVING_FROM_SEARCH = "search:"
  * value lives in saved state, and names come back from People when shown.
  */
 internal fun livingFromSearchSheet(rule: LivingRule?): String? = rule?.let { r ->
-    LIVING_FROM_SEARCH + LivingRuleCodec.encodeText(r.copy(people = r.people.map { it.copy(nameWhenPicked = "") }))
+    LIVING_FROM_SEARCH + LivingRuleCodec.encodeText(r.withPeopleNamed { "" })
 }
 
 /**

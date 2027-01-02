@@ -155,7 +155,7 @@ class PersonNameSearchEvidenceTest {
         saveUiEvidence("search-person-year.png")
 
         // The chip's × removes the person; the year alone remains.
-        compose.tap(hasTestTag("atlas-search-person-chip"))
+        compose.tap(hasTestTag("atlas-search-person-chip-remove"))
         compose.waitUntil(10_000L) { shown == 4 }
     }
 
