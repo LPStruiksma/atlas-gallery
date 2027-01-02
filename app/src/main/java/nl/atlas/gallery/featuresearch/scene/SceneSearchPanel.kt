@@ -1,6 +1,5 @@
 package nl.atlas.gallery.featuresearch.scene
 
-import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -25,8 +24,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -163,13 +160,11 @@ private fun LanguageFileCard(
         if (it is TokenizerSetupState.Failed && it.cause is java.util.concurrent.CancellationException)
             TokenizerSetupState.Absent else it
     }
-    // With large text or in landscape the whole offer fills the page, and the photos the words did find
-    // are out of sight under it (#180). It is short there, until the user asks for the rest.
+    // The whole offer pushes the photos the words did find down behind the search bar, on an upright
+    // phone with normal text too (#180, #2643). It is short over them, until the user asks for the rest.
     var whole by rememberSaveable { mutableStateOf(false) }
-    val tight = LocalDensity.current.fontScale >= 1.5f ||
-        LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     when (setup) {
-        TokenizerSetupState.Absent, TokenizerSetupState.Ready -> if (matches && tight && !whole)
+        TokenizerSetupState.Absent, TokenizerSetupState.Ready -> if (matches && !whole)
             ShortOffer(modifier, onNotNow = actions.onNotNow, onMore = { whole = true })
         else SceneCard(modifier,
             OFFER,

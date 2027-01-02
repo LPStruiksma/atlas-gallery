@@ -38,11 +38,11 @@ class NotNowStaysJvmTest {
         sendASearch()
         compose.onNodeWithText("Not now").performClick()
         frames(30)
-        assertFalse("the card has gone", exists(ANSWER))
+        assertFalse("the card has gone", offered())
         turn(S24_LANDSCAPE)
-        assertFalse("nor is it there in landscape", exists(ANSWER))
+        assertFalse("nor is it there in landscape", offered())
         turn(S24_PORTRAIT)
-        assertFalse("nor back upright", exists(ANSWER))
+        assertFalse("nor back upright", offered())
     }
 
     /** Typed and sent on the Search tab, with the card above the photos. */
@@ -56,7 +56,8 @@ class NotNowStaysJvmTest {
         compose.onNodeWithTag("atlas-search-field").performTextInput("harbour")
         waitFor("the pictures of Harbour") { photos() }
         compose.onNodeWithTag("atlas-search-field").performImeAction()
-        waitFor("the answer on scenes") { exists(ANSWER) }
+        // Short over the pictures of Harbour (#2643).
+        waitFor("the offer on scenes") { exists(OFFER) }
         frames(60)
     }
 
@@ -68,6 +69,8 @@ class NotNowStaysJvmTest {
         waitFor("the pictures again") { photos() }
         frames(120)
     }
+
+    private fun offered() = exists(OFFER) || exists(WHOLE_OFFER)
 
     private fun photos() = exists("atlas-feature-grid")
 
@@ -90,5 +93,5 @@ class NotNowStaysJvmTest {
         }
     }
 
-    private companion object { const val ANSWER = "atlas-scene-language-file" }
+    private companion object { const val OFFER = "atlas-scene-language-offer"; const val WHOLE_OFFER = "atlas-scene-language-file" }
 }
