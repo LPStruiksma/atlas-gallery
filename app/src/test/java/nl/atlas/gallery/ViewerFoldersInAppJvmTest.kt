@@ -284,7 +284,7 @@ class ViewerFoldersInAppJvmTest {
     @Test fun aListOfAYearKeepsTheMovedPhoto() {
         openStorageList("2026")
         openTile(2)
-        // Largest first, as every list of Library insights: the made files grow with their id.
+        // Largest first, as every list of Storage: the made files grow with their id.
         assertShown(2, "4 of 5")
         pickFolder("move", HILLS)
         allow(2)
@@ -448,11 +448,13 @@ class ViewerFoldersInAppJvmTest {
         frames(30)
     }
 
-    /** Library insights, a row of it: the list it opens. */
+    /** Storage, a row of it: the list it opens. */
     private fun openStorageList(row: String) {
         waitFor("Pictures") { tiles().size == 5 }
         compose.runOnIdle {
-            NavFlags(gallery()).settingsOpen.value = true
+            NavFlags(gallery()).tab.value = 1
+            NavFlags(gallery()).collectionsLandingOpen.value = true
+            NavFlags(gallery()).cleanUpOpen.value = true
             NavFlags(gallery()).insightsOpen.value = true
         }
         val node = hasTestTag("atlas-insights-row") and hasContentDescription("$row,", substring = true)

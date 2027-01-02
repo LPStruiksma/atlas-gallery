@@ -142,7 +142,7 @@ private fun ComposeTestRule.headlineLeaves(page: String, look: String, gridTag: 
     /** From the lowest thing the header still shows to the first photo that is not behind it. */
     fun room(): Float {
         val shown = (places(hasTestTag("atlas-header")) + places(hasTestTag("atlas-photos-sort")) +
-            places(hasTestTag("atlas-album-sort"))).maxOf { it.bottom }
+            places(hasTestTag("atlas-album-sort")) + places(hasTestTag("atlas-album-hero"))).maxOf { it.bottom }
         return places(photo).filter { it.bottom > shown }.minOf { it.top } - shown
     }
     val rest = room()

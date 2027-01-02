@@ -259,7 +259,7 @@ abstract class ResultsSortLooks(private val dark: Boolean, fontScale: Float) {
                 "stories" -> AtlasStoriesScreen(StoryDeck("grant", "revision", stories()), "grant", "revision",
                     onBack = { page = "" }, onOpenMedia = {}, playback = playback)
                 "hidden" -> HiddenMediaScreen(photos.sortedByDescending { it.takenAtMillis }, onOpen = {},
-                    onUnhide = { _, _ -> }, onClose = { page = "" }, onOpenIn = open,
+                    onClose = { page = "" }, onOpenIn = open,
                     // As the host draws them; the tag is this test's, a hidden tile says no name.
                     tileRenderer = { record, modifier ->
                         MediaPreview(record, modifier.testTag("sort-177-hidden-${record.id}"), ContentScale.Crop, 256)

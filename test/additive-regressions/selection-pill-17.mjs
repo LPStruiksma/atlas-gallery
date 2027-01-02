@@ -11,12 +11,14 @@ const journey = readFileSync(
   'utf8'
 );
 
-test('selection chrome uses floating pill instead of full-width Material NavigationBar', () => {
+test('selection chrome draws its own named actions, not a Material NavigationBar or a dropdown', () => {
   assert.doesNotMatch(selection, /\bNavigationBar(Item)?\s*\(/);
   assert.match(selection, /testTag\("atlas-selection-pill"\)/);
-  assert.match(selection, /CircleShape/);
+  assert.doesNotMatch(selection, /\bDropdownMenu/);
+  assert.match(selection, /ModalBottomSheet\(/);
   assert.match(selection, /navigationBarsPadding\(\)/);
-  assert.match(selection, /widthIn\(|width\(pillWidth\)/);
+  assert.match(selection, /atlasRuleColor\(\)/);
+  assert.doesNotMatch(selection, /shadowElevation/);
 });
 
 test('selection actions retain explicit disabled, favourite and More semantics', () => {

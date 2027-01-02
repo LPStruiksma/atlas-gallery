@@ -7,7 +7,7 @@ package nl.atlas.gallery.featureorganization
  * keeps authorization, Android consent and execution at click time.
  */
 enum class MediaAction {
-    SHARE, EDIT, SAVE_FRAME, ADD_TO_ALBUM, REMOVE_FROM_ALBUM,
+    SHARE, EDIT, SAVE_FRAME, ADD_TO_ALBUM, REMOVE_FROM_ALBUM, UNHIDE,
     NOT_THIS_PERSON, DELETE, DELETE_FOREVER, RESTORE,
     FAVOURITE, COPY_TO_FOLDER, MOVE_TO_FOLDER, FIND_SIMILAR, DETAILS
 }
@@ -53,6 +53,11 @@ fun mediaActionSet(
             MediaAction.SHARE, MediaAction.ADD_TO_ALBUM,
             MediaAction.NOT_THIS_PERSON, MediaAction.DELETE
         )
+        // What people come to Hidden for is direct; Add to album comes first in More.
+        context.place == MediaActionPlace.HIDDEN -> listOf(
+            MediaAction.SHARE, MediaAction.UNHIDE, MediaAction.DELETE, MediaAction.FAVOURITE,
+            MediaAction.ADD_TO_ALBUM
+        )
         else -> listOf(MediaAction.SHARE, MediaAction.ADD_TO_ALBUM, MediaAction.DELETE,
             MediaAction.FAVOURITE)
     }
@@ -67,6 +72,7 @@ fun mediaActionSet(
             action == MediaAction.REMOVE_FROM_ALBUM -> context.place == MediaActionPlace.ALBUM &&
                 context.ownAlbum
             action == MediaAction.NOT_THIS_PERSON -> context.place == MediaActionPlace.PERSON
+            action == MediaAction.UNHIDE -> context.place == MediaActionPlace.HIDDEN
             action == MediaAction.EDIT || action == MediaAction.SAVE_FRAME ->
                 context.selectedCount == 1 &&
                     (action != MediaAction.SAVE_FRAME || context.kind == MediaActionKind.VIDEO)

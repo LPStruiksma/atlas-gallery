@@ -3,7 +3,6 @@ package nl.atlas.gallery
 import android.app.Application
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -98,7 +97,7 @@ class GalleryColdStartJourneyTest {
         compose.onNodeWithText("Updating your allowed photos…").assertDoesNotExist()
         compose.onNodeWithTag("atlas-first-scan").assertDoesNotExist()
         // The background scan lands and the grid stays mounted throughout.
-        waitFor(hasText("photos & videos", substring = true))
+        waitFor(headlineCount)
         compose.waitForIdle()
         compose.onNodeWithTag("atlas-ratio-gallery").assertExists()
         compose.onNodeWithTag("atlas-timeline-grid").assertDoesNotExist()

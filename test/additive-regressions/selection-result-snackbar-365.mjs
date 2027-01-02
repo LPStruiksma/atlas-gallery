@@ -101,7 +101,10 @@ test('the host replaces instead of stacking, auto-dismisses and offers Undo only
   // createTrashRequest(false) consent; Atlas still touches no file itself.
   assert.match(host, /message\.action\?\.let/);
   const mainActions = main.match(/SelectionResultAction\([^)]*\)/g) ?? [];
-  assert.deepEqual(mainActions, ['SelectionResultAction("Undo", "atlas-trash-undo")']);
+  // #1227: hiding a folder is Atlas's own list too, and its Undo takes the folder off it again.
+  assert.deepEqual(mainActions, ['SelectionResultAction("Undo", "atlas-trash-undo")',
+    'SelectionResultAction("Undo", "atlas-folder-hide-undo")']);
+  assert.match(main, /"atlas-folder-hide-undo"\) \{ toggleHiddenAlbum\(folder, hide = false\) \}/);
   assert.match(main, /repo\.request\(TrashOp\.RESTORE, valid\)/);
   for (const header of flows) assert.doesNotMatch(block(main, header), /action\s*=/, `${header} offers an action`);
   // #1196: only a move to Trash offers a way on: the same Undo, or Open Trash past one restore request.

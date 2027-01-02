@@ -21,7 +21,6 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
-import coil3.SingletonImageLoader
 import coil3.asImage
 import coil3.decode.DataSource
 import coil3.request.SuccessResult
@@ -32,6 +31,7 @@ import nl.atlas.gallery.JVM_SCREENSHOT_QUALIFIERS
 import nl.atlas.gallery.LocalGalleryPublicationEpoch
 import nl.atlas.gallery.MediaPreview
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.TestPictures
 import nl.atlas.gallery.ViewerPhotoFirstFrameAtKey
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.featuremedia.MicroThumbnails
@@ -89,7 +89,7 @@ class YearCellsShowTheirCopyTest {
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(jpeg)))
         val store = MicroThumbnails.store!!
         for ((i, photo) in photos.withIndex()) if (i !in WITHOUT) assertTrue(store.write(microThumbnailDiskKey(photo)!!, jpeg))
-        SingletonImageLoader.setUnsafe(ImageLoader.Builder(RuntimeEnvironment.getApplication()).components {
+        TestPictures.use(ImageLoader.Builder(RuntimeEnvironment.getApplication()).components {
             add(coil3.intercept.Interceptor { chain ->
                 if (slowPhotos) awaitCancellation()
                 decoded.merge(chain.request.data.toString().substringAfterLast('/').toInt(), 1, Int::plus)
@@ -103,7 +103,7 @@ class YearCellsShowTheirCopyTest {
     @After fun noAccess() {
         ThumbnailPipeline.probe = null
         ThumbnailPipeline.fastScroll.value = false
-        SingletonImageLoader.reset()
+        TestPictures.restore()
         MicroThumbnails.applyGrant(images = false, videos = false, selected = false)
         Thread.getAllStackTraces().keys.filter { it.name == "atlas-micro-clear" }.forEach { it.join() }
     }

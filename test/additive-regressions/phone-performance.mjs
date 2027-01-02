@@ -40,7 +40,7 @@ test('growing the grouping workspace never copies the full centroid matrix', () 
 });
 
 test('large type can wrap the full speed test instructions', () => {
-  const settings = read('AtlasSettingsScreen');
+  const settings = read('AtlasSettingsHelp');
   const row = settings.split('SettingsActionRow("Run speed test"')[1]?.split('if (running) {')[0];
   assert.ok(row && /valueMaxLines\s*=\s*Int.MAX_VALUE/.test(row));
 });

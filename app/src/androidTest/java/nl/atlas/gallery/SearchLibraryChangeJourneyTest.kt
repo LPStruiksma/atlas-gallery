@@ -17,6 +17,7 @@ import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
+import nl.atlas.gallery.testkit.tapFavouriteOfSelection
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
@@ -46,9 +47,7 @@ class SearchLibraryChangeJourneyTest : SearchSelectionJourney(dark = false, font
 
         hold(ids[1])
         awaitChosen(listOf(ids[1]))
-        compose.tap(hasTestTag("atlas-selection-more"))
-        compose.waitForNode(hasTestTag("atlas-selection-more-favourite"), WAIT_MS, useUnmergedTree = true)
-        compose.tap(hasTestTag("atlas-selection-more-favourite"), useUnmergedTree = true)
+        compose.tapFavouriteOfSelection()
         allowUntil("one favourite") { favourites(ids) == listOf(ids[1]) }
         awaitTheSearch("a favourite", ids)
         frame("favourite")

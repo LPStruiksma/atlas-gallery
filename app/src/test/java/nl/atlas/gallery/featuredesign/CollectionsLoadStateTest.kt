@@ -3,6 +3,7 @@ package nl.atlas.gallery.featuredesign
 import nl.atlas.gallery.featuredesign.CollectionSourceState.FAILED
 import nl.atlas.gallery.featuredesign.CollectionSourceState.LOADING
 import nl.atlas.gallery.featuredesign.CollectionSourceState.READY
+import nl.atlas.gallery.inventoryLoad
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -67,5 +68,14 @@ class CollectionsLoadStateTest {
         assertEquals(READY, nativePeopleSourceState(rosterPresent = true, failed = false, rowsShown = true))
         assertEquals(LOADING, nativePeopleSourceState(rosterPresent = true, failed = false, rowsShown = false))
         assertEquals(FAILED, nativePeopleSourceState(rosterPresent = true, failed = true, rowsShown = false))
+    }
+
+    /** #2385: a failed read is told only while the page waits for it, and never over a newer one on screen. */
+    @Test fun theLibraryIsReadyLoadingOrFailed() {
+        assertEquals(CollectionLoad.READY, inventoryLoad(granted = true, failed = 3, awaited = 3, shown = 1))
+        assertEquals(CollectionLoad.LOADING, inventoryLoad(granted = false, failed = 0, awaited = 0, shown = 0))
+        assertEquals(CollectionLoad.LOADING, inventoryLoad(granted = false, failed = 2, awaited = 3, shown = 1))
+        assertEquals(CollectionLoad.LOADING, inventoryLoad(granted = false, failed = 3, awaited = 3, shown = 4))
+        assertEquals(CollectionLoad.FAILED, inventoryLoad(granted = false, failed = 3, awaited = 3, shown = 3))
     }
 }

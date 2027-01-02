@@ -219,13 +219,13 @@ class One2PartsEvidenceTest {
             val confirmText = compose.onNodeWithText("Your unsaved changes will be lost.").performScrollTo().assertIsDisplayed().getBoundsInRoot()
             if (font == 1f) confirmTextHeight = confirmText.height
             else assertTrue("200% dialog text taller than 100%: ${confirmText.height} vs $confirmTextHeight", confirmText.height > confirmTextHeight)
-            compose.onNodeWithText("Discard changes").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Discard changes").assertIsDisplayed()
             shot("${prefix}confirm-$theme")
-                compose.onNodeWithText("Cancel").performScrollTo().performClick()
+                compose.onNodeWithText("Cancel").performClick()
                 compose.awaitThat("cancel dismissed confirm") { compose.onAllNodesWithText("Discard changes").fetchSemanticsNodes().isEmpty() }
                 compose.runOnIdle { screen = "confirm" }
                 compose.awaitThat("confirm reopened") { compose.onAllNodesWithText("Discard changes").fetchSemanticsNodes().isNotEmpty() }
-                compose.onNodeWithText("Discard changes").performScrollTo().performClick()
+                compose.onNodeWithText("Discard changes").performClick()
                 compose.awaitThat("primary dismissed confirm") { compose.onAllNodesWithText("Discard changes").fetchSemanticsNodes().isEmpty() }
                 for (state in listOf("place", "page", "task")) {
                     compose.runOnIdle { screen = state }
@@ -310,7 +310,7 @@ private fun fixtureSections(sort: String, size: String, dates: Boolean, realShap
             "Size" -> listOf("Largest first","Smallest first")
             else -> listOf("Newest first","Oldest first")
         }
-        if (sort == "Random") add(AtlasViewSection("Order", listOf(AtlasViewChoice.Command("shuffle","Shuffle again",shuffle))))
+        if (sort == "Random") add(AtlasViewSection("Order", listOf(AtlasViewChoice.Command("shuffle","Shuffle again", onClick = shuffle))))
         else add(AtlasViewSection("Order", order.mapIndexed { i, label ->
             AtlasViewChoice.Radio("order-$label",label,ascending == (i == 1)) { onOrder(i == 1) }
         }))
@@ -323,7 +323,7 @@ private fun fixtureSections(sort: String, size: String, dates: Boolean, realShap
         if (dates && size in listOf("Large", "Medium"))
             add(AtlasViewChoice.Toggle("real-shapes", "Real shapes, no cropping", realShapes, onShapes))
         if (size == "Original proportions")
-            add(AtlasViewChoice.Command("compact", "Return to small tiles", onCompact))
+            add(AtlasViewChoice.Command("compact", "Return to small tiles", onClick = onCompact))
         add(AtlasViewChoice.Toggle("dates",if(sort.startsWith("Date")) "Show dates" else "Timeline layout",dates,onDates))
     }))
 }

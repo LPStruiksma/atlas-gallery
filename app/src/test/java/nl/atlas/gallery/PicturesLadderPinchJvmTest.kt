@@ -141,7 +141,8 @@ class PicturesLadderPinchJvmTest {
 
     @Test fun aSmallPinchSettlesBackOnTheRowsAnimated() {
         waitFor("the day rows, with the squares behind them planned") { stop("Medium rows, real shape") && planned() }
-        val photo = tileNear(Offset(screen().width * .5f, screen().height * .6f))
+        // The fingers are wide apart: from the middle of the screen neither lands on the bar at the bottom.
+        val photo = tileNear(Offset(screen().width * .5f, screen().height * .5f))
         val before = tile(photo)
         // Less than a fifth of a step: not enough to change the stop.
         fingers(before.center, 700f, down = true)

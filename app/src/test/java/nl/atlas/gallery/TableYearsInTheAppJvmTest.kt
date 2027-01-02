@@ -99,7 +99,7 @@ internal class TableYearsInTheAppJvmTest : TableYearsDriver(FAMILY) {
     /** A photo that cannot be read has a small mark on its tile, and still opens. */
     @Test fun aPhotoThatCannotBeReadHasAMark() {
         openStories()
-        library.pictures = library.pictures.map { if (it.id == photo(2016, 2)) it.copy(readable = false) else it }
+        startWith(library.pictures.map { if (it.id == photo(2016, 2)) it.copy(readable = false) else it })
         openTable()
         waitFor("the mark") { nodes(hasTestTag("atlas-table-unreadable")).size == 1 }
         assertEquals("Mei, 2016", said(node("atlas-table-2016-1")))

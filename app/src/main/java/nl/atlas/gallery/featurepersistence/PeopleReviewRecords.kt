@@ -43,6 +43,9 @@ data class StoredPersonEdit(val previous: String, val generation: String)
 /** YEARS-1 (#586): what [FaceIndexStore.servedPersonYears] reads for "Through the years". */
 data class StoredPersonYears(val born: LocalDate?, val faces: List<StoredYearsFace>)
 
+/** #2028: a face on a photo, whoever it is; [quality] is best-shot quality 0..1, null when not computed. */
+internal class StoredPhotoFace(val box: IndexedFaceBox, val quality: Float?)
+
 /** YEARS-1 (#586): one of a person's faces in a photo. */
 data class StoredYearsFace(
     val media: IndexedMedia,

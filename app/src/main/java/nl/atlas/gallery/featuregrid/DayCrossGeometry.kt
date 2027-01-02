@@ -67,7 +67,7 @@ internal fun RatioLayout.dayCrossVisibleCells(scrollTopPx: Long, viewportHeightP
         val cellsTop = (top + row.headerPx).toInt()
         var x = options.horizontalInsetPx + row.leadingPx
         for (j in 0 until row.mediaCount) {
-            out.add(CrossCell(row.firstMediaIndex + j, false, x, cellsTop, row.cellWidthsPx[j], row.heightPx))
+            out.add(CrossCell(row.mediaIndexAt(j), false, x, cellsTop, row.cellWidthsPx[j], row.heightPx))
             x += row.cellWidthsPx[j] + options.gapPx
         }
         r++
@@ -78,7 +78,7 @@ internal fun RatioLayout.dayCrossVisibleCells(scrollTopPx: Long, viewportHeightP
 /** The rectangle of photo [mediaIndex] in this plan scrolled to [scrollTopPx], in screen coordinates. */
 internal fun RatioLayout.dayCrossAnchorRect(mediaIndex: Int, scrollTopPx: Long): Rect {
     val row = rows[rowIndexOf(mediaIndex)]
-    val inRow = mediaIndex - row.firstMediaIndex
+    val inRow = placeOf(mediaIndex) - row.firstMediaIndex
     val left = cellLeft(row, inRow).toFloat()
     val top = (row.cellsTopPx - scrollTopPx).toFloat()
     return Rect(left, top, left + row.cellWidthsPx[inRow], top + row.heightPx)

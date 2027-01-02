@@ -6,12 +6,16 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import nl.atlas.gallery.featurealbums.AlbumBucketKey
 import nl.atlas.gallery.featurealbums.AlbumMediaFilter
+import nl.atlas.gallery.featurealbums.AlbumRoute
+import nl.atlas.gallery.featurealbums.AlbumSort
 import nl.atlas.gallery.featurealbums.AlbumSummary
-import nl.atlas.gallery.featurealbums.AtlasAlbumCard
+import nl.atlas.gallery.featurealbums.AtlasAlbumsScreen
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -19,7 +23,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * SYS-1 synthetic UI seam: exercises the real album-card context menu.
+ * SYS-1 synthetic UI seam: exercises the real sheet of an album card.
  * It does not claim launcher approval, installed shortcut or cold-start proof;
  * those require a separate device/launcher integration journey.
  */
@@ -31,27 +35,32 @@ class Sys1AlbumPinJourneyTest {
         "Pictures/Synthetic/", "Synthetic", 1, 1, 0,
         null, false, 10L, volumeName = "external_primary"
     )
+    private val key = AlbumBucketKey("external_primary", "Pictures/Synthetic/")
+
+    /** The real page with the real menu of a folder; every other deed stays quiet. */
+    @Composable
+    private fun AlbumsWithPin(album: AlbumSummary, onOpen: () -> Unit, onPin: (AlbumBucketKey) -> Unit) =
+        AtlasAlbumsScreen(listOf(album), AlbumSort.NAME, {}, { onOpen() }, AlbumMediaFilter.VIDEOS, {},
+            albumActions = { card ->
+                folderMenu(AlbumRoute(card.relativePath, AlbumMediaFilter.ALL, card.volumeName), null, FolderOffers.None,
+                    FolderDeeds(null, {}, {}, {}, {}, onPin, {}))
+            })
 
     @Test fun longPressOffersPinAndDispatchesExactAlbumWithoutOpening() {
         val album = album()
-        val pinRequests = mutableListOf<AlbumSummary>()
+        val pinRequests = mutableListOf<AlbumBucketKey>()
         var opens = 0
 
         rule.setContent {
             AtlasGalleryTheme(dark = false) {
-                AtlasAlbumCard(
-                    album = album,
-                    onOpen = { opens++ },
-                    mediaFilter = AlbumMediaFilter.VIDEOS,
-                    onPinAlbum = { pinRequests += it }
-                )
+                AlbumsWithPin(album, onOpen = { opens++ }, onPin = { pinRequests += it })
             }
         }
 
         rule.onNodeWithTag("atlas-album-card").performTouchInput { longClick() }
         rule.onNodeWithTag("atlas-album-pin-shortcut").assertExists().performClick()
         rule.runOnIdle {
-            assertEquals(listOf(album), pinRequests)
+            assertEquals(listOf(key), pinRequests)
             assertEquals(0, opens)
         }
     }
@@ -69,7 +78,7 @@ class Sys1AlbumPinJourneyTest {
     private fun pinAtTwoHundredPercentFont(dark: Boolean) {
         val album = album()
         run {
-            val requests = mutableListOf<AlbumSummary>()
+            val requests = mutableListOf<AlbumBucketKey>()
             var opens = 0
             rule.setContent {
                 val density = LocalDensity.current
@@ -82,12 +91,7 @@ class Sys1AlbumPinJourneyTest {
                             modifier = androidx.compose.ui.Modifier.fillMaxSize(),
                             color = androidx.compose.material3.MaterialTheme.colorScheme.background
                         ) {
-                            AtlasAlbumCard(
-                                album = album,
-                                onOpen = { opens++ },
-                                mediaFilter = AlbumMediaFilter.VIDEOS,
-                                onPinAlbum = { requests += it }
-                            )
+                            AlbumsWithPin(album, onOpen = { opens++ }, onPin = { requests += it })
                         }
                     }
                 }
@@ -98,7 +102,7 @@ class Sys1AlbumPinJourneyTest {
             saveUiEvidence("sys1-1595-pin-menu-font200-${if (dark) "dark" else "light"}.png") { rule.waitForIdle() }
             rule.onNodeWithTag("atlas-album-pin-shortcut").performClick()
             rule.runOnIdle {
-                assertEquals("dark=$dark", listOf(album), requests)
+                assertEquals("dark=$dark", listOf(key), requests)
                 assertEquals("dark=$dark", 0, opens)
             }
         }
@@ -107,8 +111,7 @@ class Sys1AlbumPinJourneyTest {
     /** Shortcut transport round-trips the exact grant-scoped key and rejects bad launches. */
     @Test fun shortcutIntentUsesStableAlbumIdentity() {
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
-        val key = nl.atlas.gallery.featurealbums.AlbumBucketKey("external_primary", "Pictures/Synthetic/")
-        val intent = nl.atlas.gallery.featurealbums.AlbumShortcuts.launchIntent(context, key)
+                val intent = nl.atlas.gallery.featurealbums.AlbumShortcuts.launchIntent(context, key)
         assertEquals(nl.atlas.gallery.featurealbums.AlbumShortcuts.ACTION_OPEN_ALBUM, intent.action)
         assertEquals(key, nl.atlas.gallery.featurealbums.AlbumShortcuts.routeFrom(intent))
 
@@ -139,8 +142,7 @@ class Sys1AlbumPinJourneyTest {
     /** Device-level launch delivery, not proof of launcher pin approval. */
     @Test fun shortcutIntentDeliversColdAndWarmActivityRequests() {
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
-        val key = nl.atlas.gallery.featurealbums.AlbumBucketKey("external_primary", "Pictures/Synthetic/")
-        val launch = nl.atlas.gallery.featurealbums.AlbumShortcuts.launchIntent(context, key)
+                val launch = nl.atlas.gallery.featurealbums.AlbumShortcuts.launchIntent(context, key)
             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
         val scenario = androidx.test.core.app.ActivityScenario.launch<MainActivity>(launch)
         try {

@@ -44,28 +44,15 @@ class PhotoDnaVisualJourneyTest {
 
     @Test fun nearIdenticalImagesShowAsOneVisualPair() {
         waitFor("gallery shown", hasTestTag("atlas-nav-albums"))
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
-        waitFor("Albums tab", hasTestTag("atlas-header-more"))
-        compose.onNodeWithTag("atlas-header-more").performClick()
-        waitFor("Photo DNA menu", hasTestTag("atlas-albums-menu-photo-dna"))
-        compose.onNodeWithTag("atlas-albums-menu-photo-dna").performClick()
-        waitFor("byte plan shown", hasTestTag("atlas-photo-dna-title") and
-            hasText("Photo DNA"))
+        compose.openPhotoDna(similar = true)
+        waitFor("byte plan shown", hasTestTag("atlas-header-title") and
+            hasText("Similar photos"))
 
         val ourPair = hasTestTag("photo-dna-visual-pair") and
             hasAnyDescendant(hasText(VisualFixtures.NEAR_SMALL)) and
             hasAnyDescendant(hasText(VisualFixtures.NEAR_LARGE))
-        // #701: the "Similar photos" header is a LazyColumn item placed after
-        // every exact-copy group. Evidence screenshots that earlier tests left
-        // in MediaStore form such groups, and with two of them the header sits
-        // below the fold and is never composed, so it can't be found by
-        // waiting alone. Bring it into view on each check instead.
-        val similarHeader = hasText("Similar photos", substring = true)
-        waitFor("visual pass done", similarHeader and !hasText("· 0 pairs", substring = true)) {
-            if (compose.onAllNodes(similarHeader).fetchSemanticsNodes().isEmpty()) {
-                runCatching { compose.onNodeWithTag("photo-dna-list").performScrollToNode(similarHeader) }
-            }
-        }
+        // ONE-7 (#1222): the page has the pairs alone, so no group of copies stands above them (#701).
+        waitFor("visual pass done", hasTestTag("photo-dna-visual-pair"))
         compose.onNodeWithTag("photo-dna-list").performScrollToNode(ourPair)
         waitFor("the near pair", ourPair)
         check(compose.onAllNodes(hasTestTag("photo-dna-visual-pair") and

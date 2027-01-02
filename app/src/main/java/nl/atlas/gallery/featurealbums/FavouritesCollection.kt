@@ -97,17 +97,12 @@ internal fun rememberFavouritesCollection(
 
 /** The first row of Collections, or null when there are no favourites. */
 internal fun favouritesLandingMember(
-    favourites: FavouritesProjection?, dateLabel: (Long?) -> String?, onOpen: () -> Unit
+    favourites: FavouritesProjection?, onOpen: () -> Unit
 ): CollectionLandingMember? = favourites?.takeIf { it.count > 0 }?.let {
     CollectionLandingMember(
-        name = "Favourites", kindLabel = "",
-        countLabel = favouritesCountLine(it.photoCount, it.videoCount, dateLabel(it.latestAtMillis)),
+        name = "Favourites", countLabel = albumCountWords(it.photoCount, it.videoCount),
         latestDateLabel = null, photos = it.recentMedia, onOpen = onOpen)
 }
-
-/** "328 photos and 14 videos, latest 14 Nov 2026". */
-internal fun favouritesCountLine(photos: Int, videos: Int, latest: String?): String =
-    albumCountWords(photos, videos) + latest?.let { ", latest $it" }.orEmpty()
 
 /**
  * True when the [open] page has no favourites left. [selected] is null while the next library is

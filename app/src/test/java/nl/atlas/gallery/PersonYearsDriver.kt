@@ -52,9 +52,7 @@ internal abstract class PersonYearsDriver(
     /** People, with a group of each of these many faces named so. */
     protected fun openPeople(names: Map<Int, String> = mapOf(MILAS.toInt() to "Mila", DAANS to "Daan")) {
         waitFor("the slab") { exists("atlas-nav-albums") }
-        waitFor("People follows the library", { "${library.pictures.size} photos, handed over: ${people.publications()}" }) {
-            people.follows(library.pictures.size)
-        }
+        peopleFollow()
         people.scanPhotos(library.pictures.associate { it.id to facesOf(it.id) })
         names.forEach { (faces, name) -> people.nameGroup(faces, name) }
         click("atlas-nav-albums")
@@ -79,7 +77,27 @@ internal abstract class PersonYearsDriver(
         settle()
     }
 
-    /** People ⋮ and what a person's page has under ⋮. */
+    /** #1221: who is hidden or ignored, from Collections, Hidden. */
+    protected fun openLeftOut(ignored: Boolean) {
+        openHiddenPage()
+        click(if (ignored) "atlas-ignored-people-open" else "atlas-hidden-people-open")
+        settle()
+    }
+
+    protected fun openHiddenPage() {
+        click("atlas-nav-albums")
+        waitFor("Collections") { exists("atlas-collections-landing") }
+        settle()
+        // A list only scrolls with a running clock, as in openPeople.
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithTag("atlas-collections-list").performScrollToNode(hasTestTag("atlas-albums-hidden-row"))
+        compose.mainClock.autoAdvance = false
+        click("atlas-albums-hidden-row")
+        waitFor("the page Hidden") { exists("atlas-hidden") }
+        settle()
+    }
+
+    /** What a person's page has under ⋮. */
     protected fun choose(item: String) {
         openMenu()
         click(item)
@@ -119,6 +137,20 @@ internal abstract class PersonYearsDriver(
     protected fun turnThePhone() {
         compose.activityRule.scenario.recreate()
         settle()
+    }
+
+    private fun peopleFollow() =
+        waitFor("People follows the library", { "${library.pictures.size} photos, handed over: ${people.publications()}" }) {
+            people.follows(library.pictures.size)
+        }
+
+    /**
+     * Another library from the start. The app is reading the first one by now, and would see the other
+     * or not: so it gets through with that first, and then hears of the change.
+     */
+    protected fun startWith(pictures: List<ChangingPicture>) {
+        peopleFollow()
+        libraryIs(pictures)
     }
 
     /** The library as another app left it. */
@@ -199,8 +231,7 @@ internal abstract class PersonYearsDriver(
         const val DAANS = 3
         val YEARS = listOf(2018, 2020, 2022, 2024, 2026)
         private val MENU = setOf("atlas-person-edit-name", "atlas-person-change-picture", "atlas-person-merge",
-            "atlas-person-remove", "atlas-person-birth-date", "atlas-person-groups-open", "atlas-person-hide", "atlas-person-ignore",
-            "atlas-people-hidden-open", "atlas-people-ignored-open")
+            "atlas-person-remove", "atlas-person-birth-date", "atlas-person-groups-open", "atlas-person-hide", "atlas-person-ignore")
 
         fun taken(year: Int, month: Int, day: Int): Long = LocalDateTime.of(year, month, day, 12, 0)
             .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()

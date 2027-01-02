@@ -21,10 +21,10 @@ class PeopleNamesBackupSettingsEvidenceTest {
         compose.setContent {
             AtlasEvidenceHarness {
                 AtlasSettingsScreen(
-                    scanPhase = null, onPauseScan = null, onResumeScan = null,
-                    visualIndexOn = null, showPhotoDetails = false,
+                    scan = null, onPauseScan = null, onResumeScan = null,
+                    visualIndexOn = null,
                     versionName = "0.3.0",
-                    onVisualIndex = {}, onPeopleNumbers = {}, onPhotoDetails = {},
+                    onVisualIndex = {},
                     onDiagnostics = {},
                     onExportNames = { exported++ },
                     onImportNames = { imported++ }
@@ -32,6 +32,7 @@ class PeopleNamesBackupSettingsEvidenceTest {
             }
         }
         compose.onNodeWithTag("atlas-library-people-tools").assertExists()
+        compose.openSettingsPages("atlas-settings-backup-names")
         compose.onNodeWithTag("atlas-people-names-export").assertExists()
         compose.onNodeWithTag("atlas-people-names-import").assertExists()
         compose.waitForIdle()
