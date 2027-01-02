@@ -80,7 +80,7 @@ for value in (run.get("path"), (run.get("repository") or {}).get("full_name"),
      [[ "$(sed -n 's/^carry=//p' "$dir/classify.out")" != "true" ]]; then
     reasons+=("run $id: $(cat "$dir/classify.err")"); return 1
   fi
-  if ! gh run download "$id" -R "$GITHUB_REPOSITORY" -p 'ATLAS-android-UI-evidence-shard-[0-9]' -D "$dir/prior" > "$dir/download.log" 2>&1; then
+  if ! python3 "${planner%/*}/ci_latest_artifacts.py" "$id" 'ATLAS-android-UI-evidence-shard-[0-9]' "$dir/prior" > "$dir/download.log" 2>&1; then
     reasons+=("shard artifacts of run $id not downloadable: $(tr '\n' ' ' < "$dir/download.log")"); return 1
   fi
   local index api_file prior_api parts

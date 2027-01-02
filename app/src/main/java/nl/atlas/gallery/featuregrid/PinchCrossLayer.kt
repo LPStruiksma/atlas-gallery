@@ -158,7 +158,7 @@ internal fun PinchCrossLayer(
                         } else photo()
                     }
                     val media = mediaAt(cell.slotIndex)
-                    if (media?.isVideo == true) {
+                    if (media?.isVideo == true && videoMarkFits(size.width, size.height)) {
                         drawVideoMark(tileRight = (cell.left + cell.width).toFloat(),
                             tileBottom = (cell.top + cell.height).toFloat())
                     }

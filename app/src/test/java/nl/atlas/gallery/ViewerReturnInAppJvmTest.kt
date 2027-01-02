@@ -346,8 +346,10 @@ class ViewerReturnInAppJvmTest {
     /** Opens the first photo of the grid, goes on to the one at [index] and returns its row id. */
     private fun open(index: Int): Long {
         waitFor("Pictures") { !exists("atlas-viewer") && GRIDS.any(::exists) }
-        scrollTo(0)
-        waitFor("the top") { library.pictures[0].id in shown() }
+        // The return of the round before may still be on its way: it puts the grid at its own photo after this.
+        waitFor("the top") {
+            (library.pictures[0].id in shown()).also { if (!it && GRIDS.any(::exists)) scrollTo(0) }
+        }
         val before = shown()
         tap(library.pictures[0].id)
         if (index > 0) {

@@ -2011,6 +2011,7 @@ private fun GalleryViewerSnapshot(
             moves?.paging(true)
             onDispose { moves?.paging(false) }
         }
+        SaysWhatIsOver(if (atlasEditorUri == null) "a photo" else "the editor")
         atlasEditorUri?.let { editing ->
             AtlasEditorHost(
                 uri = editing,
