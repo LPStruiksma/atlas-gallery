@@ -1,7 +1,6 @@
 package nl.atlas.gallery.featurestories
 
 import android.net.Uri
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -84,6 +83,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import nl.atlas.gallery.CoverableBackHandler
 import nl.atlas.gallery.featuredesign.AtlasTokens
 import kotlin.math.min
 
@@ -167,7 +167,7 @@ fun TripRoutePage(
     coastline: List<CoastRing>? = rememberCoastline(),
     photo: TripPhoto = DefaultTripPhoto
 ) {
-    BackHandler(onBack = onBack)
+    CoverableBackHandler(onBack = onBack)
     val c = tripColors()
     BoxWithConstraints(modifier.fillMaxSize().background(c.ground).testTag("atlas-trip-route")) {
         val landscape = maxWidth > maxHeight && maxWidth >= 560.dp
@@ -563,7 +563,7 @@ fun TripDayPage(
     modifier: Modifier = Modifier,
     photo: TripPhoto = DefaultTripPhoto
 ) {
-    BackHandler(onBack = onBack)
+    CoverableBackHandler(onBack = onBack)
     val c = tripColors()
     val day = route.days.firstOrNull { it.number == dayNumber } ?: route.days.first()
     BoxWithConstraints(modifier.fillMaxSize().background(c.ground).testTag("atlas-trip-day-page")) {

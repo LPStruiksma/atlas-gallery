@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +31,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -287,6 +290,25 @@ internal fun PageBack(enabled: Boolean = true, preview: Boolean = true, onBack: 
     if (motion == null) BackHandler(enabled, onBack) else PageBackHandler(motion, enabled, preview, onBack)
 }
 
+/**
+ * #2687: the page a photo was opened from stays composed under it. Back is the photo's then, also when
+ * the library changes under it and a part of the page is composed anew.
+ */
+internal val LocalPageCovered = compositionLocalOf { false }
+
+/** A search field under a photo lets go of the keyboard, as it did when its page went away. */
+@Composable
+internal fun LetsGoOfFocusUnderPhoto() {
+    val focus = LocalFocusManager.current
+    val covered = LocalPageCovered.current
+    LaunchedEffect(covered) { if (covered) focus.clearFocus() }
+}
+
+/** Back of a page that a photo can be opened from. */
+@Composable
+internal fun CoverableBackHandler(enabled: Boolean = true, onBack: () -> Unit) =
+    BackHandler(enabled && !LocalPageCovered.current, onBack)
+
 /** [PageLayer] as a modifier, for a page root that is already a layout. */
 @Composable
 internal fun Modifier.pageLayer(motion: PageMotion): Modifier {
@@ -314,7 +336,7 @@ internal fun Modifier.pageLayer(motion: PageMotion): Modifier {
  */
 @Composable
 internal fun PageBackHandler(motion: PageMotion, enabled: Boolean, preview: Boolean, onBack: () -> Unit) {
-    PredictiveBackHandler(enabled) { events ->
+    PredictiveBackHandler(enabled && !LocalPageCovered.current) { events ->
         val showing = preview && motion.canPreview
         try {
             events.collect { if (showing) motion.backProgress(it) }
