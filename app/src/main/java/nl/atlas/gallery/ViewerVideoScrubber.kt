@@ -282,7 +282,7 @@ private val frameStripWorker = Dispatchers.IO.limitedParallelism(1)
  *
  * Drag (and fling) seeks the video; the main view shows the real decoded frame.
  * A tap outside the run (a neighbour, the empty strip, or the photo area via
- * [ViewerVideoScrubBridge.foldSeeker]) and Back fold the seeker; a neighbour tap
+ * [ViewerVideoScrubBridge.foldSeeker]) folds the seeker; a neighbour tap
  * also moves to that item once the fold has run.
  */
 @Composable
@@ -324,12 +324,14 @@ internal fun ViewerVideoFrameStrip(
         bridge.seekerOnScreen = true
         onDispose { bridge.seekerOnScreen = false }
     }
-    // Open on landing and on a press of the slot; fold on a tap outside or Back.
+    // Open on landing and on a press of the slot; fold on a tap outside.
     LaunchedEffect(media.uri, open) {
         expand.animateTo(if (open) 1f else 0f,
             AtlasMotion.rigid(VIDEO_SEEKER_ANIM_MS, VideoSeekerEasing))
     }
-    androidx.activity.compose.BackHandler(enabled = foldable && open) { bridge.foldSeeker() }
+    // The seeker of the strip opens by itself on every video: folding it first made Back seem dead (#2687).
+    // Frames that were asked for by holding the seek bar close first.
+    androidx.activity.compose.BackHandler(enabled = inBar && open) { bridge.foldSeeker() }
     fun foldThenSelect(index: Int) {
         if (!foldable) { latestSelect(index); return }
         latestBridge.pendingNeighbour = index

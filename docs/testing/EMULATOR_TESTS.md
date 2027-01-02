@@ -43,7 +43,7 @@ compose.tap(hasTestTag("atlas-photos-sort-date"))
 
 **8. Product code does not wait a fixed time for the system.** React to the inset, layout or state itself. A refused action logs why.
 
-**9. Capture only a node that is whole on screen.** `captureToImage()` copies only the visible part of a node; `node.captureWhole()` scrolls it in and refuses a node that is still cut. A lazy list prepares its next row in idle time: `onAllNodes` returns that row too, at the list's top-left corner. When a test reads positions, count only nodes with `layoutInfo.isPlaced` ([#1839](https://github.com/LPStruiksma/atlas-gallery/issues/1839)).
+**9. Capture only a node that is whole on screen.** `captureToImage()` copies only the visible part of a node; `node.captureWhole()` scrolls it in and refuses a node that is still cut. `captureToImage()` also reads the place of the node first and lets the page go on for some frames before it copies that place, so a line that arrives above a photo in between gives a picture of something else; `captureWhole()` looks where the node is afterwards and takes the picture again when it moved ([#2571](https://github.com/LPStruiksma/atlas-gallery/issues/2571)). A lazy list prepares its next row in idle time: `onAllNodes` returns that row too, at the list's top-left corner. When a test reads positions, count only nodes with `layoutInfo.isPlaced` ([#1839](https://github.com/LPStruiksma/atlas-gallery/issues/1839)).
 
 Exception for **failure-only forensics**: `node.captureTimeoutViewport()` (testkit) intentionally records the current clipped viewport *without scrolling*. Use it only after an assertion timeout when the cut-off or moving state itself is evidence, never for passing assertions or acceptance screenshots. Compare it with the node's geometry in the same failure log.
 
@@ -91,7 +91,7 @@ synthetic catalogue-churn test are separate evidence and cannot substitute.
 
 `PeoplePrototypeJourneyTest` "the name is stored" failed 12 of 12 (run 44326214186) with Create brought into view but never tapped. With the click replaced by scroll-into-view plus a visibility check it passed 12 of 12 on two emulators (run 44335143186).
 
-`tap()` does not see other content drawn on top of the node (a floating bar). Compose test pointers go straight to the Compose view: they never pass the window, so the keyboard window cannot take them and a `Window.Callback` never sees them. Only `UiAutomation.injectInputEvent` travels the real path.
+`tap()` does not see other content drawn on top of the node (a floating bar). A row of a list that runs under the floating bar is tapped with `tapInList(row, listTag) { effect }`: it lifts the row clear of the bar, and does so again when a line that arrived above it pushed it back under the bar before the touch ([#2697](https://github.com/LPStruiksma/atlas-gallery/issues/2697)). Compose test pointers go straight to the Compose view: they never pass the window, so the keyboard window cannot take them and a `Window.Callback` never sees them. Only `UiAutomation.injectInputEvent` travels the real path.
 
 ### Two clocks
 

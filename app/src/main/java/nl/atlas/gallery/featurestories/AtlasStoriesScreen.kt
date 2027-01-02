@@ -11,7 +11,6 @@ import android.graphics.Matrix
 import android.view.TextureView
 import androidx.media3.common.VideoSize
 import android.net.Uri
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -28,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoStories
+import nl.atlas.gallery.CoverableBackHandler
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasHeadline
@@ -482,7 +482,7 @@ internal fun AtlasStoriesScreen(
         val back = { playback.table = null }
         val table = deck?.table?.takeIf { it.key == open.key }?.table
         if (table != null) TableYearsPage(table, open, back, onOpenMedia, modifier) else {
-            BackHandler(onBack = back)
+            CoverableBackHandler(onBack = back)
             Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { StoriesPlanningPlaceholder() }
         }
         return
@@ -519,7 +519,7 @@ internal fun AtlasStoriesScreen(
         playback.close()
         onBack()
     }
-    BackHandler(onBack = close)
+    CoverableBackHandler(onBack = close)
     val waiting = playback.awaitingDeck(deck, currentGrantEpoch, currentCatalogRevision)
     if (alone) {
         // Without tokens the photo list is still being read, as just after a turn of the phone.
@@ -706,7 +706,7 @@ private fun StoryPlayback(
         completionObserver?.invoke(complete)
         onDispose { }
     }
-    BackHandler(onBack = close)
+    CoverableBackHandler(onBack = close)
     // TRIP-ROUTE (#1786): a trip's progress is grouped per day, a day line sits
     // under the title, and stepping forward into a new day first shows the
     // route travelling there (frame 04; a stopless day shows its lede only, N4).
