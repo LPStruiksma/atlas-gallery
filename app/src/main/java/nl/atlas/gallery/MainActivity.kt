@@ -246,6 +246,7 @@ import nl.atlas.gallery.featuregrid.AtlasRatioGallery
 import nl.atlas.gallery.featuregrid.isDayStop
 import nl.atlas.gallery.featuregrid.GalleryZoomStop
 import nl.atlas.gallery.featuregrid.PicturesStartupPreferences
+import nl.atlas.gallery.featuregrid.PrecisionSelections
 import nl.atlas.gallery.featureperf.LocalPerfA1PhotoDraw
 import nl.atlas.gallery.featureperf.PicturesPhotoWitness
 import nl.atlas.gallery.featureperf.StartStep
@@ -7031,7 +7032,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             // layout switch, and the first visible photo stays in view.
             var picturesViewOpen by rememberSaveable { mutableStateOf(false) }
             var picturesViewSquare by remember { mutableStateOf<GridDensity?>(null) }
-            fun picturesSquareNow(): GridDensity = picturesViewSquare
+            fun picturesSquareNow(): GridDensity = PrecisionSelections.shown(timelineGridState) ?: picturesViewSquare
                 ?: if (albumRoute == null && timelineEnabled) picturesTimelineDensity
                 else picturesSquareDensity(context)
             val applyPicturesView: (PicturesViewMove) -> Unit = applyView@{ move ->
@@ -7072,6 +7073,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             }
                         }
                         picturesViewSquare = move.density
+                        PrecisionSelections.end(timelineGridState)
                         timelineEntryDensity = move.density
                         if (move.timeline && albumRoute == null) {
                             picturesTimelineDensity = move.density
