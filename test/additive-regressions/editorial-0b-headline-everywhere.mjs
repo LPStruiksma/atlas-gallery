@@ -85,7 +85,8 @@ test('a selection bar in the headline\'s place never shrinks the rows\' top padd
   // One place since #2353: Pictures and every page with a scroll-away header draw it this way.
   assert.match(read('featuredesign/AtlasHeaderMotion.kt'),
     /if \(!photos\.scrolledFromTop\(\) && !keepsRoom \|\| size\.height > open\.px\) open\.px = size\.height/);
-  assert.match(read('featuregrid/AtlasTimelineGallery.kt'), /AtlasHeaderOverGrid\(rememberAtlasHeaderMotion\(gridState, openHeader\), pinned = false, keepsRoom = pinHeader\)/);
+  assert.match(read('featuregrid/AtlasTimelineGallery.kt'), 
+    /val headerMotion = rememberAtlasHeaderMotion\(gridState, openHeader\)[\s\S]*AtlasHeaderOverGrid\(headerMotion, pinned = false,[\s\S]{0,300}keepsRoom = pinHeader\)/);
   assert.match(read('featuregrid/AtlasRatioGallery.kt'),
     /val motion = rememberAtlasHeaderMotion\(state, openHeader\)[\s\S]*AtlasHeaderOverGrid\(motion, pinned = false, Modifier\.zIndex\(2f\), keepsRoom = pinHeader, header\)/);
   assert.match(read('featuredesign/AtlasGalleryDesign.kt'), /AtlasHeaderOverGrid\(rememberAtlasHeaderMotion\(gridState, openHeader\), pinned, header = header\)/);
