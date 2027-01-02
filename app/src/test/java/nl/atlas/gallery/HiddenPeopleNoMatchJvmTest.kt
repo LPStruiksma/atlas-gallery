@@ -3,6 +3,9 @@ package nl.atlas.gallery
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -78,6 +81,36 @@ class HiddenPeopleNoMatchJvmTest {
         type("ada")
         assertEquals(listOf("No people match “ada”"), said())
     }
+
+    /** The headline ends in a line, and the first row used to draw a second one right under it. */
+    @Test fun theFirstRowDrawsNoLineOfItsOwn() {
+        var groups by mutableStateOf(emptyList<IgnoredGroupRow>())
+        var people by mutableStateOf(listOf(somebody(1), somebody(2)))
+        var splitting by mutableStateOf<(() -> Unit)?>(null)
+        compose.setContent {
+            AtlasGalleryTheme {
+                HiddenPeopleScreen(people, {}, {}, {}, ignored = true, groups = groups, onOpenNeedsSplitting = splitting)
+            }
+        }
+        val line = with(compose.density) { 1.dp.roundToPx() }
+        fun lines(what: String, vararg expected: Int) {
+            compose.waitForIdle()
+            val rows = compose.onAllNodes(hasTestTag("atlas-people-ignored-group") or hasTestTag("atlas-people-ignored-person"))
+                .fetchSemanticsNodes().sortedBy { it.positionInRoot.y }.map { it.size.height }
+            val without = rows.max() - line
+            assertEquals(what, expected.map { without + it * line }, rows)
+        }
+        lines("two people", 0, 1)
+        groups = listOf(group(1, null), group(2, null))
+        lines("two people and two groups", 0, 1, 1, 1)
+        people = emptyList()
+        lines("two groups", 0, 1)
+        people = listOf(somebody(1), somebody(2))
+        splitting = {}
+        lines("a button between the headline and the list", 1, 1, 1, 1)
+    }
+
+    private fun somebody(n: Int) = NativePersonAlbum(PersonKey("ignored-$n"), "Bo $n", emptyList(), emptyList())
 
     private fun group(n: Int, count: String?) =
         IgnoredGroupRow(FaceClusterId(NativeFaceObservationId("%032x".format(n))), count)
