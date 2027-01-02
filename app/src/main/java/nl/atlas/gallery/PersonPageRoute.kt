@@ -298,6 +298,8 @@ internal fun NativePersonAlbumRoute(
     /** YEARS-1 (#586): this person's Story, or null without one; opening it leaves this page under it. */
     years: YearsStory? = null,
     onOpenYears: (PersonKey) -> Unit = {},
+    /** Synthetic journeys only. The app supplies no sink for person or review details. */
+    namingTrace: ((String) -> Unit)? = null,
     /** FIND-1A (#2098): the scene search behind the Search key; called from the first one on. */
     sceneSearch: @Composable () -> SceneSearchHost = { rememberPageSceneSearch(host, galleryGrant, search) }
 ) {
@@ -318,8 +320,20 @@ internal fun NativePersonAlbumRoute(
     // before the page follows its new one. Until the edit has reported back, a missing
     // target is this page's own change, not a person who left.
     var ownEdits by remember(request.opening) { mutableIntStateOf(0) }
+    fun tracePage(event: String, review: PeopleClusterReviewState?) {
+        val trace = namingTrace ?: return
+        trace("$event request=$request epoch=$epoch published=${people?.sourceGeneration} " +
+            "optedIn=${host.discoveryOptedIn()} live=${review != null} " +
+            "generation=${review?.sourceGeneration} " +
+            "member=${review?.let { personPageFacts(it, request.target) != null }} " +
+            "ownEdits=$ownEdits undoingName=$undoingName")
+    }
     val gone = !host.discoveryOptedIn() ||
         (state != null && facts == null && !undoingName && ownEdits == 0)
+    val renderedName = facts?.name ?: (request.target as? PersonPageTarget.Named)?.let { request.name }
+    if (namingTrace != null) SideEffect {
+        tracePage("render name=$renderedName facts=${facts != null} gone=$gone", host.liveReview(epoch))
+    }
     LaunchedEffect(gone, galleryGrant, request) {
         if (!gone) return@LaunchedEffect
         // A People catalogue that is still following the library says nothing about the
@@ -328,9 +342,14 @@ internal fun NativePersonAlbumRoute(
             val seen = host.changes.value
             val live = host.publishedAvatarEpoch(galleryGrant)
                 ?.let { withContext(Dispatchers.IO) { host.reviewState(it) } }
-            if (live != null && personPageFacts(live, request.target) == null) break
+            if (live != null && personPageFacts(live, request.target) == null) {
+                tracePage("close missing target", live)
+                close()
+                return@LaunchedEffect
+            }
             host.changes.first { it != seen }
         }
+        if (namingTrace != null) tracePage("close People off", host.liveReview(epoch))
         close()
     }
 
@@ -493,8 +512,11 @@ internal fun NativePersonAlbumRoute(
         // reopen) only run while the page opening that started the edit is still active.
         ownEdits++
         userEdits.submit("People review", {
-            host.reviewWithResult(PeopleClusterReviewCommand(live, action))
+            host.reviewWithResult(PeopleClusterReviewCommand(live, action)).also { result ->
+                namingTrace?.invoke("write request=$request result=$result")
+            }
         }, completed = { outcome ->
+            if (namingTrace != null) tracePage("report active=${pageActive.get()}", host.liveReview(epoch))
             // In one turn: the page moves to its new target and may close again.
             if (outcome is PeopleReviewOutcome.Accepted && pageActive.get()) after(action)
             ownEdits--
@@ -514,7 +536,10 @@ internal fun NativePersonAlbumRoute(
         }
         userEdits.submit("Ignore person", { host.setPersonIgnored(person, on) }, completed = { why ->
             if (why != null) refused(why) else {
-                if (on && pageActive.get()) close()
+                if (on && pageActive.get()) {
+                    if (namingTrace != null) tracePage("close ignored", host.liveReview(epoch))
+                    close()
+                }
                 done(change.done) {
                     personFeedbackScope.launch {
                         val undo = withContext(Dispatchers.IO) { host.setPersonIgnored(person, !on) }
@@ -858,7 +883,7 @@ internal fun NativePersonAlbumRoute(
     CompositionLocalProvider(LocalAtlasResultClearance provides cardRoom) { Box(Modifier.fillMaxSize()) {
     PersonPageScreen(
         ui = PersonPageUi(
-            name = facts?.name ?: (request.target as? PersonPageTarget.Named)?.let { request.name },
+            name = renderedName,
             // Keep the timeline/header composition stable while the worker
             // narrows this person's already-authorized list.
             items = if (media == null || !laidOut && (awaitsScenes || personSort != MediaSort.default)) onScreen?.photos
@@ -996,7 +1021,10 @@ internal fun NativePersonAlbumRoute(
             if (person != null) commit({ PeopleReviewAction.SetPersonHidden(person, hide) },
                 describe = { personPageChange(before, it) }) {
                 // Samsung returns to People once a person is hidden.
-                if (hide) close()
+                if (hide) {
+                    if (namingTrace != null) tracePage("close hidden", host.liveReview(epoch))
+                    close()
+                }
             }
         },
         selectedUris = if (hosted != null) hosted.selectedUris else actionableSelected,
