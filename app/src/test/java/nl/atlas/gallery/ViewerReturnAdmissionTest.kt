@@ -217,13 +217,10 @@ class ViewerReturnAdmissionTest {
         assertFalse(preparation.lacksTile)
     }
 
-    @Test fun aReturnThatDidNotReachTheNewLibraryStillFindsItsPlace() {
-        val first = PendingViewerReturn(opened, opened[1].uri, 0, grant, "photos", 42L)
-        val again = first.on(republished)
-        assertTrue("a library waited for the travel", viewerReturnPlaceIsOpen(first, waits = true, travelled = true))
-        assertTrue("no tile came in time", viewerReturnPlaceIsOpen(again, waits = false, travelled = false))
-        assertFalse(viewerReturnPlaceIsOpen(again, waits = false, travelled = true))
-        assertFalse("as before", viewerReturnPlaceIsOpen(first, waits = false, travelled = false))
+    @Test fun aReturnThatDidNotTravelStillFindsItsPlace() {
+        assertTrue("a library waited for the travel", viewerReturnPlaceIsOpen(waits = true, travelled = true))
+        assertTrue("no tile came in time, or it is a video", viewerReturnPlaceIsOpen(waits = false, travelled = false))
+        assertFalse(viewerReturnPlaceIsOpen(waits = false, travelled = true))
     }
 
     private fun library(epoch: Long, at: GalleryMediaGrant = grant) =

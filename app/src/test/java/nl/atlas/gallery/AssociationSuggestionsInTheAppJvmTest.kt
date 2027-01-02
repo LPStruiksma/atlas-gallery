@@ -66,6 +66,13 @@ internal class AssociationSuggestionsInTheAppJvmTest : PersonYearsDriver(PICTURE
     private fun offered(name: String) =
         people.host.associationSuggestions("${vm.publishedInventory.value.epoch}", person(name)).map { it.label to it.days }
 
+    @Test fun aHiddenPhotoSaysNothing() {
+        open()
+        assertEquals(listOf("Rowing" to 5), offered("Cas"))
+        people.host.setHiddenMedia(setOf(people.keyAndRevision(1L).first), "one photo")
+        assertEquals("the day with only that photo of Ann does not count", listOf("Rowing" to 4), offered("Cas"))
+    }
+
     /** Without Bo there is one rower left, and one friend in the club says nothing. */
     @Test fun somebodyWhoIsIgnoredSaysNothingFromThenOn() {
         open()

@@ -55,7 +55,7 @@ test("square, dated and ratio grids measure only the requested return tile", () 
   // A tile that leaves, or stops being the way back, takes its measured place with it.
   assert.match(motion, /override fun onDetach\(\) \{\s*tiles\.remove\(this\)\s*way\?\.target\?\.clear\(\)/);
   assert.match(motion, /if \(now\.target !== mine\) now\.target\.clear\(\)/);
-  assert.match(motion, /timeoutMillis: Long = 1500L/);
+  assert.match(motion, /timeoutMillis: Long = 300L/);
 });
 
 test("disabled system animation scale and stale grants cancel pixels immediately", () => {
@@ -88,7 +88,8 @@ test("idle settled photo prepositions without committing or freezing viewer inpu
   // #1605 timing: no grid mount during the settled photo's first sharp decode.
   assert.match(viewer, /withTimeoutOrNull\(VIEWER_PREPARE_AFTER_SHARP_MAX_MS\) \{\s*snapshotFlow \{ latestFocusedReturnSize\.value \}\.first \{ it != IntSize\.Zero \}/);
   assert.match(viewer, /latestPrepareCallback\?\.invoke\(media\.uri\)/);
-  assert.match(main, /if \(currentUri == null \|\| returnAuthorized\) \{/);
+  // #2687: once the page is there it stays there under the photo.
+  assert.match(main, /if \(currentUri == null\) pageUnder\.stays = true\s*if \(pageUnder\.stays \|\| returnAuthorized\) \{/);
   assert.match(main, /onPrepareSettledUri = \{ uri -> prepareViewerReturn\(uri\) \}/);
   assert.match(main, /if \(!returnCommitted\) return@LaunchedEffect/);
   assert.match(main, /if \(currentUri != null && returnCommitted\)/);
@@ -240,9 +241,9 @@ test("FLOW-3 real host open timing records real Android frames and both PERF-3 c
 
 test("FLOW-3 committed grid return has one bounded measurement wait and no entry-origin fallback", () => {
   assert.match(motion, /suspend fun awaitMeasuredViewerReturn\(/);
-  assert.match(motion, /timeoutMillis: Long = 1500L/);
+  assert.match(motion, /timeoutMillis: Long = 300L/);
   assert.match(motion, /withTimeoutOrNull\(timeoutMillis\) \{ candidates\.filterNotNull\(\)\.first\(\) \}/);
-  assert.match(main, /val target = awaitMeasuredViewerReturn\(snapshotFlow \{\s*preparation\.measured\?\.takeIf/);
+  assert.match(main, /val target = if \(!still\) null else awaitMeasuredViewerReturn\(snapshotFlow \{\s*preparation\.measured\?\.takeIf/);
   assert.match(main, /if \(returnPreparation === preparation && !viewerExitShared\) \{\s*pendingViewerReturn = null\s*pendingRatioReturn = null\s*pendingRatioAnchor = null/);
   assert.match(main, /measuredReturnOrigin = target\s*viewerExitShared = true/);
   assert.match(motion, /val movingOrigin = if \(exiting\) returnOrigin else origin/);
