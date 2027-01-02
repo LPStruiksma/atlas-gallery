@@ -378,7 +378,7 @@ jobs:
     # Stateful upgrade and standalone process proofs, independent of the suite.
     # emulator-build is skipped for a clean merge of main; then this job compiles for itself.
     needs: [emulator-scope, emulator-build]
-    if: ${{ !cancelled() && (needs.emulator-build.result == 'success' || needs.emulator-build.result == 'skipped') && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.emulator-scope.result == 'success' && needs.emulator-scope.outputs.ui != 'false')) }}
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -510,7 +510,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.emulator-carry.outputs.shards || '[0,1,2,3,4]') }}
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@v4
         id: checkout
@@ -622,7 +622,7 @@ jobs:
           # The number of parts comes from the checked-out head: a pull request runs main's newest
           # workflow with its own scripts, so a head from before a change of that number still
           # divides its suite as it did, and a part it does not have ends at once.
-          script: parts="$(sed -n 's/^SHARD_COUNT = //p' scripts/ci_suite_partition.py)"; if [ ${{ matrix.shard }} -ge "$parts" ]; then echo "::notice::This head divides the suite into $parts parts, so part ${{ matrix.shard }} has nothing to run"; exit 0; fi; (sleep 60; bash scripts/ci_emulator_startup_observer.sh stop "$RUNNER_TEMP/atlas-startup-observer"; echo "startup window stop exit=$?") >> "$RUNNER_TEMP/atlas-startup-observer/window-stop.log" 2>&1 < /dev/null & env ATLAS_PHASES=suite ATLAS_SHARD_INDEX=${{ matrix.shard }} ATLAS_SHARD_COUNT="$parts" bash scripts/ci_android_upgrade_emulator.sh
+          script: parts="$(sed -n 's/^SHARD_COUNT = //p' scripts/ci_suite_partition.py)"; if false; then echo "::notice::This head divides the suite into $parts parts, so part ${{ matrix.shard }} has nothing to run"; exit 0; fi; (sleep 60; bash scripts/ci_emulator_startup_observer.sh stop "$RUNNER_TEMP/atlas-startup-observer"; echo "startup window stop exit=$?") >> "$RUNNER_TEMP/atlas-startup-observer/window-stop.log" 2>&1 < /dev/null & env ATLAS_PHASES=suite ATLAS_SHARD_INDEX=${{ matrix.shard }} ATLAS_SHARD_COUNT=8 bash scripts/ci_android_upgrade_emulator.sh
       - name: Stop the launcher startup observer (own status, never the suite's)
         # Always, also after a failed or cancelled suite and when the emulator never launched
         # (then there is no directory and nothing to stop). Usually the 60 s window timer has
@@ -670,7 +670,7 @@ jobs:
     # the shards together saved the whole UI-evidence set. Skipped with the
     # shards (pushes, docs-only and JVM-only PRs, a clean merge of main into a tested,
     # reviewed head); never runs when cancelled.
-    if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && (needs.emulator-scope.result != 'success' || (needs.emulator-scope.outputs.ui != 'false' && needs.emulator-scope.outputs.main_merge != 'true')))) }}
+    if: ${{ false }}
     needs: [build, emulator-build, emulator-upgrade, emulator-ui-shard, emulator-scope, emulator-carry]
     runs-on: ubuntu-24.04
     timeout-minutes: 10

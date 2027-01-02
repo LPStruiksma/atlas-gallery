@@ -579,6 +579,10 @@ if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !=
   adb install -r "$NEW"
   adb install -r "$TEST"
   adb logcat -G 16M || true
+  mkdir -p ui-evidence
+  bash scripts/ci_machine_watch.sh "ui-evidence/machine-shard$SHARD_INDEX.txt" &
+  machine_watch_pid=$!
+  sleep 3
   stress_fail=0
   stress_out=/tmp/atlas-stress.txt
   while read -r stress_count stress_target || [[ -n "${stress_count:-}${stress_target:-}" ]]; do
@@ -606,6 +610,8 @@ if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !=
         grep -E 'INSTRUMENTATION_STATUS: (test|stack)=|^Error in |^Tests run|^FAILURES|AssertionError|Exception' \
           "$stress_out" | cut -c1-600 | head -60 || true
       fi
+      [[ "$(timeout 20 adb get-state 2>/dev/null)" == device ]] || { echo "STRESS the emulator is gone after run $stress_run of $stress_target"; sleep 15; break 2; }
+      continue
       echo "::group::STRESS $stress_target run $stress_run logcat"
       timeout 30 adb logcat -d -v time -s ATLAS_TESTKIT:V ATLAS_PERF602:V ATLAS_PINCH:V ATLAS_GROUP_IME:V ATLAS_EDIT2:V \
         ATLAS_TOUCH1:V ATLAS_WINDOWS:V AtlasSystemWindows:V AtlasUiWait:E ImeTracker:I ATLAS_HANG:V || true
