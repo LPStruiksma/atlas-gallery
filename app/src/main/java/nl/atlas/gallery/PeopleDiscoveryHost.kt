@@ -2613,7 +2613,11 @@ internal class PeopleDiscoveryHost(
             val offered = try { owned.directory.keysAt(places) }
                 catch (_: SecurityException) { emptyList() }
                 .map { VisualMedia(it.canonicalMediaKey, it.sourceRevision) }
-            if (offered.isEmpty()) return VisualScanResult(0, 0, held = false)
+            if (offered.isEmpty()) {
+                // #2726: also when nothing was left to index after a whole new catalogue.
+                keepSearchCopy(store, visual.epoch, visualModelVersion, canContinue)
+                return VisualScanResult(0, 0, held = false)
+            }
             val isVideo = owned.directory.isVideoAt(places.first())
             val tried = ArrayList<Int>()
             val embedder = embedderForRun() ?: return null
@@ -2665,9 +2669,7 @@ internal class PeopleDiscoveryHost(
             val batchEndMs = clockElapsedMs()
             visualThroughput.recordBatch(embedder.modelVersion, result, batchStartMs, batchEndMs,
                 pictureMs, modelMs)
-            // #2322: what was just indexed goes into the copy a scene search reads, when there is one.
-            if (canContinue()) try { store.codeSnapshots.keepUp(visual.epoch, embedder.modelVersion, canContinue) }
-                catch (_: SQLException) { }
+            keepSearchCopy(store, visual.epoch, embedder.modelVersion, canContinue)
             visual.queue.remove(when (result.stop) {
                 // None of them is queued any more: look past them next time.
                 VisualScanStop.NOTHING_CLAIMED -> places
@@ -2677,6 +2679,11 @@ internal class PeopleDiscoveryHost(
                 VisualScanStop.COMPLETED, VisualScanStop.BUDGET_OR_GUARD -> tried
             })
             return result
+        }
+
+        /** #2322, #2726: what is indexed is in the copy a scene search reads, before anybody searches. */
+        private fun keepSearchCopy(store: VisualIndexStore, epoch: String, model: String, canContinue: () -> Boolean) {
+            if (canContinue()) store.codeSnapshots.keepUp(epoch, model, canContinue)
         }
 
         /**

@@ -132,6 +132,7 @@ import nl.atlas.gallery.featureaiedit.ui.AiEditScreen
 import nl.atlas.gallery.featureaiedit.ui.AiEditWorkingStore
 import nl.atlas.gallery.featureidentity.ui.SwapPersonEntry
 import nl.atlas.gallery.featureidentity.ui.SwapPersonEntryPorts
+import nl.atlas.gallery.featureidentity.ui.rememberSwapChooserSearch
 import nl.atlas.gallery.featureidentity.ui.SwapPersonMediaCheck
 import nl.atlas.gallery.featurealbums.AlbumBucketKey
 import nl.atlas.gallery.featurealbums.AlbumShortcuts
@@ -184,6 +185,7 @@ import nl.atlas.gallery.featurealbums.showsMediaTypes
 import nl.atlas.gallery.featurealbums.rememberFavouritesEmpty
 import nl.atlas.gallery.featuredesign.AtlasDestination
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
 import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasFoldWhenScrolled
 import nl.atlas.gallery.featuredesign.AtlasGalleryNavigation
@@ -3677,9 +3679,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             pendingSelectionRestore = null
             return@LaunchedEffect
         }
-        // The person page is still resolving its list: keep the selection on
-        // its own list until the page shows one again (like sortPending below).
-        val personPagePending = personOpening != null && personPageShown == null
+        // The person page is still resolving its list, or has just reported one that [visible] does not
+        // have yet: keep the selection on its own list until then (like sortPending below).
+        val personPagePending = personOpening != null && (personPageShown == null || personPageShown !== visible)
         // Only these lists sort, narrow or merge on a worker; face and similar results arrive whole.
         val listPending = sortPending || albumSelectionPending || scopedPending || searchPending ||
             personAlbumPending
@@ -4265,12 +4267,14 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
     }
     PendingEditorEffect()
+    val swapSearch = rememberSwapChooserSearch(people, scopedPeople, discoveryPeople, publishedGallery.epoch, searchGrant)
     val swapPersonPorts = remember(discoveryHost) {
         SwapPersonEntryPorts(
             discovery = discoveryHost,
             galleryGrant = { latestSearchGrant.value },
             media = { latestMedia.value },
-            onRefresh = { vm.refresh() }
+            onRefresh = { vm.refresh() },
+            search = { swapSearch.value }
         )
     }
     // Stable across recompositions, so the viewer's off-main check runs once per photo.
@@ -7199,14 +7203,13 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         filledPage != null -> "Collections"
                         else -> "All albums"
                     },
-                    onOpenLibraryStatus = if (statusOpen || settingsOpen) null else ({ settingsOpen = true }),
                     menuItems = when {
                         !photosControls || settingsOpen || statusOpen -> emptyList()
                         openListAlbum != null -> listAlbumMenu(openListAlbum,
                             onEditRules = { livingRuleSheet = "edit:" + it.uid },
                             onRename = { renameAlbum = it.uid },
                             onDelete = { albumActions.delete(it) { closeAlbumRoute() } },
-                            onSelect = selectHere)
+                            onSelect = selectHere.takeIf { visible.isNotEmpty() })
                         folderPage != null -> folderMenu(folderPage, openEmptyFolder, folderOffers ?: FolderOffers.None,
                             folderDeeds, onSelect = selectHere.takeIf { visible.isNotEmpty() },
                             onDeclutter = if (!canDeclutter) null else ({
@@ -7221,6 +7224,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     )
                                 }
                             }))
+                        visible.isNotEmpty() -> listOf(AtlasHeaderMenuItem("Select", "atlas-photos-select", onClick = selectHere))
                         else -> emptyList()
                     },
                     hero = pageHero,
@@ -7575,6 +7579,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     dayStop = if (ratioReturnToTimeline) ratioDayStop else null,
                                     allowFirstViewportPrefix = albumRoute == null,
                                     monthInHeadline = albumRoute == null,
+                                    placesFrom = media.takeIf { albumRoute == null },
                                     // Held under the arriving squares, the rows keep their header (#1836).
                                     header = if (ratioHeaderScrollsWithGrid || leaving && ratioReturnToTimeline)
                                         scrollingPhotosHeader else null,
@@ -8308,7 +8313,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             suggestionSources = searchChoices?.choices.orEmpty(),
                             currentPermissionEpoch = searchTab.access,
                             hasResults = searchActive,
-                            onOpenLibraryStatus = { settingsOpen = true },
+                            onSelect = selection::begin.takeIf { searchActive && searchSettled && visible.isNotEmpty() },
                             onSaveAsLivingAlbum = livingSaveAction(searchFacets) { livingRuleSheet = it },
                             onFiltersChange = filters@{ incoming ->
                                 val addedNative = incoming.nativePersonKeys - searchFacets.nativePersonKeys
@@ -8465,16 +8470,17 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     }?.uris,
                                     onSelectionChange = { uris ->
                                         val selection = batchSelection
-                                        val source = visible
                                         if (uris == null) {
                                             batchSelection = null
                                             pendingSelectionRestore = null
                                         } else if (!batchOperating && galleryAccessCurrent()) {
                                             if (selection == null ||
                                                 selectionHome.personOpening != nativeAlbum.opening) {
-                                                // Bind to the exact list the page shows.
+                                                // Bind to the exact list the page shows: [visible] gets it a
+                                                // frame later, and the selection then follows.
+                                                val source = personPageShown.orEmpty()
                                                 if (selectionHere.personOpening == nativeAlbum.opening &&
-                                                    source === personPageShown && source.isNotEmpty()) {
+                                                    source.isNotEmpty()) {
                                                     selectionHome = selectionHere
                                                     batchSelection = if (uris.isEmpty())
                                                         GalleryBatchSelection.empty(source,
@@ -8482,7 +8488,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                                     else GalleryBatchSelection.of(source,
                                                         publishedGallery.epoch, uris)
                                                 }
-                                            } else if (selection.isCurrentFor(source,
+                                            } else if (selection.isCurrentFor(visible,
                                                     publishedGallery.epoch, true)) {
                                                 batchSelection = selection.replaced(uris)
                                             }

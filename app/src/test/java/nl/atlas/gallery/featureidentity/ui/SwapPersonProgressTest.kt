@@ -60,7 +60,7 @@ class SwapPersonProgressTest {
         override fun usableFaces() = listOf(faceA)
         override fun setupStatus() = SwapSetupStatus.Ready
         override fun download(onProgress: (Float) -> Unit) = true
-        override fun photosToPick() = emptyList<SwapPickPhoto>()
+        override fun photosToPick() = SwapPhotoCatalogue.Empty
         override fun matchFace(photo: SwapPickPhoto, chosen: List<Pair<SwapPickPhoto, FaceBox>>): Int? = null
         override fun createProfile(faces: List<Pair<SwapPickPhoto, FaceBox>>, name: String?) = ada
         override fun addReferences(profileId: String, faces: List<Pair<SwapPickPhoto, FaceBox>>) {}

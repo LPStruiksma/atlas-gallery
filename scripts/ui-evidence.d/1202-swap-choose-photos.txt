@@ -1,0 +1,11 @@
+# #1202: "Choose photos" of Swap person over the whole library. SwapChoosePhotosWholeLibraryTest drives the
+# real MainActivity at S24+ size (1080x2340) with synthetic MediaStore fixtures, light 100%;
+# SwapChoosePhotos150kTest shows the same page over 150,000 synthetic records.
+swap1202-deep-scroll
+swap1202-search-keyboard
+swap1202-albums
+swap1202-album-open
+swap1202-three-older-named
+swap1202-leave
+swap1202-150k-people-first
+swap1202-150k-search
