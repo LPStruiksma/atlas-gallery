@@ -7,6 +7,7 @@ import android.view.Choreographer
 import android.view.MotionEvent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalContext
 import java.io.File
 import java.util.concurrent.Executors
@@ -31,11 +32,11 @@ internal class WaitsInUse(
     private val watch: MainThreadWatch? = MainThreadWatch.ofMainThread(WaitLog.HELD_MS, LOOK_MS, ASK_EVERY_MS),
     private val startedAt: Long = Process.getStartUptimeMillis()
 ) {
-    /** The page that is open, in fixed words; read on any thread. */
-    @Volatile var page: () -> String = { "a page" }
+    /** The page that is open, in fixed words. Words, not the state they come from: the watch reads them on its own thread. */
+    @Volatile var page: String = "a page"
     /** What lies over the page: a photo or the editor. */
     @Volatile var over: String? = null
-    private val screen get() = over ?: page()
+    private val screen get() = over ?: page
 
     private val busy get() = SpeedTestSession.state.value.running
 
@@ -110,6 +111,13 @@ internal class WaitsInUse(
             ).also { shared = it }
         }
     }
+}
+
+/** Which page is open, for the record of waits. */
+@Composable
+internal fun SaysWhichPage(waits: WaitsInUse, page: () -> NavPageState) {
+    val words = page().inWords
+    SideEffect { waits.page = words }
 }
 
 /** What lies over the page, for the record of waits. */

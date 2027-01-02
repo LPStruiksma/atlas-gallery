@@ -1,8 +1,13 @@
 package nl.atlas.gallery
 
 import android.view.MotionEvent
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import java.io.File
 import java.util.concurrent.Executors
+import kotlin.concurrent.thread
 import nl.atlas.gallery.featureperf.WaitLog
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -18,6 +23,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class WaitsInUseTest {
+    @get:Rule val compose = createComposeRule()
     @get:Rule val folder = TemporaryFolder()
     private val own = Executors.newSingleThreadExecutor()
     private val log by lazy { WaitLog(File(folder.root, "waits"), "0.63.1", own) { 0L } }
@@ -42,7 +48,7 @@ class WaitsInUseTest {
     private fun screens() = log.lines().drop(1).associate { (name, said) -> name.substringAfterLast(", ") to said }
 
     @Test fun aGestureWaitsForTheFingerThatComesAndTheFingerThatGoes() {
-        waits.page = { "Pictures" }
+        waits.page = "Pictures"
         // Fluent: two frames after the finger.
         touch(MotionEvent.ACTION_DOWN, 10f); draws(80)
         touch(MotionEvent.ACTION_UP, 10f); draws(80)
@@ -59,7 +65,7 @@ class WaitsInUseTest {
     }
 
     @Test fun aFingerThatAndroidTakesAwayIsABackAndNoMove() {
-        waits.page = { "an album" }
+        waits.page = "an album"
         touch(MotionEvent.ACTION_DOWN, 2f); touch(MotionEvent.ACTION_CANCEL, 40f); draws(80)
         waits.back(now - 1_200)
         draws(80)
@@ -67,6 +73,23 @@ class WaitsInUseTest {
         assertEquals(mapOf("Back from an album" to "1 move, answered after more than 100 ms: 1, 250 ms: 1, 1 s: 1, longest 1216 ms"),
             screens())
         assertTrue(log.summary()!!, "1 move made in a hold left out" in log.summary()!!)
+    }
+
+    /** The navigation is made in the first composition: no other thread may read it before that is over. */
+    @Test fun aWatchThatAsksDuringTheFirstCompositionGetsTheWordsOfBefore() {
+        lateinit var open: MutableState<NavPageState>
+        var during: String? = null
+        compose.setContent {
+            open = remember { mutableStateOf(NavPageState()) }
+            SaysWhichPage(waits) { open.value }
+            thread { during = waits.page }.join()
+        }
+        compose.waitForIdle()
+        assertEquals("a page", during)
+        assertEquals("Pictures", waits.page)
+        compose.runOnIdle { open.value = NavPageState(tab = 2) }
+        compose.waitForIdle()
+        assertEquals("People", waits.page)
     }
 
     @Test fun everyPageHasItsWordAndNoneIsAName() {

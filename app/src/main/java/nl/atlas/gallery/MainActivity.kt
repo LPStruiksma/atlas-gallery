@@ -932,7 +932,7 @@ class MainActivity : ComponentActivity() {
                     return@setContent
                 }
                 val galleryVm: GalleryViewModel = viewModel()
-                remember(galleryVm) { waits.page = { galleryVm.navView.value.state.inWords } }
+                SaysWhichPage(waits) { galleryVm.navView.value.state }
                 val imageScope by decodedImageFence.generation.collectAsState()
             CompositionLocalProvider(LocalGalleryPublicationEpoch provides imageScope,
                 LocalMovesInAHold provides moves,
