@@ -182,6 +182,7 @@ import nl.atlas.gallery.featureidentity.profile.FaceIndexStorePeopleReads
 import nl.atlas.gallery.featureidentity.profile.PeopleFaceReads
 import nl.atlas.gallery.featurepersistence.EarlierPeopleReview
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
+import nl.atlas.gallery.featurepersistence.IgnoredGroupMedia
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featurepersistence.IndexedFacePageCursor
 import nl.atlas.gallery.featuregrid.HeroFace
@@ -3474,6 +3475,13 @@ internal class PeopleDiscoveryHost(
             store.setFacesIgnored(epoch, faces, ignored)?.also { changed = it.faces }?.edit
         }) { it.copy(ignoredFaces = if (ignored) it.ignoredFaces + changed else it.ignoredFaces - changed) }
         return FacesIgnored(changed, refused)
+    }
+
+    /** #2343: in how many photos and videos each ignored group is, by its anchor; null while that cannot be read. IO only. */
+    internal fun ignoredGroupMedia(epoch: String): Map<String, IgnoredGroupMedia>? = synchronized(reviewLock) {
+        val hidden = hiddenInput.keys
+        if (hidden == null || !scopeCurrent(epoch) || !photoGrantCurrent()) null
+        else store.ignoredGroupMedia(epoch, hidden)
     }
 
     /** What [setFacesIgnored] did; [refused] says why it did nothing. */

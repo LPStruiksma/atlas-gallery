@@ -55,6 +55,23 @@ internal class IgnoredFaces(private val statement: () -> Unit, private val row: 
             .use { it.simpleQueryForLong() }.toInt()
     }
 
+    /** In how many photos and videos each ignored group is, by its anchor. What is in [hidden] does not count. */
+    fun media(db: SQLiteDatabase, model: String, hidden: Set<String>): Map<String, IgnoredGroupMedia> {
+        statement()
+        return db.rawQuery(MEDIA, arrayOf(model)).use { c ->
+            val out = HashMap<String, IgnoredGroupMedia>()
+            while (c.moveToNext()) {
+                row()
+                if (c.getString(1) in hidden) continue
+                val video = c.getInt(2)
+                out.merge(c.getString(0), IgnoredGroupMedia(1 - video, video)) { a, b ->
+                    IgnoredGroupMedia(a.photos + b.photos, a.videos + b.videos)
+                }
+            }
+            out
+        }
+    }
+
     /** Ignores [faces], which are in the index, or no longer does. */
     fun set(db: SQLiteDatabase, faces: Collection<String>, ignored: Boolean) {
         for (face in faces) {
@@ -187,5 +204,15 @@ internal class IgnoredFaces(private val statement: () -> Unit, private val row: 
         const val LEFT_OUT = """SELECT g.face_uid FROM cluster_members g WHERE g.anchor_uid IN ($GROUPS)
             UNION ALL SELECT f.face_uid FROM $FACES
                 WHERE NOT EXISTS(SELECT 1 FROM cluster_members g WHERE g.face_uid=f.face_uid)"""
+
+        /** The photos and videos of the ignored groups: the anchor, the key, and whether it is a video. */
+        const val MEDIA = """SELECT m.anchor_uid,f.media_key,MAX(f.frame_ms IS NOT NULL) FROM cluster_members m
+            CROSS JOIN faces f ON f.face_uid=m.face_uid
+            CROSS JOIN catalog c ON c.media_key=f.media_key AND c.state='processed'
+            CROSS JOIN embeddings e ON e.face_uid=f.face_uid AND e.model_version=? AND e.source_revision=c.revision
+            WHERE m.anchor_uid IN ($GROUPS) GROUP BY m.anchor_uid,f.media_key"""
     }
 }
+
+/** #2343: what an ignored group without a name is in. */
+internal data class IgnoredGroupMedia(val photos: Int, val videos: Int)

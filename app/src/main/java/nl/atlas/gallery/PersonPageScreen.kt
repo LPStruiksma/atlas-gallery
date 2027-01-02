@@ -113,6 +113,7 @@ import nl.atlas.gallery.featuregrid.AtlasTimelineGallery
 import nl.atlas.gallery.featuregrid.GalleryZoomStop
 import nl.atlas.gallery.featuregrid.GridDensity
 import nl.atlas.gallery.featuregrid.TimelineSort
+import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeopleui.NativePersonAlbum
 import nl.atlas.gallery.featuresearch.AtlasSearch
@@ -133,7 +134,7 @@ internal data class PersonPageUi(
     val hidden: Boolean,
     /** Offered only for a named person (an unknown group has no stable key to hide). */
     val mayHide: Boolean,
-    /** YEARS-1 (#586): offered, like Hide, only for a named person. */
+    /** YEARS-1 (#586): the person, or (#2343) the group without a name, is ignored. */
     val ignored: Boolean = false,
     val hasBirthDate: Boolean = false,
     /** PEOPLE-FILTER-1 (#2528): what [items] were narrowed to; an empty page then says what it has none of. */
@@ -890,20 +891,29 @@ internal fun HiddenPeopleScreen(
     /** #1646: this list's own search when the host keeps it across Back and rotation, as on People. */
     search: ScopedSearchState? = null,
     /** YEARS-1 (#586): the same list for Ignored people. */
-    ignored: Boolean = false
+    ignored: Boolean = false,
+    /** #2343: the ignored groups without a name, largest first, under the people with one. */
+    groups: List<IgnoredGroupRow> = emptyList(),
+    groupPortrait: @Composable (FaceClusterId) -> Unit = {},
+    onOpenGroup: (FaceClusterId) -> Unit = {},
+    /** False while People has not been read: a list that is not there yet is not an empty one. */
+    known: Boolean = true
 ) {
     val name = if (ignored) "ignored" else "hidden"
     val ownSearch = remember { ScopedSearchState() }
     val listSearch = search ?: ownSearch
     var searchText by listSearch.queryState
     val visiblePeople = scopedNamedMatches(people, searchText) { it.name }
+    // A search in this list goes by name.
+    val visibleGroups = if (searchText.isBlank()) groups else emptyList()
+    val nobody = people.isEmpty() && groups.isEmpty()
     // AtlasGalleryHeader already clears the status bar here (People's own inset).
     Column(Modifier.fillMaxSize().background(DeepBg).testTag("atlas-people-$name")) {
         AtlasGalleryHeader(title = if (ignored) "Ignored people" else "Hidden people", onBack = onBack, headline = AtlasHeadline.Sub,
             actions = {
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                 historyScope = SearchHistoryScope.PEOPLE,
-                barNoMatchText = if (visiblePeople.isEmpty() && people.isNotEmpty())
+                barNoMatchText = if (visiblePeople.isEmpty() && visibleGroups.isEmpty() && !nobody)
                     "No people match “${searchText.trim()}”" else null,
                 kept = search,
                 onScopeChange = { scope ->
@@ -918,10 +928,10 @@ internal fun HiddenPeopleScreen(
                     .testTag("atlas-hidden-needs-splitting-open")
             ) { Text("Needs splitting ($needsSplittingCount)") }
         }
-        if (visiblePeople.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        if (visiblePeople.isEmpty() && visibleGroups.isEmpty()) {
+            if (known) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 // Without hidden people the bar has nothing to say about a word.
-                if (searchText.isBlank() || people.isEmpty() || !atlasBarSaysNoMatch()) Text(
+                if (searchText.isBlank() || nobody || !atlasBarSaysNoMatch()) Text(
                     if (searchText.isBlank()) "No $name people" else "No matching people",
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -933,6 +943,15 @@ internal fun HiddenPeopleScreen(
                     modifier = Modifier.padding(horizontal = AtlasSpace.Gutter).testTag("atlas-people-$name-person"),
                     portrait = { portrait(person) }) { _, _ -> }
             }
+            items(visibleGroups, key = { it.group.anchor.localHex }) { row ->
+                CollectionPageRow("No name", row.count, emptyList(), onOpen = { onOpenGroup(row.group) },
+                    modifier = Modifier.padding(horizontal = AtlasSpace.Gutter).testTag("atlas-people-$name-group"),
+                    portrait = { groupPortrait(row.group) },
+                    spoken = listOfNotNull("Person without a name", row.count).joinToString()) { _, _ -> }
+            }
         }
     }
 }
+
+/** #2343: a group without a name on the list of ignored people; [count] is null until its photos are counted. */
+internal data class IgnoredGroupRow(val group: FaceClusterId, val count: String?)

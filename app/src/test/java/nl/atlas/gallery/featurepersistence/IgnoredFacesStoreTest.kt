@@ -149,6 +149,29 @@ class IgnoredFacesStoreTest {
         assertEquals(1, state().ignoredGroups.size)
     }
 
+    /** Undo, when a scan brought more photos of them while its message stood there. */
+    @Test fun backInPeopleIsTheWholeGroupWithWhatCameToItSince() {
+        library(1..6) { one(if (it == 1) 0 else 1) }
+        val edit = checkNotNull(ignore(1))
+        library(1..9) { one(0) }
+        assertEquals(4, rows().size)
+        assertEquals(4, store.setFacesIgnored(epoch, edit.faces, false)!!.faces.size)
+        assertEquals(emptyList<String>(), rows())
+        assertEquals(listOf(photos(2..6), listOf(photo(1)) + photos(7..9)), shown())
+    }
+
+    @Test fun thePhotosAndVideosOfAnIgnoredGroupAreCounted() {
+        two()
+        store.writableDatabase.execSQL("UPDATE faces SET frame_ms=1000 WHERE media_key=?", arrayOf(photo(4)))
+        assertEquals("nobody is ignored", emptyMap<String, IgnoredGroupMedia>(), store.ignoredGroupMedia(epoch))
+        ignore(1)
+        val anchor = groupOf(1).id.anchor.localHex
+        assertEquals(mapOf(anchor to IgnoredGroupMedia(3, 1)), store.ignoredGroupMedia(epoch))
+        assertEquals("what is hidden does not count", mapOf(anchor to IgnoredGroupMedia(1, 1)),
+            store.ignoredGroupMedia(epoch, setOf(photo(1), photo(2), photo(9))))
+        assertNull(store.ignoredGroupMedia("gone"))
+    }
+
     @Test fun somebodyNewIsShown() {
         two()
         ignore(1)
@@ -345,7 +368,7 @@ class IgnoredFacesStoreTest {
     /** What is asked with one new photo starts from the ignored faces; no statement goes through all faces. */
     @Test fun noStatementGoesThroughAllFaces() {
         for (sql in listOf("SELECT f.face_uid FROM ${IgnoredFaces.FACES}", "SELECT m.anchor_uid FROM ${IgnoredFaces.MEMBERS}",
-            IgnoredFaces.GROUPS, IgnoredFaces.LEFT_OUT, IgnoredFaces.LEAVE_NAMED)) {
+            IgnoredFaces.GROUPS, IgnoredFaces.LEFT_OUT, IgnoredFaces.LEAVE_NAMED, IgnoredFaces.MEDIA)) {
             val plan = store.readableDatabase.rawQuery("EXPLAIN QUERY PLAN $sql", null).use { c ->
                 buildList { while (c.moveToNext()) add(c.getString(c.columnCount - 1)) }
             }

@@ -687,9 +687,10 @@ class FaceIndexStore(
     }
 
     /**
-     * #2343 "Ignore this person" for a group without a name, and back: [faces] are its faces. Gives back
-     * which of them that changed, so that an Undo brings back exactly what there was. Faces that went to
-     * somebody meanwhile stay as they are. Null, with nothing written, as in [editPerson] or when nothing changes.
+     * #2343 "Ignore this person" for a group without a name, and back: [faces] are its faces. Back is the
+     * whole group they are in now, with the new faces it took along. Gives back the faces that changed. Those
+     * that went to somebody meanwhile stay as they are. Null, with nothing written, as in [editPerson] or when
+     * nothing changes.
      */
     fun setFacesIgnored(epoch: String, faces: Collection<NativeFaceObservationId>, ignored: Boolean): StoredFacesEdit? {
         validEpoch(epoch)
@@ -698,7 +699,9 @@ class FaceIndexStore(
             if (currentEpoch(db) != epoch || version == null || !servable(db)) return@write null
             val without = HashSet<String>()
             inParts(faces.mapTo(LinkedHashSet()) { it.localHex }) { marks, part ->
-                db.rawQuery("""SELECT m.face_uid FROM cluster_members m WHERE m.face_uid IN ($marks)
+                val of = if (ignored) "m.face_uid IN ($marks)"
+                    else "m.anchor_uid IN (SELECT anchor_uid FROM cluster_members WHERE face_uid IN ($marks))"
+                db.rawQuery("""SELECT m.face_uid FROM cluster_members m WHERE $of
                     AND NOT EXISTS(SELECT 1 FROM people_matched p WHERE p.face_uid=m.face_uid)""", part).use { c ->
                     while (c.moveToNext()) without += c.getString(0)
                 }
@@ -713,6 +716,15 @@ class FaceIndexStore(
                 PeopleReviewRecords.generation(reviewRevision(db))), changed.mapTo(HashSet(), ::NativeFaceObservationId))
         }
     }
+
+    /**
+     * #2343: in how many photos and videos each ignored group without a name is, by its anchor, past
+     * [hiddenMediaKeys]. Reads the faces of those groups. Null while [epoch] is not the served one.
+     */
+    internal fun ignoredGroupMedia(epoch: String, hiddenMediaKeys: Set<String> = emptySet()): Map<String, IgnoredGroupMedia>? =
+        authorizedEmbeddingRead<Map<String, IgnoredGroupMedia>?>(epoch, null) { db, version ->
+            if (servable(db)) ignoredFaces.media(db, version, hiddenMediaKeys) else null
+        }
 
     /**
      * #48: model-change journal is app-private metadata, not a vector or media
