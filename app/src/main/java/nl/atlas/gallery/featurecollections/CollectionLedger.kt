@@ -187,6 +187,15 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
         db.execSQL("CREATE INDEX members_by_ref ON members(ref_id, collection_id)")
         createLivingTables(db)
         addBindingColumns(db)
+        createRefAliases(db)
+    }
+
+    private fun createRefAliases(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE ref_aliases(
+            old_id INTEGER PRIMARY KEY,
+            old_uid TEXT NOT NULL UNIQUE,
+            ref_id INTEGER NOT NULL REFERENCES refs(id) ON DELETE CASCADE)""")
+        db.execSQL("CREATE INDEX aliases_by_ref ON ref_aliases(ref_id)")
     }
 
     private fun addBindingColumns(db: SQLiteDatabase) {
@@ -226,15 +235,17 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion in 1..2 && newVersion == 3) {
+        if (newVersion !in 3..4 || oldVersion !in 1 until newVersion) {
+            throw SQLiteException("Unsupported collections schema $oldVersion -> $newVersion; saved albums are kept, not reset")
+        }
+        if (oldVersion < 3) {
             if (oldVersion == 1) createLivingTables(db)
             addBindingColumns(db)
             // Free the partial unique index until each legacy row is independently proven. The mark
             // lets the first look with full access know which photos were in their albums until now.
             db.execSQL("UPDATE refs SET state='MISSING', reason='NO_CANDIDATE', live_before_update=1 WHERE state='LIVE'")
-            return
         }
-        throw SQLiteException("Unsupported collections schema $oldVersion -> $newVersion; saved albums are kept, not reset")
+        if (newVersion == 4) createRefAliases(db)
     }
 
     override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -421,14 +432,12 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
             put("created_at", source.createdAtMillis); put("updated_at", source.updatedAtMillis)
         })
         for ((refId, addedAt) in deleted.members) {
-            val known = db.rawQuery("SELECT 1 FROM refs WHERE id=?", arrayOf(refId.toString())).use { it.moveToFirst() }
-            if (known) insertMember(db, id, refId, addedAt)
+            currentRefId(db, refId)?.let { restoreMember(db, id, it, addedAt) }
         }
         deleted.living?.let { living ->
             writeRule(db, id, living.ruleText, living.changedAtMillis, living.baselinePending)
             for ((refId, excludedAt) in living.exclusions) {
-                val known = db.rawQuery("SELECT 1 FROM refs WHERE id=?", arrayOf(refId.toString())).use { it.moveToFirst() }
-                if (known) insertExclusion(db, id, refId, excludedAt)
+                currentRefId(db, refId)?.let { insertExclusion(db, id, it, excludedAt) }
             }
             for (seen in living.seen) db.insertWithOnConflict("living_seen", null, ContentValues().apply {
                 put("collection_id", id); put("volume", seen.volumeName); put("media_id", seen.mediaId)
@@ -495,7 +504,10 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
     /** Undo of [remove]: the same memberships with their original times. */
     fun readd(collectionId: Long, members: List<Pair<Long, Long>>, nowMillis: Long): Int = transaction { db ->
         var added = 0
-        for ((refId, addedAt) in members) if (insertMember(db, collectionId, refId, addedAt)) added++
+        for ((refId, addedAt) in members) {
+            val current = currentRefId(db, refId) ?: continue
+            if (restoreMember(db, collectionId, current, addedAt)) added++
+        }
         if (added > 0) touch(db, collectionId, nowMillis)
         added
     }
@@ -614,6 +626,13 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
         // batch has not confirmed may itself have moved (after a provider
         // reset rows are handed out again), so its claim on the row is stale.
         val confirmed = HashMap<Pair<String, Long>, Long>()
+        // AUTOINCREMENT ids give a unique creation order, independent of resolution order.
+        for (index in stored.indices) {
+            val record = resolutions[index].record ?: continue
+            val key = record.volumeName to record.id
+            val id = stored[index].id
+            confirmed[key] = minOf(confirmed[key] ?: id, id)
+        }
         val demoted = HashSet<Long>()
         for (index in stored.indices) {
             val before = stored[index]
@@ -633,14 +652,9 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
                 }
                 continue
             }
-            val rowKey = record.volumeName to record.id
-            val proven = confirmed[rowKey]
-            if (proven != null && proven != before.id) {
-                // Two references proven to be the same file: keep one, with both sets of albums.
-                db.execSQL("INSERT OR IGNORE INTO members(collection_id, ref_id, added_at) " +
-                    "SELECT collection_id, ?, added_at FROM members WHERE ref_id=?", arrayOf<Any>(proven, before.id))
-                db.delete("refs", "id=?", arrayOf(before.id.toString()))
-                changed++
+            val survivor = confirmed.getValue(record.volumeName to record.id)
+            if (survivor != before.id) {
+                if (mergeRef(db, before.id, survivor)) changed++
                 continue
             }
             val owner = refIdForRow(db, record.volumeName, record.id)
@@ -668,9 +682,23 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
                     "own_sha256=NULL WHERE id=? AND own_sha256=?", arrayOf<Any>(before.id, own.sha256Hex))
                 changed++
             }
-            confirmed[rowKey] = before.id
         }
         changed
+    }
+
+    private fun mergeRef(db: SQLiteDatabase, loser: Long, survivor: Long): Boolean {
+        // Keep redirects one hop long, including tokens from an earlier merge.
+        db.execSQL("UPDATE ref_aliases SET ref_id=? WHERE ref_id=?", arrayOf(survivor, loser))
+        db.execSQL("INSERT INTO ref_aliases(old_id, old_uid, ref_id) SELECT id, uid, ? FROM refs WHERE id=?",
+            arrayOf(survivor, loser))
+        db.execSQL("""INSERT OR REPLACE INTO members(collection_id, ref_id, added_at)
+            SELECT m.collection_id, ?, min(m.added_at, coalesce(existing.added_at, m.added_at))
+            FROM members m LEFT JOIN members existing
+            ON existing.collection_id=m.collection_id AND existing.ref_id=?
+            WHERE m.ref_id=?""", arrayOf(survivor, survivor, loser))
+        db.execSQL("""INSERT OR IGNORE INTO exclusions(collection_id, ref_id, excluded_at)
+            SELECT collection_id, ?, excluded_at FROM exclusions WHERE ref_id=?""", arrayOf(survivor, loser))
+        return db.delete("refs", "id=?", arrayOf(loser.toString())) == 1
     }
 
     /** Drops references no collection uses any more. */
@@ -729,7 +757,8 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
         val refIdByUid = HashMap<String, Long>()
         var newRefs = 0
         for (ref in manifest.refs) {
-            val existing = db.rawQuery("SELECT id FROM refs WHERE uid=?", arrayOf(ref.uid))
+            val existing = db.rawQuery("SELECT id FROM refs WHERE uid=? UNION ALL " +
+                "SELECT ref_id FROM ref_aliases WHERE old_uid=?", arrayOf(ref.uid, ref.uid))
                 .use { c -> if (c.moveToFirst()) c.getLong(0) else null }
             val id = existing ?: run {
                 newRefs++
@@ -751,7 +780,7 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
             }
             for (item in source.items) {
                 val refId = refIdByUid[item.refUid] ?: continue
-                if (insertMember(db, id, refId, item.addedAtMillis)) newMemberships++
+                if (restoreMember(db, id, refId, item.addedAtMillis)) newMemberships++
             }
             val living = source.living
             if (living != null) {
@@ -789,6 +818,18 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
         db.insertWithOnConflict("exclusions", null, ContentValues().apply {
             put("collection_id", collectionId); put("ref_id", refId); put("excluded_at", at)
         }, SQLiteDatabase.CONFLICT_IGNORE) != -1L
+
+    private fun currentRefId(db: SQLiteDatabase, id: Long): Long? =
+        db.rawQuery("SELECT id FROM refs WHERE id=? UNION ALL SELECT ref_id FROM ref_aliases WHERE old_id=?",
+            arrayOf(id.toString(), id.toString())).use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+
+    /** Undo and older exports may supply an earlier time for an already merged membership. */
+    private fun restoreMember(db: SQLiteDatabase, collectionId: Long, refId: Long, at: Long): Boolean {
+        if (insertMember(db, collectionId, refId, at)) return true
+        db.execSQL("UPDATE members SET added_at=? WHERE collection_id=? AND ref_id=? AND added_at>?",
+            arrayOf(at, collectionId, refId, at))
+        return false
+    }
 
     private fun insertMember(db: SQLiteDatabase, collectionId: Long, refId: Long, addedAt: Long): Boolean =
         db.insertWithOnConflict("members", null, ContentValues().apply {
@@ -832,7 +873,7 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
 
     companion object {
         const val DATABASE_NAME = "atlas_collections.db"
-        const val SCHEMA_VERSION = 3
+        const val SCHEMA_VERSION = 4
         /** "Added this week": a rolling seven days. */
         const val ADDED_WINDOW_MILLIS = 7L * 24 * 60 * 60 * 1000
         const val MAX_TITLE_CHARS = 100

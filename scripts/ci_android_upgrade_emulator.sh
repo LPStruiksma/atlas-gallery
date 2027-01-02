@@ -397,6 +397,8 @@ if [[ "${ATLAS_PERF_A1_SCALE:-0}" == "1" ]]; then
 fi
 
 launcher_anr_guard_1110
+# #2467: lets the test kit call android.os.HwBinder.configureRpcThreadpool (testkit/CodecAnswerThreads.kt).
+adb shell settings put global hidden_api_blacklist_exemptions 'Landroid/os/HwBinder\;' || true
 if [[ "$SHARD_COUNT" -gt 1 && "${ATLAS_SYNTHETIC_MISMATCH:-0}" == "1" ]]; then
   echo "::error::The signer-mismatch lane must run unsharded"; exit 1
 fi
@@ -466,10 +468,22 @@ fi  # run_upgrade
 # Preserve whatever screenshots exist if any subsequent emulator phase fails.
 evidence_pulled=0
 codec_watch_pid=""
+machine_watch_pid=""
 pull_evidence_on_exit() {
   local status=$?
   local pull_exit=0
   trap - EXIT
+  if [[ -n "${machine_watch_pid:-}" ]]; then
+    # #2684: a dead emulator's crash is read in the background; let that end first. The recorder looks
+    # every 10 s, so a phone that is gone can still be missing from the record.
+    local record="ui-evidence/machine-shard$SHARD_INDEX.txt"
+    if [[ "$(timeout 10 adb get-state 2>/dev/null)" != device ]]; then sleep 12; fi
+    for _ in $(seq 66); do
+      if ! grep -q "emulator's process .* ended" "$record" || grep -q 'end of the crash record' "$record"; then break; fi
+      sleep 5
+    done
+    kill "$machine_watch_pid" || true
+  fi
   if [[ -n "${codec_watch_pid:-}" ]]; then
     kill "$codec_watch_pid" || true
     wait "$codec_watch_pid" || echo "Codec watcher exit=$?"
@@ -747,10 +761,12 @@ if [[ "$PHASES" == "suite" ]]; then
      "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == "1" ]] || {
     echo "::error::Class discovery requires exactly one isolated emulator"; exit 1;
   }
+  mkdir -p ui-evidence
+  bash scripts/ci_machine_watch.sh "ui-evidence/machine-shard$SHARD_INDEX.txt" &
+  machine_watch_pid=$!
   gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
   adb install -r "$NEW"
   adb install -r "$TEST"
-  mkdir -p ui-evidence
   # Each shard independently discovers the unfiltered runner inventory, including
   # parameterized methods. No test body executes during the log-only pass.
   # #1460: @MediaLocationProbeOnly classes run only in the isolated permission
