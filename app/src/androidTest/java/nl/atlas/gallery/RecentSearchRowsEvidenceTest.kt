@@ -199,7 +199,7 @@ class RecentSearchRowsEvidenceTest {
         val Tile: @Composable (MediaRecord, Modifier) -> Unit = { photo, modifier ->
             val hue = photo.id * 47f % 360f
             Box(modifier.background(Brush.verticalGradient(0f to Color.hsv(hue, 0.18f, 0.93f),
-                0.55f to Color.hsv(hue, 0.35f, 0.78f), 0.56f to Color.hsv((hue + 140f) % 360f, 0.35f, 0.5f),
+                0.55f to Color.hsv(hue, 0.35f, 0.78f), 0.55f to Color.hsv((hue + 140f) % 360f, 0.35f, 0.5f),
                 1f to Color.hsv((hue + 140f) % 360f, 0.45f, 0.35f))).testTag("photo-${photo.id}"))
         }
     }

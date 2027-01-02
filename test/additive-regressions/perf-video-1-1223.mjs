@@ -7,6 +7,9 @@ import test from "node:test";
 const source = readFileSync(new URL(
   "../../app/src/main/java/nl/atlas/gallery/GalleryViewer.kt", import.meta.url
 ), "utf8");
+const player = readFileSync(new URL(
+  "../../app/src/main/java/nl/atlas/gallery/ViewerVideoWindow.kt", import.meta.url
+), "utf8");
 
 function sliceBetween(text, startMarker, endMarker) {
   const start = text.indexOf(startMarker);
@@ -62,8 +65,9 @@ test("trace sections wrap video landing, player creation/swap, and seek-preview 
 });
 
 test("existing audio focus, settle, poster, checkpoint, keep-screen-on, and live-position invariants stay wired (#1223)", () => {
-  assert.match(source, /setAudioAttributes\(androidx\.media3\.common\.AudioAttributes\.DEFAULT,\s*true\)/);
-  assert.match(source, /setHandleAudioBecomingNoisy\(true\)/);
+  assert.match(source, /viewerVideoPlayer\(appContext\)/);
+  assert.match(player, /setAudioAttributes\(AudioAttributes\.DEFAULT,\s*true\)/);
+  assert.match(player, /setHandleAudioBecomingNoisy\(true\)/);
   assert.match(source, /delay\(180\)/);
   assert.match(source, /viewerVideoMustPause\(event\)/);
   assert.match(source, /viewerPlaybackCheckpoint\(/);

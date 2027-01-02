@@ -159,7 +159,12 @@ abstract class LapisSlabJourney(private val dark: Boolean) {
         val tileMatcher = SemanticsMatcher("timeline tile") {
             it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("atlas-timeline-media-") == true
         }
+        // Three that lie clear of the bars: the grid also holds rows that are ready but not on screen, and
+        // a tap on a tile under the selection bar is a tap on its cross.
+        val below = compose.onNodeWithTag("atlas-scrolling-header").fetchSemanticsNode().boundsInRoot.bottom
+        val above = compose.onNodeWithTag("atlas-nav-pill").fetchSemanticsNode().boundsInRoot.top
         val tiles = compose.onAllNodes(tileMatcher).fetchSemanticsNodes()
+            .filter { it.boundsInRoot.top >= below && it.boundsInRoot.bottom <= above }
             .sortedWith(compareBy({ it.boundsInRoot.top }, { it.boundsInRoot.left })).take(3)
             .map { it.config[SemanticsProperties.TestTag] }
         assertEquals(3, tiles.size)
