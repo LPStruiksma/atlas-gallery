@@ -88,6 +88,8 @@ import nl.atlas.gallery.MediaPreview
 import nl.atlas.gallery.featureperf.LocalPerfA1DebugWitness
 import nl.atlas.gallery.featureperf.LocalPerfA1PhotoDraw
 import nl.atlas.gallery.KeepDayHeroes
+import nl.atlas.gallery.KeepDayPlaces
+import nl.atlas.gallery.featureplaces.DayPlaces
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.MediaSort
 import nl.atlas.gallery.startupStage
@@ -188,11 +190,14 @@ fun AtlasRatioGallery(
     /** #1920: what an empty page says when a search emptied it; null says nothing. */
     emptyTitle: String? = null,
     /** EDITORIAL-1 (#2028): [header] takes the month on screen as its headline ([LocalPicturesMonth]). */
-    monthInHeadline: Boolean = false
+    monthInHeadline: Boolean = false,
+    /** #2569: everything Pictures shows when nothing is searched: its days say where they were. */
+    placesFrom: List<MediaRecord>? = null
 ) {
     val dayMode = dayStop != null && dayStop.isDayStop()
     val appContext = LocalContext.current.applicationContext
     val heroes = remember(appContext) { DayHeroes.forApp(appContext) }
+    val places = remember(appContext) { DayPlaces.forApp(appContext) }
     val dayStopChangeCurrent by rememberUpdatedState(onDayStopChange)
     val dateOfCurrent by rememberUpdatedState(dateMillisOf)
     // A day-stop pinch: the photo and the point inside it to restore after re-plan.
@@ -564,6 +569,8 @@ fun AtlasRatioGallery(
         }
         val ready = plan
         KeepDayHeroes(items.takeIf { namesMonth && ready?.mediaCount == it.size }, dateMillisOf, planZone, publicationEpoch)
+        val namesPlaces = namesMonth && placesFrom != null && dateMillisOf === takenMillis
+        KeepDayPlaces(placesFrom.takeIf { namesPlaces && ready?.mediaCount == items.size }, planZone)
         SideEffect {
             if (ready != null) {
                 shownRows[0] = ShownRows(ready, items, dayStopCurrent, keepPlaceFor)
@@ -1074,6 +1081,7 @@ fun AtlasRatioGallery(
                             millis = dateOfCurrent?.invoke(first) ?: 0L,
                             group = row.day ?: DayGroup(row.mediaCount, 0),
                             showMonth = !namesMonth || row.day?.newMonth == true,
+                            places = places.takeIf { namesPlaces },
                             inset = pageInset,
                             relativeDayRevision = relativeDayRevision,
                             heightDp = with(density) { row.headerPx.toDp() },
@@ -1342,6 +1350,8 @@ private fun DayHeading(
     millis: Long,
     group: DayGroup,
     showMonth: Boolean,
+    /** #2569: where the days were; null outside Pictures. */
+    places: DayPlaces?,
     inset: androidx.compose.ui.unit.Dp,
     relativeDayRevision: Int,
     heightDp: androidx.compose.ui.unit.Dp,
@@ -1354,8 +1364,9 @@ private fun DayHeading(
     val locale = java.util.Locale.getDefault()
     val zone = java.time.ZoneId.systemDefault()
     val today = java.time.LocalDate.now(zone)
-    val lede = remember(millis, group, showMonth, locale, zone, today, relativeDayRevision) {
-        epochDayOrNull(millis, zone)?.let { dayLedeText(it, group, showMonth, today, locale) }
+    val names = places?.table
+    val lede = remember(millis, group, showMonth, locale, zone, today, relativeDayRevision, names) {
+        epochDayOrNull(millis, zone)?.let { dayLedeText(it, group, showMonth, today, locale, names?.of(it)) }
     }
     val label = lede?.spoken.orEmpty()
     Box(

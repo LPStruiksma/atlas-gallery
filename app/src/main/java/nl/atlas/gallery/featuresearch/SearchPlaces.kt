@@ -251,7 +251,7 @@ class SearchPlaces private constructor(
             if (rows.isEmpty()) return SearchPlaces(library, emptyList(), emptySet(), known)
             checkpoint()
             val label = HashMap<Int, String>()
-            fun labelOf(place: Int): String = label.getOrPut(place) { shortName(atlas.names(place)) }
+            fun labelOf(place: Int): String = label.getOrPut(place) { placeName(atlas.names(place)) }
             fun idOf(place: Int) = "$PLACE${atlas.id(place)}:${labelOf(place)}"
             val spelled = rows.keys.associateWith { place -> atlas.names(place).map { placeWords(it).joinToString(" ") }.filter { it.isNotEmpty() }.distinct() }
             // Every place whose photos are among another's: what lies around it.
@@ -329,15 +329,15 @@ class SearchPlaces private constructor(
         private val TWINS = listOf(PlaceAtlas.Kind.TOWN, PlaceAtlas.Kind.ISLAND, PlaceAtlas.Kind.REGION,
             PlaceAtlas.Kind.DISTRICT, PlaceAtlas.Kind.COUNTRY)
 
-        /** "Île-de-France Region" is called Île-de-France where that is one of its names. */
-        private fun shortName(names: List<String>): String = names.first().let { name ->
-            KINDS.firstNotNullOfOrNull { kind -> name.removeSuffix(" $kind").takeIf { it != name && it in names } } ?: name }
-        private val KINDS = listOf("Region", "Province", "Department", "Municipality", "District", "Prefecture", "State")
-
         /** About a hundred metres. */
         private const val SPOTS = 1000.0
     }
 }
+
+/** What a place of these [names] is called: "Île-de-France Region" is Île-de-France where that is one of them. */
+internal fun placeName(names: List<String>): String = names.first().let { name ->
+    KINDS.firstNotNullOfOrNull { kind -> name.removeSuffix(" $kind").takeIf { it != name && it in names } } ?: name }
+private val KINDS = listOf("Region", "Province", "Department", "Municipality", "District", "Prefecture", "State")
 
 internal val PlacesKnown.Reading.sentence: String
     get() = "Atlas has looked where %,d of %,d photos were taken.".format(java.util.Locale.getDefault(), read, total)

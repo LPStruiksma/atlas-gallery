@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.zIndex
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featureplaces.DayPlaces
 import nl.atlas.gallery.MediaSort
 import nl.atlas.gallery.MediaSortKey
 import nl.atlas.gallery.albumTimelineIndex
@@ -45,7 +46,7 @@ import java.util.Locale
  * lets go of it (HoldLeavingScreen).
  */
 
-private val takenMillis: (MediaRecord) -> Long = { it.takenAtMillis }
+internal val takenMillis: (MediaRecord) -> Long = { it.takenAtMillis }
 private val modifiedMillis: (MediaRecord) -> Long = { media ->
     if (media.modifiedAtSeconds > 0L && media.modifiedAtSeconds <= Long.MAX_VALUE / 1000L)
         media.modifiedAtSeconds * 1000L else media.takenAtMillis
@@ -213,22 +214,25 @@ internal fun LadderGhostLayer(
     place: GraphicsLayerScope.() -> Unit
 ) {
     val dateCurrent by rememberUpdatedState(dateOf)
+    val context = LocalContext.current
+    // A name says where the photos taken on a day were, not where those changed on it were.
+    val places = if (monthInHeadline && dateOf === takenMillis) DayPlaces.forApp(context).table else null
     val mediaAt = remember(ghost, items) { { slot: Int -> ghost.mediaIndexAt(slot)?.let { items.getOrNull(it) } } }
-    val headerAt = remember(ghost, items, monthInHeadline) { { slot: Int ->
+    val headerAt = remember(ghost, items, monthInHeadline, places) { { slot: Int ->
         when (val plan = ghost.plan) {
             is StopPlan.Squares -> (plan.geometry.timeline.slots.getOrNull(slot) as? TimelineSlot.Header)?.toCrossHeader()
             is StopPlan.Day -> plan.layout.rows.getOrNull(slot)?.takeIf { it.headerPx > 0 }?.let { row ->
                 val zone = ZoneId.systemDefault()
                 val lede = row.day?.let { group -> items.getOrNull(row.firstMediaIndex)
                     ?.let { dateCurrent?.invoke(it) }?.let { epochDayOrNull(it, zone) }
-                    ?.let { dayLedeText(it, group, group.newMonth || !monthInHeadline, LocalDate.now(zone), Locale.getDefault()) } }
+                    ?.let { dayLedeText(it, group, group.newMonth || !monthInHeadline, LocalDate.now(zone), Locale.getDefault(),
+                        places?.of(it)) } }
                 val range = plan.layout.dayMediaRange(slot)
                 CrossHeader(lede?.spoken.orEmpty(), range.first, range.last - range.first + 1, lede = lede)
             }
         }
     } }
     val day = ghost.plan is StopPlan.Day
-    val context = LocalContext.current
     val heroes = remember(context) { DayHeroes.forApp(context) }
     val dayInsetPx = (ghost.plan as? StopPlan.Day)?.layout?.options?.horizontalInsetPx ?: 0
     Box(Modifier.zIndex(if (onTop) 1f else 0f).fillMaxSize().clipToBounds()) {

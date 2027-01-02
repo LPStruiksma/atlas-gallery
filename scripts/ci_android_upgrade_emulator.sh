@@ -397,6 +397,8 @@ if [[ "${ATLAS_PERF_A1_SCALE:-0}" == "1" ]]; then
 fi
 
 launcher_anr_guard_1110
+# #2467: lets the test kit call android.os.HwBinder.configureRpcThreadpool (testkit/CodecAnswerThreads.kt).
+adb shell settings put global hidden_api_blacklist_exemptions 'Landroid/os/HwBinder\;' || true
 if [[ "$SHARD_COUNT" -gt 1 && "${ATLAS_SYNTHETIC_MISMATCH:-0}" == "1" ]]; then
   echo "::error::The signer-mismatch lane must run unsharded"; exit 1
 fi
