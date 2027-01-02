@@ -179,8 +179,10 @@ class ViewerVideoSeekerEvidenceTest {
             // A press on the centred slot opens it again (Samsung: 180 ms after DOWN).
             pressCentreSlot()
             awaitSeekerOpen()
-            // Back folds it first and leaves the viewer open.
-            compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            // Back is for the viewer, never for a seeker that opens by itself (#2687): a tap folds it again.
+            compose.onNodeWithTag("atlas-viewer-video-player").performTouchInput {
+                click(Offset(width * 0.5f, height * 0.35f))
+            }
             awaitSeekerFolded()
             compose.onNodeWithTag("atlas-viewer-top-chrome").fetchSemanticsNode()
 

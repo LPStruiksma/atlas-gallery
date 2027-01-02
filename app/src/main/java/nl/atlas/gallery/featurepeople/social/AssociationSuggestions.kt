@@ -1,11 +1,37 @@
 package nl.atlas.gallery.featurepeople.social
 
+import java.time.Instant
+import java.time.ZoneId
 import nl.atlas.gallery.featurepeople.groups.PersonGroupState
 import nl.atlas.gallery.featurepeople.groups.PersonRoleWords
 import nl.atlas.gallery.featurepeople.groups.groupLabelKey
 
+/** A photo or video with at least two [people] on it; for a video also when they are in different frames. */
+class SharedMedia(val mediaKey: String, /** When it was taken; null when nobody knows. */ val takenMs: Long?, val people: Set<String>)
+
 /** Per person the days on which they are in a photo or video with somebody: who that was on each of them. */
-class CompanyDays(val of: Map<String, List<Set<String>>>)
+class CompanyDays(val of: Map<String, List<Set<String>>>) {
+    companion object {
+        private const val DAY_BEGINS_AT = 5L
+        private const val NO_DATE = Long.MIN_VALUE
+
+        /**
+         * A party of fifty photos is one day. A night out belongs to the day it began; media without a date is
+         * one day together, as nobody can say how many it was.
+         */
+        fun of(shared: List<SharedMedia>, zone: ZoneId): CompanyDays {
+            val days = HashMap<String, HashMap<Long, MutableSet<String>>>()
+            for (media in shared) {
+                val day = media.takenMs?.let {
+                    Instant.ofEpochMilli(it).atZone(zone).minusHours(DAY_BEGINS_AT).toLocalDate().toEpochDay()
+                } ?: NO_DATE
+                for (person in media.people) days.getOrPut(person) { HashMap() }.getOrPut(day) { LinkedHashSet() }
+                    .addAll(media.people - person)
+            }
+            return CompanyDays(days.mapValues { it.value.values.toList() })
+        }
+    }
+}
 
 /**
  * [label] may fit a person: on [days] of their [ofDays] days in company they were with somebody who
