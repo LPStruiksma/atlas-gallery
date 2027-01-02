@@ -37,6 +37,13 @@ interface PeopleFaceReads {
     fun location(epoch: String, faceUid: String): IndexedFaceLocation?
     /** True when the user said "not a face" for this observation. */
     fun notAFace(epoch: String, faceUid: String): Boolean
+    /**
+     * #2695: where each of [faceUids] is, without those in a video, those the user called "not a face" and those
+     * [location] does not know. Production asks for all of them at once.
+     */
+    fun photoFaces(epoch: String, faceUids: List<String>): Map<String, IndexedFaceLocation> = buildMap {
+        for (uid in faceUids) location(epoch, uid)?.takeIf { it.frameMs == null && !notAFace(epoch, uid) }?.let { put(uid, it) }
+    }
 }
 
 /** Adapter over the existing People store; read calls only. Call from an IO worker. */
@@ -67,6 +74,9 @@ class FaceIndexStorePeopleReads(private val store: FaceIndexStore) : PeopleFaceR
 
     override fun notAFace(epoch: String, faceUid: String): Boolean =
         store.reviewObservationState(epoch, faceUid) == "NOT_A_FACE"
+
+    override fun photoFaces(epoch: String, faceUids: List<String>): Map<String, IndexedFaceLocation> =
+        store.photoFaceLocations(epoch, faceUids)
 }
 
 /** How People holds a face of the person. */
@@ -169,14 +179,16 @@ class PeopleReferenceSource(private val reads: PeopleFaceReads) {
         // SWAP-L1 (#1531): one person's rows, never the whole-library cluster state.
         val facts = reads.personFacts(epoch, person) ?: return PeopleFacesRead.Unavailable
         val out = ArrayList<PeopleFaceCandidate>()
-        for ((uid, basis) in PeopleReferenceRules.eligibleFaces(facts, person)) {
+        for (some in PeopleReferenceRules.eligibleFaces(facts, person).chunked(FACES_AT_ONCE)) {
             if (out.size >= limit) break
-            val location = reads.location(epoch, uid) ?: continue
-            if (location.frameMs != null) continue
-            if (reads.notAFace(epoch, uid)) continue
-            val b = location.box
-            out += PeopleFaceCandidate(uid, location.media.key, location.media.revision,
-                ReferenceFaceBox(b.left, b.top, b.right, b.bottom), basis)
+            val at = reads.photoFaces(epoch, some.map { it.first })
+            for ((uid, basis) in some) {
+                if (out.size >= limit) break
+                val location = at[uid] ?: continue
+                val b = location.box
+                out += PeopleFaceCandidate(uid, location.media.key, location.media.revision,
+                    ReferenceFaceBox(b.left, b.top, b.right, b.bottom), basis)
+            }
         }
         // A re-read: if the grant moved while we read, report nothing rather than a mix.
         if (reads.activeEpoch() != epoch) return PeopleFacesRead.Unavailable
@@ -211,5 +223,10 @@ class PeopleReferenceSource(private val reads: PeopleFaceReads) {
             return out.mapValues { (_, v) -> if (v is ReferenceCheck.Stale) ReferenceCheck.Unknown else v }
         }
         return out
+    }
+
+    private companion object {
+        /** A few more than the 200 that Swap person asks for, as some are in videos. */
+        const val FACES_AT_ONCE = 300
     }
 }
