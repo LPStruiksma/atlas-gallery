@@ -112,7 +112,7 @@ class DialogThemeEvidenceTest {
         rule.waitForIdle()
         saveUiEvidence("audit-657-declutter.png")
         rule.onNodeWithTag("atlas-declutter-discard").performClick()
-        rule.onNodeWithContentDescription("Back to Gallery").performClick()
+        rule.onNodeWithContentDescription("Back").performClick()
         rule.onNodeWithText("Discard your choices?").assertExists()
         check("dialog-657-declutter-confirm.png", darkGalleryColors)
     }

@@ -114,7 +114,7 @@ internal class PersonGroupsInTheAppJvmTest : PersonYearsDriver() {
         click("atlas-person-role-friend")
         click("atlas-person-groups-save")
         waitFor("why") { exists("atlas-person-groups-note") }
-        assertEquals("Your roles and associations could not be read. Nothing was changed.", text("atlas-person-groups-note"))
+        assertEquals("Your roles and associations could not be read. This was not saved.", text("atlas-person-groups-note"))
         assertEquals("not this one", file.readText())
     }
 

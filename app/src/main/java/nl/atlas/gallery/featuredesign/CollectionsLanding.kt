@@ -243,7 +243,7 @@ private fun LazyListScope.recentRows(
         CollectionLoad.FAILED -> item {
             Column {
                 Text("Could not load collections", style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = onRetry) { Text("Retry") }
+                TextButton(onClick = onRetry) { Text("Try again") }
             }
         }
         // COLL-LOAD-1 (#1798): a late or failed source speaks for itself only.
@@ -253,7 +253,7 @@ private fun LazyListScope.recentRows(
 
 /**
  * One quiet line per source that is not ready: "Loading people…" while it
- * loads, "People could not load" with Retry when it failed. Never a page-wide
+ * loads, "People could not load" with Try again when it failed. Never a page-wide
  * message for one source.
  */
 private fun LazyListScope.sourceLines(
@@ -290,7 +290,7 @@ internal fun CollectionsSourceFailed(source: String, noun: String, onRetry: () -
         }
         TextButton(onClick = onRetry,
             modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)) {
-            Text("Retry")
+            Text("Try again")
         }
     }
 }

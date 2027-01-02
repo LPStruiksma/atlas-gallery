@@ -69,7 +69,7 @@ class DeclutterLeaveAndBatchJourneyTest {
             // do not retry a delivered pointer or relax the tap's geometry checks.
             rule.awaitWindowSettled()
             rule.tap(hasTestTag("atlas-declutter-discard")) {
-                rule.exists(hasText("Review staged (${i + 1})"))
+                rule.exists(hasText("Review set aside (${i + 1})"))
             }
         }
     }
@@ -125,7 +125,7 @@ class DeclutterLeaveAndBatchJourneyTest {
         }
         stage(20)
         rule.awaitWindowSettled()
-        rule.tap(hasContentDescription("Back to Gallery")) {
+        rule.tap(hasContentDescription("Back")) {
             rule.exists(hasTestTag("atlas-declutter-leave-dialog"))
         }
         rule.onNodeWithText("Your 20 set-aside choices will be lost.").assertExists()
@@ -151,8 +151,8 @@ class DeclutterLeaveAndBatchJourneyTest {
         }
         rule.runOnIdle { dark = false; fontScale = 1f }
         rule.onNodeWithTag("atlas-declutter-leave-stay").performClick()
-        rule.onNodeWithText("Review staged (20)").assertExists()
-        rule.onNodeWithContentDescription("Back to Gallery").performClick()
+        rule.onNodeWithText("Review set aside (20)").assertExists()
+        rule.onNodeWithContentDescription("Back").performClick()
         rule.onNodeWithTag("atlas-declutter-leave-search").performClick()
         rule.onNodeWithText("Exited").assertExists()
         rule.runOnIdle { assertEquals(0, requests) }
@@ -243,7 +243,7 @@ class DeclutterLeaveAndBatchJourneyTest {
         }
         rule.awaitWindowSettled()
         rule.tap(hasText("Remove")) {
-            rule.exists(hasText("No staged files yet"))
+            rule.exists(hasText("Nothing set aside yet"))
         }
         rule.runOnIdle {
             assertEquals(0, store.load(scope).size)
@@ -254,12 +254,12 @@ class DeclutterLeaveAndBatchJourneyTest {
         rule.onNodeWithTag("atlas-declutter-complete").assertDoesNotExist()
         rule.onNodeWithTag("atlas-declutter-card").assertExists()
         rule.onNodeWithTag("atlas-declutter-review").performClick()
-        rule.onNodeWithText("No staged files yet").assertIsDisplayed()
+        rule.onNodeWithText("Nothing set aside yet").assertIsDisplayed()
         rule.onNodeWithTag("atlas-declutter-trash").assertIsNotEnabled()
         rule.onNodeWithText("Return to swiping").assertIsDisplayed()
         saveUiEvidence("declutter-1195-empty-light.png")
         rule.onNodeWithText("Return to swiping").performClick()
-        rule.onNodeWithContentDescription("Back to Gallery").performClick()
+        rule.onNodeWithContentDescription("Back").performClick()
         rule.onNodeWithTag("atlas-declutter-leave-dialog").assertDoesNotExist()
     }
 }
@@ -309,7 +309,7 @@ class DeclutterGesture1195Test {
         rule.onNodeWithText("Your 2 set-aside choices will be lost.").assertExists()
         saveUiEvidence("declutter-1195-real-A-gesture.png")
         rule.onNodeWithTag("atlas-declutter-leave-stay").performClick()
-        rule.onNodeWithText("Review staged (2)").assertExists()
+        rule.onNodeWithText("Review set aside (2)").assertExists()
         rule.onNodeWithTag("atlas-declutter-review").performClick()
         rule.onNodeWithTag("atlas-declutter-trash").performClick()
         rule.runOnIdle {
@@ -350,7 +350,7 @@ class DeclutterActualTrashJourneyTest {
             val name = fixtures.uris.keys.single { text.startsWith(it) }
             order.add(ContentUris.parseId(requireNotNull(fixtures.uris[name])))
             rule.tap(hasTestTag("atlas-declutter-discard")) {
-                rule.exists(hasText("Review staged (${i + 1})"))
+                rule.exists(hasText("Review set aside (${i + 1})"))
             }
             if (i == 19) {
                 // Activity Back and the header share the same review-owned guard.
@@ -359,7 +359,7 @@ class DeclutterActualTrashJourneyTest {
                 rule.onNodeWithText("Your 20 set-aside choices will be lost.").assertExists()
                 saveUiEvidence("declutter-1195-real-A-system-back.png")
                 rule.onNodeWithTag("atlas-declutter-leave-stay").performClick()
-                rule.onNodeWithText("Review staged (20)").assertExists()
+                rule.onNodeWithText("Review set aside (20)").assertExists()
             }
         }
         assertEquals(fixtures.ids, order.toSet())
@@ -424,8 +424,8 @@ class DeclutterValidationError1195Test {
             rule.exists(hasTestTag("atlas-declutter-validation-error"))
         }
         rule.onNodeWithTag("atlas-declutter-validation-error")
-            .assertTextEquals("Selected files changed or became inaccessible. " +
-                "Start this review again; nothing was trashed.")
+            .assertTextEquals("These files changed or can't be opened any more. " +
+                "Start this review again.")
         saveUiEvidence("declutter-1195-validation-error-light.png")
         rule.onNodeWithTag("atlas-declutter-trash").assertTextContains("Delete 1").assertIsEnabled()
         rule.onNodeWithText("1 set aside").assertExists()

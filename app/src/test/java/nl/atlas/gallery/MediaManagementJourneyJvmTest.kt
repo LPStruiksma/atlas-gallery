@@ -237,7 +237,7 @@ class MediaManagementJourneyJvmTest {
         pictures(1)
         deleteFromTheGrid(2)
         app.answerDialog(Activity.RESULT_CANCELED)
-        says(RESULT_TEXT, "Trash canceled · your photos are unchanged")
+        says(RESULT_TEXT, "Deletion cancelled")
         androidSays(true)
         app.tap("atlas-selection-trash")
         app.answerDialog(Activity.RESULT_CANCELED)
@@ -254,7 +254,7 @@ class MediaManagementJourneyJvmTest {
         app.tap("atlas-header-more")
         app.tap("atlas-folder-delete")
         app.answerDialog(Activity.RESULT_CANCELED)
-        says(RESULT_TEXT, "Nothing was moved to Trash. Your folder is unchanged. Android returned result code 0.")
+        says(RESULT_TEXT, "Nothing was moved to Trash. Android returned result code 0.")
 
         app.back()
         openTrash()

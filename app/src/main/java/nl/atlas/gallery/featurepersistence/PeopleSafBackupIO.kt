@@ -70,32 +70,28 @@ class PeopleSafBackupIO(private val resolver: ContentResolver) {
         }
     }?.applicationContext
 
-    private fun noteContext() = checkNotNull(app) { "Reopen the gallery to back up memories" }
+    private fun noteContext() = checkNotNull(app) { "Reopen Atlas to back up memories" }
 
     companion object {
         const val MIME_TYPE = "application/octet-stream"
         const val SUGGESTED_NAME = "atlas-people.atlaspeople"
         const val NAMES_SUGGESTED_NAME = "atlas-people-names.atlasnames"
+
+        /** What a backup of names holds: "1 name and 12 answers"; an answer is one given about a face or a group. */
+        fun namesAndAnswers(names: Int, answers: Int): String =
+            (if (names == 1) "1 name" else "%,d names".format(names)) + " and " +
+                if (answers == 1) "1 answer" else "%,d answers".format(answers)
+
         const val NAMES_EXPORT_WARNING =
-            "This file contains private People names, birth dates, relationships, groups, review keys and photo memories, " +
-            "including text, file names and folder hints. It contains no photos or face vectors. " +
-            "Your chosen document provider may sync the unencrypted file to a cloud. " +
-            "Choose local storage for an offline copy."
+            "This file holds private names, birth dates, relationships, groups, your answers about faces, and memories of photos " +
+            "with their text, file names and folders. It holds no photos and nothing a face can be recognised by. " +
+            "The file is not encrypted, and the app you save it to may copy it to a cloud. " +
+            "Choose this phone to keep it offline."
         const val NAMES_IMPORT_WARNING =
-            "Import adds groups and saved memories. It keeps existing relationships and memories. " +
-            "It applies names, birth dates, hidden and ignored flags and review " +
-            "decisions for existing local People keys. Matching names may be updated. Unknown " +
-            "keys and conflicting decisions are skipped; photos stay untouched."
-        const val EXPORT_WARNING =
-            "The selected document provider may upload this unencrypted backup to a cloud. " +
-            "It contains confirmed People names and absolute image paths (no photo bytes). " +
-            "Choose an on-device destination if you want local storage. Keep a separate " +
-            "protected copy; this export does not include app settings or SAF grants."
-        const val IMPORT_WARNING =
-            "Import adds only new confirmed assignments. Conflicting face IDs or person " +
-            "names cancel the entire import; existing assignments are never erased. " +
-            "Only continue after reviewing the source, row count and checksum. " +
-            "This does not restore settings, SAF access or original photographs."
+            "Restoring adds groups and memories, and keeps the relationships and memories you have. " +
+            "People that Atlas found again on this phone get their name, birth date and your answers back, " +
+            "and are hidden or ignored again. The names they have now may change. What belongs to nobody here, " +
+            "or goes against an answer you gave, is left out. Your photos do not change."
     }
 
     // Separate from the path-bearing backup; both retain independent formats.

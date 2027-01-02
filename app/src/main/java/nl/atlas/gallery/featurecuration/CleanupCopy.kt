@@ -45,28 +45,28 @@ enum class PhotoDnaPart(val title: String, val nothing: String) {
 
 /** Every Photo DNA string a person reads, so tests and screens share them. */
 object PhotoDnaCopy {
-    const val TITLE = "Photo DNA"
-    const val ENTRY_SUBTITLE = "Find duplicate photos. You choose what goes."
+    const val TITLE = "Exact copies and similar photos"
+    const val ENTRY_SUBTITLE = "Find copies and look-alikes. You choose what goes."
 
     const val NO_ACCESS_STATUS = "No access to your photos"
     const val NO_ACCESS_BODY =
-        "Atlas needs access to your photos to find duplicates. Nothing was changed."
-    const val SEARCHING = "Looking for duplicates…"
+        "Atlas needs access to your photos to find copies."
+    const val SEARCHING = "Looking for copies…"
     const val RECHECKING = "Checking the selected files again…"
     /** #42: planning stopped on an error; nothing was changed. */
-    const val FAILED_STATUS = "Couldn't finish checking duplicates"
+    const val FAILED_STATUS = "Couldn't finish checking for copies"
     const val FAILED_BODY =
-        "Couldn't finish checking duplicates. Nothing was changed. Try again."
-    const val RETRY = "Retry"
+        "Couldn't finish checking for copies. Try again."
+    const val RETRY = "Try again"
 
-    /** "Checked 2 files", plus "· 3 more next time" when a pass was cut short. */
+    /** "Checked 2 files", plus ", 3 more next time" when a pass was cut short. */
     fun checked(files: Int, deferred: Int): String =
         "Checked ${countOf(files, "file", "files")}" +
-            if (deferred > 0) " · $deferred more next time" else ""
+            if (deferred > 0) ", $deferred more next time" else ""
 
-    /** Section header for exact copies: "Duplicates · 1 group". */
+    /** Section header for exact copies: "Exact copies, 1 group". */
     fun duplicatesHeader(groups: Int): String =
-        "Duplicates · " + countOf(groups, "group", "groups")
+        "Exact copies, " + countOf(groups, "group", "groups")
 
     /** The line above a group: "2 copies, up to 1 KB to free". */
     fun groupHeader(copies: Int, freeableBytes: Long, locale: Locale = Locale.getDefault()): String =
@@ -86,8 +86,8 @@ object PhotoDnaCopy {
 
     const val REVIEW_SELECTED = "Review selected…"
 
-    /** Section header for look-alikes: "Similar photos · 1 pair". */
-    fun similarHeader(pairs: Int): String = "Similar photos · " + countOf(pairs, "pair", "pairs")
+    /** Section header for look-alikes: "Similar photos, 1 pair". */
+    fun similarHeader(pairs: Int): String = "Similar photos, " + countOf(pairs, "pair", "pairs")
     /** The line above a pair: "Pair 1 of 36". */
     fun pairHeader(number: Int, pairs: Int): String = "Pair $number of $pairs"
     const val COMPARE = "Compare photos"
@@ -101,9 +101,9 @@ object PhotoDnaCopy {
     const val ONE_BY_ONE = "Keep or delete, one by one"
 }
 
-/** DNA-B1 (#1198): every string of "Clear all duplicates". */
+/** DNA-B1 (#1198): every string of "Clear all extra copies". */
 internal object PhotoDnaClearCopy {
-    const val ACTION = "Clear all duplicates"
+    const val ACTION = "Clear all extra copies"
     const val MOVE = "Move to Trash"
     const val CANCEL = "Cancel"
     const val STOP = "Stop"

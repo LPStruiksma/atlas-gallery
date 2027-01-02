@@ -376,7 +376,7 @@ class MainActivityRotationJourneyTest {
         // Set two photos aside; the third card is now the current one.
         repeat(2) { i ->
             compose.tap(hasTestTag("atlas-declutter-discard")) {
-                compose.exists(hasText("Review staged (${i + 1})"))
+                compose.exists(hasText("Review set aside (${i + 1})"))
             }
         }
         val card = declutterCardName()
@@ -384,14 +384,14 @@ class MainActivityRotationJourneyTest {
         rotateTo(landscape = true)
         compose.awaitThat("landscape review keeps both choices", timeoutMs = 60_000L) {
             compose.exists(hasTestTag("atlas-declutter-discard")) &&
-                compose.exists(hasText("Review staged (2)"))
+                compose.exists(hasText("Review set aside (2)"))
         }
         assertEquals("same card in landscape", card, declutterCardName())
 
         rotateTo(landscape = false)
         compose.awaitThat("portrait review keeps both choices", timeoutMs = 60_000L) {
             compose.exists(hasTestTag("atlas-declutter-discard")) &&
-                compose.exists(hasText("Review staged (2)"))
+                compose.exists(hasText("Review set aside (2)"))
         }
         assertEquals("same card in portrait", card, declutterCardName())
     }

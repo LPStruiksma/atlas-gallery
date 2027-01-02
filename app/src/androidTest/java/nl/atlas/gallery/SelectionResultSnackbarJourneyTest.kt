@@ -113,7 +113,7 @@ abstract class SelectionResultActivityJourney(private val dark: Boolean) {
         // 2. Cancel: the photos stay, the selection stays, one honest result above its pill.
         consent.cancel()
         waitForResumed()
-        compose.waitForNode(resultWithText("Trash canceled · your photos are unchanged"))
+        compose.waitForNode(resultWithText("Deletion cancelled"))
         compose.waitForNode(hasTestTag("atlas-selection-count") and hasText("2 selected"))
         assertEquals(2, fixtures.untrashedCount())
         compose.onAllNodes(hasTestTag("atlas-selection-result")).assertCountEquals(1)
@@ -152,7 +152,7 @@ abstract class SelectionResultActivityJourney(private val dark: Boolean) {
     @Test fun rotationKeepsTheResultTextAndItsOriginalDeadline() {
         val theme = if (dark) "dark" else "light"
         val ids = fixtures.ids
-        val text = "Trash canceled · your photos are unchanged"
+        val text = "Deletion cancelled"
         compose.waitForNode(hasTestTag("atlas-nav-photos"))
         compose.waitForNode(hasTestTag("atlas-timeline-media-${ids[0]}"))
         compose.waitForNode(hasTestTag("atlas-timeline-media-${ids[1]}"))
@@ -543,7 +543,7 @@ abstract class SelectionResultStates(private val dark: Boolean) {
         saveUiEvidence("selection-result-365-$theme-partial-transfer-selection-pill.png")
 
         // Stale selection (today's honest copy); replaces the previous result at once.
-        val stale = "Selected files changed or became inaccessible. Select again; nothing was trashed."
+        val stale = "These files changed or can't be opened any more. Select again; nothing was deleted."
         compose.runOnIdle { messages.show(stale) }
         compose.waitForNode(resultWithText(stale))
         compose.onAllNodes(hasTestTag("atlas-selection-result")).assertCountEquals(1)
@@ -553,22 +553,22 @@ abstract class SelectionResultStates(private val dark: Boolean) {
 
         // Two results in a row: the second replaces the first, never stacks.
         compose.runOnIdle {
-            messages.show("Trash canceled · your photos are unchanged", SelectionResultDuration.SHORT)
-            messages.show("Move canceled · your photos are unchanged", SelectionResultDuration.SHORT)
+            messages.show("Deletion cancelled", SelectionResultDuration.SHORT)
+            messages.show("Move cancelled", SelectionResultDuration.SHORT)
         }
-        compose.waitForNode(resultWithText("Move canceled · your photos are unchanged"))
+        compose.waitForNode(resultWithText("Move cancelled"))
         compose.onAllNodes(hasTestTag("atlas-selection-result")).assertCountEquals(1)
-        compose.onAllNodes(hasText("Trash canceled · your photos are unchanged")).assertCountEquals(0)
+        compose.onAllNodes(hasText("Deletion cancelled")).assertCountEquals(0)
         assertAboveAnchor(compose, "atlas-selection-pill")
         saveUiEvidence("selection-result-365-$theme-replaced-selection-pill.png")
 
         // Selection ends while the result is up: same message, re-anchored to the nav pill.
         compose.runOnIdle {
-            messages.show("Moved selected items to Android Trash")
+            messages.show("Moved to Trash")
             selecting = false
         }
         compose.waitForNode(hasTestTag("atlas-nav-pill"))
-        compose.waitForNode(resultWithText("Moved selected items to Android Trash"))
+        compose.waitForNode(resultWithText("Moved to Trash"))
         compose.onNodeWithTag("atlas-selection-pill").assertDoesNotExist()
         assertAboveAnchor(compose, "atlas-nav-pill")
         saveUiEvidence("selection-result-365-$theme-reanchored-nav-pill.png")

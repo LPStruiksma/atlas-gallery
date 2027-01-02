@@ -12,11 +12,11 @@ class SelectionResultMessagesTest {
     private val messages = SelectionResultMessages { clock }
 
     @Test fun secondResultReplacesTheFirstWithoutStacking() {
-        messages.show("Trash canceled · your photos are unchanged", SelectionResultDuration.SHORT)
+        messages.show("Deletion cancelled", SelectionResultDuration.SHORT)
         val first = messages.current!!
-        messages.show("Moved selected items to Android Trash")
+        messages.show("Moved to Trash")
         val second = messages.current!!
-        assertEquals("Moved selected items to Android Trash", second.text)
+        assertEquals("Moved to Trash", second.text)
         assertEquals(SelectionResultDuration.LONG, second.duration)
         assertNotEquals(first.generation, second.generation)
 
@@ -28,7 +28,7 @@ class SelectionResultMessagesTest {
     }
 
     @Test fun aResultShownWhileHiddenDoesNotLingerLater() {
-        messages.show("Move canceled · your photos are unchanged", SelectionResultDuration.SHORT)
+        messages.show("Move cancelled", SelectionResultDuration.SHORT)
         val shown = messages.current!!
         assertEquals(4_000L, messages.remainingMillis(shown, 4_000L))
         clock += 1_500L
@@ -38,7 +38,7 @@ class SelectionResultMessagesTest {
     }
 
     @Test fun savingAndRestoringPreservesExactTextAndElapsedLifetime() {
-        val text = "Moved 37 items to Summer holiday Friesland 2026 · 3 couldn't be moved · 5 already in destination"
+        val text = "Moved 37 items to Summer holiday Friesland 2026. 3 couldn't be moved. 5 already in destination"
         messages.show(text)
         val firstGeneration = messages.current!!.generation
         clock += 2_250L

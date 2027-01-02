@@ -90,9 +90,9 @@ class PhotoDnaMediaStoreCrashScaleTest {
         // Start the real opted-in face scope if it is off. Scan is not drained
         // here: this test checks the visual switch's initialization, not 2k
         // expensive ONNX embeddings or a charging-only background scan.
-        if (compose.onAllNodesWithText("Discover faces")
+        if (compose.onAllNodesWithText("Group faces into people")
                 .fetchSemanticsNodes().isNotEmpty()) {
-            compose.onAllNodesWithText("Discover faces")[0].performClick()
+            compose.onAllNodesWithText("Group faces into people")[0].performClick()
         } else if (exists("atlas-people-start")) {
             compose.onNodeWithTag("atlas-people-start").performClick()
         }

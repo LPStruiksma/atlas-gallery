@@ -223,7 +223,7 @@ class LivingAlbumsTest {
             category = SearchQuickFacet.SCREENSHOTS, mediaKind = SearchMediaKind.PHOTOS)
         assertTrue(rule.hasCondition)
         assertEquals(listOf("Beach", "Screenshots", "Photos"), livingRuleChips(rule, { null }, combinePeople = true).map { it.label })
-        assertEquals("Beach · Screenshots · Photos", livingAlbumNameFor(rule, { null }))
+        assertEquals("Beach, Screenshots, Photos", livingAlbumNameFor(rule, { null }))
     }
 
     /** The heart of slice 2: the same chips give the same photos in Search and in a living album. */
@@ -507,7 +507,7 @@ class LivingAlbumsTest {
         assertTrue(entry.isLiving)
         assertEquals(LivingAlbumState.Phase.UPDATING, entry.living!!.phase)
         assertEquals(listOf(3L), entry.pins.map { it.id })
-        assertEquals("Living album · 1 photo", livingAlbumSubtitle(entry))
+        assertEquals("Living album, 1 photo", livingAlbumSubtitle(entry))
     }
 
     @Test

@@ -26,7 +26,7 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * #2312: a photo comes in while a page is open. Every frame from the new library's arrival on is
  * looked at in the real MainActivity: the page goes on showing what it showed, with the new photo
- * added, and never starts over ("Ordering library…", "Loading albums…", no cards).
+ * added, and never starts over ("Sorting your photos…", "Loading albums…", no cards).
  *
  * The square grid of Pictures and of an open folder still lays its day rows out after the photos
  * have arrived (#1681 keeps the old ones meanwhile), so those two are judged by their header here.

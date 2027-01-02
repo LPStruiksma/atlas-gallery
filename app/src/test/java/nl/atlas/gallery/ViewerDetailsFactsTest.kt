@@ -35,7 +35,7 @@ class ViewerDetailsFactsTest {
         val f = viewerDetailsFacts(video, Locale.US)
         assertEquals("Unnamed item", f.filename)
         assertEquals("Video", f.kind)
-        assertEquals("Root", f.album)
+        assertEquals("Not in a folder", f.album)
         assertNull(f.relativeFolder)
         assertNull(f.fileSize)
         assertNull(f.takenAtMillis)

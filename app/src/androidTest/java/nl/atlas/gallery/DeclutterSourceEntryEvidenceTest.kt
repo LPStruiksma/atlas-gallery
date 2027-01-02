@@ -246,7 +246,7 @@ class DeclutterSourceEntryJourneyTest {
                 .config[SemanticsProperties.Text].joinToString(" ") { it.text }
             chosen += fixtures.ids.entries.single { text.startsWith(it.key) }.value
             compose.tap(hasTestTag("atlas-declutter-discard")) {
-                compose.exists(hasText("Review staged (${chosen.size})"))
+                compose.exists(hasText("Review set aside (${chosen.size})"))
             }
         }
         compose.tap(hasTestTag("atlas-declutter-review")) { compose.exists(hasTestTag("atlas-declutter-trash")) }

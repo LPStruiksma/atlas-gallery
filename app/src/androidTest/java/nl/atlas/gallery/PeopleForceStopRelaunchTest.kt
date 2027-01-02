@@ -231,10 +231,10 @@ class PeopleForceStopRelaunchTest {
         }
         compose.openPeopleSection()
         waitFor("People tab") { has("atlas-people-home") }
-        waitFor("Discover faces") {
-            compose.onAllNodesWithText("Discover faces").fetchSemanticsNodes().isNotEmpty()
+        waitFor("Group faces into people") {
+            compose.onAllNodesWithText("Group faces into people").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onAllNodesWithText("Discover faces").onFirst().performClick()
+        compose.onAllNodesWithText("Group faces into people").onFirst().performClick()
         val epoch = drainFaceScan()
         val scanner = requireNotNull(host)
         val review = requireNotNull(scanner.reviewState(epoch))
@@ -263,7 +263,7 @@ class PeopleForceStopRelaunchTest {
         assertTrue("visual choice persisted beyond the process", choices.loadVisual())
         // #31 first frame: open People as soon as the bar exists and watch every
         // check until the named person shows. A restored library must never
-        // pass through "No people" / "Discover faces", and must not take long.
+        // pass through "No people" / "Group faces into people", and must not take long.
         val launched = SystemClock.elapsedRealtime()
         waitFor("navigation bar") { has("atlas-nav-albums") }
         compose.openPeopleSection()
@@ -271,8 +271,8 @@ class PeopleForceStopRelaunchTest {
         try {
             compose.waitUntil(FIRST_PEOPLE_MS) {
                 if (has("atlas-people-empty")) seen += "No people"
-                if (compose.onAllNodesWithText("Discover faces").fetchSemanticsNodes()
-                        .isNotEmpty()) seen += "Discover faces"
+                if (compose.onAllNodesWithText("Group faces into people").fetchSemanticsNodes()
+                        .isNotEmpty()) seen += "Group faces into people"
                 has("atlas-native-person-album")
             }
         } catch (error: Throwable) {

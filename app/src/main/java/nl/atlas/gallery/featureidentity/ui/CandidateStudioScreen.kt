@@ -359,7 +359,7 @@ private fun StudioCanvasMessages(state: SwapPersonUiState, machine: SwapPersonMa
         state.save is SwapSave.Saved -> CanvasMessage("Saved as a copy", modifier,
             primary = "View" to { onView((state.save as SwapSave.Saved).handle) }, tag = "swap-saved")
         state.save is SwapSave.Uncertain -> CanvasMessage(
-            "Previous save may have completed. Check your gallery before saving another copy.", modifier,
+            "Previous save may have completed. Check Pictures before saving another copy.", modifier,
             primary = "Save another copy" to machine::confirmNewCopy,
             secondary = "Cancel" to machine::cancelNewCopy, tag = "swap-save-uncertain")
         state.save == SwapSave.Failed -> CanvasMessage("Couldn't save this copy.", modifier,

@@ -128,7 +128,7 @@ class PicturesByDayJvmTest {
             compose.onNodeWithTag(ROWS).performScrollToIndex(++index)
             frames(20)
         }
-        assertTrue("the first day of May names it: ${texts()}", texts().any { it == "May$YEAR \u00b7 6 photos" })
+        assertTrue("the first day of May names it: ${texts()}", texts().any { it == "May$YEAR, 6 photos" })
         screenshot("day-month-change")
         // On until May's first photo is the first one on screen.
         while ("May 2026" !in texts()) {
@@ -202,7 +202,7 @@ class PicturesByDayJvmTest {
         compose.onNodeWithTag(ROWS).performScrollToIndex(0)
         screenshot("day-album")
         assertTrue("the page keeps the folder's name: ${texts()}", FOLDER in texts())
-        assertTrue("${texts()}", "June$YEAR \u00b7 23 photos and 1 video" in texts())
+        assertTrue("${texts()}", "June$YEAR, 23 photos and 1 video" in texts())
     }
 
     private fun headline() = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) and

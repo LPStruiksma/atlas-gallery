@@ -128,12 +128,12 @@ fun VisualSearchResultsScreen(
         val pose = if (!ranked || result == null) null else PoseSwitch(poseEnabled, onPoseToggle, result.pose)
         when {
             state == VisualSearchUiState.Loading ->
-                ResultsLoading(top, "atlas-visual-search-loading", "Comparing photos on this device…")
+                ResultsLoading(top, "atlas-visual-search-loading", "Comparing photos…")
             state == VisualSearchUiState.NotIndexed -> ResultsMessage(top, "atlas-visual-search-not-indexed",
                 "Your photos are still being prepared for similar-photo search.",
-                "Try again once indexing has finished.", reason)
+                "Try again once Search by what is in a photo in Settings is up to date.", reason)
             state == VisualSearchUiState.VersionMismatch -> ResultsMessage(top, "atlas-visual-search-version-mismatch",
-                "Similar-photo search is being rebuilt for an updated model.", "Try again later.", reason)
+                "Atlas is looking at your photos again for this version.", "Try again later.", reason)
             state == VisualSearchUiState.Revoked -> ResultsMessage(top, "atlas-visual-search-revoked",
                 "Photo access was withdrawn, so nothing is shown.", "Allow access again to search.", reason,
                 "Close", onAction = onBack)

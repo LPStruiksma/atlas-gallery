@@ -106,7 +106,7 @@ class PeopleSearchAppEvidenceTest {
         listOf("atlas-visual-index", "atlas-people-details").forEach {
             compose.onNodeWithTag(it).assertDoesNotExist()
         }
-        assertNoText(compose, "Face discovery needs attention", "Your confirmed people",
+        assertNoText(compose, "Needs attention", "Your confirmed people",
             "Your People collection starts here")
         compose.waitForIdle()
         saveUiEvidence("people-empty.png")
@@ -279,7 +279,7 @@ class PeopleSearchStateEvidenceTest {
 
         // #1221: People has no menu.
         compose.onNodeWithTag("atlas-header-more").assertDoesNotExist()
-        assertNoText(compose, "Same person?", "Show skipped", "Discover faces")
+        assertNoText(compose, "Same person?", "Show skipped", "Group faces into people")
         listOf("atlas-people-pause", "atlas-people-resume").forEach {
             compose.onNodeWithTag(it).assertDoesNotExist()
         }

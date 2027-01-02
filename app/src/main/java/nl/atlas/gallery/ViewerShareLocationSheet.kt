@@ -552,7 +552,7 @@ private fun ShareSheetActions(
         when (ShareLocationModel.action(phase)) {
             ShareLocationAction.RETRY -> Button(onClick = onRetry, shape = pill,
                 modifier = Modifier.weight(1f).heightIn(min = 56.dp).testTag("atlas-share-location-retry")) {
-                Text("Retry", fontWeight = FontWeight.Bold)
+                Text("Try again", fontWeight = FontWeight.Bold)
             }
             ShareLocationAction.SHARE, ShareLocationAction.NONE -> if (phase != ShareLocationPhase.UNSUPPORTED) Button(
                 onClick = onShare, enabled = shareEnabled, shape = pill,

@@ -148,11 +148,11 @@ class DeclutterCompareFilingJvmTest {
         compose.onNodeWithTag("atlas-declutter-compare-pane-2").performClick()
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithTag("atlas-declutter-compare-outcome").performScrollTo()
-            .assertTextContains("Keeps 1 · sets aside 1", substring = true)
+            .assertTextContains("Keeps 1, sets aside 1", substring = true)
         compose.onNodeWithTag("atlas-declutter-compare-keep-selected").performScrollTo().assertIsEnabled().performClick()
         compose.onNodeWithTag("atlas-declutter-compare").assertDoesNotExist()
         compose.onNodeWithTag("atlas-declutter-progress").assertTextContains("Reviewed 2 of 4")
-        compose.onNodeWithTag("atlas-declutter-review").assertTextContains("Review staged (1)")
+        compose.onNodeWithTag("atlas-declutter-review").assertTextContains("Review set aside (1)")
         assertEquals(setOf(declutterKeepIdentity(deck[1])), kept(store))
         // Undo returns the kept card to review and removes its saved Keep.
         compose.onNodeWithTag("atlas-declutter-undo").performClick()
@@ -186,8 +186,8 @@ class DeclutterCompareFilingJvmTest {
         // Flip keeps the same zoom; Next walks the compared photos in order.
         compose.onNodeWithTag("atlas-declutter-compare-flip-mode").performScrollTo().performClick()
         compose.onNodeWithTag("atlas-declutter-compare-flip").performScrollTo()
-            .assertTextContains("Next · 1 of 2").performClick()
-        compose.onNodeWithTag("atlas-declutter-compare-flip").assertTextContains("Next · 2 of 2")
+            .assertTextContains("Next, 1 of 2").performClick()
+        compose.onNodeWithTag("atlas-declutter-compare-flip").assertTextContains("Next, 2 of 2")
         compose.onNodeWithTag("atlas-declutter-compare-pane-2").assertExists()
         compose.onNodeWithTag("atlas-declutter-compare-pane-1").assertDoesNotExist()
         compose.onNodeWithTag("atlas-declutter-compare-reset").performScrollTo().assertIsEnabled().performClick()
@@ -200,7 +200,7 @@ class DeclutterCompareFilingJvmTest {
     @Test fun suggestionAppearsOnlyFromACalibratedAdvisorAndNeverPreselects() {
         show(InMemoryDeclutterKeepStore(), advisor = { uris -> CompareQualityHint.Suggest(uris[1], "sharper") })
         compose.onNodeWithTag("atlas-declutter-compare-open").performClick()
-        compose.onNodeWithTag("atlas-declutter-compare-suggestion").assertTextContains("Suggested: photo 2 · sharper")
+        compose.onNodeWithTag("atlas-declutter-compare-suggestion").assertTextContains("Suggested: photo 2, sharper")
         compose.onNodeWithTag("atlas-declutter-compare-suggested-badge", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("atlas-declutter-compare-keep-selected").performScrollTo().assertIsNotEnabled()
     }
@@ -255,7 +255,7 @@ class DeclutterCompareFilingJvmTest {
         // The card is still undecided and nothing was kept or staged.
         compose.onNodeWithTag("atlas-declutter-filing-close").performClick()
         compose.onNodeWithTag("atlas-declutter-progress").assertTextContains("Reviewed 0 of 4")
-        compose.onNodeWithTag("atlas-declutter-review").assertTextContains("Review staged (0)")
+        compose.onNodeWithTag("atlas-declutter-review").assertTextContains("Review set aside (0)")
         assertEquals(emptySet<String>(), kept(store))
     }
 
@@ -278,7 +278,7 @@ class DeclutterCompareFilingJvmTest {
         recreated.onMoveConsent(android.app.Activity.RESULT_CANCELED, deckOpen = true)
         assertEquals(null, retained.pendingMove)
         assertEquals(false, recreated.busy)
-        assertEquals("Move canceled · your photo is unchanged", recreated.message)
+        assertEquals("Move cancelled. Your photo is still in the same folder.", recreated.message)
     }
 
     @Test fun rendersCompareAndFilingInBothThemesAtNormalAndLargeText() {

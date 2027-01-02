@@ -267,7 +267,7 @@ class AiEditStateMachine(initial: AiEditUiState = AiEditUiState()) {
                 else -> snapshot.phase
             }
             val message = if (snapshot.phase == AiEditPhase.Generating)
-                "Generation was interrupted. Choose Retry to start a new request."
+                "Generation was interrupted. Choose Try again to start a new request."
             else if (snapshot.phase == AiEditPhase.Accepting && selected == null)
                 "The temporary result is no longer available."
             else snapshot.error

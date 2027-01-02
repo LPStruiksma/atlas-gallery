@@ -314,8 +314,8 @@ class NameFieldJvmTest {
     private fun NewAlbum(initial: String) = NewAlbumSheetContent(emptyList(), { saved += it }, { saved += it },
         { closed++ }, initial, NewAlbumKind.LIVING, livingOnly = true)
 
-    @Test fun aSuggestedLivingAlbumNameIsReplacedByTyping() = open({ NewAlbum("Ada · Beach · Photos") }) {
-        replaces(ALBUM, "Ada · Beach · Photos")
+    @Test fun aSuggestedLivingAlbumNameIsReplacedByTyping() = open({ NewAlbum("Ada, Beach, Photos") }) {
+        replaces(ALBUM, "Ada, Beach, Photos")
     }
 
     private val picker: @Composable () -> Unit = {

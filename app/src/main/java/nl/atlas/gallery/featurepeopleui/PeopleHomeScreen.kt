@@ -107,7 +107,6 @@ import nl.atlas.gallery.featurepeopleui.PeopleSortKey
 import nl.atlas.gallery.featurepeopleui.PeopleSortStats
 import nl.atlas.gallery.featurepeopleui.orderPeopleEntries
 import nl.atlas.gallery.peopleScanLine
-import nl.atlas.gallery.peopleStatusLine
 import nl.atlas.gallery.steadyNoMatchText
 
 /**
@@ -200,7 +199,7 @@ fun PeopleHomeScreen(
     onSortChoice: (PeopleSortChoice) -> Unit = {},
     /**
      * #31: a kept opt-in whose catalogue is still being restored. Shows a
-     * quiet page, never "No people" and "Discover faces" for a library that
+     * quiet page, never "No people" and "Group faces into people" for a library that
      * already has people.
      */
     restoring: Boolean = false,
@@ -614,7 +613,7 @@ private fun CompactPersonTile(
 }
 
 internal fun peopleSortLabel(key: PeopleSortKey): String = when (key) {
-    PeopleSortKey.MEDIA_COUNT -> "Media count"
+    PeopleSortKey.MEDIA_COUNT -> "Number of photos"
     PeopleSortKey.NAME -> "Name"
     PeopleSortKey.MOST_RECENT -> "Most recent"
     PeopleSortKey.FIRST_APPEARANCE -> "First appearance"
@@ -726,7 +725,7 @@ private fun PeopleEmptyState(phase: FaceDiscoveryPhase, onStart: (() -> Unit)?) 
     AtlasEmptyState(
         title = peopleEmptyTitle(phase),
         icon = Icons.Outlined.People,
-        actionLabel = if (onStart != null) "Discover faces" else null,
+        actionLabel = if (onStart != null) "Group faces into people" else null,
         onAction = onStart,
         modifier = Modifier.testTag("atlas-people-home"),
         titleTag = "atlas-people-empty"
@@ -770,7 +769,7 @@ private fun peopleScanControls(
  * the held sphere climbs an arc beside it only while faces are really being
  * found (BRAND-L4 #657). It fits one line at 100% font. "Grouping is off"
  * carries its Turn on button only when starting is really allowed; the empty
- * page has its own "Discover faces" button instead.
+ * page has its own "Group faces into people" button instead.
  */
 @Composable
 private fun PeopleScanLine(
@@ -783,8 +782,8 @@ private fun PeopleScanLine(
     onStopManualScan: (() -> Unit)? = null
 ) {
     val line = when {
-        manualScanStopping -> "Stopping face scan"
-        else -> peopleScanLine(state, locale) ?: if (manualScanActive) "Preparing face scan" else return
+        manualScanStopping -> "Stopping"
+        else -> peopleScanLine(state, locale) ?: if (manualScanActive) "Getting ready" else return
     }
     val off = !manualScanActive && !manualScanStopping &&
         state.statusNote == null && state.phase == FaceDiscoveryPhase.READY
@@ -839,7 +838,7 @@ private fun PeopleScanLine(
         }
         if (manualScanActive && manualNotificationDenied) {
             Text(
-                "Notifications are off. Allow notifications so face scanning can stay active in the background.",
+                "Notifications are off. Allow them so Atlas can keep finding faces in the background.",
                 modifier = Modifier.fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 2.dp)
                     .testTag("atlas-people-notification-denied"),
@@ -929,11 +928,8 @@ private fun PeopleRestorationProgress() {
     }
 }
 
-/** The same words shown in Settings and People, with scoped progress counts. */
-internal fun peopleProgressLine(state: FaceDiscoveryUiState): String? = peopleStatusLine(state)
-
 @Composable
 private fun DefaultPortrait() {
-    Icon(Icons.Filled.PersonOutline, "No verified portrait",
+    Icon(Icons.Filled.PersonOutline, "No photo of this person",
         Modifier.fillMaxSize(0.6f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }

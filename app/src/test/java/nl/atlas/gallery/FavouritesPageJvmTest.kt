@@ -262,7 +262,7 @@ class FavouritesPageJvmTest {
         assertTrue("and why", exists(hasText("IllegalStateException: synthetic catalogue failure")))
         assertTrue("the rest of Collections stays", exists(hasText("Synthetic album")))
         broken = false
-        compose.onNodeWithText("Retry").performClick()
+        compose.onNodeWithText("Try again").performClick()
         await("the row after Retry") { exists(hasText("1 photo")) }
         assertTrue(!exists(hasTestTag("atlas-collections-source-failed-favourites")))
     }

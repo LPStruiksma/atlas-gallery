@@ -64,7 +64,7 @@ class ExcludeChipTest {
 
     @Test fun twoAlbumsOfOneNameStillSayWhichIsLeftOut() {
         val facets = LocalSearchFacets(albumLocations = setOf(harbour), excludedAlbumLocations = setOf(card))
-        assertEquals(setOf("Harbour · Device storage" to false, "Harbour · Storage 1a2b-3c4d" to true),
+        assertEquals(setOf("Harbour, Device storage" to false, "Harbour, Storage 1a2b-3c4d" to true),
             chips(facets).map { it.label to it.leftOut }.toSet())
     }
 
@@ -130,7 +130,7 @@ class ExcludeChipTest {
         assertEquals(facets, rule.toSearchFacets())
         assertEquals(listOf(5L), found(rule.toSearchFacets()))
         assertEquals(listOf("Ada", "Not Bo", "Not Harbour"), livingRuleChips(rule, names::get, combinePeople = true).map { it.label })
-        assertEquals("Ada · Not Bo · Not Harbour", livingAlbumNameFor(rule, names::get))
+        assertEquals("Ada, Not Bo, Not Harbour", livingAlbumNameFor(rule, names::get))
         // Picked in the rule after all: then it is not left out any more.
         assertEquals(emptyList<Any>(), rule.withPerson(rule.excludedPeople.single()).excludedPeople)
         assertEquals(emptyList<Any>(), rule.withFolder(rule.excludedFolders.single()).excludedFolders)

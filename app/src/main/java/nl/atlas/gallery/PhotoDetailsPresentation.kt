@@ -69,13 +69,13 @@ internal fun photoDetailsContent(
     }
 
     take("modifiedAtSeconds", "Last changed date unknown",
-        "ATLAS cannot use the change date to confirm this photo is unchanged.")
+        "Atlas cannot use the change date to confirm this photo is unchanged.")
     take("generationModified", "Library change marker missing",
-        "ATLAS uses a less precise change check when preparing People scans.")
+        "Atlas uses a less precise change check when preparing People scans.")
     take("providerVersion", "Android library version missing",
-        "ATLAS uses a less precise change check when preparing People scans.")
+        "Atlas uses a less precise change check when preparing People scans.")
     take("editorRevision", "Edit version missing",
-        "ATLAS cannot rely on this edit version when rechecking a photo.")
+        "Atlas cannot rely on this edit version when rechecking a photo.")
 
     // Future provider fields must not appear as raw developer identifiers.
     rest.toSortedMap().values.forEach { value ->
@@ -87,7 +87,7 @@ internal fun photoDetailsContent(
         rows = rows,
         skippedNote = if (skipped > 0)
             "Skipped photos could not be included in the People scan because " +
-                "their library identity was incomplete. They remain in your gallery."
+                "their library identity was incomplete. They stay in Pictures."
         else null
     )
 }

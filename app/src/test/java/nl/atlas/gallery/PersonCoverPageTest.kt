@@ -281,7 +281,7 @@ class PersonCoverPageTest {
         compose.onNodeWithTag("atlas-person-cover-save").performClick()
         waitFor("atlas-person-cover-problem")
         compose.onNodeWithTag("atlas-person-cover-problem")
-            .assertTextEquals("People is still loading. Nothing was changed. Try again in a moment.")
+            .assertTextEquals("People is still loading. Try again in a moment.")
         publish("gallery-2") { compose.onNodeWithTag("atlas-person-cover-choice-2").assertIsSelected() }
         compose.onNodeWithTag("atlas-person-cover-save").performClick()
         compose.waitUntil("the saved cover closes the page", 20_000) { !shows("atlas-person-cover-grid") }
@@ -323,7 +323,7 @@ class PersonCoverPageTest {
         compose.onNodeWithTag("atlas-person-cover-save").performClick()
         waitFor("atlas-person-cover-problem")
         compose.onNodeWithTag("atlas-person-cover-problem").assertIsDisplayed()
-            .assertTextEquals("Photo access changed. Nothing was changed.")
+            .assertTextEquals("Photo access changed. This was not saved.")
         assertNull(store.personCoverOverride(epoch, ada))
         granted = true
         compose.onNodeWithTag("atlas-person-cover-save").assertIsEnabled().performClick()

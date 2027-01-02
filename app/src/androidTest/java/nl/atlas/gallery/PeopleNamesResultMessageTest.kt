@@ -115,8 +115,8 @@ abstract class PeopleNamesResultJourney(dark: Boolean, fontScale: Float, private
     @Test fun exportAndInvalidPreviewExpireAcrossGalleryHomes() {
         compose.openPeopleSection()
         compose.waitForNode(hasTestTag("atlas-people-home"))
-        if (compose.exists(hasText("Discover faces"))) {
-            compose.tap(hasText("Discover faces"))
+        if (compose.exists(hasText("Group faces into people"))) {
+            compose.tap(hasText("Group faces into people"))
         } else {
             compose.waitForNode(hasTestTag("atlas-people-start"))
             compose.tap(hasTestTag("atlas-people-start"))
@@ -148,7 +148,7 @@ abstract class PeopleNamesResultJourney(dark: Boolean, fontScale: Float, private
                 compose.waitForNode(hasText("Choose file"))
                 compose.tap(hasText("Choose file"))
                 compose.awaitWindowSettled()
-                awaitMessage("Exported 0 People names and 0 reviews")
+                awaitMessage("Saved 0 names and 0 answers")
             }
             val bytes = requireNotNull(target.contentResolver.openInputStream(document)).use { it.readBytes() }
             assertEquals(0, NativePeopleNamesBackupCodec.preview(bytes).names)
@@ -158,27 +158,27 @@ abstract class PeopleNamesResultJourney(dark: Boolean, fontScale: Float, private
             compose.waitForNode(hasTestTag("atlas-settings-screen"))
             compose.tap(hasTestTag("atlas-header-back"))
             compose.waitForNode(hasTestTag("atlas-nav-pill"))
-            awaitMessage("Exported 0 People names and 0 reviews")
+            awaitMessage("Saved 0 names and 0 answers")
             val pill = compose.onNodeWithTag("atlas-nav-pill").getUnclippedBoundsInRoot()
             val message = compose.onNodeWithTag("atlas-selection-result").getUnclippedBoundsInRoot()
             check(message.bottom <= pill.top) { "Message $message overlaps pill $pill" }
             capture("gallery-success")
             compose.advanceVirtualTime(8_500L)
-            assertGone("Exported 0 People names and 0 reviews")
+            assertGone("Saved 0 names and 0 answers")
             capture("expired")
             compose.tap(hasTestTag("atlas-nav-photos"))
-            assertGone("Exported 0 People names and 0 reviews")
+            assertGone("Saved 0 names and 0 answers")
             compose.tap(hasTestTag("atlas-nav-albums"))
-            assertGone("Exported 0 People names and 0 reviews")
+            assertGone("Saved 0 names and 0 answers")
             compose.openPeopleSection()
-            assertGone("Exported 0 People names and 0 reviews")
+            assertGone("Saved 0 names and 0 answers")
             compose.openGlobalSearch()
             compose.waitForNode(hasTestTag("atlas-search-field"))
-            assertGone("Exported 0 People names and 0 reviews")
+            assertGone("Saved 0 names and 0 answers")
             compose.activityRule.scenario.recreate()
             compose.awaitWindowSettled()
             compose.waitForNode(hasTestTag("atlas-search-field"))
-            assertGone("Exported 0 People names and 0 reviews")
+            assertGone("Saved 0 names and 0 answers")
 
             compose.openPeopleSection()
             openBackUpNames()
@@ -186,9 +186,9 @@ abstract class PeopleNamesResultJourney(dark: Boolean, fontScale: Float, private
             withDocumentResult(Intent.ACTION_OPEN_DOCUMENT, document) {
                 compose.tap(hasTestTag("atlas-people-names-import"))
                 compose.awaitWindowSettled()
-                compose.waitForNode(hasText("Import People names?"))
-                compose.tap(hasText("Import"))
-                awaitMessage("Names import: 0 applied, 0 skipped")
+                compose.waitForNode(hasText("Restore names from this file?"))
+                compose.tap(hasText("Restore"))
+                awaitMessage("0 restored, 0 left out")
             }
             requireNotNull(target.contentResolver.openOutputStream(document, "wt")).use {
                 it.write("not an atlas names backup".encodeToByteArray())
@@ -196,12 +196,12 @@ abstract class PeopleNamesResultJourney(dark: Boolean, fontScale: Float, private
             withDocumentResult(Intent.ACTION_OPEN_DOCUMENT, document) {
                 compose.tap(hasTestTag("atlas-people-names-import"))
                 compose.awaitWindowSettled()
-                awaitMessage("That file is not a People names backup")
+                awaitMessage("That file isn’t a backup of names")
             }
-            compose.onAllNodes(hasText("Names import: 0 applied, 0 skipped")).assertCountEquals(0)
+            compose.onAllNodes(hasText("0 restored, 0 left out")).assertCountEquals(0)
             capture("failure")
             compose.advanceVirtualTime(8_500L)
-            assertGone("That file is not a People names backup")
+            assertGone("That file isn’t a backup of names")
         } finally {
             target.contentResolver.delete(document, null, null)
         }

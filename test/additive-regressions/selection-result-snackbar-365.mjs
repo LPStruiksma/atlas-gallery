@@ -59,11 +59,11 @@ test('the honest result copy is kept word for word', () => {
   for (const [source, copy] of [
     // #1196: the finished text now counts what MediaStore confirmed.
     [rounds, '"moved to Trash"'],
-    [rounds, 'Trash canceled · your photos are unchanged'],
-    [rounds, 'Move canceled · your photos are unchanged'],
+    [rounds, 'Deletion cancelled'],
+    [rounds, 'Move cancelled'],
     [main, 'albumTransferMessage(plan.mode, plan.target.title, result)'],
-    [rounds, 'Selected files changed or became inaccessible. Select again; '],
-    [rounds, 'nothing was trashed.'],
+    [rounds, 'These files changed or can\'t be opened any more. Select again; '],
+    [rounds, 'nothing was deleted.'],
   ]) {
     assert.ok(source.includes(copy), `missing copy: ${copy}`);
   }

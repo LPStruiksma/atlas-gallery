@@ -204,7 +204,7 @@ class UnknownFacesReviewScreenStateTest {
         compose.onNodeWithText(
             "5 faces to review"
         ).assertExists()
-        compose.onNodeWithText("No more unknown faces on this page.").assertExists()
+        compose.onNodeWithText("No more new faces on this page.").assertExists()
         compose.onNodeWithText(
             "No faces left to review."
         ).assertDoesNotExist()
@@ -252,7 +252,7 @@ class UnknownFacesReviewScreenStateTest {
                 list.performScrollToNode(hasText(unavailable))
                 compose.onNodeWithText(unavailable).assertIsDisplayed()
                 compose.onNodeWithText("View only").assertIsDisplayed()
-                compose.onNodeWithText("More unknown faces").assertDoesNotExist()
+                compose.onNodeWithText("More new faces").assertDoesNotExist()
                 compose.waitForIdle()
                 saveUiEvidence("copy-j1-unknown-more-$suffix.png")
             }

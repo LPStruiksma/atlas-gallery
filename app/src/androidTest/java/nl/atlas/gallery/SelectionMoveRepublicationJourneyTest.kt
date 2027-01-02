@@ -50,7 +50,7 @@ import org.junit.runners.model.Statement
  *   exactly those items into the album the user tapped;
  * - consent cancel shows the existing "Move canceled" result and writes nothing;
  * - a republication that removes one chosen row moves only the survivor;
- * - one that removes every chosen row shows "Selection changed · select again"
+ * - one that removes every chosen row shows "The selection changed. Select again"
  *   and asks no consent: the tap is never a silent no-op.
  *
  * Republications are real MediaStore changes this test makes at a chosen
@@ -91,7 +91,7 @@ abstract class SelectionMoveRepublicationJourney(private val dark: Boolean) {
         // it copies nothing, says so, and never replays a copy.
         step("rotateTo(landscape = true) with the consent dialog up")
         rotateTo(landscape = true)
-        shown(hasText("Selection changed · select again"))
+        shown(hasText("The selection changed. Select again"))
         assertTrue("Consent dialog must not survive without its plan",
             !compose.exists(hasTestTag("atlas-copy-location-not-now")))
         assertEquals("Recreation must copy nothing", 1, fixtures.namesIn(fixtures.targetPath).size)
@@ -172,7 +172,7 @@ abstract class SelectionMoveRepublicationJourney(private val dark: Boolean) {
         // only exists() (no root required) may look at the app here.
         step("answerWriteConsent(allow = false) ")
         answerWriteConsent(allow = false) {
-            compose.exists(hasText("Move canceled · your photos are unchanged"))
+            compose.exists(hasText("Move cancelled"))
         }
         shown(hasTestTag("atlas-selection-count") and hasText("2 selected"))
         assertEquals(fixtures.fixturePath, fixtures.relativePathOf(ids[2]))
@@ -247,7 +247,7 @@ abstract class SelectionMoveRepublicationJourney(private val dark: Boolean) {
         val consentBefore = transferLines("consent requested")
         step("compose.tap(hasText(fixtures.targetAlbum))")
         compose.tap(hasText(fixtures.targetAlbum))
-        shown(hasText("Selection changed · select again"))
+        shown(hasText("The selection changed. Select again"))
         compose.waitForIdle()
         step("saveUiEvidence('move-783-theme-selection-changed.png')")
         saveUiEvidence("move-783-$theme-selection-changed.png")

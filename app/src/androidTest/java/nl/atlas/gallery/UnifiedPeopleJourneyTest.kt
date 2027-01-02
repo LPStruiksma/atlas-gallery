@@ -105,7 +105,7 @@ class UnifiedPeopleJourneyTest {
         // Names may collide, but the selected identity must be the exact ID.
         rule.onNodeWithTag("atlas-search-person-77").performClick()
         rule.onNodeWithTag("atlas-person-album-count")
-            .assertTextEquals("2 linked photos and videos")
+            .assertTextEquals("2 photos and videos")
         rule.onNodeWithTag("atlas-grid-media-701-photo").assertExists()
         rule.onNodeWithTag("atlas-grid-media-702-photo").assertExists()
         rule.onNodeWithTag("atlas-grid-media-703-photo").assertDoesNotExist()
@@ -119,7 +119,7 @@ class UnifiedPeopleJourneyTest {
 
         // Back shows the same album, then Search.
         rule.onNodeWithTag("atlas-person-album-count")
-            .assertTextEquals("2 linked photos and videos")
+            .assertTextEquals("2 photos and videos")
         rule.onNodeWithTag("atlas-person-album-back").performClick()
         rule.onNodeWithTag("atlas-search-person-77").assertExists()
         rule.onNodeWithTag("atlas-search-person-41").assertExists()

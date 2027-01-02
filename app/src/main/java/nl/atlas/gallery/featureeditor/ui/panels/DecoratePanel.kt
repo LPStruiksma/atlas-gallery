@@ -311,8 +311,8 @@ internal object DecorateEdits {
             StrokeMode.ERASER -> "Eraser stroke"
         }
         is ShapeLayer -> l.shape.name.lowercase().replaceFirstChar { it.uppercase() }
-        is TextLayer -> "Text · " + l.text.lineSequence().first().take(24)
-        is EmojiLayer -> "Emoji · " + l.glyph
+        is TextLayer -> "Text, " + l.text.lineSequence().first().take(24)
+        is EmojiLayer -> "Emoji, " + l.glyph
         is StickerLayer -> "Sticker"
     }
 
@@ -821,7 +821,7 @@ private fun TextEntry(
 ) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(emoji) { runCatching { focus.requestFocus() } }
-    Text(if (editing) "Edit ${if (emoji) "emoji" else "text"} · layer selected" else if (emoji) "Add emoji" else "Add text",
+    Text(if (editing) "Edit ${if (emoji) "emoji" else "text"}, layer selected" else if (emoji) "Add emoji" else "Add text",
         style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("decorate-text-title"))
     Row(verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(
@@ -944,7 +944,7 @@ private fun SelectedActions(
     val index = entries.indexOf(selected)
     val position = entries.size - index
     Column(Modifier.fillMaxWidth().testTag("decorate-selected")) {
-        Text("${DecorateEdits.name(selected)} · ${position} of ${entries.size}", maxLines = 1, overflow = TextOverflow.Ellipsis,
+        Text("${DecorateEdits.name(selected)}, ${position} of ${entries.size}", maxLines = 1, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.labelLarge, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (selected.layer is TextLayer || selected.layer is EmojiLayer) Chip("Edit", "decorate-edit-layer", onClick = onEdit)

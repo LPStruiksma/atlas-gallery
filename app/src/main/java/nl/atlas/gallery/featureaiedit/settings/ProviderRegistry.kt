@@ -164,7 +164,7 @@ class ProviderRegistry(private val runtimes: Map<ProviderKind, ProviderRuntime>)
         val CUSTOM_PRESET = ProviderPreset(
             kind = ProviderKind.ATLAS_PROTOCOL,
             title = "Custom server",
-            summary = "Your own ATLAS-compatible server.",
+            summary = "Your own Atlas-compatible server.",
             icon = PresetIcon.CUSTOM,
             baseUrl = null,
             authType = ProviderAuthType.BEARER,

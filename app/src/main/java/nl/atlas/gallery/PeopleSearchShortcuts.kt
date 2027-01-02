@@ -72,7 +72,7 @@ internal fun PeopleSearchShortcuts(
     // Once per MediaStore catalogue, not once per person or text keystroke.
     val byPath = remember(media) { media.associateBy { it.absolutePath } }
     Column(Modifier.fillMaxWidth().testTag("atlas-search-people")) {
-        SearchSectionHeader("People · reviewed labels", Modifier.padding(top = 8.dp))
+        SearchSectionHeader("People", Modifier.padding(top = 8.dp))
         matches.forEach { person ->
             // Identity remains the stable person ID. Only confirmed imported
             // photo paths that resolve to this catalogue are counted.

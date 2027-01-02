@@ -43,7 +43,7 @@ internal fun manualScanProgressLine(
     total: Int,
     locale: Locale = Locale.getDefault()
 ): String {
-    if (total <= 0) return "Preparing face scan"
+    if (total <= 0) return "Getting ready"
     val numbers = NumberFormat.getIntegerInstance(locale)
     return "Finding faces, ${numbers.format(processed.coerceAtLeast(0))} of ${numbers.format(total)}"
 }
@@ -53,8 +53,8 @@ internal fun manualScanNotificationText(
     state: ManualScanNotificationState,
     locale: Locale = Locale.getDefault()
 ): String = when {
-    state.stopping -> "Stopping face scan"
-    state.preparing || state.total <= 0 -> "Preparing face scan"
+    state.stopping -> "Stopping"
+    state.preparing || state.total <= 0 -> "Getting ready"
     else -> {
         val numbers = NumberFormat.getIntegerInstance(locale)
         "${numbers.format(state.processed.coerceAtLeast(0))} of ${numbers.format(state.total)}"
@@ -113,7 +113,7 @@ class ManualPeopleScanWorker(
             cancel: PendingIntent?,
             locale: Locale = Locale.getDefault()
         ): Notification {
-            ForegroundWorkSupport.ensureSilentChannel(context, CHANNEL, "Face scanning")
+            ForegroundWorkSupport.ensureSilentChannel(context, CHANNEL, "Finding faces")
             val builder = Notification.Builder(context, CHANNEL)
                 .setSmallIcon(ForegroundWorkSupport.smallIcon(context))
                 .setColor(ForegroundWorkSupport.accentColor)
@@ -214,11 +214,11 @@ class ManualPeopleScanWorker(
                     FaceBatchStop.DETECTOR_PENDING, FaceBatchStop.DETECTOR_STALLED -> delay(5_000)
                     FaceBatchStop.HELD -> {
                         stoppedFor = host.manualHoldReason(token)
-                            ?: "Waiting for safe scan conditions"
+                            ?: "Waiting for the phone to be ready"
                         break
                     }
                     FaceBatchStop.PERMISSION_STALE -> {
-                        stoppedFor = "Waiting for current photo access"
+                        stoppedFor = "Waiting for photo access"
                         break
                     }
                     FaceBatchStop.NO_PENDING -> break

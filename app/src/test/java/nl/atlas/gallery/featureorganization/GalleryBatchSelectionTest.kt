@@ -40,7 +40,7 @@ class GalleryBatchSelectionTest {
             selection.uiState(items, 7L, false, false))) {
             val plan = planBatchSelection(state, BatchSelectionAction.entries.toSet())
             assertTrue(plan.actions.isEmpty())
-            assertEquals("Library changed · select again", plan.caption)
+            assertEquals("Your photos changed. Select again", plan.caption)
         }
     }
 

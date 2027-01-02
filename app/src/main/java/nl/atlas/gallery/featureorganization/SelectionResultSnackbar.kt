@@ -220,7 +220,7 @@ fun SelectionResultSnackbarHost(messages: SelectionResultMessages, modifier: Mod
                         modifier = Modifier.padding(start = 12.dp, end = 8.dp, bottom = 4.dp)
                             .heightIn(min = AtlasTokens.Spacing.MinimumTarget)
                             .testTag("atlas-selection-location-retry")
-                    ) { Text("Retry location access") }
+                    ) { Text("Allow location access") }
                 }
             } else if (message.action != null && message.secondAction != null) {
                 // Two actions go under the text, so neither squeezes the result at 200 % font.

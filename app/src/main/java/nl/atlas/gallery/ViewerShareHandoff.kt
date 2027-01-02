@@ -32,7 +32,7 @@ internal object ViewerShareHandoff {
         return Intent(Intent.ACTION_SEND).apply {
             type = if (media.isVideo) "video/*" else "image/*"
             putExtra(Intent.EXTRA_STREAM, uri)
-            clipData = ClipData.newRawUri("Selected ATLAS media", uri)
+            clipData = ClipData.newRawUri("Selected Atlas photos and videos", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     }
@@ -50,7 +50,7 @@ internal object ViewerShareHandoff {
         return Intent(Intent.ACTION_SEND).apply {
             type = mime
             putExtra(Intent.EXTRA_STREAM, uri)
-            clipData = ClipData.newRawUri("Shared ATLAS photo", uri)
+            clipData = ClipData.newRawUri("Shared Atlas photo", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     }

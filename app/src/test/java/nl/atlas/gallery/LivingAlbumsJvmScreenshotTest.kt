@@ -218,7 +218,7 @@ class LivingAlbumsJvmScreenshotTest {
                 }
             }
             shot("save-from-search-name") {
-                SheetOver { NewAlbumSheetContent(emptyList(), {}, {}, {}, "Daan · Beach · Photos", NewAlbumKind.LIVING,
+                SheetOver { NewAlbumSheetContent(emptyList(), {}, {}, {}, "Daan, Beach, Photos", NewAlbumKind.LIVING,
                     autoFocus = false, livingOnly = true) }
             }
             shot("album-saved") {
@@ -232,7 +232,7 @@ class LivingAlbumsJvmScreenshotTest {
             }
             shot("ten-thousand") {
                 AlbumPage(entry("Every summer", water, ready(LivingRule(dateWindow = twentyFourToTwentySix), 10_248, added = 58)),
-                    totalOverride = "Living album · 10.248 photos")
+                    totalOverride = "Living album, 10.248 photos")
             }
             shot("unavailable-pinned") {
                 AlbumPage(entry("Daan by the water", listOf(records[12]), LivingAlbumState(LivingRule(listOf(daan)), 1,

@@ -97,8 +97,8 @@ class SearchResultPagesLooksTest : SearchResultPages(landscape = false) {
 
     @Test fun waitingChoosingAndAHugeResult() = inEveryLook(fontScales = listOf(1f)) {
         // The line of a page at work comes after a moment, so a quick search never flashes it.
-        for ((state, line) in listOf("face-searching" to "Searching your photos on this device…",
-            "similar-loading" to "Comparing photos on this device…", "face-choose" to "Search by face")) {
+        for ((state, line) in listOf("face-searching" to "Searching your photos…",
+            "similar-loading" to "Comparing photos…", "face-choose" to "Search by face")) {
             show(state)
             compose.awaitThat(line) { compose.exists(hasText(line)) }
             shot()

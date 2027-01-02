@@ -74,7 +74,7 @@ class PersonGroupsJvmScreenshotTest {
         assertTrue(pair.light.length() > 0 && pair.dark.length() > 0)
     }
     @Test fun refused() = sheet("person-groups-refused", "Mila", PersonGroups("Friend")) {
-        problem = "Your roles and associations could not be read. Nothing was changed." }
+        problem = "Your roles and associations could not be read. This was not saved." }
     @Test fun largeText() = sheet("person-groups-200", "Mila", PersonGroups("Friend", setOf("University of Amsterdam")), font = 2f)
     @Test fun underTheName() = page("person-page-groups", "Nora", "Mother, Family")
     @Test fun aLongLine() = page("person-page-groups-long", "Anne Marie van den Berg-Jansen",

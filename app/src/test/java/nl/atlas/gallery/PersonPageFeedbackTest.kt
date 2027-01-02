@@ -217,26 +217,26 @@ class PersonPageFeedbackTest {
         val error = IllegalStateException("synthetic disk full")
         val line = personPageFeedback(PeopleReviewOutcome.Refused("COMMIT_EXCEPTION",
             error.toString(), error), PersonPageChange.Hidden("Ada")) as PersonPageFeedback.Refused
-        assertEquals("Couldn't save this change. Nothing was changed.", line.text)
+        assertEquals("Couldn't save this change. Try again.", line.text)
         assertEquals("COMMIT_EXCEPTION", line.code)
         assertEquals(error.toString(), line.detail)
         assertSame("the original throwable reaches the log", error, line.error)
         for (code in listOf("NOT_LOADED", "NO_ACTION", "STALE_SNAPSHOT", "COMMIT_STALE",
                 "SCOPE_REPLACED", "INVALID_ACTION", "REDUCER_EXCEPTION")) {
             val text = personRefusalText(code)
-            assertTrue("$code: $text", text.endsWith("Nothing was changed.") ||
+            assertTrue("$code: $text", text.endsWith("not saved.") ||
                 text.endsWith("Try again.") || text.endsWith("Try again in a moment."))
             assertFalse("$code reads as a reason, not a code", text.contains(code))
         }
         assertEquals("an unknown code is named, never a bare error",
-            "Couldn't save this change (NEW_CODE). Nothing was changed.", personRefusalText("NEW_CODE"))
+            "Couldn't save this change (NEW_CODE). Try again.", personRefusalText("NEW_CODE"))
         // Undo refusals.
         val plan = PersonPageUndoPlan(token, PersonPageChange.Hidden("Ada"), null)
         val stale = personUndoFeedback(PeopleReviewOutcome.Refused("UNDO_REPLACED", "newer write"), plan)
             as PersonPageFeedback.Refused
-        assertEquals("Can't undo: People changed since. Nothing was changed.", stale.text)
+        assertEquals("Can't undo: People changed since.", stale.text)
         assertEquals("newer write", stale.detail)
-        assertEquals("Couldn't undo (X). Nothing was changed.", personUndoRefusalText("X"))
+        assertEquals("Couldn't undo (X). Try again.", personUndoRefusalText("X"))
     }
 
     @Test fun acceptedWithoutADescribedChangeShowsNothing() {

@@ -207,7 +207,7 @@ internal fun SamePersonOpenedQuestion(
     val heads: @Composable (Dp) -> Unit = { size ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gutter)) {
             for (first in listOf(true, false)) SideTab(
-                title = if (first) item.subjectName ?: "Unnamed person" else "Unnamed group",
+                title = if (first) item.subjectName ?: "No name" else "No name",
                 face = sides.samples(item, first).firstOrNull(), size = size, open = first == subject,
                 // The faces chosen on one side are not dropped by a look at the other.
                 enabled = enabled && chosen == null, draw = face,

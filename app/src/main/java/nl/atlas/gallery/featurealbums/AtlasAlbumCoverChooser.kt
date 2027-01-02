@@ -114,7 +114,7 @@ fun AtlasAlbumCoverChooser(
                     Column {
                         Text("Use automatic cover", style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.primary)
-                        Text("Your choice stays until your library changes or Atlas closes.",
+                        Text("Your choice stays until your photos change or Atlas closes.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

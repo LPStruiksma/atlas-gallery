@@ -105,7 +105,7 @@ internal class PlaceSearchInTheAppJvmTest : PersonYearsDriver(pictures(), ::face
         waitFor("the places") { exists("atlas-search-start-place") }
         type(FIELD, "my mother in ams")
         waitFor("the town") { exists(OFFER) }
-        assertEquals("Amsterdam North Holland, The Netherlands · 3 photos", text(OFFER))
+        assertEquals("Amsterdam North Holland, The Netherlands, 3 photos", text(OFFER))
         click(OFFER)
         waitFor("its chip") { exists(CHIP) }
         assertEquals("the rest of the words stays", "my mother", field())

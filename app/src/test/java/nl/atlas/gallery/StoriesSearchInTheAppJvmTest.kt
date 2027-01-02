@@ -211,7 +211,7 @@ internal class StoriesSearchInTheAppJvmTest : SortedPagesDriver(PICTURES) {
         const val BACK = "atlas-stories-back"
         const val ON_THIS_DAY = "On this day"
         const val LAST_MONTH = "recap"
-        const val FAVORITES = "Favorite moments"
+        const val FAVORITES = "Favourite moments"
         val TAGS = mapOf(ON_THIS_DAY to "atlas-story-on_this_day", LAST_MONTH to "atlas-story-last_month",
             FAVORITES to "atlas-story-favorites")
 

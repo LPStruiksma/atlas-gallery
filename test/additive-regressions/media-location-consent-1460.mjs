@@ -10,7 +10,7 @@ assert.match(dialogs, /title = \{ Text\("Keep photo locations\?"\) \}/);
 assert.match(main, /MediaLocationConsentDialog\(onAllow = \{ answerCopyLocation\(true\) \},\s+onNotNow = \{ answerCopyLocation\(false\) \}\)/);
 assert.match(main, /val plan = pendingCopy\s+pendingCopy = null/);
 // ALBUM-M1e (#1966): messagesOnScreen() is the open viewer's own line, else selectionResults.
-assert.match(main, /if \(plan == null\) \{\s+batchOperating = false\s+messagesOnScreen\(\)\.show\("Selection changed · select again"\)/);
+assert.match(main, /if \(plan == null\) \{\s+batchOperating = false\s+messagesOnScreen\(\)\.show\("The selection changed\. Select again"\)/);
 assert.match(main, /copyRequestInFlight by rememberSaveable/);
 // Both request paths share one ActivityResult launcher. They must be exclusive:
 // a result may never be attributed to the other request or consumed twice.

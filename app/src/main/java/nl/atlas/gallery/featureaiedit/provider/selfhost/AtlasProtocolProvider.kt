@@ -25,7 +25,7 @@ class AtlasProtocolProvider(
     private val executor: Executor? = null
 ) : ImageEditProvider {
     override val id = "atlas-protocol"
-    override val displayName = "Custom ATLAS server"
+    override val displayName = "Custom Atlas server"
     private val results = HostedResultStore(outputDirectory)
     private val serial = AtomicLong()
 

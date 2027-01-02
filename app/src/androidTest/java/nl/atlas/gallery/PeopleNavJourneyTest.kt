@@ -59,7 +59,7 @@ import org.junit.runners.model.Statement
  * row opens its own group's page and comes back to the same place.
  *
  * Fixture: [PHOTOS] synthetic photos (flat colour PNGs) in MediaStore, published
- * by the app's own "Discover faces" through a real [PeopleDiscoveryHost] over an
+ * by the app's own "Group faces into people" through a real [PeopleDiscoveryHost] over an
  * app-private [FaceIndexStore]. The test then answers the scan itself: [PEOPLE]
  * named people and [HIDDEN] hidden ones with a photo each, and [GROUPS] unnamed
  * groups of [GROUP] photos, grouped by the app's own store and named through the
@@ -430,11 +430,11 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
         PeopleDiscoveryHost.replaceAppForTest(host)
     }
 
-    /** Publish through the app's own "Discover faces", then answer the scan with the fixture's people. */
+    /** Publish through the app's own "Group faces into people", then answer the scan with the fixture's people. */
     private fun seedPeople() {
         compose.openPeopleSection(WAIT_MS)
         compose.waitForNode(hasTestTag("atlas-people-home"), WAIT_MS, useUnmergedTree = true)
-        compose.tap(androidx.compose.ui.test.hasText("Discover faces"), timeoutMs = WAIT_MS) {
+        compose.tap(androidx.compose.ui.test.hasText("Group faces into people"), timeoutMs = WAIT_MS) {
             PeopleScanWorkRuntime.acquire(target)?.use { true } == true ||
                 compose.exists(hasTestTag("atlas-people-progress-line"), useUnmergedTree = true)
         }

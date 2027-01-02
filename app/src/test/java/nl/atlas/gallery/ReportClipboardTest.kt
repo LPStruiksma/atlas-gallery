@@ -19,7 +19,7 @@ class ReportClipboardTest {
     @Test fun aReportIsCopiedWhole() {
         assertEquals("Diagnostics copied", copyReport(context, "Diagnostics", "line 1\nline 2"))
         val clip = requireNotNull(context.getSystemService(ClipboardManager::class.java).primaryClip)
-        assertEquals("ATLAS diagnostics", clip.description.label)
+        assertEquals("Atlas diagnostics", clip.description.label)
         assertEquals("line 1\nline 2", clip.getItemAt(0).text)
     }
 

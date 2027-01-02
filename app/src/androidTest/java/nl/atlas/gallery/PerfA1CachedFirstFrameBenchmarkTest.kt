@@ -569,13 +569,13 @@ class PicturesStartupQuietStateJourneyTest {
                 releaseFailure.complete(Unit)
                 compose.waitUntil(60_000L) {
                     vm.failedInventoryEpoch.value == failedTicket &&
-                        compose.onAllNodes(hasText("Retry")).fetchSemanticsNodes().isNotEmpty()
+                        compose.onAllNodes(hasText("Try again")).fetchSemanticsNodes().isNotEmpty()
                 }
                 android.util.Log.i("ATLAS_PICTURES_FAILURE", "failed_ticket=$failedTicket")
                 compose.onNode(hasText("Couldn't load your photos.")).assertExists()
                 compose.onNodeWithTag("atlas-ratio-gallery").assertDoesNotExist()
                 capture("error")
-                compose.onNode(hasText("Retry")).performClick()
+                compose.onNode(hasText("Try again")).performClick()
                 compose.waitUntil(60_000L) {
                     vm.publishedInventory.value.epoch > failedTicket &&
                         vm.publishedInventory.value.showable(grant) &&
@@ -587,7 +587,7 @@ class PicturesStartupQuietStateJourneyTest {
                     scenario.onActivity { drawn = probe.matrixPhotoDrawObserved }
                     drawn && compose.onAllNodes(hasTestTag("atlas-ratio-gallery")).fetchSemanticsNodes().isNotEmpty()
                 }
-                compose.onNode(hasText("Retry")).assertDoesNotExist()
+                compose.onNode(hasText("Try again")).assertDoesNotExist()
                 compose.onNodeWithTag("atlas-timeline-grid").assertDoesNotExist()
                 assertEquals("MEDIUM", prefs.getString("photos.zoom.v1", null))
                 android.util.Log.i("ATLAS_PICTURES_FAILURE",

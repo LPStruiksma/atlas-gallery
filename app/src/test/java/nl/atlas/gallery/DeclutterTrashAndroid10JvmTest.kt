@@ -108,7 +108,7 @@ class DeclutterTrashAndroid10JvmTest {
     }
 
     @Test fun theChangedPhotoSentenceStaysWhole() {
-        val sentence = "Selected files changed or became inaccessible. Start this review again; nothing was trashed."
+        val sentence = "These files changed or can't be opened any more. Start this review again."
         openReview(trashSupported = true, validationError = sentence)
         eachAppearance("changed") {
             compose.onNodeWithTag("atlas-declutter-validation-error").assertIsDisplayed().assertTextEquals(sentence)

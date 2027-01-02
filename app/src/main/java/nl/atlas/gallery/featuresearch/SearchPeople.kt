@@ -27,8 +27,8 @@ data class PeopleGroup(val id: String, val label: String, val kind: Kind, val me
         }
     }
 
-    /** On its chip: "Lotte · 3", or the word alone when that is one person. */
-    val chip: String get() = if (members.size > 1) "$label · ${members.size}" else label
+    /** On its chip: "Lotte (3)", or the word alone when that is one person. */
+    val chip: String get() = if (members.size > 1) "$label (${members.size})" else label
 
     val count: String get() = if (members.size == 1) "1 person" else "${members.size} people"
 }

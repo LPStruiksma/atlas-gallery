@@ -86,7 +86,7 @@ fun LibraryInsightsScreen(
     AtlasToolPage("Storage", onBack, listState, "atlas-insights-list", modifier.testTag("atlas-insights-screen"),
         backDescription = backDescription) {
         if (shown == null && state !is InsightsUiState.Failed) {
-            working("Checking your library", "atlas-insights-checking")
+            working("Checking your photos", "atlas-insights-checking")
             return@AtlasToolPage
         }
         if (shown != null) item(key = "summary") {
@@ -98,7 +98,7 @@ fun LibraryInsightsScreen(
         item(key = "summary-rule") { AtlasToolRule() }
         if (state is InsightsUiState.Failed) item(key = "failed") { InsightsFailure(shown != null, onRetry) }
         if (shown == null) return@AtlasToolPage
-        if (state is InsightsUiState.Ready && state.updating) working("Updating library", "atlas-insights-updating")
+        if (state is InsightsUiState.Ready && state.updating) working("Updating", "atlas-insights-updating")
         if (shown.isEmpty) {
             item(key = "empty") {
                 Text("No photos or videos yet", Modifier.padding(horizontal = AtlasSpace.Gutter, vertical = 28.dp)

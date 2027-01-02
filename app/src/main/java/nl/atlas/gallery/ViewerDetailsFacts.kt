@@ -18,7 +18,7 @@ internal fun viewerDetailsFacts(media: MediaRecord, locale: Locale = Locale.getD
     ViewerDetailsFacts(
         filename = media.name.ifBlank { "Unnamed item" },
         kind = if (media.isVideo) "Video" else "Photo",
-        album = media.album,
+        album = if (media.relativePath.trim('/').isBlank()) "Not in a folder" else media.album,
         // Never display a reconstructed absolutePath; MediaStore paths may be
         // redacted/stale and are not valid storage-permission evidence.
         relativeFolder = media.relativePath.trim('/').takeIf { it.isNotBlank() },

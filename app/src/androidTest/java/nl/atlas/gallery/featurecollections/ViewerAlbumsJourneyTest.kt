@@ -241,7 +241,7 @@ class ViewerFoldersJourneyTest {
         compose.tap(otherFolder)
         steps.answerConsent(allow = false)
         compose.awaitWindowSettled()
-        steps.awaitResult("Move canceled · your photos are unchanged")
+        steps.awaitResult("Move cancelled")
         assertOn(names[1], "2 of 3")
         assertFiles("refused", here, there.values)
 

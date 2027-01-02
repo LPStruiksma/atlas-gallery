@@ -100,7 +100,7 @@ data class SimilarHit(
 
 /** Why a reference can't be searched yet; each has its own message (#478 follow-up). */
 enum class FindSimilarProblem {
-    /** Face discovery or the "Visual search index" opt-in (Library status & settings) is off. */
+    /** Face discovery or the "Search by what is in a photo" opt-in (Settings) is off. */
     INDEX_OFF,
     /** The index has no vectors yet, or it was being republished (twice). */
     INDEX_NOT_READY,

@@ -140,24 +140,24 @@ internal fun personUndoFeedback(outcome: PeopleReviewOutcome, plan: PersonPageUn
  * the reason is never a bare "error".
  */
 internal fun personRefusalText(code: String): String = when (code) {
-    "NOT_LOADED" -> "People is still loading. Nothing was changed. Try again in a moment."
-    "STALE_SNAPSHOT", "COMMIT_STALE" -> "People was updating. Nothing was changed. Try again."
-    "SCOPE_REPLACED" -> "Photo access changed. Nothing was changed."
-    PersonGroupsEdit.UNREADABLE -> "Your roles and associations could not be read. Nothing was changed."
-    PersonGroupsEdit.CHANGED -> "This was changed in the meantime. Nothing was saved. Close it and try again."
-    PersonGroupsEdit.NOT_SAVED -> "Couldn't save this change. Nothing was changed."
-    "NO_ACTION", "INVALID_ACTION" -> "This change no longer fits these faces. Nothing was changed."
-    "REDUCER_EXCEPTION", "COMMIT_EXCEPTION" -> "Couldn't save this change. Nothing was changed."
-    else -> "Couldn't save this change ($code). Nothing was changed."
+    "NOT_LOADED" -> "People is still loading. Try again in a moment."
+    "STALE_SNAPSHOT", "COMMIT_STALE" -> "People was updating. Try again."
+    "SCOPE_REPLACED" -> "Photo access changed. This was not saved."
+    PersonGroupsEdit.UNREADABLE -> "Your roles and associations could not be read. This was not saved."
+    PersonGroupsEdit.CHANGED -> "This was changed in the meantime. Close it and try again."
+    PersonGroupsEdit.NOT_SAVED -> "Couldn't save this change. Try again."
+    "NO_ACTION", "INVALID_ACTION" -> "This change no longer fits these faces. It was not saved."
+    "REDUCER_EXCEPTION", "COMMIT_EXCEPTION" -> "Couldn't save this change. Try again."
+    else -> "Couldn't save this change ($code). Try again."
 }
 
 /** Why an Undo was refused; the earlier change stays as it is. */
 internal fun personUndoRefusalText(code: String): String = when (code) {
     "UNDO_EXPIRED", "UNDO_REPLACED", "UNDO_STALE", "INVERSE_MISMATCH" ->
-        "Can't undo: People changed since. Nothing was changed."
-    "SCOPE_REPLACED" -> "Can't undo: photo access changed. Nothing was changed."
-    "REVIEW_UNAVAILABLE" -> "Can't undo while People is loading. Nothing was changed."
+        "Can't undo: People changed since."
+    "SCOPE_REPLACED" -> "Can't undo: photo access changed."
+    "REVIEW_UNAVAILABLE" -> "Can't undo while People is loading. Try again in a moment."
     "RELOAD_EXCEPTION", "JOURNAL_EXCEPTION", "INVERSE_EXCEPTION", "UNDO_COMMIT_EXCEPTION", PersonGroupsEdit.NOT_SAVED ->
-        "Couldn't undo. Nothing was changed."
-    else -> "Couldn't undo ($code). Nothing was changed."
+        "Couldn't undo. Try again."
+    else -> "Couldn't undo ($code). Try again."
 }

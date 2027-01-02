@@ -655,7 +655,7 @@ internal fun SamePersonQueueRoute(
                                     }
                                 }
                             }
-                            if (current) Text(request.facts.name ?: "Unnamed group",
+                            if (current) Text(request.facts.name ?: "No name",
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodyMedium)
                         }
@@ -692,7 +692,7 @@ internal fun SamePersonQueueRoute(
                     onMerge = { if (portraitsReady) saveName(candidate.name, candidate) },
                     portraits = {
                         SamePersonMergeFaces(
-                            sourcePortrait to (request.facts.name ?: "Unnamed group"),
+                            sourcePortrait to (request.facts.name ?: "No name"),
                             candidatePortrait to candidate.name)
                     }, enabled = portraitsReady || portraitFailed, busy = nameBusy,
                     loading = !portraitsReady && !portraitFailed,
@@ -1145,7 +1145,7 @@ private fun SamePersonQuestion(
             Modifier.padding(bottom = 8.dp).testTag("atlas-same-queue-open"))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gutter)) {
             SamePersonSide(
-                title = item.subjectName ?: "Unnamed person", count = reviewFaceCount(item.subjectFaces),
+                title = item.subjectName ?: "No name", count = reviewFaceCount(item.subjectFaces),
                 samples = sides?.samples(item, true) ?: item.subjectSamples,
                 faces = item.subjectFaces, openDescription = "all ${reviewFaceCount(item.subjectFaces)}, first group",
                 onOpen = sides?.let { { face -> if (!actionBusy) it.open(item, true, face) } },
@@ -1159,7 +1159,7 @@ private fun SamePersonQuestion(
                 marked = markSubject, markDescription = "Not one person, first group",
                 markEnabled = !actionBusy, onToggle = onToggleSubject, modifier = Modifier.weight(1f))
             SamePersonSide(
-                title = "Unnamed group", count = reviewFaceCount(item.otherFaces),
+                title = "No name", count = reviewFaceCount(item.otherFaces),
                 samples = sides?.samples(item, false) ?: item.otherSamples,
                 faces = item.otherFaces, openDescription = "all ${reviewFaceCount(item.otherFaces)}, second group",
                 onOpen = sides?.let { { face -> if (!actionBusy) it.open(item, false, face) } },

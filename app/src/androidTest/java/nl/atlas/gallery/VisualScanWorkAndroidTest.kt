@@ -531,9 +531,9 @@ class VisualScanWorkAndroidTest {
         drain(host)
         waitFor("final count") { exists("1 unreadable, skipped") }
         compose.onNodeWithTag("atlas-people-visual-index").performClick()
-        waitFor("delete offered") { exists("Delete visual index") }
+        waitFor("delete offered") { exists("Delete stored search data") }
         compose.onNodeWithTag("atlas-visual-index-delete").performClick()
-        waitFor("delete done") { !exists("Delete visual index") }
+        waitFor("delete done") { !exists("Delete stored search data") }
         assertNotNull(host.visualStatus(faceEpoch(host)))
         assertFalse(modelCopy.exists())
     }
@@ -561,7 +561,7 @@ class VisualScanWorkAndroidTest {
         assertEquals(9, visualProgress(host).indexed)
         waitFor("left-out count") {
             exists("1 unreadable, skipped. 1 photo left out: " +
-                "Android gives it no fixed ID, so ATLAS can't find it again")
+                "Android gives it no fixed ID, so Atlas can't find it again")
         }
         compose.onNodeWithTag("atlas-people-visual-index").assertIsOn()
         assertFalse(exists("provenance"))

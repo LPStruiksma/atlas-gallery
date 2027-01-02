@@ -18,9 +18,9 @@ assert.match(declutter, /val searchWholeLibrary = \{[\s\S]*?onSearchWholeLibrary
 assert.match(declutter, /AtlasConfirm\([\s\S]*?"Discard your choices\?"[\s\S]*?set-aside choices will be lost\.[\s\S]*?actionLabel = "Discard"[\s\S]*?cancelTag = "atlas-declutter-leave-stay"/);
 assert.doesNotMatch(declutter.slice(declutter.indexOf('fun requestLeave'), declutter.indexOf('LaunchedEffect(completedBatch)')),
   /onTrashRequest|session\s*=/, 'leaving must never submit Trash or edit the session');
-assert.match(declutter, /suggestionsTool = if \(reviewing\) null else[\s\S]*?"Show staged files"/,
+assert.match(declutter, /suggestionsTool = if \(reviewing\) null else[\s\S]*?"Show what you set aside"/,
   'frame E: search while swiping offers the staged list and never filters the deck');
-assert.match(declutter, /"No staged files yet"[\s\S]*?"No matching staged files"[\s\S]*?Clear the search to see all \$\{pending\.size\}/,
+assert.match(declutter, /"Nothing set aside yet"[\s\S]*?"Nothing you set aside matches"[\s\S]*?Clear the search to see all \$\{pending\.size\}/,
   'S1/S2 copy');
 // #702: the non-scrolling sibling reserves the actual measured action height.
 const reviewLayout = declutter.slice(

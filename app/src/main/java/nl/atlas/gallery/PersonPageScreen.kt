@@ -725,7 +725,7 @@ internal fun PersonNameDialog(
                                 else error ?: "Group changed.",
                                 modifier = Modifier.weight(1f))
                             if (!busy && !loading && valid && onRetry != null)
-                                TextButton(onClick = { onRetry(text) }) { Text("Retry") }
+                                TextButton(onClick = { onRetry(text) }) { Text("Try again") }
                         }
                     } else if (shown.isEmpty()) {
                         Text(if (text.isBlank()) "Type a name" else "No matching names",
@@ -880,7 +880,7 @@ internal fun PersonMergeConfirm(
             Button(onClick = if (error != null && onRetry != null) onRetry else onMerge,
                 enabled = enabled && !busy && !loading && (error == null || onRetry != null),
                 modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-person-merge-confirm")) {
-                Text(if (error != null && onRetry != null) "Retry" else "Merge")
+                Text(if (error != null && onRetry != null) "Try again" else "Merge")
             }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") } },
@@ -941,7 +941,7 @@ internal fun HiddenPeopleScreen(
                 onClick = onOpenNeedsSplitting,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     .testTag("atlas-hidden-needs-splitting-open")
-            ) { Text("Needs splitting ($needsSplittingCount)") }
+            ) { Text("Mixed-up groups ($needsSplittingCount)") }
         }
         if (visiblePeople.isEmpty() && visibleGroups.isEmpty()) {
             if (known) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

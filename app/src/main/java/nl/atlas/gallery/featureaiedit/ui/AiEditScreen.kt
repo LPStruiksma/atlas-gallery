@@ -371,7 +371,7 @@ internal fun AiEditScreenContent(
                     modifier = Modifier.size(48.dp).testTag("atlas-ai-edit-back")) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = AiEditColors.Ink)
                 }
-                Text("AI Edit", style = Title, color = AiEditColors.Ink,
+                Text("Edit with AI", style = Title, color = AiEditColors.Ink,
                     modifier = Modifier.padding(start = 4.dp).semantics { heading() }
                         .testTag("atlas-ai-edit-title"))
                 Spacer(Modifier.weight(1f))
@@ -566,7 +566,7 @@ internal fun AiEditScreenContent(
                                 color = AiEditColors.OnBrandSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.testTag("atlas-ai-edit-result"))
                             if (state.saveChallenge != null) Text(
-                                "Previous save may have completed. Check your gallery before saving another copy.",
+                                "Previous save may have completed. Check Pictures before saving another copy.",
                                 style = Secondary, color = AiEditColors.OnBrand,
                                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                                     .testTag("atlas-ai-edit-save-uncertain"))
@@ -671,7 +671,7 @@ internal fun AiEditScreenContent(
     extras.gate?.let { GateDialog(it, service, actions) }
     if (confirmClearHistory) AtlasConfirm(
         question = "Clear recent prompts?",
-        consequence = "This only removes prompts stored on this device.",
+        consequence = "This only removes prompts stored on this phone.",
         actionLabel = "Clear",
         onConfirm = {
             actions.onClearHistory()

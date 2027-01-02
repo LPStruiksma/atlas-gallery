@@ -689,7 +689,7 @@ internal fun TripBetweenDays(
                 Text("${tripWeekday(day)}, day ${day.number}", style = MaterialTheme.typography.titleSmall
                     .copy(fontSize = 16.sp, color = Color.White))
                 val counts = plural(day.media.size, if (day.videoCount == 0) "photo" else "moment")
-                Text(if (day.stop == null) "$counts · No location" else counts,
+                Text(if (day.stop == null) "$counts, no location" else counts,
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, color = c.ink2))
             }
         }

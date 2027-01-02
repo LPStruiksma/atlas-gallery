@@ -51,7 +51,7 @@ import java.text.NumberFormat
 
 /* PLACE-SEARCH (#2553): a place in Search: the row that offers it, its chip, and where it is asked for. */
 
-/** "Paris", and under it "Île-de-France, France · 132 photos". */
+/** "Paris", and under it "Île-de-France, France, 132 photos". */
 @Composable
 internal fun PlaceRow(place: LibraryPlace, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
@@ -63,7 +63,7 @@ internal fun PlaceRow(place: LibraryPlace, onClick: () -> Unit) {
         }
         Column(Modifier.weight(1f)) {
             Text(place.label, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text("${place.detail} · ${placeCount(place)}", style = MaterialTheme.typography.bodySmall,
+            Text("${place.detail}, ${placeCount(place)}", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }

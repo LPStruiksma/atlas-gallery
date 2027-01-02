@@ -10,7 +10,7 @@ internal data class ManualFaceScanGuard(
     val foreground: Boolean
 ) {
     fun holdReason(): String? = when {
-        !foreground -> "ATLAS is in the background"
+        !foreground -> "Atlas is in the background"
         batteryPercent == null -> "Battery status unavailable"
         batteryPercent < 30 -> "Battery below 30%"
         thermalStatus == null -> "Thermal status unavailable"

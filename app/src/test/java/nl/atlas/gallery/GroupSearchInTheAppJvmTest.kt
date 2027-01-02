@@ -81,7 +81,7 @@ internal class GroupSearchInTheAppJvmTest : PersonYearsDriver(PICTURES, ::faces)
         assertEquals("Everyone called Lotte Lotte Bakker and Lotte de Vries", text(OFFER))
         search("Lotte in the forest")
         waitFor("the chip") { exists(CHIP) }
-        assertEquals("Lotte · 2", text(CHIP))
+        assertEquals("Lotte (2)", text(CHIP))
         assertFalse("her name is no longer looked for in file names", "lotte" in field().orEmpty().lowercase())
         awaitPhotos("both, in the forest", listOf(9, 7, 5, 3, 1))
         turnThePhone()
@@ -101,14 +101,14 @@ internal class GroupSearchInTheAppJvmTest : PersonYearsDriver(PICTURES, ::faces)
         waitFor("the associations in use") { exists("atlas-search-start-group") }
         search("my family")
         waitFor("the chip") { exists(CHIP) }
-        assertEquals("Family · 2", text(CHIP))
+        assertEquals("Family (2)", text(CHIP))
         awaitPhotos("Nora and Daan", (17 downTo 11).toList())
         click("atlas-search-group-remove")
         waitFor("nothing asked, and it is remembered") { !exists(CHIP) && exists("atlas-search-recent") }
         // Somebody joins the family: the same search finds them too.
         give("Lotte Bakker", PersonGroups("Sister", setOf("Family")))
         click("atlas-search-recent")
-        waitFor("the chip again") { exists(CHIP) && text(CHIP) == "Family · 3" }
+        waitFor("the chip again") { exists(CHIP) && text(CHIP) == "Family (3)" }
         waitFor("with their photos", { "${shown()}" }) { shown().containsAll((17 downTo 11).toList()) && 10 in shown() }
     }
 

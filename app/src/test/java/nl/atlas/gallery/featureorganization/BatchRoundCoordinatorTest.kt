@@ -153,7 +153,7 @@ class BatchRoundCoordinatorTest {
 
     @Test fun refusingTheFirstRoundChangesNothingAndKeepsTheSelection() {
         val outcome = trash(2) { _, _ -> BatchConsent.Declined("code 0") }.run()
-        assertEquals("Trash canceled · your photos are unchanged", batchOutcomeText(outcome))
+        assertEquals("Deletion cancelled", batchOutcomeText(outcome))
         assertNull("the selection is left exactly as it is", selectionAfterBatch(outcome))
     }
 
@@ -281,7 +281,7 @@ class BatchRoundCoordinatorTest {
     @Test fun moveChangesNothingBeforeAndroidAllowsItAndStopsBetweenItems() {
         val refused = Batch(Library(2_500), BatchRoundAction.MOVE)
         refused.answer = { BatchConsent.Declined("code 0") }
-        assertEquals("Move canceled · your photos are unchanged", batchOutcomeText(refused.run()))
+        assertEquals("Move cancelled", batchOutcomeText(refused.run()))
         assertTrue(refused.library.applied.isEmpty())
 
         val library = Library(2_500)

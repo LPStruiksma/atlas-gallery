@@ -287,8 +287,8 @@ class PeopleDiscoveryHostTest {
                 onResumeDiscovery = discovery.onResume
             )
         }
-        compose.waitForNode(hasText("Discover faces", substring = true), WAIT_MS)
-        compose.tap(hasText("Discover faces"))
+        compose.waitForNode(hasText("Group faces into people", substring = true), WAIT_MS)
+        compose.tap(hasText("Group faces into people"))
         compose.awaitThat("weak photo scanner start", WAIT_MS) { scheduler.starts.get() == 1 }
         compose.waitForNode(progress("Finding faces, 0 of 1"), WAIT_MS)
         assertEquals(1, host.status(grant).provenance!!.weakPhotoRows)
@@ -296,7 +296,7 @@ class PeopleDiscoveryHostTest {
         assertEquals(1, batch()!!.photosIndexed)
         compose.awaitThat("weak photo counted", WAIT_MS) { host.status(grant).ui.processed == 1 }
         assertEquals(1, decoded.get())
-        assertTrue(compose.onAllNodesWithText("Face discovery needs attention")
+        assertTrue(compose.onAllNodesWithText("Needs attention")
             .fetchSemanticsNodes().isEmpty())
     }
 
@@ -376,7 +376,7 @@ class PeopleDiscoveryHostTest {
         assertEquals("no other refusal", before + 1, refusals().size)
         // #2340: this test has no gallery page to show it. Kept, it covers a row in the next test.
         assertEquals("the reason waits for a page that can show it",
-            "People was updating. Nothing was changed. Try again.", LeftoverMessage.drop())
+            "People was updating. Try again.", LeftoverMessage.drop())
     }
 
     @Test fun optInScanProgressClustersReviewThenRevokeStops() {
@@ -403,12 +403,12 @@ class PeopleDiscoveryHostTest {
         }
 
         // Nothing runs before the explicit opt-in.
-        compose.waitForNode(hasText("Discover faces", substring = true), WAIT_MS)
+        compose.waitForNode(hasText("Group faces into people", substring = true), WAIT_MS)
         assertNull("no host session before opt-in", batch())
         assertEquals(0, scheduler.starts.get())
         assertEquals(0, decoded.get())
 
-        compose.tap(hasText("Discover faces"))
+        compose.tap(hasText("Group faces into people"))
         compose.awaitThat("scheduler start", WAIT_MS) { scheduler.starts.get() == 1 }
         compose.waitForNode(progress("Finding faces, 0 of 10"), WAIT_MS)
         // #664: pause/resume moved to Settings; the scan keeps progressing
@@ -527,8 +527,8 @@ class PeopleDiscoveryHostTest {
                 )
             }
         }
-        compose.waitForNode(hasText("Discover faces", substring = true), WAIT_MS)
-        compose.tap(hasText("Discover faces"))
+        compose.waitForNode(hasText("Group faces into people", substring = true), WAIT_MS)
+        compose.tap(hasText("Group faces into people"))
         compose.awaitThat("scheduler start", WAIT_MS) { scheduler.starts.get() == 1 }
         drain()
         assertEquals(10, decoded.get())
@@ -567,7 +567,7 @@ class PeopleDiscoveryHostTest {
             }.isSuccess
         }
         compose.onNodeWithTag("atlas-unknown-face-review-screen")
-            .performScrollToNode(hasText("Undo last People review change"))
+            .performScrollToNode(hasText("Undo last change"))
 
         // People home lists the person; the album shows exactly their photos.
         // The Undo row is at the end of the list; Back is the header's arrow.
@@ -794,7 +794,7 @@ class PeopleDiscoveryHostTest {
     }
 
     /**
-     * #543: the "Discover faces" choice survives a process restart. The first
+     * #543: the "Group faces into people" choice survives a process restart. The first
      * gallery publication re-arms it under a fresh epoch and, when nothing
      * changed, People shows the names at once: no start(), no scan batch, no
      * cluster rebuild. Pause is kept; a changed source hides stale names until

@@ -69,7 +69,7 @@ class CompactHeaderTest {
         // ONE-2 (#1210): view choices live in the View sheet; the menu holds actions only.
         assertEquals(listOf("atlas-cover-picker-open", "atlas-folder-hide", "atlas-album-pin-shortcut"),
             menuOfAFolder(onDeclutter = null).map { it.testTag })
-        assertEquals("Ordering library…", photosHeaderStatus(true, false, 3))
+        assertEquals("Sorting your photos…", photosHeaderStatus(true, false, 3))
     }
 
     private fun menuOfAFolder(onDeclutter: (() -> Unit)?) = folderMenu(

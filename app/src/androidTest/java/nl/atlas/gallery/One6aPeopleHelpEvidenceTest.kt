@@ -145,7 +145,7 @@ class One6aPeopleHelpEvidenceTest {
 
                 // #1221: no menu, and every question once.
                 compose.onNodeWithTag("atlas-header-more").assertDoesNotExist()
-                listOf("Show skipped", "Review unknown faces", "Discover faces").forEach {
+                listOf("Show skipped", "Review unknown faces", "Group faces into people").forEach {
                     assertEquals("$it is not on People", 0, compose.onAllNodesWithText(it)
                         .fetchSemanticsNodes().size)
                 }

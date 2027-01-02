@@ -76,13 +76,13 @@ fun QueryFacePickerScreen(
             current is QueryFaceCaptureState.Empty ->
                 ResultsMessage(top, "atlas-query-face-empty", "No faces detected in this photo.")
             current is QueryFaceCaptureState.Busy -> ResultsMessage(top, "atlas-query-face-busy",
-                "Face scanning is busy.", "Try again shortly.", capture.failure, "Try again", onAction = again)
+                "Atlas is still finding faces.", "Try again shortly.", capture.failure, "Try again", onAction = again)
             current is QueryFaceCaptureState.Unavailable -> ResultsMessage(top, "atlas-query-face-unavailable",
                 "This photo is no longer available.", "Select it again.", capture.failure)
             current is QueryFaceCaptureState.Failure -> ResultsMessage(top, "atlas-query-face-failure",
-                "Unable to read faces from this photo.", null, capture.failure, "Try again", onAction = again)
+                "Couldn't look for faces in this photo.", null, capture.failure, "Try again", onAction = again)
             current !is QueryFaceCaptureState.Ready || current.source != source ->
-                ResultsLoading(top, "atlas-query-face-loading", "Finding faces on this device…")
+                ResultsLoading(top, "atlas-query-face-loading", "Finding faces…")
             else -> Column(Modifier.fillMaxSize().padding(horizontal = AtlasSpace.Gutter).padding(top = top)) {
                 Quiet(if (current.faces.size == 1) "One face detected. Confirm it to search."
                     else "Choose which face to search for.", Modifier.padding(vertical = 8.dp))

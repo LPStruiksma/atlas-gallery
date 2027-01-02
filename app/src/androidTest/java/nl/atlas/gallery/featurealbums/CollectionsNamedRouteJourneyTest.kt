@@ -128,7 +128,7 @@ abstract class CollectionsNamedRouteJourney(
                 compose.exists(hasTestTag("atlas-header-title") and hasText(fixtureNames[1]))
         }
         compose.onNodeWithTag("atlas-person-album-count")
-            .assertTextContains("1 linked photos and videos")
+            .assertTextContains("1 photos and videos")
         capture("person-detail")
         backToLanding()
         awaitAnchor(before, "person Back")

@@ -3326,10 +3326,10 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             mediaManagement.answeredYes()
             // #1648: said once, after the last of the rounds that follow each other by themselves.
             if (completedDeclutterBatch == null || !declutterRounds.goOn) Toast.makeText(context,
-                "Moved selected items to Android Trash", Toast.LENGTH_LONG).show()
+                "Moved to Trash", Toast.LENGTH_LONG).show()
         } else {
             Toast.makeText(context, (mediaManagement.refusal(result.resultCode)?.let { "Not moved to Trash. $it" }
-                ?: "Trash canceled") + " · " + declutterRounds.soFar("your photos are unchanged"),
+                ?: "Deletion cancelled") + declutterRounds.before,
                 Toast.LENGTH_SHORT).show()
         }
     }
@@ -3355,10 +3355,10 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 }
             }
             selectionResults.show(outcome.fold(
-                onSuccess = { "Exported ${it.names} People names and ${it.reviewDecisions} reviews" },
+                onSuccess = { "Saved ${PeopleSafBackupIO.namesAndAnswers(it.names, it.reviewDecisions)}" },
                 onFailure = {
                     logNamesFailure("Export", uri, it)
-                    "Couldn’t export People names"
+                    "Couldn’t save the names"
                 }
             ))
         }
@@ -3374,8 +3374,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 .onFailure {
                     logNamesFailure("Preview", uri, it)
                     selectionResults.show(
-                        if (it is IllegalArgumentException) "That file is not a People names backup"
-                        else "Couldn’t open the People names backup"
+                        if (it is IllegalArgumentException) "That file isn’t a backup of names"
+                        else "Couldn’t open that file"
                     )
                 }
         }
@@ -3384,7 +3384,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         AlertDialog(
             onDismissRequest = { confirmNamesExport = false },
             shape = LapisDialogShape,
-            title = { Text("Export People names?") },
+            title = { Text("Save names to a file?") },
             text = { LapisDialogBody("atlas-names-export-body") { Text(PeopleSafBackupIO.NAMES_EXPORT_WARNING) } },
             confirmButton = {
                 LapisDialogAction(onClick = {
@@ -3402,11 +3402,10 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         AlertDialog(
             onDismissRequest = { pendingNamesImport = null },
             shape = LapisDialogShape,
-            title = { Text("Import People names?") },
+            title = { Text("Restore names from this file?") },
             text = {
                 LapisDialogBody("atlas-names-import-body") {
-                    Text("${selected.second.names} names and " +
-                        "${selected.second.reviewDecisions} review decisions. " +
+                    Text(PeopleSafBackupIO.namesAndAnswers(selected.second.names, selected.second.reviewDecisions) + ". " +
                         "SHA-256: ${selected.second.checksum}\n\n" +
                         PeopleSafBackupIO.NAMES_IMPORT_WARNING)
                 }
@@ -3426,14 +3425,14 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             }
                         }
                         selectionResults.show(outcome.fold(
-                            onSuccess = { "Names import: ${it.applied} applied, ${it.skipped} skipped" },
+                            onSuccess = { "${it.applied} restored, ${it.skipped} left out" },
                             onFailure = {
                                 logNamesFailure("Import", selected.first, it)
-                                "Couldn’t import People names"
+                                "Couldn’t restore the names"
                             }
                         ))
                     }
-                }) { Text("Import") }
+                }) { Text("Restore") }
             },
             dismissButton = {
                 TextButton(onClick = { pendingNamesImport = null },
@@ -4466,7 +4465,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         copyAwaitingChoice = false
         if (plan == null) {
             batchOperating = false
-            messagesOnScreen().show("Selection changed · select again")
+            messagesOnScreen().show("The selection changed. Select again")
             return
         }
         // MediaStoreAlbumTransfer rechecks the live location grant at each original read.
@@ -4501,8 +4500,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             if (!granted && retryNeedsSettings()) {
                 retryLocationSettingsChoice = true
             } else {
-                messagesOnScreen().show(if (granted) "Photo location access enabled for future copies"
-                    else "Location access not granted · future copies may omit location")
+                messagesOnScreen().show(if (granted) "Copies now keep their location"
+                    else "Without this permission copies can lose their location")
             }
         } else if (copyRequestInFlight && !retryLocationRequestInFlight) {
             copyRequestInFlight = false
@@ -4548,7 +4547,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                     retryLocationChoice = false
                     recordMediaLocationChoice()
                     if (locationGrantedNow()) {
-                        messagesOnScreen().show("Photo location access enabled for future copies")
+                        messagesOnScreen().show("Copies now keep their location")
                     } else if (retryNeedsSettings()) {
                         openLocationSettings()
                     } else {
@@ -4583,11 +4582,11 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         if (result.resultCode == Activity.RESULT_OK) {
             vm.refresh()
             mediaManagement.answeredYes()
-            Toast.makeText(context, "Moved selected copies to Android Trash",
+            Toast.makeText(context, "Moved to Trash",
                 Toast.LENGTH_LONG).show()
         } else {
             Toast.makeText(context, (mediaManagement.refusal(result.resultCode)?.let { "Not moved to Trash. $it" }
-                ?: "Trash canceled") + " · your photos are unchanged",
+                ?: "Deletion cancelled"),
                 Toast.LENGTH_SHORT).show()
         }
     }
@@ -4602,13 +4601,13 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     }, onChanged = { vm.refresh() })
     fun requestPhotoDnaTrash(request: CurationReviewRequest) {
         val held = currentPhotoDna(photoDna, photoDnaLiveTokensOrNull()) ?: run {
-            Toast.makeText(context, "Your library changed. Review again; nothing was trashed.",
+            Toast.makeText(context, "Your photos changed. Review them again.",
                 Toast.LENGTH_LONG).show()
             return
         }
         if (photoDnaVerifying || photoDnaPlanning.clear.busy) return
         if (Build.VERSION.SDK_INT < 30) {
-            Toast.makeText(context, "Android Trash requires Android 11 or newer",
+            Toast.makeText(context, "Trash needs Android 11 or newer",
                 Toast.LENGTH_LONG).show()
             return
         }
@@ -4638,12 +4637,12 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             DeclutterTrashPreflight.unchanged(context.contentResolver,
                                 recheck.selected))) {
                         PhotoDnaTrashCheck.Refused(
-                            "Selected files changed or became inaccessible. Nothing was trashed.")
+                            "These files changed or can't be opened any more. Review them again.")
                     } else recheck
                 }
                 // The user may have navigated or the grant changed while reading.
                 if (photoDnaLiveTokensOrNull() != liveTokens || !photoDnaOpen) {
-                    Toast.makeText(context, "Your library changed. Review again; nothing was trashed.",
+                    Toast.makeText(context, "Your photos changed. Review them again.",
                         Toast.LENGTH_LONG).show()
                     return@launch
                 }
@@ -4661,7 +4660,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             } catch (cancel: kotlinx.coroutines.CancellationException) {
                 throw cancel
             } catch (_: Exception) {
-                Toast.makeText(context, "Couldn't verify selected files. Nothing was trashed.",
+                Toast.makeText(context, "Couldn't check these files, so they were not deleted.",
                     Toast.LENGTH_LONG).show()
             } finally {
                 if (!launched) photoDnaVerifying = false
@@ -4684,7 +4683,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         when {
             selection == null -> refuse("nothing is being selected", null)
             batchOperating -> refuse("another action is running", null)
-            !galleryAccessCurrent() -> refuse("photo access changed", "Photo access changed · select again")
+            !galleryAccessCurrent() -> refuse("photo access changed", "Photo access changed. Select again")
             selection.isCurrentFor(visible, publishedGallery.epoch, true) -> act(selection)
             else -> {
                 batchOperating = true
@@ -4697,9 +4696,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                     when {
                         batchSelection == null -> refuse("the selection was closed", null)
                         !galleryAccessCurrent() ->
-                            refuse("photo access changed", "Photo access changed · select again")
+                            refuse("photo access changed", "Photo access changed. Select again")
                         now.count == 0 && selection.count > 0 ->
-                            refuse("none of them is in the library now", "Selection changed · select again")
+                            refuse("none of them is in the library now", "The selection changed. Select again")
                         else -> {
                             Log.i(BATCH_LOG, "$action on ${now.count} of ${selection.count}: the library went from " +
                                 "epoch ${selection.epoch} to ${now.epoch}")
@@ -4723,7 +4722,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                     resolveBatchSelection(selection, selection.source) { worker.ensureActive() }
                 }
                 if (records.isNullOrEmpty() || batchSelection == null) {
-                    selectionResults.show("Selection changed · select again to share")
+                    selectionResults.show("The selection changed. Select again to share")
                     return@launch
                 }
                 val send = batchShareIntent(records.map { it.uri },
@@ -4809,8 +4808,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                     resolveBatchSelection(selection, selection.source) { worker.ensureActive() }
                 }
                 if (records == null || batchSelection == null) {
-                    selectionResults.show("Selected files changed. Select again; nothing was " +
-                        if (hide) "hidden." else "unhidden.")
+                    selectionResults.show("These files changed. Select them again to " +
+                        if (hide) "hide them." else "unhide them.")
                 } else if (commitHidden(records, hide)) {
                     // A failed write keeps the selection so the user can retry.
                     batchSelection = null; pendingSelectionRestore = null
@@ -4838,11 +4837,11 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             Build.VERSION.SDK_INT >= 30)) {
             BatchTransferGate.IGNORE -> return
             BatchTransferGate.SELECTION_CHANGED -> {
-                results().show("Selection changed · select again")
+                results().show("The selection changed. Select again")
                 return
             }
             BatchTransferGate.ACCESS_CHANGED -> {
-                results().show("Photo access changed · select again")
+                results().show("Photo access changed. Select again")
                 return
             }
             BatchTransferGate.PROCEED -> Unit
@@ -4869,7 +4868,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 if (records.isNullOrEmpty() ||
                     records.any { !viewerCanChangeInMediaStore(it.uri, Build.VERSION.SDK_INT) }) {
                     Log.i(TRANSFER_LOG, "stale selection")
-                    results().show("Selection changed · select again")
+                    results().show("The selection changed. Select again")
                     return@launch
                 }
                 Log.i(TRANSFER_LOG, "resolved ${records.size}")
@@ -5062,7 +5061,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             onTransferred = ::finishAlbumTransfer,
             onLibraryChanged = vm::refresh,
             onUndo = { uris -> undoTrash(uris, inViewer = false) },
-            onTrashedBeforeRestart = { showTrashedWithUndo(it, inViewer = false, text = "Moved selected items to Trash") },
+            onTrashedBeforeRestart = { showTrashedWithUndo(it, inViewer = false, text = "Moved to Trash") },
             onOpenTrash = ::openTrashPage,
             viewerResults = ::messagesOnScreen))
     }
@@ -5189,7 +5188,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         color = MaterialTheme.colorScheme.error)
                     TextButton(onClick = {
                         requestScopedRefresh(grants)
-                    }) { Text("Retry") }
+                    }) { Text("Try again") }
                 } else {
                     nl.atlas.gallery.featuredesign.AtlasFirstScanLoading()
                 }
@@ -5255,13 +5254,16 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                     // A left swipe NEVER deletes. Counted Delete only asks Android for Trash.
                     if (Build.VERSION.SDK_INT < 30) {
                         Toast.makeText(context,
-                            "Android Trash requires Android 11 or newer",
+                            "Trash needs Android 11 or newer",
                             Toast.LENGTH_LONG).show()
                     } else if (selected.isEmpty() || selected.size > DECLUTTER_TRASH_BATCH_SIZE ||
                         selected.distinctBy { it.uri }.size != selected.size ||
                         selected.any { Uri.parse(it.uri).authority != MediaStore.AUTHORITY }) {
+                        Log.w("ATLAS_DECLUTTER", "Cannot prepare a bounded, valid MediaStore Trash request: " +
+                            "selected=${selected.size} distinct=${selected.distinctBy { it.uri }.size} limit=$DECLUTTER_TRASH_BATCH_SIZE " +
+                            "notMediaStore=${selected.count { Uri.parse(it.uri).authority != MediaStore.AUTHORITY }}")
                         Toast.makeText(context,
-                            "Cannot prepare a bounded, valid MediaStore Trash request",
+                            "Atlas can't move these files to Trash",
                             Toast.LENGTH_LONG).show()
                     } else if (!trashPreflightPending && pendingDeclutterTrash == null &&
                         completedDeclutterBatch == null && galleryAccessCurrent()) {
@@ -5289,8 +5291,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     return@launch
                                 }
                                 if (!unchanged) {
-                                    val reason = "Selected files changed or became inaccessible. " +
-                                        "Start this review again; ${declutterRounds.soFar("nothing was trashed")}."
+                                    val reason = "These files changed or can't be opened any more. " +
+                                        "Start this review again${declutterRounds.before}."
                                     declutterTrashError = reason
                                     Log.w("ATLAS_DECLUTTER", reason)
                                     Toast.makeText(context, reason, Toast.LENGTH_LONG).show()
@@ -5310,8 +5312,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             } catch (failure: Exception) {
                                 if (pendingDeclutterTrash === owner) pendingDeclutterTrash = null
                                 Log.w("ATLAS_DECLUTTER", "Trash validation or launch failed", failure)
-                                Toast.makeText(context, "Couldn't verify selected files. " +
-                                    declutterRounds.soFar("Nothing was trashed") + ".",
+                                Toast.makeText(context, "Couldn't check these files, so they were not deleted" +
+                                    declutterRounds.before + ".",
                                     Toast.LENGTH_LONG).show()
                             } finally {
                                 if (declutterItems === ownerDeck) {
@@ -5384,7 +5386,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(24.dp), verticalArrangement = Arrangement.Center) {
                     Text("These photos can no longer be opened. They may have been moved or deleted.")
-                    TextButton(onClick = closeCreate) { Text("Back to gallery") }
+                    TextButton(onClick = closeCreate) { Text("Back") }
                 }
             }
         }
@@ -5435,7 +5437,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                 // permission or membership is unresolved, and do not silently drop the draft.
                 Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(24.dp), verticalArrangement = Arrangement.Center) {
-                    Text("The selected photo is not currently accessible.")
+                    Text("This photo can't be opened right now.")
                     TextButton(onClick = {
                         // PRIV-3: nulling the id alone would orphan the working folder.
                         aiEditSession?.let { id ->
@@ -5444,7 +5446,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         }
                         aiEditSourceUri = null; aiEditSession = null
                     }) {
-                        Text("Back to gallery")
+                        Text("Back")
                     }
                 }
             }
@@ -5482,9 +5484,9 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             } else {
                 Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(24.dp), verticalArrangement = Arrangement.Center) {
-                    Text("The selected photo is not currently accessible.")
+                    Text("This photo can't be opened right now.")
                     TextButton(onClick = { swapPersonSourceUri = null; swapPersonSession = null }) {
-                        Text("Back to gallery")
+                        Text("Back")
                     }
                 }
             }
@@ -6411,13 +6413,13 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         onSelectionTap("CREATE") { now ->
                             val left = picked.map { it.uri }.filter { it in now.uris }
                             if (CreateEligibility.offersCreate(left.size, false)) createSheetUris = left
-                            else selectionResults.show("Selection changed · select again")
+                            else selectionResults.show("The selection changed. Select again")
                         }
                     })
                 } ?: emptyList()
             ) + (
                 singleSelectedPhoto?.let { photo ->
-                    listOf(SelectionMoreAction("AI Edit", "atlas-selection-ai-edit") {
+                    listOf(SelectionMoreAction("Edit with AI", "atlas-selection-ai-edit") {
                         onSelectionTap("AI EDIT") {
                             openAiEdit(photo)
                             batchSelection = null
@@ -7189,7 +7191,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
             val galleryHeader: @Composable () -> Unit = {
                 val pageTitle = when {
-                        statusOpen -> "Library status"
+                        statusOpen -> "Diagnostic status"
                         settingsOpen -> "Settings"
                         personFilter != null -> people.firstOrNull { it.id == personFilter }?.name ?: "Person"
                         tab == 0 && listUid != null ->
@@ -7224,7 +7226,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         else if (photosControls && !settingsOpen && !statusOpen) {
                         if (filledEmpty) null
                         else if (openListAlbum?.living != null && !sortPending && !albumDetailFilter.active)
-                            // ORG-LIVE: "Living album · 38 photos"; the added line sits in the rule block.
+                            // ORG-LIVE: "Living album, 38 photos"; the added line sits in the rule block.
                             livingAlbumSubtitle(openListAlbum)
                         else if (openListAlbum != null && !sortPending && !albumSelectionPending)
                             // C1/C5: count in words, then one quiet note for members not on this phone.
@@ -7747,7 +7749,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     mediaSort = pageOrder,
                                     onDeclutterMonth = if (albumRoute == null) ({ monthHeader, monthItems ->
                                         openDeclutter(
-                                            label = "Pictures · ${monthHeader.label}",
+                                            label = "Pictures, ${monthHeader.label}",
                                             source = monthItems,
                                             kind = "month",
                                             id = monthHeader.stableKey,
@@ -8020,7 +8022,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             verifying = photoDnaVerifying,
                             onBack = { photoDnaOpen = false },
                             onDeclutterSource = { sourceId, sourceItems ->
-                                openDeclutter("Photo DNA", sourceItems, "photo-dna",
+                                openDeclutter("Exact copies and similar photos", sourceItems, "photo-dna",
                                     sourceId, filter = "current Photo DNA grant",
                                     sourceSort = "source-order")
                             },
@@ -8462,7 +8464,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         )
                                     },
                                     modifier = modifier.testTag("atlas-search-declutter")
-                                ) { Text("Review these results with Declutter") }
+                                ) { Text("Keep or delete, one by one") }
                             }) else null,
                             selection = bar) }) {
                         // #644: at rest Search shows only the field, recents and
@@ -8615,7 +8617,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             }
                                             is PersonPageTarget.Unnamed ->
                                                 nativePersonAlbum = NativePersonAlbumRequest(
-                                                    target, "Unnamed group")
+                                                    target, "No name")
                                         }
                                     }
                                     // #212 v3: keep the filtered list underneath the
@@ -8638,7 +8640,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 ignored = navigation.state.ignoredPeople
                             )
                         } else if (people.isNotEmpty() && permittedCovers == null && shownRoster == null) {
-                            Text("Matching your reviewed People to accessible photos…",
+                            Text("Finding photos of the people you named…",
                                 Modifier.padding(24.dp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } else {
@@ -8706,7 +8708,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 onOpenReview = { peopleReviewOpen = true },
                                 onOpenUnnamedGroup = {
                                     nativePersonAlbum = NativePersonAlbumRequest(
-                                        PersonPageTarget.Unnamed(it), "Unnamed group")
+                                        PersonPageTarget.Unnamed(it), "No name")
                                 },
                                 // Native reviewed people (#434): the host's snapshot of
                                 // names that still hold a confirmed face, opened as a
@@ -8744,7 +8746,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 nativePortrait = { face ->
                                     FaceCropPreview(discoveryHost,
                                         discoveryEpoch, face.localHex,
-                                        "No verified portrait",
+                                        "No photo of this person",
                                         imageModifier = Modifier.fillMaxSize(),
                                         fallback = { PersonPortraitFallback() })
                                 }
@@ -8778,29 +8780,6 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
         })
     }
-    }
-}
-
-@Composable
-private fun AlbumStrip(
-    albums: List<String>, selected: String?, indexing: Boolean,
-    onSelect: (String?) -> Unit
-) {
-    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { FilterChip(selected == null, onClick = { onSelect(null) }, label = { Text("All") }) }
-        if (indexing) item {
-            Text("Indexing albums locally…",
-                modifier = Modifier.padding(vertical = 11.dp)
-                    .testTag("atlas-albums-indexing"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.labelMedium)
-        }
-        items(albums, key = { it }) { path ->
-            val label = path.trimEnd('/').substringAfterLast('/').ifBlank { "Root" }
-            FilterChip(selected == path, onClick = { onSelect(path) },
-                label = { Text(label, maxLines = 1) })
-        }
     }
 }
 
@@ -8854,7 +8833,7 @@ internal fun PeopleAlbumContent(
             }
         }
         Text(
-            "${visible.size} linked photos and videos",
+            "${visible.size} photos and videos",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
@@ -9256,9 +9235,9 @@ private fun ActivityScreen(
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(15.dp)) {
-        Text("On-device library", style = MaterialTheme.typography.titleLarge)
-        Text("$total accessible media · $people imported people profiles", color = Mint)
-        Text(if (busy) "Refreshing the gallery index…" else "Ready to browse",
+        Text("On this phone", style = MaterialTheme.typography.titleLarge)
+        Text("$total photos and videos, $people imported people", color = Mint)
+        Text(if (busy) "Looking for new photos…" else "Ready to browse",
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
         Button(onClick = refresh) { Text("Refresh photos") }

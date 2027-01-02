@@ -435,7 +435,7 @@ fun UnknownFacesReviewScreen(
                 }
                 if (visiblePeople.undoHistory.isNotEmpty()) {
                     item {
-                        ReviewButton("Undo last People review change",
+                        ReviewButton("Undo last change",
                             { sendPeopleDecision(PeopleReviewAction.Undo) },
                             enabled = canEditPeople && !working)
                     }
@@ -472,7 +472,7 @@ fun UnknownFacesReviewScreen(
                     item {
                         AtlasEmptyState(
                             if (current.totalVisibleObservations == 0) "No faces left to review."
-                            else "No more unknown faces on this page.",
+                            else "No more new faces on this page.",
                             modifier = Modifier.padding(top = 96.dp), compact = true, bottomInset = 0.dp
                         )
                     }
@@ -505,7 +505,7 @@ fun UnknownFacesReviewScreen(
                 if (current.hasMore) {
                     item {
                         if (onNextPage != null) {
-                            ReviewLink("More unknown faces", next@{
+                            ReviewLink("More new faces", next@{
                                 if (busy()) return@next
                                 val live = liveReviewStateAtAction()
                                 if (nativeReviewNextPageAllowed(
@@ -1336,7 +1336,7 @@ private fun ReviewedIdentityCard(
                 }
             }, Modifier.testTag("${destinationTagPrefix}-reassign"),
                 enabled = enabled && selected.size == 1 && selectedPosition != null)
-            ReviewButton("Return selected face to Unknown", {
+            ReviewButton("Return selected face to New faces", {
                 selected.singleOrNull()?.let { onAction(PeopleReviewAction.UnassignFace(it)) }
             }, enabled = enabled && selected.size == 1)
         }

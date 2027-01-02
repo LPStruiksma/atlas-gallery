@@ -673,7 +673,7 @@ fun batchProgressDetail(progress: BatchProgress, silent: Boolean = false): Strin
         progress.phase == BatchPhase.VERIFYING -> "Checking the result"
         progress.stop != null -> "Stopping"
         progress.phase == BatchPhase.WORKING ->
-            listOfNotNull(progress.destination?.let { "To ${it.title}" }, round).joinToString(" · ")
+            listOfNotNull(progress.destination?.let { "To ${it.title}" }, round).joinToString(", ")
         round != null -> "$round pending"
         progress.phase == BatchPhase.CONSENT && !silent -> "Opening Android confirmation"
         progress.phase == BatchPhase.CONSENT -> progress.destination?.let { "To ${it.title}" } ?: "Moving to Trash"
@@ -705,14 +705,14 @@ fun batchOutcomeText(outcome: BatchOutcome): String {
     if (outcome.needsCheck) return batchUnverifiedLines(outcome).joinToString(" ")
     val stop = outcome.stop
     if (c.confirmed == 0 && stop?.byUser == true && c.failed == 0 && c.skipped == 0) return when (action) {
-        BatchRoundAction.TRASH -> "Trash canceled · your photos are unchanged"
-        BatchRoundAction.MOVE -> "Move canceled · your photos are unchanged"
-        BatchRoundAction.COPY -> "Copy canceled · nothing was copied"
-        BatchRoundAction.FAVOURITE -> "Favourites canceled · your photos are unchanged"
+        BatchRoundAction.TRASH -> "Deletion cancelled"
+        BatchRoundAction.MOVE -> "Move cancelled"
+        BatchRoundAction.COPY -> "Copy cancelled"
+        BatchRoundAction.FAVOURITE -> "Favourites not changed"
     }
-    if (c.skipped == c.total) return "Selected files changed or became inaccessible. Select again; " +
+    if (c.skipped == c.total) return "These files changed or can't be opened any more. Select again; " +
         when (action) {
-            BatchRoundAction.TRASH -> "nothing was trashed."
+            BatchRoundAction.TRASH -> "nothing was deleted."
             BatchRoundAction.MOVE -> "nothing was moved."
             BatchRoundAction.COPY -> "nothing was copied."
             BatchRoundAction.FAVOURITE -> "nothing was changed."

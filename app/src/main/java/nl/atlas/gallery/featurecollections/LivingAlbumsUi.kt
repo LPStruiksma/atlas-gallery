@@ -183,7 +183,7 @@ fun NewAlbumSheetContent(
             )
             if (check is AlbumNameCheck.Problem) Text(check.text, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("atlas-album-name-problem"))
-            if (livingOnly) Text("Living album · fills itself from your search", style = MaterialTheme.typography.bodyMedium,
+            if (livingOnly) Text("Living album, fills itself from your search", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("atlas-new-album-living-only"))
             else Column(Modifier.selectableGroup()) {
                 KindRow("Album", "You add the photos", kind == NewAlbumKind.ALBUM, "atlas-new-album-kind-album") {
@@ -334,13 +334,13 @@ fun LivingRuleSheetContent(
                         }
                     }
                     items(typedPeople, key = { "typed-" + it.key }) { person ->
-                        SuggestionRow(person.name, "Person · " + photosWord(person.photoCount),
+                        SuggestionRow(person.name, "Person, " + photosWord(person.photoCount),
                             "atlas-living-rule-suggestion-person", avatar = personAvatar?.let { a -> { m -> a(person, m) } }) {
                             change(rule.withPerson(LivingRulePerson(person.key, person.name))); typed = ""
                         }
                     }
                     items(typedFolders, key = { "typed-folder-" + it.folder.volumeName + it.folder.relativePath }) { option ->
-                        SuggestionRow(option.title, "Folder · " + photosWord(option.photoCount),
+                        SuggestionRow(option.title, "Folder, " + photosWord(option.photoCount),
                             "atlas-living-rule-suggestion-folder", icon = Icons.Outlined.Folder) {
                             change(rule.withFolder(option.folder)); typed = ""
                         }
@@ -383,7 +383,7 @@ fun LivingRuleSheetContent(
                             }
                         }
                     }
-                    item(key = "people-heading") { SheetLabel(if (allPeople) "People · A to Z" else "People · most photos") }
+                    item(key = "people-heading") { SheetLabel(if (allPeople) "People, A to Z" else "People, most photos first") }
                     val shown = (if (allPeople) alphabetical else byCount.take(PEOPLE_FIRST)).filter { it.key !in rule.personKeys }
                     if (people.isEmpty()) item(key = "no-people") {
                         Text("No named people yet. Name people in People to use them here.",
@@ -420,7 +420,7 @@ fun LivingRuleSheetContent(
                     // one category and one type, as Search holds them.
                     val shownFolders = folders.filter { it.folder !in rule.folders }.take(FOLDERS_FIRST)
                     if (shownFolders.isNotEmpty()) {
-                        item(key = "folders-heading") { SheetLabel("Folders · most photos") }
+                        item(key = "folders-heading") { SheetLabel("Folders, most photos first") }
                         item(key = "folders") {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 shownFolders.forEach { option ->
@@ -636,14 +636,14 @@ fun LivingAlbumRuleBlock(
             LivingAlbumState.Phase.UNAVAILABLE -> StateText("This rule is unavailable",
                 (living.reason ?: "") + ". Photos you added stay in the album.", "atlas-living-unavailable") {
                 Button(onClick = onRetry, modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)
-                    .testTag("atlas-living-retry")) { Text("Retry") }
+                    .testTag("atlas-living-retry")) { Text("Try again") }
                 OutlinedButton(onClick = onEditRules, modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)
                     .testTag("atlas-living-edit-rules-unavailable")) { Text("Edit rules") }
             }
             LivingAlbumState.Phase.FAILED -> StateText("Couldn’t update this album",
                 (living.reason ?: "") + ". Showing the last result.", "atlas-living-failed") {
                 Button(onClick = onRetry, modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)
-                    .testTag("atlas-living-retry")) { Text("Retry") }
+                    .testTag("atlas-living-retry")) { Text("Try again") }
             }
         }
     }
@@ -659,14 +659,14 @@ private fun StateText(title: String, body: String?, tag: String, actions: @Compo
     }
 }
 
-/** The count line of a living album page: "Living album · 38 photos" (the added line sits in the rule block). */
+/** The count line of a living album page: "Living album, 38 photos" (the added line sits in the rule block). */
 fun livingAlbumSubtitle(entry: AlbumEntry): String {
     val living = entry.living ?: return albumCountWords(entry.photoCount, entry.videoCount)
     val parts = mutableListOf("Living album")
     if (living.phase != LivingAlbumState.Phase.UPDATING || entry.shown.isNotEmpty())
         parts.add(albumCountWords(entry.photoCount, entry.videoCount))
     albumNotHereLine(entry.notHere)?.let(parts::add)
-    return parts.joinToString(" · ")
+    return parts.joinToString(", ")
 }
 
 /** "3 added this week"; null when none or not known, so nothing is invented. */

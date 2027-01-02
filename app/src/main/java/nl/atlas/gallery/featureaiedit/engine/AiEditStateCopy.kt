@@ -43,7 +43,7 @@ object AiEditStateCopy {
         AiEditIssue.UNKNOWN_RECOVERABLE -> IssueCard("We couldn't confirm this edit",
             "$service may have charged for it.", listOf(IssueAction.DISCARD, IssueAction.CHECK_AGAIN))
         AiEditIssue.UNKNOWN_CANNOT_CHECK -> IssueCard("We couldn't confirm this edit",
-            "$service may have charged for it. ATLAS can no longer check this edit.",
+            "$service may have charged for it. Atlas can no longer check this edit.",
             listOf(IssueAction.TRY_AGAIN_CHARGED, IssueAction.DISCARD))
         AiEditIssue.UNKNOWN_NONRECOVERABLE -> IssueCard("We couldn't confirm this edit",
             "$service may have charged for it. The result can't be recovered.",
@@ -77,7 +77,7 @@ object AiEditStateCopy {
     }
 
     fun priceConsentTitle(service: String) = "$service charges for each edit"
-    const val PRICE_CONSENT_DETAIL = "ATLAS doesn't know the total price. Check the service's pricing before continuing."
+    const val PRICE_CONSENT_DETAIL = "Atlas doesn't know the total price. Check the service's pricing before continuing."
 
     /** Shown when the source is larger than the service accepts (#431 rev 2 table). */
     fun sentAtSize(width: Int, height: Int) = "This photo will be sent at $width×$height."
@@ -87,14 +87,14 @@ object AiEditStateCopy {
     const val UNDO_FAILED = "Couldn't undo. Copy still saved."
 
     const val NO_SERVICE_TITLE = "Connect a service to start"
-    const val NO_SERVICE_DETAIL = "AI Edit sends the photo you choose and your instruction to a service that makes the edit."
+    const val NO_SERVICE_DETAIL = "Edit with AI sends the photo you choose and your instruction to a service that makes the edit."
 
-    /** Existing "Before your first AI Edit" wording (AiEditSettingsPanel), shown once. */
-    const val FIRST_USE_TITLE = "Before your first AI Edit"
+    /** Existing "Before you first edit with AI" wording (AiEditSettingsPanel), shown once. */
+    const val FIRST_USE_TITLE = "Before you first edit with AI"
     const val FIRST_USE_TEXT = "Only the image you explicitly select, your edit instruction and any " +
-        "optional mask or reference images are sent to the provider you choose. " +
-        "Location metadata is removed by default. Your gallery is never scanned " +
-        "or uploaded automatically. The remote provider may retain data or charge for a request. " +
+        "optional mask or reference images are sent to the service you choose. " +
+        "Location metadata is removed by default. Your photos are never scanned " +
+        "or uploaded automatically. The service may retain data or charge for a request. " +
         "You can cancel a job; that may not refund remote processing."
 
     fun working(

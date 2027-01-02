@@ -90,7 +90,7 @@ internal object ViewerPrintHandoff {
         val manager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
             ?: return Result.UNAVAILABLE
         return try {
-            manager.print("ATLAS photo", PhotoAdapter(context, record.uri), null)
+            manager.print("Atlas photo", PhotoAdapter(context, record.uri), null)
             Result.STARTED
         } catch (error: Exception) {
             Log.e("AtlasPrint", "Android print handoff failed", error)
@@ -113,7 +113,7 @@ internal object ViewerPrintHandoff {
                 return
             }
             callback.onLayoutFinished(
-                PrintDocumentInfo.Builder("ATLAS photo.pdf")
+                PrintDocumentInfo.Builder("Atlas photo.pdf")
                     .setContentType(PrintDocumentInfo.CONTENT_TYPE_PHOTO)
                     .setPageCount(1)
                     .build(),

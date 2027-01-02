@@ -23,7 +23,7 @@ test('Design6 People restoration is a quiet, accessible arc row, not an empty sc
   assert.ok(people.includes('MaterialTheme.typography.bodySmall'));
   assert.ok(people.includes('MaterialTheme.colorScheme.onSurfaceVariant'));
   assert.ok(evidence.includes('onNodeWithText("Restoring people").assertIsDisplayed()'));
-  assert.ok(evidence.includes('onNodeWithText("Discover faces").assertDoesNotExist()'));
+  assert.ok(evidence.includes('onNodeWithText("Group faces into people").assertDoesNotExist()'));
   assert.ok(evidence.includes('people-136-restoring-$mode.png'));
 });
 

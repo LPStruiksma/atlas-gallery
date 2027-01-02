@@ -224,7 +224,7 @@ class MediaManagementRoundsJvmTest {
         app.waitFor("the deck closes") { !app.exists("atlas-declutter-surface") }
         assertEquals(IN_TRASH + CLEANED, library.trashed.size)
         assertEquals("said once", 1, ShadowToast.shownToastCount())
-        assertEquals("Moved selected items to Android Trash", ShadowToast.getTextOfLatestToast())
+        assertEquals("Moved to Trash", ShadowToast.getTextOfLatestToast())
     }
 
     /** The user leaves after the first round: the next one waits for the return, and looks at its photos then. */
@@ -274,14 +274,14 @@ class MediaManagementRoundsJvmTest {
         allowed(1)
         app.waitFor("the second round") { library.requests.size == 2 }
         app.answerDialog(Activity.RESULT_CANCELED)
-        assertEquals("Not moved to Trash. Android returned result code 0 · 200 were moved to Trash before this",
+        assertEquals("Not moved to Trash. Android returned result code 0. 200 were moved to Trash before this",
             ShadowToast.getTextOfLatestToast())
         button("Delete ${CLEANED - 200}")
 
         // The same tap again, for a photo that another app changed in the meantime: this tap moved none.
         changedByAnotherApp(IN_TRASH + CLEANED + 0L)
         app.tap("atlas-declutter-trash")
-        refused("nothing was trashed")
+        refused("")
     }
 
     @Test fun aPhotoThatChangedBeforeALaterRoundSaysWhatWasMoved() {
@@ -290,16 +290,16 @@ class MediaManagementRoundsJvmTest {
         app.waitFor("the first round") { library.requests.size == 1 }
         changedByAnotherApp(IN_TRASH + CLEANED + 0L)
         allowed(1)
-        refused("200 were moved to Trash before this")
+        refused(". 200 were moved to Trash before this")
         assertEquals(1, library.requests.size)
         assertEquals(IN_TRASH + 200, library.trashed.size)
     }
 
     private fun changedByAnotherApp(id: Long) = library.change(id) { it.copy(takenAtMillis = it.takenAtMillis - 1_000L) }
 
-    private fun refused(soFar: String) = app.waitFor("the reason, with: $soFar") {
+    private fun refused(before: String) = app.waitFor("the reason, with: $before") {
         app.exists(hasTestTag("atlas-declutter-validation-error") and hasText(
-            "Selected files changed or became inaccessible. Start this review again; $soFar.")) }
+            "These files changed or can't be opened any more. Start this review again$before.")) }
 
     @Test fun declutterKeepsItsRoundsWhileAndroidAsks() {
         setAllAside(on = false)

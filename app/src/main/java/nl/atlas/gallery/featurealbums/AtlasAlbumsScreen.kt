@@ -207,7 +207,7 @@ private fun mediaSummary(album: AlbumSummary): String {
                 NumberFormat.getIntegerInstance().format(album.videoCount) + " videos")
     }
     // #1855: an empty folder says so rather than an empty count ("Trips, ").
-    return parts.joinToString(" · ").ifEmpty { "empty" }
+    return parts.joinToString(", ").ifEmpty { "empty" }
 }
 
 /**
@@ -350,7 +350,7 @@ internal fun AtlasAlbumOrderLine(
 private fun albumSortLabel(key: AlbumSortKey): String = when (key) {
     AlbumSortKey.RECENT -> "Recent"
     AlbumSortKey.NAME -> "Name"
-    AlbumSortKey.COUNT -> "Number of items"
+    AlbumSortKey.COUNT -> "Number of photos"
     AlbumSortKey.SIZE -> "Size"
     AlbumSortKey.RANDOM -> "Random"
     AlbumSortKey.CUSTOM -> "Custom"
@@ -512,7 +512,7 @@ fun AtlasAlbumsScreen(
                     else "Couldn’t load albums",
                 icon = Icons.Outlined.PhotoLibrary,
                 actionLabel = if (action == null) null else
-                    if (accessFailure) "Library status" else "Try again",
+                    if (accessFailure) "Open settings" else "Try again",
                 onAction = action,
                 modifier = Modifier.testTag("atlas-albums-quiet")
             )

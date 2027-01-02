@@ -286,7 +286,7 @@ private fun ServicesPage(
 ) = ServicesPaper("AI edit services", onBack, "aie-services") {
     if (services.isEmpty() && unavailable.isEmpty()) {
         Column(Modifier.testTag("aie-services-empty")) {
-            SettingsText("AI Edit needs a service to make edits. You pay the service per edit. " +
+            SettingsText("Edit with AI needs a service to make edits. You pay the service per edit. " +
                 "There is no subscription.", "aie-services-none")
         }
         AtlasQuietAction("Add service", onAdd, Modifier.fillMaxWidth()
@@ -736,7 +736,7 @@ private fun UnavailablePage(
     var confirmRemove by remember { mutableStateOf(false) }
     ServicesPaper(name, onBack, "aie-unavailable") {
         SettingsText("${AiEditCopy.UNAVAILABLE}. It is kept on this phone and never used. " +
-            "Remove it, or update ATLAS to use it again.", "aie-unavailable-words")
+            "Remove it, or update Atlas to use it again.", "aie-unavailable-words")
         SettingsActionRow("Remove", "aie-remove", { confirmRemove = true })
     }
     if (confirmRemove) RemoveDialog(name, onDismiss = { confirmRemove = false }) {

@@ -284,5 +284,5 @@ fun albumTransferMessage(mode: AlbumTransferMode, target: String, result: AlbumT
             add("Location may be missing from ${batchCount(result.locationUnavailable)} copied $items")
         }
     }
-    return if (tail.isEmpty()) head else head + " · " + tail.joinToString(" · ")
+    return if (tail.isEmpty()) head else head + ". " + tail.joinToString(". ")
 }

@@ -309,7 +309,7 @@ class BatchOperationHostJvmTest {
         assertNotNull("Android's question still counts", operations.consent)
         answer(Activity.RESULT_CANCELED)
         finished()
-        assertEquals("Trash canceled · your photos are unchanged", results.current!!.text)
+        assertEquals("Deletion cancelled", results.current!!.text)
         assertNull(results.current!!.action)
         assertEquals(photos.map { it.uri }.toSet(), selection!!.uris)
         assertEquals(1, launches.size)
@@ -377,7 +377,7 @@ class BatchOperationHostJvmTest {
         restoration.emulateSavedInstanceStateRestore()
         answer(Activity.RESULT_CANCELED)
         finished()
-        assertEquals("Trash canceled · your photos are unchanged", results.current!!.text)
+        assertEquals("Deletion cancelled", results.current!!.text)
         assertEquals(photos.map { it.uri }.toSet(), selection?.uris)
     }
 
@@ -470,7 +470,7 @@ class BatchOperationHostJvmTest {
             assertEquals(at, grid, selection?.uris)
             assertNull("$at: not under the viewer", results.current)
             if (allowed) assertEquals(at, plan, transferred)
-            else assertEquals(at, "Move canceled · your photos are unchanged", viewerResults.current?.text)
+            else assertEquals(at, "Move cancelled", viewerResults.current?.text)
         }
     }
 
@@ -488,7 +488,7 @@ class BatchOperationHostJvmTest {
         compose.runOnIdle { selection = null }
         answer(android.app.Activity.RESULT_CANCELED)
         eventually { !operations.running }
-        assertEquals("Trash canceled · your photos are unchanged", results.current!!.text)
+        assertEquals("Deletion cancelled", results.current!!.text)
         assertNull("a selection the user left does not come back", selection)
         assertEquals(1, rounds.size)
     }

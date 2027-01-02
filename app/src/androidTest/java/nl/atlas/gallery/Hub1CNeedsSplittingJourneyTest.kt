@@ -186,14 +186,14 @@ class Hub1CNeedsSplittingJourneyTest {
                 PeopleReviewAction.MarkMixedSides(setOf(PersonPageTarget.Unnamed(group.id))))))
         openPeopleMenuItem("Mixed-up groups")
         compose.waitForNode(hasTestTag("atlas-needs-splitting"), WAIT_MS, useUnmergedTree = true)
-        compose.waitForNode(hasText("Unnamed group"), WAIT_MS, useUnmergedTree = true)
+        compose.waitForNode(hasText("No name"), WAIT_MS, useUnmergedTree = true)
         saveUiEvidence("hub1c-journey-visible-list.png")
         compose.tap(hasTestTag("atlas-needs-splitting-row"))
         compose.waitForNode(hasTestTag("atlas-person-page"), WAIT_MS, useUnmergedTree = true)
         dismissWithBack(compose, hasTestTag("atlas-person-page"))
         // Back from the group returns to the visible list, not to People.
         compose.waitForNode(hasTestTag("atlas-needs-splitting"), WAIT_MS, useUnmergedTree = true)
-        compose.waitForNode(hasText("Unnamed group"), WAIT_MS, useUnmergedTree = true)
+        compose.waitForNode(hasText("No name"), WAIT_MS, useUnmergedTree = true)
         saveUiEvidence("hub1c-journey-back-to-visible-list.png")
         dismissWithBack(compose, hasTestTag("atlas-needs-splitting"))
         compose.waitForNode(hasTestTag("atlas-people-home"), WAIT_MS, useUnmergedTree = true)
@@ -238,7 +238,7 @@ class Hub1CNeedsSplittingJourneyTest {
         }
         compose.openLeftOutPeople()
         compose.waitForNode(hasTestTag("atlas-people-hidden"), WAIT_MS, useUnmergedTree = true)
-        compose.waitForNode(hasText("Needs splitting (1)"), WAIT_MS, useUnmergedTree = true)
+        compose.waitForNode(hasText("Mixed-up groups (1)"), WAIT_MS, useUnmergedTree = true)
         saveUiEvidence("hub1c-journey-hidden-filter.png")
         compose.tap(hasTestTag("atlas-hidden-needs-splitting-open"))
         compose.waitForNode(hasTestTag("atlas-hidden-needs-splitting"), WAIT_MS, useUnmergedTree = true)
@@ -285,9 +285,9 @@ class Hub1CNeedsSplittingJourneyTest {
 
     private fun startDiscovery() {
         val emptyPage = compose.exists(hasTestTag("atlas-people-empty"), useUnmergedTree = true) &&
-            compose.exists(hasText("Discover faces"), useUnmergedTree = true)
+            compose.exists(hasText("Group faces into people"), useUnmergedTree = true)
         if (emptyPage) {
-            compose.tap(hasText("Discover faces"), timeoutMs = WAIT_MS) { scanShown() }
+            compose.tap(hasText("Group faces into people"), timeoutMs = WAIT_MS) { scanShown() }
             return
         }
         // ONE-6A (#1806): with people on the page, Turn on sits on the scan line.
@@ -300,7 +300,7 @@ class Hub1CNeedsSplittingJourneyTest {
     private fun scanShown(): Boolean {
         if (compose.exists(hasTestTag("atlas-people-progress-line"), useUnmergedTree = true)) return true
         val empty = compose.exists(hasTestTag("atlas-people-empty"), useUnmergedTree = true)
-        return empty && !compose.exists(hasText("Discover faces"), useUnmergedTree = true)
+        return empty && !compose.exists(hasText("Group faces into people"), useUnmergedTree = true)
     }
 
     private fun liveScanEpoch(): String? = PeopleScanWorkRuntime.acquire(target)?.use { it.epoch }

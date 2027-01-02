@@ -76,7 +76,7 @@ class SettingsInTheAppJvmTest {
         assertEquals("Settings' own header went with it", listOf("Help and diagnostics"), titles())
         row("atlas-settings-report")
         row("atlas-settings-diagnostics")
-        app.waitFor("Library status") { titles() == listOf("Library status") }
+        app.waitFor("Diagnostic status") { titles() == listOf("Diagnostic status") }
         app.back()
         app.waitFor("the report again") { app.exists("atlas-settings-report-screen") }
         app.back()

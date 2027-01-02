@@ -1423,7 +1423,7 @@ internal class PeopleDiscoveryHost(
 
     fun manualHoldReason(token: Long): String? {
         if (!manualScanActive(token)) return null
-        if (!photoGrantCurrent()) return "Waiting for current photo access"
+        if (!photoGrantCurrent()) return "Waiting for access to your photos"
         val state = power()
         return ManualFaceScanGuard(state.batteryPercent, state.thermalStatus,
             foreground = true).holdReason()
@@ -1471,7 +1471,8 @@ internal class PeopleDiscoveryHost(
                 synchronized(lock) { inference = built }
             }
         } catch (e: RuntimeException) {
-            fail("The on-device face model could not be loaded. No photo was changed.",
+            Log.e("ATLAS_FACE", "Face model not loaded", e)
+            fail("Atlas couldn't load what it needs to find faces.",
                 galleryGrant)
             return
         }
@@ -1761,21 +1762,23 @@ internal class PeopleDiscoveryHost(
             return true
         } catch (_: IllegalStateException) {
             return false // a newer publication, pause or revoke won the race
-        } catch (_: IllegalArgumentException) {
+        } catch (e: IllegalArgumentException) {
             // The photo list contradicted itself (one photo listed twice with
             // different versions) or outgrew the index. Retrying re-reads it.
-            failVisual("The visual index could not get a consistent list of your photos. " +
-                "Turn it on again to retry. No photo was changed.")
+            Log.w("ATLAS_VISUAL", "visual_catalogue_failed cause=no_consistent_list type=${e.javaClass.simpleName}")
+            failVisual("Your photos kept changing while Atlas looked at them. " +
+                "Turn it off and on to try again.")
             return false
-        } catch (_: SQLException) {
-            failVisual("The visual index could not be saved on this phone (storage may be " +
-                "full). Turn it on again to retry. No photo was changed.")
+        } catch (e: SQLException) {
+            Log.w("ATLAS_VISUAL", "visual_catalogue_failed cause=not_saved", e)
+            failVisual("Atlas couldn't save what it saw in your photos (the storage may be " +
+                "full). Turn it off and on to try again.")
             return false
         } catch (e: RuntimeException) {
             // A malformed provider/staging response must not crash Settings.
             // Only an exception class is logged; never source URIs or images.
             Log.w("ATLAS_VISUAL", "visual_catalogue_failed type=${e.javaClass.simpleName}")
-            failVisual("The visual index encountered an error. Turn it off and on to retry.")
+            failVisual("Something went wrong while Atlas looked at your photos. Turn it off and on to try again.")
             return false
         } finally {
             committingVisual = null
@@ -1844,12 +1847,15 @@ internal class PeopleDiscoveryHost(
         } catch (_: Exception) {
             null // a missing or bad model, including a checked OrtException
         } ?: run {
-            failVisual("The on-device visual search model could not be loaded. No photo was changed.")
+            Log.w("ATLAS_VISUAL", "visual_model_failed cause=not_loaded")
+            failVisual("Atlas couldn't load what it needs to look at your photos. Turn it off and on to try again.")
             return null
         }
         if (opened.modelVersion != visualModelVersion || opened.dimension != visualDimension) {
+            Log.w("ATLAS_VISUAL", "visual_model_failed cause=not_of_this_index model=${opened.modelVersion}/" +
+                "${opened.dimension} index=$visualModelVersion/$visualDimension")
             opened.close()
-            failVisual("The on-device visual search model does not match its index. No photo was changed.")
+            failVisual("Atlas needs a fresh look at your photos. Turn it off and on to start.")
             return null
         }
         val kept = synchronized(embedderLock) {
@@ -2318,14 +2324,14 @@ internal class PeopleDiscoveryHost(
             stepEnded(step, stepAt, e)
             if (!owns(epoch)) return false
             Log.e("ATLAS_FACE", "Face catalogue invariant failed", e)
-            fail("The private face index could not be prepared. No photo was changed.",
+            fail("Atlas couldn't open the faces it found earlier.",
                 galleryGrant)
             false
         } catch (e: SQLException) {
             // Raw reason (#1546 work item 4): a full disk is SQLiteFullException.
             Log.e("ATLAS_FACE", "Face catalogue write failed", e)
             stepEnded(step, stepAt, e)
-            fail("The private face index could not be written. No photo was changed.",
+            fail("Atlas couldn't save the faces it found. The storage may be full.",
                 galleryGrant)
             false
         }
@@ -2502,7 +2508,8 @@ internal class PeopleDiscoveryHost(
         if (wanted) {
             // #543: a restored opt-in loads the model on the worker, not at app start.
             val built = try { inferenceFactory() } catch (e: RuntimeException) {
-                fail("The on-device face model could not be loaded. No photo was changed.",
+                Log.e("ATLAS_FACE", "Face model not loaded", e)
+                fail("Atlas couldn't load what it needs to find faces.",
                     synchronized(lock) { scope?.galleryGrant })
                 return null
             }
@@ -4068,8 +4075,8 @@ internal class PeopleDiscoveryHost(
             DetectedFaceReviewCandidate(
                 key = DetectedFaceReviewKey(face.nativeFaceUid, face.media.canonicalMediaKey,
                     face.media.sourceRevision, face.detectorVersion, s.epoch, face.ordinal),
-                title = "Detected face ${i + 1}",
-                explanation = "Found on this device. Not a named person."
+                title = "Face ${i + 1}",
+                explanation = "Has no name yet."
             )
         }
         val queue = NativeFaceReviewQueue(s.epoch, generation, candidates,
@@ -4464,8 +4471,8 @@ internal fun <T> rememberPeopleDiscoveryOf(
  */
 internal fun visualIndexLeftOutText(leftOut: Int): String = when {
     leftOut <= 0 -> ""
-    leftOut == 1 -> ". 1 photo left out: Android gives it no fixed ID, so ATLAS can't find it again"
-    else -> ". %,d photos left out: Android gives them no fixed ID, so ATLAS can't find them again"
+    leftOut == 1 -> ". 1 photo left out: Android gives it no fixed ID, so Atlas can't find it again"
+    else -> ". %,d photos left out: Android gives them no fixed ID, so Atlas can't find them again"
         .format(leftOut)
 }
 

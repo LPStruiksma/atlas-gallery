@@ -50,7 +50,7 @@ data class StoryChoices(val all: List<StoryChoice> = emptyList()) {
 internal val StoryKind.choiceName: String? get() = when (this) {
     StoryKind.ON_THIS_DAY -> "On this day"
     StoryKind.LAST_MONTH -> "Last month"
-    StoryKind.FAVORITES -> "Favorites"
+    StoryKind.FAVORITES -> "Favourites"
     StoryKind.TRIP -> "Trips"
     StoryKind.PERSON_YEARS -> "One person through the years"
     StoryKind.TABLE_YEARS -> "Gatherings that come back"

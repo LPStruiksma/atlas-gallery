@@ -6,29 +6,6 @@ import java.text.NumberFormat
 import java.util.Locale
 
 /**
- * #46: presentation only. All counts came from the grant-checked scanner
- * status; never infer a scan from an opt-in, a nonzero count or a stored row.
- */
-internal fun peopleStatusLine(state: FaceDiscoveryUiState): String? {
-    val label = when (state.phase) {
-        FaceDiscoveryPhase.UNAVAILABLE, FaceDiscoveryPhase.READY -> null
-        FaceDiscoveryPhase.QUEUED -> "Starting"
-        FaceDiscoveryPhase.SCANNING -> "Finding people"
-        FaceDiscoveryPhase.GROUPING -> "Grouping people"
-        FaceDiscoveryPhase.PAUSED -> "Paused"
-        FaceDiscoveryPhase.FINISHED, FaceDiscoveryPhase.REVIEW_AVAILABLE -> "Finished"
-        FaceDiscoveryPhase.PERMISSION_REQUIRED -> "Permission required"
-        FaceDiscoveryPhase.BATTERY_LOW -> "Battery low"
-        FaceDiscoveryPhase.WAITING_FOR_CHARGER -> "Waiting for charger"
-        FaceDiscoveryPhase.STORAGE_LOW -> "Storage low"
-        FaceDiscoveryPhase.FAILED -> "Needs attention"
-    } ?: return null
-    val showCount = state.eligible > 0 && state.phase !in setOf(
-        FaceDiscoveryPhase.PERMISSION_REQUIRED, FaceDiscoveryPhase.FAILED)
-    return label + if (showCount) " · ${state.processed} of ${state.eligible}" else ""
-}
-
-/**
  * ONE-6A (#1806, ONE_ATLAS §6): the People page's one short scan line. Plain
  * words with at most one count and no middle dots (Quiet Frame), sized to
  * fit one line at 100% font: "Finding faces, 7.140 of 12.305", "Paused until

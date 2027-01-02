@@ -228,15 +228,15 @@ private fun ReferenceProblem(problem: FaceReferenceProblem, onOpenPeople: () -> 
     val (tag, title, body) = when (problem) {
         FaceReferenceProblem.NOT_IN_CATALOGUE -> Triple("not-in-catalogue",
             "This photo isn't in face search yet.",
-            "People scans new and edited photos on this device first. Try again once it has, " +
+            "People looks for faces in new and edited photos first. Try again once it has, " +
                 "or choose another photo.")
         FaceReferenceProblem.MODELS_NOT_READY -> Triple("models-not-ready",
             "Face search is still starting.",
-            "The on-device face models load with the next People scan. Try again shortly.")
+            "Try again in a moment.")
         FaceReferenceProblem.FAILED -> Triple("failed",
-            "This photo couldn't be prepared for face search.", "No photo was changed. Try again.")
+            "This photo couldn't be prepared for face search.", "Try again.")
         FaceReferenceProblem.NOT_INDEXED -> Triple("not-indexed",
-            "No faces are indexed yet.", "Turn on face discovery in People.")
+            "Atlas has not found faces yet.", "Turn on Group faces into people.")
     }
     FacePage(onBack, "atlas-face-reference-back") { top ->
         Box(Modifier.testTag("atlas-face-reference-unavailable")) {
@@ -416,21 +416,21 @@ private fun StateMessage(
     ) = ResultsMessage(top, tag, title, words, why, next?.first, "atlas-face-results-action", next?.second ?: {}, above)
     when (state) {
         FaceSearchState.Idle, FaceSearchState.Searching ->
-            ResultsLoading(top, "atlas-face-results-searching", "Searching your photos on this device…")
-        FaceSearchState.NotIndexed -> Say("atlas-face-results-not-indexed", "No faces are indexed yet.",
-            "Turn on face discovery in People. ATLAS scans your photos on this device only, then you can " +
+            ResultsLoading(top, "atlas-face-results-searching", "Searching your photos…")
+        FaceSearchState.NotIndexed -> Say("atlas-face-results-not-indexed", "Atlas has not found faces yet.",
+            "Turn on Group faces into people. Atlas looks at your photos on this phone only, then you can " +
                 "search by face.", people)
         FaceSearchState.VersionMismatch -> Say("atlas-face-results-version-mismatch",
-            "Your photos need to be scanned again.", "Go to People to check face discovery, then search again.", people)
+            "Atlas needs to find the faces again.", "Check People to see if Atlas has finished finding faces, then search again.", people)
         FaceSearchState.Revoked -> Say("atlas-face-results-revoked",
             "Photo access changed, so these results were cleared.",
-            "Nothing was kept. Search again once photo access and face discovery are on.", close)
-        FaceSearchState.Unavailable -> Say("atlas-face-results-unavailable", "Search unavailable, try again.",
-            "This device ran out of memory preparing face search. No photo was changed.", another ?: close)
+            "Search again once photo access and Group faces into people are on.", close)
+        FaceSearchState.Unavailable -> Say("atlas-face-results-unavailable", "Not enough memory for this search.",
+            "Close some apps and try again.", another ?: close)
         FaceSearchState.Failed -> Say("atlas-face-results-failed", "Face search couldn't finish.",
-            "No photo was changed. Try again.", another ?: close)
+            "Try again.", another ?: close)
         is FaceSearchState.Empty -> Say("atlas-face-results-empty", "No matching faces found.",
-            "Only photos People has scanned are searched. Look-alikes are never shown.", another, why = null,
+            "Only photos in which Atlas has looked for faces are searched. Look-alikes are never shown.", another, why = null,
             above = asked?.let {
                 { ResultsQuestion(ASKED, AskedPicture(it), Modifier.padding(horizontal = AtlasSpace.Gutter)) { Asked() } }
             })

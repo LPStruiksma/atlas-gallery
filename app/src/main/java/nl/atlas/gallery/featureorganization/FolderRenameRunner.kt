@@ -259,9 +259,9 @@ fun folderRenameRefusalText(reason: AlbumManageRefusal): String = when (reason) 
 
 /** The one snackbar line after Android's consent came back. */
 fun folderRenameMessage(outcome: FolderRenameConsentOutcome): String = when (outcome) {
-    FolderRenameConsentOutcome.Denied -> "Rename canceled · your folder is unchanged"
+    FolderRenameConsentOutcome.Denied -> "Rename cancelled"
     FolderRenameConsentOutcome.LostPlan, is FolderRenameConsentOutcome.Stale ->
-        "Folder changed · nothing was renamed. Try again"
+        "The folder changed. Try again"
     is FolderRenameConsentOutcome.Applied -> folderRenameResultText(outcome.result)
 }
 
@@ -272,7 +272,7 @@ fun folderRenameResultText(result: FolderRenameResult): String {
         "Moved ${number.format(result.moved)} of ${number.format(result.outcomes.size)} to ${result.newName}")
     if (result.notMoved > 0) parts += "${number.format(result.notMoved)} not moved"
     if (result.unknown > 0) parts += "${number.format(result.unknown)} not confirmed"
-    return parts.joinToString(" · ")
+    return parts.joinToString(", ")
 }
 
 /** A Retry is offered only while something may still be in the old folder. */

@@ -98,7 +98,7 @@ internal fun AtlasSettingsScreen(
     onReadLastCrash: () -> String? = { null },
     onCopyLastCrash: (String) -> Unit = {},
     onShareLastCrash: (String) -> Unit = {},
-    onReadDiagnostics: suspend () -> String = { "ATLAS diagnostics unavailable" },
+    onReadDiagnostics: suspend () -> String = { "Atlas diagnostics unavailable" },
     onCopyDiagnostics: (String) -> Unit = {},
     onShareDiagnostics: (String) -> Unit = {},
     performance: PerformanceAggregates = PerformanceSession.aggregate,
@@ -264,7 +264,7 @@ private fun VisualSearchRows(
         onChange.takeIf { status != null && (status.enabled || status.mayEnable) },
         visualIndexStatusText(on, status, phase, loading, photoAccess,
             LocalConfiguration.current.locales[0]))
-    if (!on && status?.mayDelete == true) SettingsActionRow("Delete visual index",
+    if (!on && status?.mayDelete == true) SettingsActionRow("Delete stored search data",
         "atlas-visual-index-delete", onDelete)
 }
 
@@ -273,18 +273,18 @@ private fun ScanNowRows(
     onScanNow: (() -> Unit)?, active: Boolean, stopping: Boolean, progress: String?,
     notificationDenied: Boolean, error: String?, onStop: (() -> Unit)?
 ) {
-    SettingsActionRow("Scan now", "atlas-settings-scan-now",
+    SettingsActionRow("Find faces now", "atlas-settings-scan-now",
         onClick = if (active || stopping) null else onScanNow,
         value = when {
-            stopping -> "Stopping face scan"
-            active -> progress ?: "Preparing face scan"
+            stopping -> "Stopping"
+            active -> progress ?: "Getting ready"
             onScanNow == null -> "Needs photo access"
             else -> "Runs on battery too"
         },
         problem = error?.let(::scanNowProblem))
     if (active && !stopping && onStop != null) SettingsActionRow("Stop", "atlas-settings-scan-stop", onStop)
     if (active && notificationDenied) SettingsNote(
-        "Notifications are off. Allow notifications so face scanning can stay active in the background.",
+        "Notifications are off. Allow them so Atlas can keep finding faces in the background.",
         "atlas-settings-scan-notification-denied")
 }
 

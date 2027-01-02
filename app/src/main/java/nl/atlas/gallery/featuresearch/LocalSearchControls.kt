@@ -718,7 +718,7 @@ fun LocalSearchControls(
         val dateOptions = localSearchDateOptions(dateNowMillis)
         if (dateOptions.size > 1) {
             Text(
-                "Media date · unknown dates are excluded when filtered",
+                "Photos and videos with unknown dates are left out when you filter by date.",
                 modifier = Modifier.padding(horizontal = 16.dp),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -746,7 +746,7 @@ fun LocalSearchControls(
             // unfiltered state without offering a way to clear that interval.
             if (dateOptions.none { it.window == filters.dateWindow }) {
                 Text(
-                    "Date · ${describeSearchDateWindow(filters.dateWindow)}",
+                    "Date, ${describeSearchDateWindow(filters.dateWindow)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp)
@@ -775,7 +775,7 @@ fun LocalSearchControls(
                 TextButton(
                     onClick = { onFiltersChange(filters.clearFiltersKeepingQuery()) },
                     modifier = Modifier.testTag("atlas-search-clear-filters")
-                ) { Text("Clear filters · keep search words") }
+                ) { Text("Clear filters (keep search words)") }
             }
         }
         val chosenAlbums = filters.albumPaths.isNotEmpty() || filters.albumLocations.isNotEmpty()
@@ -784,7 +784,7 @@ fun LocalSearchControls(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
                 // The label takes what the button leaves, so at 200% "Clear albums" keeps its words.
-                Text(if (filters.excludedAlbumLocations.isEmpty()) "Selected albums · any" else "Albums", style = MaterialTheme.typography.labelMedium,
+                Text(if (filters.excludedAlbumLocations.isEmpty()) "Selected albums, any of them" else "Albums", style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.weight(1f))
                 TextButton(onClick = {
                     onFiltersChange(filters.copy(albumPaths = emptySet(),
@@ -808,7 +808,7 @@ fun LocalSearchControls(
                             onFiltersChange(filters.copy(albumPaths = filters.albumPaths - path))
                         },
                         label = { Text(
-                            "${path.trimEnd('/').substringAfterLast('/').ifEmpty { "Root" }} · all volumes",
+                            "${path.trimEnd('/').substringAfterLast('/').ifEmpty { "Not in a folder" }}, on all storage",
                             maxLines = 1) },
                         shape = SearchChipShape,
                         modifier = Modifier.testTag("atlas-search-album-facet")
@@ -819,8 +819,8 @@ fun LocalSearchControls(
         if (people.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(if (filters.peopleMode == SearchPeopleMode.EITHER) "People · any selected"
-                    else "People together · all selected", style = MaterialTheme.typography.labelMedium)
+                Text(if (filters.peopleMode == SearchPeopleMode.EITHER) "People, any of them"
+                    else "People together, all of them", style = MaterialTheme.typography.labelMedium)
                 if (filters.confirmedPersonIds.isNotEmpty()) {
                     TextButton(onClick = {
                         onFiltersChange(filters.copy(confirmedPersonIds = emptySet(),
@@ -899,7 +899,7 @@ fun LocalSearchControls(
                 )
                 if (filters.onlyTheseIndexedFaces && !onlyTheseFacesAvailable) {
                     Text(
-                        "This filter is no longer verified for your current photo access or media revisions. Results remain restricted until you remove it.",
+                        "Your photos or Atlas's access to them changed, so this filter can no longer be checked. It stays on until you remove it.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.testTag("atlas-search-stale-face-filter")

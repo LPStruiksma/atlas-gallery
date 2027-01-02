@@ -179,7 +179,7 @@ internal fun rememberUnsorted(
 internal fun UnsortedEmptyPage(failed: Boolean, onRetry: () -> Unit, onBack: () -> Unit, onPictures: () -> Unit) {
     if (failed) {
         AtlasEmptyState(title = "Unsorted could not load", explanation = "An album could not be read.",
-            actionLabel = "Retry", onAction = onRetry, titleTag = "atlas-unsorted-failed")
+            actionLabel = "Try again", onAction = onRetry, titleTag = "atlas-unsorted-failed")
         return
     }
     Column(Modifier.fillMaxSize().padding(bottom = LocalAtlasBottomChrome.current)

@@ -223,8 +223,8 @@ abstract class FaceOriginSecondBack1935Journey(private val dark: Boolean, privat
     private fun scanAndNameOnePerson() {
         compose.openPeopleSection()
         compose.waitForNode(hasTestTag("atlas-people-home"))
-        if (compose.exists(hasText("Discover faces"))) {
-            compose.tap(hasText("Discover faces"))
+        if (compose.exists(hasText("Group faces into people"))) {
+            compose.tap(hasText("Group faces into people"))
         } else {
             compose.waitForNode(hasTestTag("atlas-people-start"))
             compose.tap(hasTestTag("atlas-people-start"))

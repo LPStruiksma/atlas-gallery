@@ -61,12 +61,12 @@ class ViewerAccessibilityTest {
         // the gallery chrome; PlayerView's own touch controls are untouched.
         rule.onNode(surface)
             .assert(hasContentDescription("Video viewer: Fictional frame 3"))
-            .assert(hasStateDescription("Gallery controls visible"))
+            .assert(hasStateDescription("Controls shown"))
         // The video's semantics OnClick is intentionally *not* a touch
         // listener: physical taps belong to the Media3 player's controls.
         // Exercise TalkBack-style activation instead of injecting a tap.
         rule.onNode(surface).performSemanticsAction(SemanticsActions.OnClick)
-        rule.onNode(surface).assert(hasStateDescription("Gallery controls hidden"))
+        rule.onNode(surface).assert(hasStateDescription("Controls hidden"))
         rule.onNodeWithTag("atlas-filmstrip").assertDoesNotExist()
         rule.onNode(surface).performSemanticsAction(SemanticsActions.OnClick)
         rule.onNodeWithTag("atlas-filmstrip").assertExists()
@@ -82,11 +82,11 @@ class ViewerAccessibilityTest {
         // precomposed pages must not show controls or hijack TalkBack focus.
         val focused = hasTestTag("atlas-photo-surface") and hasClickAction()
         rule.onAllNodes(focused).assertCountEquals(1)
-        rule.onNode(focused).assert(hasStateDescription("Gallery controls visible"))
+        rule.onNode(focused).assert(hasStateDescription("Controls shown"))
         // Invoke the advertised accessibility action, not a raw pointer
         // gesture that can be consumed by the photo's transformable layer.
         rule.onNode(focused).performSemanticsAction(SemanticsActions.OnClick)
-        rule.onNode(focused).assert(hasStateDescription("Gallery controls hidden"))
+        rule.onNode(focused).assert(hasStateDescription("Controls hidden"))
         rule.onNodeWithTag("atlas-filmstrip").assertDoesNotExist()
         rule.onNode(focused).performSemanticsAction(SemanticsActions.OnClick)
         rule.onNodeWithTag("atlas-filmstrip").assertExists()

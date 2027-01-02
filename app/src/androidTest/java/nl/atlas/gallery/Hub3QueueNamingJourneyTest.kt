@@ -580,7 +580,7 @@ class Hub3QueueNamingJourneyTest {
         val db = store.writableDatabase
         db.beginTransaction()
         try {
-            compose.tap(hasText("Retry"))
+            compose.tap(hasText("Try again"))
             compose.waitForNode(hasText("Saving name…"), WAIT_MS)
             val save = compose.onNodeWithTag("atlas-person-name-save")
             save.assertIsNotEnabled()
@@ -966,7 +966,7 @@ class Hub3QueueNamingJourneyTest {
         compose.onNodeWithTag("atlas-person-name-save").assertIsNotEnabled()
         compose.awaitScreenStill("hub3-error-enlarged")
         saveUiEvidence("hub3-error-enlarged.png")
-        compose.tap(hasText("Retry"))
+        compose.tap(hasText("Try again"))
         enabled("atlas-person-name-save")
         assertEquals(1, retries)
         assertEquals(0, writes)

@@ -31,23 +31,17 @@ class PeopleStatusCopyTest {
         assertEquals(FaceScanPhase.PAUSED, idle.copy(pausedByUser = true).holdReason())
     }
 
-    @Test fun allSixPeopleStatesHaveHonestVisibleCopy() {
-        assertEquals("Waiting for charger · 3 of 10",
-            peopleStatusLine(state(FaceDiscoveryPhase.WAITING_FOR_CHARGER)))
-        assertEquals("Starting · 0 of 10",
-            peopleStatusLine(state(FaceDiscoveryPhase.QUEUED, 0)))
-        assertEquals("Finding people · 3 of 10",
-            peopleStatusLine(state(FaceDiscoveryPhase.SCANNING)))
-        assertEquals("Grouping people · 3 of 10",
-            peopleStatusLine(state(FaceDiscoveryPhase.GROUPING)))
-        assertEquals("Paused · 3 of 10",
-            peopleStatusLine(state(FaceDiscoveryPhase.PAUSED)))
-        assertEquals("Finished · 10 of 10",
-            peopleStatusLine(state(FaceDiscoveryPhase.FINISHED, 10)))
-        assertNull(peopleStatusLine(state(FaceDiscoveryPhase.READY, 0)))
-        assertNull(peopleStatusLine(state(FaceDiscoveryPhase.UNAVAILABLE, 0)))
-        assertEquals("Permission required",
-            peopleStatusLine(state(FaceDiscoveryPhase.PERMISSION_REQUIRED)))
+    @Test fun allPeopleStatesHaveHonestVisibleCopy() {
+        fun line(phase: FaceDiscoveryPhase, processed: Int = 3) = peopleScanLine(state(phase, processed), java.util.Locale.US)
+        assertEquals("Paused until charging", line(FaceDiscoveryPhase.WAITING_FOR_CHARGER))
+        assertEquals("Finding faces, 0 of 10", line(FaceDiscoveryPhase.QUEUED, 0))
+        assertEquals("Finding faces, 3 of 10", line(FaceDiscoveryPhase.SCANNING))
+        assertEquals("Grouping faces", line(FaceDiscoveryPhase.GROUPING))
+        assertEquals("Paused, 3 of 10", line(FaceDiscoveryPhase.PAUSED))
+        assertEquals("Up to date", line(FaceDiscoveryPhase.FINISHED, 10))
+        assertEquals("Grouping is off", line(FaceDiscoveryPhase.READY, 0))
+        assertNull(line(FaceDiscoveryPhase.UNAVAILABLE, 0))
+        assertEquals("Needs photo access", line(FaceDiscoveryPhase.PERMISSION_REQUIRED))
     }
 
     /** ONE-6A (#1806, ONE_ATLAS §6): one short line, no middle dots, local digit grouping. */

@@ -172,7 +172,7 @@ class Hub1CSyntheticUiEvidenceTest {
             }
         }
         compose.onNodeWithTag("atlas-needs-splitting").assertIsDisplayed()
-        compose.onNodeWithText("Unnamed group").assertIsDisplayed()
+        compose.onNodeWithText("No name").assertIsDisplayed()
         compose.onNodeWithText(hidden.name!!).assertDoesNotExist()
         saveUiEvidence("hub1c-needs-splitting-visible.png")
         compose.onNodeWithTag("atlas-needs-splitting-row").performClick()
@@ -182,7 +182,7 @@ class Hub1CSyntheticUiEvidenceTest {
         compose.waitForIdle()
         compose.onNodeWithTag("atlas-hidden-needs-splitting").assertIsDisplayed()
         compose.onNodeWithText(hidden.name!!).assertIsDisplayed()
-        compose.onNodeWithText("Unnamed group").assertDoesNotExist()
+        compose.onNodeWithText("No name").assertDoesNotExist()
         saveUiEvidence("hub1c-needs-splitting-hidden.png")
         compose.onNodeWithTag("atlas-needs-splitting-row").performClick()
         assertEquals(hidden.target, opened)
@@ -229,7 +229,7 @@ class Hub1CSyntheticUiEvidenceTest {
         }
         compose.onNodeWithTag("atlas-people-hidden").assertIsDisplayed()
         compose.onNodeWithText("Fictional hidden person").assertIsDisplayed()
-        compose.onNodeWithText("Needs splitting (1)").assertIsDisplayed()
+        compose.onNodeWithText("Mixed-up groups (1)").assertIsDisplayed()
         saveUiEvidence("hub1c-hidden-scoped-filter.png")
         compose.onNodeWithTag("atlas-hidden-needs-splitting-open").performClick()
         assertTrue(opened)

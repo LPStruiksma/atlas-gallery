@@ -79,7 +79,7 @@ class PeopleByAssociationTest {
         assertEquals(listOf("Person 03", "Person 30"), shown())
         compose.onNodeWithTag("atlas-people-help").assertDoesNotExist()
         compose.onNodeWithTag("atlas-people-unnamed").assertDoesNotExist()
-        compose.onNodeWithText("Family \u00B7 2", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Family (2)", useUnmergedTree = true).assertIsDisplayed()
         // Another one, from its own chip; the place to come back to is still that of the whole list.
         // At its words: letters have no real width here, so its middle is already the cross.
         compose.onNodeWithTag("atlas-search-group-chip").performTouchInput { click(centerLeft + Offset(8f, 0f)) }

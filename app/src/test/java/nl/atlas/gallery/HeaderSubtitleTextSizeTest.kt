@@ -86,7 +86,7 @@ class HeaderSubtitleTextSizeTest {
         open()
         for (text in listOf("12,305 photos and 1,045 videos",
             "12,305 photos and 45 videos. 3 photos are not on this phone",
-            "Living album · 12,305 photos and 1,045 videos · 12 photos are not on this phone"))
+            "Living album, 12,305 photos and 1,045 videos, 12 photos are not on this phone"))
             for (w in listOf(360, 320)) for (s in listOf(1f, 1.3f, 2f)) linesOf(text, w, s)
         assertEquals("a plain album count stays one line", 1, linesOf("12,305 photos and 1,045 videos", 360, 1f))
     }

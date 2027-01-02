@@ -175,7 +175,7 @@ internal class DeclutterFilingFlow(
         Log.i(TRANSFER_LOG, "deck consent result=$resultCode plan=${plan != null}")
         if (plan == null || resultCode != Activity.RESULT_OK || !deckOpen) {
             busy = false
-            message = "Move canceled · your photo is unchanged"
+            message = "Move cancelled. Your photo is still in the same folder."
             return
         }
         scope.launch {
@@ -197,11 +197,11 @@ internal class DeclutterFilingFlow(
         if (busy) return
         messageUri = record.uri
         if (!accessCurrent) {
-            message = "Photo access changed · nothing was filed"
+            message = "Photo access changed. Nothing was moved or copied."
             return
         }
         if (!viewerCanChangeInMediaStore(record.uri, Build.VERSION.SDK_INT)) {
-            message = "Filing needs Android 11 or newer · nothing was filed"
+            message = "Moving and copying need Android 11 or newer."
             return
         }
         val where = record.atFiledLocation(filedMoves)

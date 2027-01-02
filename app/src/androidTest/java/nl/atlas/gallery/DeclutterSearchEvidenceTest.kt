@@ -89,7 +89,7 @@ class DeclutterSearchEvidenceTest {
             // E: search while swiping never filters the deck.
             rule.onNodeWithTag("atlas-search-expand").performClick()
             rule.awaitThat("search panel") { rule.exists(hasTestTag("atlas-search-expanded")) }
-            rule.onNodeWithText("Searches your $STAGED staged files.").assertExists()
+            rule.onNodeWithText("Searches the $STAGED files you set aside.").assertExists()
             rule.onNodeWithTag("atlas-declutter-card").assertExists()
             capture("declutter-341-E-swipe-search-$theme.png")
             rule.onNodeWithTag("atlas-declutter-search-show-staged").performClick()
@@ -130,7 +130,7 @@ class DeclutterSearchEvidenceTest {
             rule.onNodeWithTag("atlas-scoped-search-field").performTextInput("zzz")
             rule.hidePanelKeyboard()
             rule.awaitThat("no-match message") { rule.exists(hasTestTag("atlas-declutter-search-empty")) }
-            rule.onNodeWithText("No matching staged files").assertExists()
+            rule.onNodeWithText("Nothing you set aside matches").assertExists()
             rule.onNodeWithText("Clear the search to see all $STAGED.").assertExists()
             rule.onNodeWithTag("atlas-declutter-trash")
                 .assertTextContains("Delete $STAGED", substring = true)

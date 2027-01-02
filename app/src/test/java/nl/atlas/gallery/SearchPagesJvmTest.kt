@@ -344,9 +344,9 @@ class SearchPagesJvmTest {
         compose.runOnIdle { shell.publish(shell.harbour + card + scans); shell.named = shell.everybody }
         openInHeader()
         field.performTextInput("harb")
-        awaitNode(hasText("Pictures/Harbour · Storage 1a2b-3c4d"))
-        awaitNode(hasText("Pictures/Harbour · Shared storage"))
-        awaitNode(hasText("Documents/Harbour · Shared storage"))
+        awaitNode(hasText("Pictures/Harbour, Storage 1a2b-3c4d"))
+        awaitNode(hasText("Pictures/Harbour, Shared storage"))
+        awaitNode(hasText("Documents/Harbour, Shared storage"))
         val onCard = hasContentDescription("Album Harbour, Pictures/Harbour, Storage 1a2b-3c4d, add as filter")
         compose.onNode(onCard).performScrollTo().performClick()
         awaitPhotos(card)
@@ -359,8 +359,8 @@ class SearchPagesJvmTest {
         awaitPhotos(shell.harbour + card)
         awaitNode(hasContentDescription("Album Harbour, Pictures/Harbour, Storage 1a2b-3c4d, remove filter"))
         awaitNode(hasContentDescription("Album Harbour, Pictures/Harbour, Shared storage, remove filter"))
-        awaitNode(hasText("Harbour · Storage 1a2b-3c4d"))
-        awaitNode(hasText("Harbour · Shared storage"))
+        awaitNode(hasText("Harbour, Storage 1a2b-3c4d"))
+        awaitNode(hasText("Harbour, Shared storage"))
     }
 
     @Test fun leavingThroughTheBarsOtherSearchesDropsTheChips() {

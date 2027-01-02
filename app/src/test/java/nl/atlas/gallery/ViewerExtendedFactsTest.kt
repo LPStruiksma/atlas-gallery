@@ -32,7 +32,7 @@ class ViewerExtendedFactsTest {
             ViewerFactRow("Camera", "Samsung SM-S928B"),
             ViewerFactRow("Lens", "Wide angle"),
             ViewerFactRow("ISO", "200"),
-            ViewerFactRow("Focal length", "6.3 mm · 23 mm equiv."),
+            ViewerFactRow("Focal length", "6.3 mm (23 mm equiv.)"),
             ViewerFactRow("Aperture", "f/1.7"),
             ViewerFactRow("Exposure", "1/125 s"),
             ViewerFactRow("Flash", "Off"),

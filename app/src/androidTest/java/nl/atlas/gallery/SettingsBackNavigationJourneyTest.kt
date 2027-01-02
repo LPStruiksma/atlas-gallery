@@ -45,7 +45,7 @@ class SettingsBackNavigationJourneyTest {
         select("albums")
         openSettings()
         compose.openSettingsPages("atlas-settings-help", "atlas-settings-report", "atlas-settings-diagnostics")
-        waitFor(hasTestTag("atlas-header-title") and hasText("Library status"))
+        waitFor(hasTestTag("atlas-header-title") and hasText("Diagnostic status"))
         compose.onNodeWithTag("atlas-settings-report-screen").assertDoesNotExist()
 
         // Every page goes back to the page that opened it (#1213).

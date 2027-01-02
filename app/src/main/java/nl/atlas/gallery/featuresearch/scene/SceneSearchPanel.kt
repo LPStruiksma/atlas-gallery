@@ -115,8 +115,8 @@ fun SceneSearchPanel(
                 if (!setupDeclined) LanguageFileCard(padded, languageFile, actions, matches)
             SceneSearchProblem.INDEX_OFF -> SceneCard(padded,
                 "Search by what\u2019s in your photos",
-                "Turn on Visual search in Library status. Atlas looks at your photos on this phone only.",
-                primary = "Open Library status" to actions.onOpenLibraryStatus,
+                "Turn on Search by what is in a photo in Settings. Atlas looks at your photos on this phone only.",
+                primary = "Open settings" to actions.onOpenLibraryStatus,
                 tag = "atlas-scene-index-off")
             SceneSearchProblem.INDEX_NOT_READY -> SceneCard(padded,
                 "Atlas is still looking at your photos",
@@ -128,15 +128,15 @@ fun SceneSearchPanel(
                 },
                 tag = "atlas-scene-index-building")
             SceneSearchProblem.MODEL_MISMATCH -> SceneCard(padded,
-                "Visual search needs a fresh look at your photos",
-                "This version of Atlas reads photos differently. Rebuild the index in Library status.",
-                primary = "Open Library status" to actions.onOpenLibraryStatus,
+                "Atlas needs a fresh look at your photos",
+                "This version of Atlas reads photos differently. Turn Search by what is in a photo off and on in Settings.",
+                primary = "Open settings" to actions.onOpenLibraryStatus,
                 tag = "atlas-scene-model-mismatch")
         }
         is SceneSearchState.Stopped -> SceneCard(padded,
             when {
                 state.reason.startsWith("REVOKED") -> "Scene results were cleared"
-                state.reason == "STALE" -> "Your library changed while searching"
+                state.reason == "STALE" -> "Your photos changed while searching"
                 else -> "Scene search stopped"
             },
             when {
