@@ -85,13 +85,17 @@ class PersonPageTargetGoneTest {
     private var request by mutableStateOf<NativePersonAlbumRequest?>(null)
     private var followed = false
 
-    /** An edit starts at once; its report waits here until the test lets it through. */
-    private val reports = object : CoroutineDispatcher() {
-        val waiting = ConcurrentLinkedQueue<Runnable>()
+    /** Keeps what it is given until the test runs it, one turn at a time and on the test's own thread. */
+    private class Turns : CoroutineDispatcher() {
+        private val waiting = ConcurrentLinkedQueue<Runnable>()
         override fun dispatch(context: CoroutineContext, block: Runnable) { waiting += block }
-        fun let() { while (true) (waiting.poll() ?: break).run() }
+        fun next(what: String) = checkNotNull(waiting.poll()) { "$what has not come" }.run()
     }
-    private val edits = UserEditScope(dispatcher = reports)
+
+    /** An edit has three turns: it starts, it writes, it reports. No thread can run ahead of the test. */
+    private val turns = Turns()
+    private val writes = Turns()
+    private val edits = UserEditScope(dispatcher = turns, io = writes)
 
     @After fun cleanup() {
         request = null
@@ -182,10 +186,18 @@ class PersonPageTargetGoneTest {
         compose.onNodeWithTag("atlas-person-name-field").performTextInput(words)
         compose.mainClock.advanceTimeByFrame()
         compose.onNodeWithTag("atlas-person-name-field").performImeAction()
-        compose.runOnUiThread { reports.let() }
         // The clock stands still meanwhile: a report "after 20 ms" counts from the write.
-        val end = System.nanoTime() + 20_000_000_000
-        while (reports.waiting.isEmpty()) { check(System.nanoTime() < end) { "no report" }; Thread.sleep(1) }
+        compose.runOnUiThread { turns.next("the edit"); writes.next("its write") }
+    }
+
+    private fun report() = compose.runOnUiThread { turns.next("the report") }
+
+    /** Opens the page of a group from no page at all, so that nothing of the page before is still there. */
+    private fun open(group: PersonPageTarget) {
+        request = null
+        frames("no page") { !there("atlas-person-name") }
+        request = NativePersonAlbumRequest(group, "")
+        followed = false
     }
 
     /**
@@ -198,17 +210,14 @@ class PersonPageTargetGoneTest {
         val epoch = openUnnamedPage(faces = moments.size)
         val closed = moments.filter { moment ->
             val group = requireNotNull(host.reviewState(epoch)).clusters.unknownClusters.first()
-            request = null
-            frames("no page") { !there("atlas-person-name") }
-            request = NativePersonAlbumRequest(PersonPageTarget.Unnamed(group.id), "")
-            followed = false
+            open(PersonPageTarget.Unnamed(group.id))
             name("Ada $moment")
             repeat(moment) {
                 compose.mainClock.advanceTimeBy(1, ignoreFrameDuration = true)
                 Snapshot.sendApplyNotifications()
                 Thread.sleep(2)
             }
-            compose.runOnUiThread { reports.let() }
+            report()
             assertTrue("the report after $moment ms names the person", followed)
             repeat(40) { compose.mainClock.advanceTimeByFrame(); Thread.sleep(2) }
             request?.person == null
@@ -224,7 +233,7 @@ class PersonPageTargetGoneTest {
             assertTrue(host.review(PeopleClusterReviewCommand(review(), action)))
         val unnamed = requireNotNull(request)
         name("Ada")
-        compose.runOnUiThread { reports.let() }
+        report()
         frames("the page of Ada") { request?.person != null && there("atlas-person-undo") }
         compose.onNodeWithTag("atlas-person-undo").performClick()
         frames("the group again") { request?.target == unnamed.target }
@@ -235,9 +244,9 @@ class PersonPageTargetGoneTest {
         frames("the page of the group closes") { request == null }
 
         val other = review().clusters.unknownClusters.single()
-        request = NativePersonAlbumRequest(PersonPageTarget.Unnamed(other.id), "")
+        open(PersonPageTarget.Unnamed(other.id))
         name("Bo")
-        compose.runOnUiThread { reports.let() }
+        report()
         frames("the page of Bo") { request?.person != null }
         elsewhere(PeopleReviewAction.MergePeople(requireNotNull(request?.person), PersonKey("synthetic-ada")))
         frames("the page of Bo closes") { request == null }
