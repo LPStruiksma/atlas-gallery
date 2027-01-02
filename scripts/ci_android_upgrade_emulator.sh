@@ -3143,6 +3143,11 @@ if [[ "$run_upgrade" == "1" ]]; then
     exit "$private_work_status"
   fi
 
+  # ORG-FIX-a2 (#2619), isolated upgrade emulator only.
+  # shellcheck source=scripts/ci/collections_access_lifecycle.sh
+  source "$(dirname "${BASH_SOURCE[0]}")/ci/collections_access_lifecycle.sh"
+  collections_access_lifecycle || exit "$?"
+
   # #43: real process death mid-scan. The seed opts in through the app's own
   # host while unplugged (chain enqueued, nothing scanned). Charging lets
   # WorkManager start the app process for the worker; it is killed with
