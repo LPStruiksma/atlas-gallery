@@ -572,6 +572,20 @@ internal class FrameBudgetJourneys(
      * load after Collections is shown and push them down, so a row is looked up after [quiet].
      */
     internal suspend fun collectionsCategory(act: Activity, name: String, quiet: suspend () -> Unit): Node {
+        val shownList = openCollections(act)
+        val tag = "atlas-collections-category-$name"
+        repeat(6) {
+            quiet()
+            val row = node(tag)
+            val pillTop = node(TAG_NAV_PILL)?.bounds?.top ?: Float.MAX_VALUE
+            if (row != null && row.bounds.height > 0f && row.bounds.bottom <= minOf(pillTop, shownList.bounds.bottom)) return row
+            swipe(shownList, from = .7f, to = .4f, vertical = true, durationMs = 300L)
+        }
+        throw Skip("Collections row $name not reached")
+    }
+
+    /** Collections, opened from Pictures. */
+    private suspend fun openCollections(act: Activity): Node {
         val grid = showPictures(act)
         // Never Back from here: on Pictures, Back leaves Atlas (CI run 51067257857 lost the
         // activity that way when the first tap on Collections did not land).
@@ -588,16 +602,7 @@ internal class FrameBudgetJourneys(
             list = awaitNode(COLLECTIONS_LISTS, 5_000L)
             if (list != null) break
         }
-        val shownList = list ?: throw Skip("Collections did not open ($TAG_NAV_ALBUMS tapped 3 times)")
-        val tag = "atlas-collections-category-$name"
-        repeat(6) {
-            quiet()
-            val row = node(tag)
-            val pillTop = node(TAG_NAV_PILL)?.bounds?.top ?: Float.MAX_VALUE
-            if (row != null && row.bounds.height > 0f && row.bounds.bottom <= minOf(pillTop, shownList.bounds.bottom)) return row
-            swipe(shownList, from = .7f, to = .4f, vertical = true, durationMs = 300L)
-        }
-        throw Skip("Collections row $name not reached")
+        return list ?: throw Skip("Collections did not open ($TAG_NAV_ALBUMS tapped 3 times)")
     }
 
     /**
@@ -707,10 +712,9 @@ internal class FrameBudgetJourneys(
 
     private suspend fun returnToSettings(act: Activity): String {
         closeViewer(act)
-        val more = awaitNode(TAG_HEADER_MORE, 2_000L) ?: return "could not reopen Settings: $TAG_HEADER_MORE not found"
-        tap(more)
-        val item = awaitNode(TAG_SETTINGS_ITEM, 2_000L) ?: return "could not reopen Settings: $TAG_SETTINGS_ITEM not found"
-        tap(item)
+        openCollections(act)
+        val gear = awaitNode(TAG_SETTINGS_GEAR, 2_000L) ?: return "could not reopen Settings: $TAG_SETTINGS_GEAR not found"
+        tap(gear)
         return "Settings reopened"
     }
 
@@ -1099,8 +1103,7 @@ internal class FrameBudgetJourneys(
         private const val TAG_FILMSTRIP = "atlas-filmstrip"
         private const val TAG_COUNTER = "atlas-photo-counter"
         private const val TAG_DETAILS_INFO = "atlas-viewer-details-open"
-        private const val TAG_HEADER_MORE = "atlas-header-more"
-        private const val TAG_SETTINGS_ITEM = "atlas-library-status"
+        private const val TAG_SETTINGS_GEAR = "atlas-collections-settings"
         private const val TAG_NAV_ALBUMS = "atlas-nav-albums"
         private const val TAG_NAV_PILL = "atlas-nav-pill"
         private const val TAG_COLLECTIONS_LIST = "atlas-collections-list"

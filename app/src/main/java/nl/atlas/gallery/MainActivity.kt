@@ -183,6 +183,7 @@ import nl.atlas.gallery.featurealbums.showsMediaTypes
 import nl.atlas.gallery.featurealbums.rememberFavouritesEmpty
 import nl.atlas.gallery.featuredesign.AtlasDestination
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
 import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasFoldWhenScrolled
 import nl.atlas.gallery.featuredesign.AtlasGalleryNavigation
@@ -7171,14 +7172,13 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         filledPage != null -> "Collections"
                         else -> "All albums"
                     },
-                    onOpenLibraryStatus = if (statusOpen || settingsOpen) null else ({ settingsOpen = true }),
                     menuItems = when {
                         !photosControls || settingsOpen || statusOpen -> emptyList()
                         openListAlbum != null -> listAlbumMenu(openListAlbum,
                             onEditRules = { livingRuleSheet = "edit:" + it.uid },
                             onRename = { renameAlbum = it.uid },
                             onDelete = { albumActions.delete(it) { closeAlbumRoute() } },
-                            onSelect = selectHere)
+                            onSelect = selectHere.takeIf { visible.isNotEmpty() })
                         folderPage != null -> folderMenu(folderPage, openEmptyFolder, folderOffers ?: FolderOffers.None,
                             folderDeeds, onSelect = selectHere.takeIf { visible.isNotEmpty() },
                             onDeclutter = if (!canDeclutter) null else ({
@@ -7193,6 +7193,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     )
                                 }
                             }))
+                        visible.isNotEmpty() -> listOf(AtlasHeaderMenuItem("Select", "atlas-photos-select", onClick = selectHere))
                         else -> emptyList()
                     },
                     hero = pageHero,
@@ -8279,7 +8280,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             suggestionSources = searchChoices?.choices.orEmpty(),
                             currentPermissionEpoch = searchTab.access,
                             hasResults = searchActive,
-                            onOpenLibraryStatus = { settingsOpen = true },
+                            onSelect = selection::begin.takeIf { searchActive && searchSettled && visible.isNotEmpty() },
                             onSaveAsLivingAlbum = livingSaveAction(searchFacets) { livingRuleSheet = it },
                             onFiltersChange = filters@{ incoming ->
                                 val addedNative = incoming.nativePersonKeys - searchFacets.nativePersonKeys

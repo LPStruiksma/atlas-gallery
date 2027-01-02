@@ -121,9 +121,7 @@ fun AtlasDesignSyntheticShowcase(dark: Boolean = true) {
                     )
                     destination == AtlasDestination.PHOTOS -> {
                         AtlasGalleryHeader(
-                            "Photos", subtitle = "Your timeline", onOpenLibraryStatus = {
-                                showStatus = true
-                            }
+                            "Photos", subtitle = "Your timeline"
                         )
                         AtlasEmptyState(
                             title = "Your moments, in one place",
@@ -133,7 +131,7 @@ fun AtlasDesignSyntheticShowcase(dark: Boolean = true) {
                         )
                     }
                     destination == AtlasDestination.PEOPLE -> {
-                        AtlasGalleryHeader("People", onOpenLibraryStatus = { showStatus = true })
+                        AtlasGalleryHeader("People")
                         AtlasEmptyState(
                             title = "People you have reviewed",
                             explanation = "Native face discovery is not yet available.",
@@ -141,7 +139,7 @@ fun AtlasDesignSyntheticShowcase(dark: Boolean = true) {
                         )
                     }
                     else -> {
-                        AtlasGalleryHeader("Search", onOpenLibraryStatus = { showStatus = true })
+                        AtlasGalleryHeader("Search")
                         AtlasEmptyState(
                             title = "Find a moment",
                             explanation = "This synthetic screen does not search. " +

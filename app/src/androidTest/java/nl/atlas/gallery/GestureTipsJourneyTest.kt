@@ -166,11 +166,7 @@ abstract class GestureTipsJourney(private val dark: Boolean) {
 
         // A new session that shows nothing before the reset.
         newForegroundSession(aged = false)
-        compose.waitForNode(hasTestTag("atlas-header-more"))
-        compose.tap(hasTestTag("atlas-header-more"))
-        compose.waitForNode(hasTestTag("atlas-library-status"))
-        compose.tap(hasTestTag("atlas-library-status"))
-        compose.waitForNode(hasTestTag("atlas-settings-screen"))
+        compose.openSettingsFromCollections()
         compose.waitForNode(hasTestTag("atlas-settings-gestures"))
         compose.onNodeWithTag("atlas-settings-gestures").performScrollTo()
         compose.tap(hasTestTag("atlas-settings-gestures"))
@@ -187,6 +183,8 @@ abstract class GestureTipsJourney(private val dark: Boolean) {
         compose.tap(hasTestTag("atlas-gestures-back"))
         compose.waitForNode(hasTestTag("atlas-settings-screen"))
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        compose.waitForNode(hasTestTag("atlas-collections-landing"))
+        compose.tap(hasTestTag("atlas-nav-photos"))
         compose.waitForNode(hasTestTag("atlas-timeline-media-${fixtures.ids[1]}"))
 
         // Same session, past the first minute: the details cue must not replay.

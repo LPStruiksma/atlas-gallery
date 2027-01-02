@@ -228,7 +228,7 @@ class AcceptanceDailyJourneyTest : AcceptanceJourney() {
                 val photos = List(2) { insertPhoto(folder) }
                 photos.forEach { awaitPublished(it) }
                 openAlbum(folder)
-                compose.tap(hasTestTag("atlas-header-more")) { compose.exists(hasTestTag("atlas-library-status")) }
+                compose.tap(hasTestTag("atlas-header-more")) { compose.exists(hasTestTag("atlas-folder-select")) }
                 val members = library().filter { it.relativePath.trimEnd('/') == "Pictures/$folder" }
                 check(members.size == photos.size && members.map { it.id }.toSet() == photos.map { ContentUris.parseId(it) }.toSet()) {
                     "Unexpected membership in $folder: ${members.map { it.id }} for $photos"
