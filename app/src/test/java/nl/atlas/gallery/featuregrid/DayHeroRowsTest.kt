@@ -119,6 +119,8 @@ class DayHeroRowsTest {
         assertEquals(DayLedeText("6", "Sunday", "31 photos and 2 videos", "Sunday 6 December, 31 photos and 2 videos"),
             lede(LocalDate.of(2026, 12, 6)))
         assertEquals("Today", lede(today).line)
+        val named = dayLedeText(LocalDate.of(2026, 12, 6).toEpochDay(), DayGroup(3, 0), false, today, Locale.UK, "Santorini")
+        assertEquals(DayLedeText("6", "Sunday, Santorini", "3 photos", "Sunday 6 December, Santorini, 3 photos"), named)
         assertEquals("Yesterday", lede(today.minusDays(1)).line)
         assertEquals("November \u00b7 31 photos and 2 videos", lede(LocalDate.of(2026, 11, 30), showMonth = true).count)
         assertEquals("November 2025 \u00b7 31 photos and 2 videos", lede(LocalDate.of(2025, 11, 30), showMonth = true).count)

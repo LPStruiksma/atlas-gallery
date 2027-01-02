@@ -1031,10 +1031,9 @@ internal class FrameBudgetJourneys(
 
     private suspend fun returnToSettings(act: Activity): String {
         closeViewer(act)
-        val more = awaitNode(TAG_HEADER_MORE, 2_000L) ?: return "could not reopen Settings: $TAG_HEADER_MORE not found"
-        tap(more)
-        val item = awaitNode(TAG_SETTINGS_ITEM, 2_000L) ?: return "could not reopen Settings: $TAG_SETTINGS_ITEM not found"
-        tap(item)
+        openTab(act, TAG_NAV_ALBUMS, COLLECTIONS_LISTS) ?: return "could not reopen Settings: Collections did not open"
+        val gear = awaitNode(TAG_SETTINGS_GEAR, 2_000L) ?: return "could not reopen Settings: $TAG_SETTINGS_GEAR not found"
+        tap(gear)
         return "Settings reopened"
     }
 
@@ -1560,8 +1559,7 @@ internal class FrameBudgetJourneys(
         private const val TAG_FILMSTRIP = "atlas-filmstrip"
         private const val TAG_COUNTER = "atlas-photo-counter"
         private const val TAG_DETAILS_INFO = "atlas-viewer-details-open"
-        private const val TAG_HEADER_MORE = "atlas-header-more"
-        private const val TAG_SETTINGS_ITEM = "atlas-library-status"
+        private const val TAG_SETTINGS_GEAR = "atlas-collections-settings"
         private const val TAG_NAV_ALBUMS = "atlas-nav-albums"
         private const val TAG_NAV_PILL = "atlas-nav-pill"
         private const val TAG_COLLECTIONS_LIST = "atlas-collections-list"

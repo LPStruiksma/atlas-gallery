@@ -1,13 +1,9 @@
-# #664 Settings from Photos and Collections in both device themes; 1080x2340.
-settings-664-menu-photos-light
+# #664 Settings from Collections in both device themes; 1080x2340.
 settings-664-menu-albums-light
-settings-664-photos-light
 settings-664-albums-light
 settings-664-help-light
 settings-664-diagnostics-light
-settings-664-menu-photos-dark
 settings-664-menu-albums-dark
-settings-664-photos-dark
 settings-664-albums-dark
 settings-664-help-dark
 settings-664-diagnostics-dark

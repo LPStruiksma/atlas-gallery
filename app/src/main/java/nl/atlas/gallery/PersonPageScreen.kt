@@ -273,6 +273,8 @@ internal fun PersonPageScreen(
     val compactHeader = (selecting || scene != null) && LocalConfiguration.current.screenHeightDp < 500
     val title = ui.name ?: "Add name"
     val menu = buildList {
+        if (hostedSelection && !items.isNullOrEmpty()) add(AtlasHeaderMenuItem("Select", "atlas-person-select",
+            onClick = { onSelectionChange(emptySet()) }))
         add(AtlasHeaderMenuItem(if (ui.name == null) "Add name" else "Edit name",
             "atlas-person-edit-name", onClick = { onDialog(PersonPageDialog.EditName) }))
         if (onChangePortrait != null) add(AtlasHeaderMenuItem(

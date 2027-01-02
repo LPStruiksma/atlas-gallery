@@ -115,7 +115,8 @@ fun LocalSearchControls(
      */
     hasResults: Boolean = false,
     /** #644: Search has no title bar, so its one ⋮ also opens Library status. */
-    onOpenLibraryStatus: (() -> Unit)? = null,
+    /** ONE-3 (#1212): starts choosing among the photos found; null while there is nothing to choose. */
+    onSelect: (() -> Unit)? = null,
     /**
      * FIND-3a (#182): persistent recents for this scope, already filtered for
      * the current grant and named people. Non-null replaces [history]'s terms
@@ -248,13 +249,12 @@ fun LocalSearchControls(
                     Icon(Icons.Filled.MoreVert, contentDescription = "More search options")
                 }
                 DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
+                    if (onSelect != null) DropdownMenuItem(text = { Text("Select") },
+                        onClick = { overflowOpen = false; keyboard?.hide(); focusManager.clearFocus(); onSelect() },
+                        modifier = Modifier.testTag("atlas-search-select"))
                     DropdownMenuItem(text = { Text("Filters") },
                         onClick = { overflowOpen = false; extraFilters = !extraFilters },
                         modifier = Modifier.testTag("atlas-search-more-filters"))
-                    if (onOpenLibraryStatus != null) DropdownMenuItem(
-                        text = { Text("Settings") },
-                        onClick = { overflowOpen = false; onOpenLibraryStatus() },
-                        modifier = Modifier.testTag("atlas-library-status"))
                 }
             }
         }

@@ -4,7 +4,7 @@ Unit: [#2553](https://github.com/LPStruiksma/atlas-gallery/issues/2553). Search 
 
 ## What a place is here
 
-The question is "which photos are from Paris", not "what is the name of this spot". A photo may be from several places at once: Montmartre, Paris, Île-de-France and France. Near a border it may be found under both towns. **Do not write one of these names under a photo.** Naming a single photo needs the containment rule of [PLACES-1](PLACES_1_CONTAINMENT.md).
+The question is "which photos are from Paris", not "what is the name of this spot". A photo may be from several places at once: Montmartre, Paris, Île-de-France and France. Near a border it may be found under both towns. **Do not write one of these names under a photo.** (A whole day can have a name: see below.) Naming a single photo needs the containment rule of [PLACES-1](PLACES_1_CONTAINMENT.md).
 
 A position is from:
 
@@ -42,6 +42,33 @@ Measured with `PlaceAtlasMeasurementTest` on the shipped file and code, on 2026-
 | **All** | **667** | **90.1%** | **93.5%** |
 
 The country is right for 99.7% of 173,048 buildings. Not measured: other continents, real photos (they cluster where people go, not where buildings stand), and the time on a phone. "Not right" is mostly just over the municipal border: Belgian cities have suburbs of their own.
+
+## Where a day was: "Sunday, Santorini"
+
+Unit: [#2569](https://github.com/LPStruiksma/atlas-gallery/issues/2569). Over the days of Pictures the list does name something: a day, never one photo. Many positions that say the same are far less often wrong than one position near a border. The rule (`featureplaces/DayPlace.kt`):
+
+- Each position has one town (`PlaceAtlas.spot`): the main town of its municipality when it is close enough to that for its size, else the nearest village of 1,000 people or more within 3 km.
+- A day with three positions or more is called after the town that 80% of them share. On an island with no town of 10,000 people there, it is called after the island. Failing that, it is called after the region that 80% share, else the country, else nothing.
+- An ordinary day has no name: one in a place with photos from 30 or more days of the year around it. That is where somebody lives or works. Only trips are named, and nobody has to say where home is.
+- Photos without a position say nothing. Without Android's permission to see where photos were taken no day has a name; Pictures does not ask for it.
+
+Measured with `DayPlaceMeasurementTest` on 2027-01-01. A day is 3 to 14 buildings of GeoNames within 1 km, or 3 km, of a building chosen at random; 4,000 days per country and distance. "Right" means that more than half of them lie in the municipality of the town that is named.
+
+| | Town named, 1 km | Right | Town named, 3 km | Right | Half a day in each of two towns: called after one |
+| --- | --- | --- | --- | --- | --- |
+| Netherlands | 93.5% | 98.3% | 70.1% | 98.6% | 10.6% |
+| Belgium | 70.5% | 93.0% | 54.2% | 97.7% | 6.8% |
+| France | 86.5% | 91.0% | 57.7% | 92.8% | 12.3% |
+| Germany | 94.2% | 90.8% | 72.5% | 88.9% | 23.9% |
+| Great Britain | 88.9% | 96.7% | 65.4% | 98.0% | 16.1% |
+| Greece | 40.2% | 86.6% | 38.1% | 89.8% | 15.5% |
+| Italy | 87.2% | 97.3% | 72.1% | 97.6% | 11.9% |
+| Portugal | 88.3% | 97.5% | 75.3% | 96.5% | 14.6% |
+| Spain | 87.2% | 93.0% | 75.2% | 92.8% | 28.4% |
+
+Most other days are called after an island (more than half of them in Greece), a region or a country. What is wrong is nearly always the neighbour just over a municipal border: among the days within 1 km that touch a border, 39% (Belgium) to 90% (Portugal) of the towns named are right. Not measured: real photos, other continents and the time on a phone.
+
+`KeepDayPlaces` finds the names in the background, once all positions are read, and `DayPlaces` keeps them for the next start in a file of the app's own that is not backed up. The list of places is opened only when a position or a day changed. Taking the permission away deletes the file.
 
 ## The data
 

@@ -12,7 +12,10 @@ import nl.atlas.gallery.featureface.onnx.YuNetModel
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featurevisual.VisualVideoBudget
+import nl.atlas.gallery.featurevisual.store.VisualCodeSnapshots
 import nl.atlas.gallery.featurevisual.store.VisualIndexStore
+import nl.atlas.gallery.featurevisual.store.VisualMedia
+import nl.atlas.gallery.featurevisual.store.VisualVectorWrite
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -382,6 +385,40 @@ class PeoplePublicationCostTest {
         visual.invalidatePermissionScope()
         assertEquals("update", publish(rows).step)
         assertServes(rows)
+    }
+
+    /** #2726: a search finds its copy of the index, also when the scan has nothing left to index. */
+    @Test fun theScanMakesTheCopyForSceneSearchOnceEverythingIsIndexed() {
+        val rows = List(40) { record(it + 1L, video = false) }
+        host.start("gallery-0", MediaRecordFaceView(rows))
+        assertTrue(host.setVisualIndex(true))
+        fun visualEpoch() = requireNotNull(memory.publishedVisual).epoch
+        fun scanStep(atRest: Boolean = true) {
+            visual.codeSnapshots.renewAt = 30
+            requireNotNull(PeopleScanWorkRuntime.acquire(context)).use { session ->
+                assertEquals(0, requireNotNull(session.visualStage).run { atRest }?.claimed)
+            }
+        }
+        val model = "synthetic-visual-v1"
+        val before = VisualCodeSnapshots.stats
+        val leases = visual.claimAuthorized(visualEpoch(), model, MediaRecordFaceView(rows)
+            .map { it.durableFaceKeyOrNull()!! }.map { VisualMedia(it.canonicalMediaKey, it.sourceRevision) }, rows.size)
+        assertEquals(rows.size, leases.size)
+        assertTrue(visual.completeBatch(leases.map { VisualVectorWrite(it, floatArrayOf(1f, 0f, 0f, 0f)) }, emptyList()))
+        // Atlas is used: nothing is read for it.
+        scanStep(atRest = false)
+        assertEquals(before.ahead, VisualCodeSnapshots.stats.ahead)
+        scanStep()
+        scanStep()
+        assertEquals(before.ahead + 1, VisualCodeSnapshots.stats.ahead)
+        // Switched off and on again: a whole new catalogue of the same photos.
+        assertTrue(host.setVisualIndex(false))
+        assertTrue(host.setVisualIndex(true))
+        scanStep()
+        assertEquals(before.ahead + 2, VisualCodeSnapshots.stats.ahead)
+        assertEquals(rows.size, requireNotNull(visual.codeSnapshots.resident(visualEpoch(), model) { true }).snapshot.count)
+        assertEquals(before.builds, VisualCodeSnapshots.stats.builds)
+        visual.codeSnapshots.awaitKept()
     }
 
     @Test fun theVisualIndexFollowsWhenAtlasWasClosedBetweenTheTwoCatalogues() {
