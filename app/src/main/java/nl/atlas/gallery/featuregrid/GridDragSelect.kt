@@ -317,11 +317,13 @@ internal fun Modifier.dragSelectHold(hold: DragSelectHold, frameScope: Coroutine
             while (!abandoned) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 val change = event.changes.firstOrNull { it.id == down.id }
+                android.util.Log.i("ATLAS_TESTKIT", "P2690 event pressed=${change?.pressed} consumed=${change?.isConsumed} moved=${change?.let { it.position - down.position }}")
                 abandoned = change == null || !change.pressed || change.isConsumed ||
                     event.changes.count { it.pressed } > 1 ||
                     (change.position - down.position).getDistance() > slop
             }
         }
+        android.util.Log.i("ATLAS_TESTKIT", "P2690 press ended=$ended abandoned=$abandoned down=${down.position} id=${down.id} press=${hold.press?.pointer} photo=${hold.press?.photo} at=${hold.press?.at} grid=${hold.grid != null} gridItems=${hold.grid?.items?.size} holdItems=${hold.items.size}")
         // Non-null means the loop ended before the timeout: tap, scroll or pinch.
         if (ended != null) return@awaitEachGesture
         val press = hold.press?.takeIf { it.pointer == down.id } ?: return@awaitEachGesture
@@ -332,6 +334,7 @@ internal fun Modifier.dragSelectHold(hold: DragSelectHold, frameScope: Coroutine
         var range = DragSelectRange.start(first, started.selected()) { started.items.getOrNull(it)?.uri }
             ?: return@awaitEachGesture
         started.onStart()
+        android.util.Log.i("ATLAS_TESTKIT", "P2690 hold selects ${range.selection}")
         started.onSelectionChange(range.selection)
         hold.selecting = true
         // This node and the grid may start at another corner.

@@ -3650,6 +3650,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         scopedPending, searchPending, personAlbumPending, personPageShown == null, selectionHere,
         batchSelection?.takeIf { it.source !== visible || it.epoch != publishedGallery.epoch }) {
         val personOpening = selectionHere.personOpening
+        if (batchSelection != null) P2690.say("effect selection=${batchSelection?.count} home=$selectionHome here=$selectionHere tab=$tab shownNull=${personPageShown == null} same=${personPageShown === visible} visible=${visible.size} results=$resultsPlace filter=${personFilter != null} showable=${publishedGallery.showable(grants)} epoch=${publishedGallery.epoch}/${batchSelection?.epoch}")
         // Every Photos layout (timeline, plain grid, original rows) selects,
         // and so do an open person page (SELECT-P1 #1747) and search results (SELECT-2 #1187).
         val invalidScope = (resultsPlace == null && (tab != 0 && personOpening == null ||
@@ -3695,6 +3696,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                     }
                 }
                 if (batchSelection === selection) {
+                    P2690.say("rebased ${selection.count} to ${rebased.count}")
                     batchSelection = rebased
                     SelectionRepublicationSeam.observer?.invoke(SelectionRebase(
                         publishedGallery.epoch, selection.count, rebased.count, deferred = false))
@@ -8439,6 +8441,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     }?.uris,
                                     onSelectionChange = { uris ->
                                         val selection = batchSelection
+                                        android.util.Log.i("ATLAS_TESTKIT", "P2690 host uris=${uris?.size} operating=$batchOperating access=${galleryAccessCurrent()} selection=${selection?.count} home=${selectionHome.personOpening} here=${selectionHere.personOpening} opening=${nativeAlbum.opening} shown=${personPageShown?.size}")
                                         if (uris == null) {
                                             batchSelection = null
                                             pendingSelectionRestore = null
@@ -9171,3 +9174,5 @@ private fun ActivityScreen(
         peopleTools()
     }
 }
+
+internal object P2690 { fun say(what: String) { android.util.Log.i("ATLAS_TESTKIT", "P2690 $what") } }

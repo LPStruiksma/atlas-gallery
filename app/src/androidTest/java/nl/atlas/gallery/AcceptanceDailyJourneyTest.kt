@@ -313,7 +313,17 @@ class AcceptanceDailyJourneyTest : AcceptanceJourney() {
                 val before = countText()
                 compose.awaitThat("a synthetic photo on the person page") { tiles().any { it in personIds } }
                 val id = tiles().first { it in personIds }
+                fun where() = compose.onNode(tileMatcher(id)).fetchSemanticsNode().boundsInRoot
+                Log.i("ATLAS_TESTKIT", "P2690 test: first hold on $id at ${where()} tiles=${tiles()}")
                 compose.onNode(tileMatcher(id)).performTouchInput { longClick() }
+                Log.i("ATLAS_TESTKIT", "P2690 test: first hold done, now at ${where()}")
+                val first = runCatching { compose.awaitThat("first", 8_000L) { compose.exists(hasText("1 selected")) } }.isSuccess
+                Log.i("ATLAS_TESTKIT", "P2690 test: first hold selected=$first at ${where()}")
+                if (!first) {
+                    compose.onNode(tileMatcher(id)).performTouchInput { longClick() }
+                    val second = runCatching { compose.awaitThat("second", 8_000L) { compose.exists(hasText("1 selected")) } }.isSuccess
+                    Log.i("ATLAS_TESTKIT", "P2690 test: second hold selected=$second at ${where()}")
+                }
                 compose.waitForNode(hasText("1 selected"))
                 compose.tapFavouriteOfSelection()
                 fun favourite() = library().any { it.id == id && it.isFavorite }

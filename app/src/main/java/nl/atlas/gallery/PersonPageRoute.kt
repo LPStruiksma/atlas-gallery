@@ -803,6 +803,7 @@ internal fun NativePersonAlbumRoute(
         val still = withContext(Dispatchers.Default) {
             shown.mapNotNullTo(HashSet()) { photo -> photo.uri.takeIf { it in chosen } }
         }
+        android.util.Log.i("ATLAS_TESTKIT", "P2690 late still=${still.size} of ${chosen.size}")
         early = null
         if (chosen.isEmpty() || still.isNotEmpty()) hosted?.onSelectionChange?.invoke(still)
     }
@@ -1002,6 +1003,7 @@ internal fun NativePersonAlbumRoute(
         hostedSelection = hosted != null,
         onSelectionChange = {
             if (hosted != null) {
+                android.util.Log.i("ATLAS_TESTKIT", "P2690 route next=${it?.size} ordered=${orderedMedia?.size} selected=${hosted.selectedUris?.size}")
                 early = it.takeIf { orderedMedia == null && hosted.selectedUris == null }
                 if (early == null) hosted.onSelectionChange(it)
             } else {
