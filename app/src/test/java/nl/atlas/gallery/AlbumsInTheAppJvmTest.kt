@@ -253,7 +253,7 @@ class AlbumsInTheAppJvmTest {
         albums()
         // At 200 % the middle of the first card lies under the navigation pill.
         app.node("atlas-album-grid")
-            .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 500f) }
+            .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 1_000f) }
         albums()
         app.hold(card("Harbour"))
         app.waitFor("the sheet of the card") { app.exists("atlas-folder-hide") }
@@ -272,7 +272,12 @@ class AlbumsInTheAppJvmTest {
 
     private fun albums() {
         if (!app.exists("atlas-album-grid")) app.openCollection("albums", "atlas-album-grid")
-        app.waitFor("the folders") { names().isNotEmpty() }
+        // With large text they start below the first screen, where the grid has no card for them yet.
+        app.waitFor("the folders") {
+            names().isNotEmpty() || runCatching {
+                app.node("atlas-album-grid").performScrollToNode(hasTestTag("atlas-album-card"))
+            }.isSuccess && names().isNotEmpty()
+        }
         app.awaitStill("atlas-album-card".takeIf { names().size == 1 } ?: "atlas-album-grid")
     }
 

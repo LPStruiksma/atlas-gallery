@@ -253,7 +253,7 @@ abstract class SearchUnderThumbJourney(private val dark: Boolean) {
         // An album route: its own search in the bar; Whole library replaces
         // the album route with the Search tab, blank.
         // Two synthetic folders, so two album cards: open the first.
-        compose.waitForNode(hasTestTag("atlas-album-card"))
+        compose.bringAlbumCard(hasTestTag("atlas-album-card"))
         compose.onAllNodes(hasTestTag("atlas-album-card")).onFirst().performClick()
         compose.waitForNode(hasTestTag("atlas-header-back"))
         openBar(compose)

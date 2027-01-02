@@ -186,6 +186,17 @@ fun ComposeTestRule.openAlbumsSection(timeoutMillis: Long = 60_000L) {
     waitForNode(grid, timeoutMillis)
 }
 
+/**
+ * In Albums: waits for [card] and brings it above the slab. With large text the folders start below the
+ * first screen, where the grid has no card for them yet.
+ */
+fun ComposeTestRule.bringAlbumCard(card: SemanticsMatcher, timeoutMillis: Long = 60_000L) {
+    awaitThat("album card ${card.description}", timeoutMillis) {
+        runCatching { onNodeWithTag("atlas-album-grid").performScrollToNode(card) }.isSuccess
+    }
+    liftAboveNavPill(card, "atlas-album-grid")
+}
+
 /** ONE-5 (#1219): opens a page from a row of Collections, from wherever the slab is on screen. */
 fun ComposeTestRule.openFromCollections(
     row: String, destination: SemanticsMatcher, timeoutMillis: Long = 60_000L

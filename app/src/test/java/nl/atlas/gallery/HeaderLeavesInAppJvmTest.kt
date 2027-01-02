@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -41,8 +42,11 @@ internal class HeaderLeavesInAppJvmTest : HeaderLeavesDriver(startStop = "SMALL"
         pictures(night, font)
         leaves("pictures-$look", "atlas-timeline-grid", TILE)
         openCollection("albums", hasTestTag("atlas-album-grid"))
-        waitFor("the albums") { exists(hasTestTag("atlas-album-card")) }
-        leaves("albums-$look", "atlas-album-grid", hasTestTag("atlas-album-card"))
+        val unsorted = hasTestTag("atlas-albums-unsorted")
+        waitFor("the albums") { exists(unsorted and hasText("not in any album", substring = true)) }
+        // At 200 per cent the folders start below the first screen: your own albums and Unsorted come first.
+        leaves("albums-$look", "atlas-album-grid", hasTestTag("atlas-album-card") or unsorted or
+            hasTestTag("atlas-list-album-card") or hasTestTag("atlas-albums-new-album-card"))
         back()
         openAlbum(HARBOUR)
         leaves("album-$look", "atlas-timeline-grid", TILE)

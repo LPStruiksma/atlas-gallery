@@ -73,7 +73,7 @@ fun albumsHomeColumnsMinSize() = if (LocalDensity.current.fontScale >= 1.5f) 140
 
 /**
  * ORG-2 (#1568) Albums home: the Albums section (lists, never copies) comes
- * first, then the Folders heading above the existing folder cards. Returns the
+ * first, then the row Unsorted and the Folders heading above the existing folder cards. Returns the
  * number of grid items it emitted, so the folder grid can offset its indices.
  */
 fun LazyGridScope.albumsHomeLeadingItems(
@@ -82,6 +82,8 @@ fun LazyGridScope.albumsHomeLeadingItems(
     onNewAlbum: () -> Unit,
     /** #1227: holding a card opens what can be done to that album. */
     onHold: ((AlbumEntry) -> Unit)? = null,
+    /** SAVED-1C (#2401): the photos in none of them, after them. */
+    unsorted: @Composable () -> Unit = {},
     coverRenderer: (@Composable (MediaRecord, Modifier) -> Unit)?
 ): Int {
     var emitted = 0
@@ -97,6 +99,8 @@ fun LazyGridScope.albumsHomeLeadingItems(
         item(key = "org2-album-" + entry.uid) { ListAlbumCard(entry, onOpen, coverRenderer, onHold) }
         emitted++
     }
+    item(key = TileDensitySkip("org2-unsorted"), span = { GridItemSpan(maxLineSpan) }) { unsorted() }
+    emitted++
     item(key = TileDensitySkip("org2-folders-heading"), span = { GridItemSpan(maxLineSpan) }) {
         SectionHeading("Folders", "atlas-albums-section-folders")
     }
@@ -105,7 +109,7 @@ fun LazyGridScope.albumsHomeLeadingItems(
 }
 
 /** How many grid items [albumsHomeLeadingItems] emits for [albums]. */
-fun albumsHomeLeadingCount(albums: List<AlbumEntry>): Int = 2 + maxOf(1, albums.size)
+fun albumsHomeLeadingCount(albums: List<AlbumEntry>): Int = 3 + maxOf(1, albums.size)
 
 @Composable
 private fun SectionHeading(text: String, tag: String) {

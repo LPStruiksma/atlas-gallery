@@ -172,6 +172,7 @@ import nl.atlas.gallery.featurecuration.CurationReviewRequest
 import nl.atlas.gallery.featurealbums.buildAlbumSummaries
 import nl.atlas.gallery.featurealbums.FilledEmptyPage
 import nl.atlas.gallery.featurealbums.FavouritesRoute
+import nl.atlas.gallery.featurealbums.FavouritesScope
 import nl.atlas.gallery.featurealbums.favouritesLandingMember
 import nl.atlas.gallery.featurealbums.favouritesScope
 import nl.atlas.gallery.featurealbums.isKnownFavourite
@@ -299,10 +300,17 @@ import nl.atlas.gallery.featurecollections.rememberLivingAlbumEntries
 import nl.atlas.gallery.featurecollections.rememberLivingRuleCount
 import nl.atlas.gallery.featurecollections.COLLECTION_ROUTE_PREFIX
 import nl.atlas.gallery.featurecollections.COLLECTION_ROUTE_VOLUME
+import nl.atlas.gallery.featurecollections.CollectionsSnapshot
 import nl.atlas.gallery.featurecollections.MediaKey
 import nl.atlas.gallery.featurecollections.heldFor
 import nl.atlas.gallery.featurecollections.albumCountWords
+import nl.atlas.gallery.featurecollections.PhotosInAlbums
+import nl.atlas.gallery.featurecollections.UnsortedCollection
+import nl.atlas.gallery.featurecollections.UnsortedEmptyPage
+import nl.atlas.gallery.featurecollections.UnsortedRoute
 import nl.atlas.gallery.featurecollections.albumEntries
+import nl.atlas.gallery.featurecollections.albumsRead
+import nl.atlas.gallery.featurecollections.rememberUnsorted
 import nl.atlas.gallery.featurecollections.albumNotHereLine
 import nl.atlas.gallery.featurecollections.albumsHomeColumnsMinSize
 import nl.atlas.gallery.featurecollections.albumsHomeLeadingCount
@@ -1579,6 +1587,8 @@ private class LivingAlbumsWiring(
     val personUris: Map<String, Set<String>>?,
     val nameOf: (String) -> String?,
     val setDraftKeys: (Set<String>) -> Unit,
+    /** SAVED-1C (#2401): what is in none of [albums]. */
+    val unsorted: UnsortedCollection,
     val retry: () -> Unit
 )
 
@@ -1596,7 +1606,12 @@ private fun rememberLivingAlbumsWiring(
     epoch: String?,
     discoveryHost: PeopleDiscoveryHost,
     searchGrant: String?,
-    published: GalleryPublishedInventory
+    published: GalleryPublishedInventory,
+    /** Where [stored] comes from; null before the albums are read, and while there never was one. */
+    snapshot: CollectionsSnapshot?,
+    /** What Pictures may show under [scope]; null while that is not known, or when nobody looks. */
+    unsortedFrom: List<MediaRecord>?,
+    scope: FavouritesScope?
 ): LivingAlbumsWiring {
     var draftKeys by remember { mutableStateOf(emptySet<String>()) }
     var retry by remember { mutableStateOf(0) }
@@ -1616,8 +1631,12 @@ private fun rememberLivingAlbumsWiring(
     val albums = rememberLivingAlbumEntries(stored, catalogue, personUris,
         fullAccess = grant?.let { it.images && it.videos } == true,
         runtime = vm.collections, nameOf = nameOf, retryToken = retry)
+    val noAlbumFor by vm.collections.noneFor.collectAsState()
+    val storedCurrent = if (snapshot == null) noAlbumFor === published else snapshot.takeIfFor(published) != null
     return LivingAlbumsWiring(albums, people, catalogue, personUris, nameOf,
-        setDraftKeys = { draftKeys = it }, retry = { retry++ })
+        setDraftKeys = { draftKeys = it },
+        unsorted = rememberUnsorted(unsortedFrom, albums, albumsRead(stored, albums, catalogue, storedCurrent), scope),
+        retry = { retry++ })
 }
 
 /** ORG-LIVE frames 03-07: Choose a rule (new living album) or Edit rules (saved one). */
@@ -1752,30 +1771,32 @@ private fun folderPhotosScope(route: AlbumRoute?, grants: GalleryMediaGrant, hid
 /** Explicit scope prevents a same-named folder on another volume from leaking into Albums. */
 private class RoutedAlbumSnapshot(
     val source: List<MediaRecord>, val route: AlbumRoute, val selected: List<MediaRecord>,
-    val listMembers: Set<MediaKey>?, val facts: MediaTypeFacts?
+    val listMembers: Set<MediaKey>?, val facts: MediaTypeFacts?, val inAlbums: PhotosInAlbums?
 )
 
 /**
  * The items of [route] in the order of [source], or in the order a type's page opens in (#576). Null while
- * a list album's members or a type's [facts] are not known; [before] itself when these are the same photos.
+ * a list album's members, a type's [facts] or, for Unsorted, what is [inAlbums] are not known; [before] itself when these are the same photos.
  */
 private fun routedAlbum(
     source: List<MediaRecord>, route: AlbumRoute, listMembers: Set<MediaKey>?, facts: MediaTypeFacts?,
-    before: List<MediaRecord>? = null, checkActive: () -> Unit
+    inAlbums: PhotosInAlbums?, before: List<MediaRecord>? = null, checkActive: () -> Unit
 ): RoutedAlbumSnapshot? {
     val isList = route.volumeName == COLLECTION_ROUTE_VOLUME
     val type = mediaTypeOf(route)
-    if (isList && listMembers == null || type != null && facts == null) return null
+    val unsorted = route == UnsortedRoute.album
+    if (isList && listMembers == null || type != null && facts == null || unsorted && inAlbums == null) return null
     val selected = if (type != null && facts != null) mediaOfType(source, type, facts, checkActive)
     else source.filterIndexed { index, item ->
         if ((index and 511) == 0) checkActive()
         if (isList) MediaKey(item.volumeName, item.id) in listMembers!! &&
             route.mediaFilter.accepts(item)
+        else if (unsorted) inAlbums!!.isUnsorted(item)
         else matchesAlbumRoute(item, route)
     }
     checkActive()
     val same = before != null && before.size == selected.size && before.indices.all { before[it] === selected[it] }
-    return RoutedAlbumSnapshot(source, route, if (same) before else selected, listMembers, facts)
+    return RoutedAlbumSnapshot(source, route, if (same) before else selected, listMembers, facts, inAlbums)
 }
 
 @Composable
@@ -1786,21 +1807,26 @@ private fun rememberAsyncRoutedAlbumSelection(
     /** FAV-1 (#1189): what Pictures shows (null while pending). Favourites and the types follow its hidden albums. */
     picturesShown: List<MediaRecord>? = null,
     /** COLLECT-1 (#576): what a type's page is filled by; null while it is not known. */
-    typeFacts: MediaTypeFacts? = null
+    typeFacts: MediaTypeFacts? = null,
+    /** SAVED-1C (#2401): what Unsorted leaves out; null while an album is still being read. */
+    photosInAlbums: PhotosInAlbums? = null
 ): RoutedAlbumSnapshot? {
     val type = mediaTypeOf(openRoute)
     val facts = typeFacts.takeIf { type != null }
+    val inAlbums = photosInAlbums.takeIf { openRoute == UnsortedRoute.album }
     val filled = filledPageTitle(openRoute) != null
     val source = if (filled) picturesShown.orEmpty() else library
-    val route = openRoute.takeUnless { filled && picturesShown == null || type != null && facts == null }
+    val route = openRoute.takeUnless { filled && picturesShown == null || type != null && facts == null ||
+        openRoute == UnsortedRoute.album && inAlbums == null }
     var completed by remember {
         mutableStateOf<RoutedAlbumSnapshot?>(null, referentialEqualityPolicy())
     }
     val ahead = rememberListAhead()
     val ready = (ahead.ready() as? RoutedAlbumSnapshot)?.takeIf {
-        it.source === source && it.route == route && it.listMembers == listMembers && it.facts === facts
+        it.source === source && it.route == route && it.listMembers == listMembers && it.facts === facts &&
+            it.inAlbums === inAlbums
     }
-    LaunchedEffect(CatalogSourceKey(source), route, listMembers, facts) {
+    LaunchedEffect(CatalogSourceKey(source), route, listMembers, facts, inAlbums) {
         // Only the members of an open list album or the facts of a type changed: its photos stay until the
         // new ones are known, and are the same list when they are the same photos.
         completed = ready ?: completed?.takeIf { it.source === source && it.route == route }
@@ -1808,7 +1834,7 @@ private fun rememberAsyncRoutedAlbumSelection(
             val before = completed?.selected
             val job = currentCoroutineContext()
             val made = withContext(Dispatchers.Default) {
-                route?.let { routedAlbum(source, it, listMembers, facts, before) { job.ensureActive() } }
+                route?.let { routedAlbum(source, it, listMembers, facts, inAlbums, before) { job.ensureActive() } }
             }
             job.ensureActive()
             completed = made
@@ -1816,7 +1842,7 @@ private fun rememberAsyncRoutedAlbumSelection(
     }
     val shown = ready ?: completed?.takeIf { it.source === source && it.route == route }
     ahead.KeepAhead(shown?.selected) {
-        nextOf(source)?.let { next -> route?.let { routedAlbum(next, it, listMembers, facts, checkActive = checkActive) } }
+        nextOf(source)?.let { next -> route?.let { routedAlbum(next, it, listMembers, facts, inAlbums, checkActive = checkActive) } }
             ?.let { ListsAhead.Outcome(it, it.selected) }
     }
     return shown
@@ -3134,7 +3160,11 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     val storedListAlbums = remember(collectionsSnapshot) { albumEntries(collectionsSnapshot) }
     // ORG-LIVE (#1788): living albums fill themselves from their rule (Search's engine).
     val living = rememberLivingAlbumsWiring(vm, storedListAlbums, discoveryPeople, discoveryEpoch,
-        discoveryHost, searchGrant, publishedGallery)
+        discoveryHost, searchGrant, publishedGallery,
+        snapshot = collectionsSnapshot,
+        unsortedFrom = curationSource.takeIf { (hiddenKeys ?: prefetchedHidden) != null && (collectionProjectionActive ||
+            albumRoute == UnsortedRoute.album && collectionsGrant != null) },
+        scope = filled.scope)
     val listAlbums = living.albums
     val livingNameOf = living.nameOf
     val currentListAlbums = remember(listAlbums, collectionsSnapshot, publishedGallery) {
@@ -3459,7 +3489,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
 
     val openListUid = collectionUidOfRoute(album, albumVolume)
     val openListAlbum: AlbumEntry? = openListUid?.let { uid -> currentListAlbums.firstOrNull { it.uid == uid } }
-    val albumSelection = rememberAsyncRoutedAlbumSelection(sorted, albumRoute, openListAlbum?.memberKeys, photosShown, filled.types.facts)
+    val albumSelection = rememberAsyncRoutedAlbumSelection(sorted, albumRoute, openListAlbum?.memberKeys, photosShown, filled.types.facts,
+        living.unsorted.inAlbums)
     // Legacy saved folder without a volume is intentionally not selected:
     // guessing a primary volume can expose a different removable volume.
     // SORT-1S (#177): an album or folder keeps an order of its own once it has one (PageSort.kt).
@@ -4361,9 +4392,11 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         val ofAlbums = !byPicture && tab != 3 && personFilter == null && personPageOpening == null
         // Favourites follows Pictures, on its page and as a filter in Search (#1189).
         val asPictures = if (ofSearch) searchFacets.favouritesOn
-            else ofAlbums && (albumRoute == null || albumRoute == FavouritesRoute.album)
+            else ofAlbums && (albumRoute == null || albumRoute == FavouritesRoute.album ||
+                albumRoute == UnsortedRoute.album)
         val left = viewerFolders.remaining(current, focused, ViewerPage(
-            route = albumRoute?.takeIf { ofAlbums && openListUid == null },
+            // What is in an album says nothing about folders; neither does what is in none.
+            route = albumRoute?.takeIf { ofAlbums && openListUid == null && it != UnsortedRoute.album },
             hiddenFolders = if (asPictures) hiddenAlbums else emptySet(),
             living = openListAlbum?.living?.takeIf { ofAlbums },
             searches = listOfNotNull(
@@ -7036,7 +7069,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
             val filledPage = if (tab == 0) filledPageTitle(albumRoute) else null
             // Settled on none: the last heart went. A library still being read is not empty yet.
             val filledEmpty = rememberFavouritesEmpty(filledPage != null, selectedAlbum,
-                settled = media.isNotEmpty() || !busy, filled.scope)
+                settled = media.isNotEmpty() || !busy, filled.scope) ||
+                tab == 0 && albumRoute == UnsortedRoute.album && living.unsorted.failed
             // The last heart can go in another app while photos are selected: nothing is left to select.
             LaunchedEffect(filledEmpty) {
                 if (filledEmpty) {
@@ -7168,7 +7202,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                         statusOpen -> "Back to Settings"
                         settingsOpen -> "Close Settings"
                         insightsReturn -> if (isLargestFilesRoute(album)) "Clean up" else "Storage"
-                        filledPage != null -> "Collections"
+                        filledPage != null && albumRoute != UnsortedRoute.album -> "Collections"
                         else -> "All albums"
                     },
                     onOpenLibraryStatus = if (statusOpen || settingsOpen) null else ({ settingsOpen = true }),
@@ -7483,6 +7517,17 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             onOpen = { openViewer(visible, it.uri, startPositions = pageSearch.startPositions) }
                         )
                     }
+                    filledEmpty && albumRoute == UnsortedRoute.album -> UnsortedEmptyPage(living.unsorted.failed,
+                        onRetry = living.retry, onBack = { closeAlbumRoute() },
+                        onPictures = {
+                            // As a tap on Pictures in the slab: it starts over there.
+                            vm.resetNav()
+                            collectionsLandingOpen = false
+                            tab = 0
+                            album = null
+                            albumVolume = null
+                            albumReturnToAlbums = false
+                        })
                     filledEmpty -> FilledEmptyPage(albumRoute, filled.types) { albumRetryEpoch++ }
                     tab == 0 -> {
                         DisposableEffect(perfA1Probe, albumRoute == null) {
@@ -8227,6 +8272,19 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     },
                                     onNewAlbum = { newAlbumOpen = true },
                                     onHold = { heldAlbum = it.uid },
+                                    unsorted = {
+                                        living.unsorted.Row(onOpen = {
+                                            album = UnsortedRoute.album.relativePath
+                                            albumVolume = UnsortedRoute.album.volumeName
+                                            albumSelectedFilter = AlbumMediaFilter.ALL
+                                            albumReturnToAlbums = true
+                                            tab = 0
+                                        }) { record, modifier ->
+                                            Box(modifier.clearAndSetSemantics {}) {
+                                                MediaPreview(record, Modifier.fillMaxSize(), ContentScale.Crop, 256)
+                                            }
+                                        }
+                                    },
                                     // Covers only from the snapshot fenced to this publication, or from the
                                     // one before it under the same full access until this one's is there.
                                     coverRenderer = { record, modifier ->
