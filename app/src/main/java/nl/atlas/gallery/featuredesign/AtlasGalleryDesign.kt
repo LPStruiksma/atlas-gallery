@@ -1230,8 +1230,9 @@ fun AtlasEmptyState(
 @Composable
 internal fun AtlasQuietAction(
     label: String, onAction: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
-    tag: String = "atlas-empty-action"
+    tag: String = "atlas-empty-action", primary: Boolean = true
 ) {
+    // One lapis action per screen (EDITORIAL.md): a second one beside it is ink on a quiet slab.
     Button(
         onClick = onAction,
         enabled = enabled,
@@ -1239,9 +1240,12 @@ internal fun AtlasQuietAction(
             .widthIn(min = AtlasQuietState.ActionMinWidth)
             .testTag(tag),
         shape = RoundedCornerShape(AtlasTokens.Radii.Slab),
-        colors = ButtonDefaults.buttonColors(
+        colors = if (primary) ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer)
+        else ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface),
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
     ) { Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }
 }

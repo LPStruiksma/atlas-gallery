@@ -410,6 +410,7 @@ class AcceptanceDailyJourneyTest : AcceptanceJourney() {
     private fun tileTops(): Map<Long, Int> = compose.onAllNodes(SemanticsMatcher("a media tile") {
         tileId(it.config.getOrNull(SemanticsProperties.TestTag).orEmpty()) != null
     }, useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false)
+        .filter { it.layoutInfo.isPlaced }
         .sortedWith(compareBy({ it.positionInRoot.y }, { it.positionInRoot.x }))
         .associate { checkNotNull(tileId(it.config[SemanticsProperties.TestTag])) to it.positionInRoot.y.toInt() }
 

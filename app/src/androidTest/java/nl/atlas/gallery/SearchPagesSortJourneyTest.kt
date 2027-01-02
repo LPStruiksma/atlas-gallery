@@ -44,8 +44,7 @@ abstract class SearchPagesSortJourney(dark: Boolean, fontScale: Float) {
     @Test fun aFolderItsSearchAndTheLibrarySearchSort() {
         compose.openAlbumsSection()
         val card = hasTestTag("atlas-album-card") and hasText(FOLDER, substring = true)
-        compose.awaitThat("the synthetic folder", timeoutMs = 60_000L) { compose.exists(card) }
-        compose.liftAboveNavPill(card, "atlas-album-grid")
+        compose.bringAlbumCard(card)
         compose.tap(card) { compose.exists(hasTestTag("atlas-header-back")) }
         compose.awaitThat("the folder's photos") { shown().size >= 3 }
 

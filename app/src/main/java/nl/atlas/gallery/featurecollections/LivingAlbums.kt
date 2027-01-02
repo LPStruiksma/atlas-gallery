@@ -38,7 +38,9 @@ class LivingAlbumState(
     /** The exact reason for [Phase.UNAVAILABLE] or [Phase.FAILED]. */
     val reason: String? = null,
     /** Keys of the hand-added photos, for the pin mark. */
-    val pinnedKeys: Set<MediaKey> = emptySet()
+    val pinnedKeys: Set<MediaKey> = emptySet(),
+    /** The library it was worked out over, by identity; null while it was not. */
+    internal val library: List<MediaRecord>? = null
 ) {
     enum class Phase { UPDATING, READY, UNAVAILABLE, FAILED }
 
@@ -216,7 +218,7 @@ internal fun evaluateEntry(
             LivingAlbumState(rule, living.ruleChangedAtMillis,
                 if (evaluation.unavailableReason != null) LivingAlbumState.Phase.UNAVAILABLE else LivingAlbumState.Phase.READY,
                 evaluation.matchCount, evaluation.shown.count { MediaKey(it.volumeName, it.id) in pinKeys },
-                null, evaluation.missingPeople, evaluation.unavailableReason, pinKeys),
+                null, evaluation.missingPeople, evaluation.unavailableReason, pinKeys, catalogue),
             entry.pins, entry.excludedRecords)
     } catch (cancelled: CancellationException) {
         throw cancelled
@@ -224,13 +226,13 @@ internal fun evaluateEntry(
         Log.w(TAG, "living album evaluation failed", failure)
         AlbumEntry(entry.collection, entry.shown, entry.shownRefIds, entry.notHere,
             LivingAlbumState(rule, living.ruleChangedAtMillis, LivingAlbumState.Phase.FAILED,
-                reason = "${failure.javaClass.simpleName}: ${failure.message}"),
+                reason = "${failure.javaClass.simpleName}: ${failure.message}", library = catalogue),
             entry.pins, entry.excludedRecords)
     }
 }
 
 private fun LivingAlbumState.copyAdded(added: Int?) = LivingAlbumState(rule, ruleChangedAtMillis, phase, matchCount,
-    pinnedShown, added, missingPeople, reason, pinnedKeys)
+    pinnedShown, added, missingPeople, reason, pinnedKeys, library)
 
 private fun AlbumEntry.withLiving(state: LivingAlbumState) =
     AlbumEntry(collection, shown, shownRefIds, notHere, state, pins, excludedRecords)

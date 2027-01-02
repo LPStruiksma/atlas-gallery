@@ -17,7 +17,7 @@ compose.typeText(hasTestTag("atlas-group-name"), "Synthetic Ada")               
 compose.typeText(hasTestTag("atlas-group-name"), "Synthetic Ada", KeyboardAfter.Shown) // up, height stable
 ```
 
-**3. `tap(matcher)` is the tap.** It waits for the node, scrolls it into view, requires it enabled, whole on screen, above the keyboard (up to three seconds: a dialog is lifted a moment after its keyboard comes up) and still on two frames, then sends a real pointer DOWN and UP at its centre. A cut-off or disabled node fails with its bounds; a node that moves while the pointer is down fails with both positions. It never retries. A click action (`OnClick`) is only for tests of the accessibility route.
+**3. `tap(matcher)` is the tap.** It waits for the node, scrolls it into view, requires it enabled, whole on screen, above the keyboard (up to three seconds: a dialog is lifted a moment after its keyboard comes up) and still on two frames, then sends a real pointer DOWN and UP at its centre. A cut-off or disabled node fails with its bounds. When the page moves the node before the UP, the press is cancelled, which taps nothing, and the checks start again, at most five times; a node that moves on the UP itself has been tapped and fails with both positions. It never taps twice. A click action (`OnClick`) is only for tests of the accessibility route.
 
 ```kotlin
 compose.tap(hasTestTag("atlas-group-create-person"))
@@ -91,7 +91,7 @@ synthetic catalogue-churn test are separate evidence and cannot substitute.
 
 `PeoplePrototypeJourneyTest` "the name is stored" failed 12 of 12 (run 44326214186) with Create brought into view but never tapped. With the click replaced by scroll-into-view plus a visibility check it passed 12 of 12 on two emulators (run 44335143186).
 
-`tap()` does not see other content drawn on top of the node (a floating bar). A row of a list that runs under the floating bar is tapped with `tapInList(row, listTag) { effect }`: it lifts the row clear of the bar, and does so again when a line that arrived above it pushed it back under the bar before the touch ([#2697](https://github.com/LPStruiksma/atlas-gallery/issues/2697)). Compose test pointers go straight to the Compose view: they never pass the window, so the keyboard window cannot take them and a `Window.Callback` never sees them. Only `UiAutomation.injectInputEvent` travels the real path.
+`tap()` does not see other content drawn on top of the node (a floating bar). A row of a list that runs under the floating bar is tapped with `tapInList(row, listTag) { effect }`: it lifts the row clear of the bar, and does so again when a line that arrived above it pushed it back under the bar ([#2697](https://github.com/LPStruiksma/atlas-gallery/issues/2697)) or off the screen ([#2743](https://github.com/LPStruiksma/atlas-gallery/issues/2743)). Compose test pointers go straight to the Compose view: they never pass the window, so the keyboard window cannot take them and a `Window.Callback` never sees them. Only `UiAutomation.injectInputEvent` travels the real path.
 
 ### Two clocks
 

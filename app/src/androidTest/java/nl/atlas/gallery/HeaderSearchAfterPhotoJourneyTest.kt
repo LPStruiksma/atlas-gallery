@@ -47,9 +47,8 @@ abstract class HeaderSearchAfterPhotoJourney(dark: Boolean, fontScale: Float) {
     @Test fun theFieldIsStillThereAfterAPhotoAndCloseShowsTheWholeFolder() {
         compose.openAlbumsSection()
         val card = hasTestTag("atlas-album-card") and hasText(FOLDER, substring = true)
-        compose.awaitThat("the synthetic folder", timeoutMs = 60_000L) { compose.exists(card) }
         // At 200% the card's middle lies under the slab, which would take the tap.
-        compose.liftAboveNavPill(card, "atlas-album-grid")
+        compose.bringAlbumCard(card)
         compose.tap(card) { compose.exists(hasTestTag("atlas-header-back")) }
         compose.awaitThat("the whole folder") { tiles().size == FIXTURES }
         val folder = tiles()
