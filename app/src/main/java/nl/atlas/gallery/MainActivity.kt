@@ -7547,6 +7547,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     dayStop = if (ratioReturnToTimeline) ratioDayStop else null,
                                     allowFirstViewportPrefix = albumRoute == null,
                                     monthInHeadline = albumRoute == null,
+                                    placesFrom = media.takeIf { albumRoute == null },
                                     // Held under the arriving squares, the rows keep their header (#1836).
                                     header = if (ratioHeaderScrollsWithGrid || leaving && ratioReturnToTimeline)
                                         scrollingPhotosHeader else null,
