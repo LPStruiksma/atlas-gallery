@@ -49,6 +49,7 @@ const val DIAG_LOG_TAG = "ATLAS_DIAG"
  * - For each failing test it logs one `ATLAS_DIAG <test> <describeDevice()>` line.
  * - At the end it logs how often each test class left drift behind.
  * - Around each test it runs a [SuiteHangWatch], so no test can hold the shard (#2223).
+ * - At the start it gives the codec services more than one thread to answer them ([CodecAnswerThreads], #2467).
  *
  * On API 35 display 0, the normal path uses one window-displays snapshot
  * for focus and explicit IME source visibility. A contextual fallback is bounded.
@@ -70,6 +71,7 @@ class AtlasRunListener : RunListener() {
     override fun testRunStarted(description: Description?) = guarded("testRunStarted") {
         guarded("navigation bar") { MissingNavigationBar.repair() }
         guarded("home screen") { QuietHome.start() }
+        guarded("codec answer threads") { CodecAnswerThreads.raise() }
         DeviceBaseline.resetImeCounters()
         baseline = DeviceBaseline.baseline()
         Log.i(BASELINE_LOG_TAG, "baseline ${baseline?.describe()}")

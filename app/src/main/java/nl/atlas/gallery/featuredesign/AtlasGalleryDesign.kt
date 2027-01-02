@@ -730,7 +730,7 @@ enum class AtlasHeadline {
  * look (EDITORIAL-0 #2027, EDITORIAL.md "Page grammar" §1):
  *
  * - a slim bar of at most [AtlasHeaderHeight]: optional Back, caller icon
- *   [actions] and the overflow menu holding secondary actions and Settings;
+ *   [actions] and the overflow menu holding secondary actions ([menuItems]);
  * - under it the headline block: the title in Funnel Display 700 at 52 sp
  *   ([AtlasHeadline.Page]) or 32 sp ([AtlasHeadline.Sub]) in ink, an
  *   optional [secondary] (the year or a count) on the same baseline in
@@ -752,7 +752,7 @@ fun AtlasGalleryHeader(
     backDescription: String = "Back",
     /** TRASH-1 (#1188): an abandonable task (selection) shows a cross instead of the Back arrow. */
     backIcon: androidx.compose.ui.graphics.vector.ImageVector = Icons.AutoMirrored.Filled.ArrowBack,
-    onOpenLibraryStatus: (() -> Unit)? = null,
+    /** ONE-3 (#1212): what can be done to what is on screen, "Select" first. Never a place, so no Settings; empty: no ⋮. */
     menuItems: List<AtlasHeaderMenuItem> = emptyList(),
     /** #2303: a page that draws its header above its loading sign and later in its list owns this, so ⋮ stays open. */
     menuOpen: MutableState<Boolean> = remember { mutableStateOf(false) },
@@ -788,12 +788,6 @@ fun AtlasGalleryHeader(
     titleIsLive: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
-    val overflow = buildList {
-        addAll(menuItems)
-        if (onOpenLibraryStatus != null) add(AtlasHeaderMenuItem(
-            "Settings", "atlas-library-status",
-            onClick = onOpenLibraryStatus))
-    }
     val searchSlot = remember { AtlasHeaderSearchSlot() }
     val searchBar = searchSlot.bar
     // A short window (landscape phone) has no room for a magazine headline: the
@@ -835,7 +829,7 @@ fun AtlasGalleryHeader(
             if (passedTitle.isNotBlank()) AtlasPassedTitle(passedTitle, inBar && hasTitle, titleTag, titleIsLive)
         }
         actions()
-        if (overflow.isNotEmpty()) AtlasHeaderOverflow(overflow, menuOpen)
+        if (menuItems.isNotEmpty()) AtlasHeaderOverflow(menuItems, menuOpen)
     }
     // The headline block folds and returns in one frame, never through an
     // animated height: the scroll-away hosts take their top padding from the
@@ -1387,7 +1381,8 @@ fun AtlasDayLede(
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(weekdayLine, fontFamily = funnelSans, fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp, lineHeight = 20.sp, style = ledeLine, color = MaterialTheme.colorScheme.onBackground)
+                fontSize = 14.sp, lineHeight = 20.sp, style = ledeLine, color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(countLine, style = MaterialTheme.typography.bodyMedium.merge(ledeLine),
                 maxLines = countLines, overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)

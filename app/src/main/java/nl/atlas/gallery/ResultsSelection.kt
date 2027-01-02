@@ -136,6 +136,11 @@ class ResultsSelection(
         else if (now.isCurrentFor(list, epoch, true)) onChange(now.replaced(uris))
     }
 
+    /** "Select" in the menu (#1212): selecting, with nothing chosen yet. */
+    fun begin() {
+        if (allowed() && list.isNotEmpty() && current() == null) GalleryBatchSelection.empty(list, epoch)?.let(onChange)
+    }
+
     /** A tap while selecting. Samsung: letting go of the last photo keeps the mode open. */
     fun toggle(media: MediaRecord) = change { it.toggledKeepingMode(media) }
 

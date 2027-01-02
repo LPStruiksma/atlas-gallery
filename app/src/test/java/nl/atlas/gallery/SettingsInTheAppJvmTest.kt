@@ -47,9 +47,9 @@ class SettingsInTheAppJvmTest {
     @After fun phoneTheme() = AtlasThemePreference.of(RuntimeEnvironment.getApplication()).choose(AtlasTheme.PHONE)
 
     private fun openSettings(page: String = "atlas-settings-screen") {
-        app.waitFor("Pictures") { app.photos().isNotEmpty() }
-        app.tap("atlas-header-more")
-        app.tap("atlas-library-status")
+        app.waitFor("Atlas") { app.exists("atlas-nav-albums") }
+        app.tap("atlas-nav-albums")
+        app.tap("atlas-collections-settings")
         app.waitFor(page) { app.exists(page) }
     }
 
@@ -84,7 +84,7 @@ class SettingsInTheAppJvmTest {
         app.back()
         assertTrue("where its row is", scrolled(main) > 0f)
         app.back()
-        app.waitFor("Pictures") { !app.exists(main) && app.photos().isNotEmpty() }
+        app.waitFor("Collections") { !app.exists(main) && app.exists("atlas-collections-landing") }
         openSettings()
         assertEquals("a new visit starts at the top", 0f, scrolled(main))
     }
@@ -98,7 +98,7 @@ class SettingsInTheAppJvmTest {
         app.back()
         app.waitFor("Settings") { app.exists("atlas-settings-screen") }
         app.back()
-        app.waitFor("Pictures") { app.photos().isNotEmpty() }
+        app.waitFor("Collections") { app.exists("atlas-collections-landing") }
     }
 
     @Test fun aPageSurvivesARotation() {
@@ -137,11 +137,13 @@ class SettingsInTheAppJvmTest {
         openSettings()
         row("atlas-settings-show-dates")
         app.back()
+        app.tap("atlas-nav-photos")
         app.waitFor("a plain grid") { app.photos().isNotEmpty() && !app.exists("atlas-timeline-grid") }
         assertEquals("every photo is there", (1L..12L).toList(), app.photos())
         openSettings()
         row("atlas-settings-show-dates")
         app.back()
+        app.tap("atlas-nav-photos")
         app.waitFor("days") { app.photos().isNotEmpty() && app.exists("atlas-timeline-grid") }
     }
 

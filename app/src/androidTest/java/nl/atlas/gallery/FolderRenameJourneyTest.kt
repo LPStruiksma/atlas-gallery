@@ -143,7 +143,7 @@ abstract class FolderRenameJourney(private val dark: Boolean, private val fontSc
             compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
             openFolder("Screenshots")
             openMore()
-            compose.awaitThat("folder More is open") { compose.exists(hasTestTag("atlas-library-status")) }
+            compose.awaitThat("folder More is open") { compose.exists(hasTestTag("atlas-folder-select")) }
             compose.waitForIdle()
             assertFalse(compose.exists(hasTestTag("atlas-folder-rename")))
             saveUiEvidence("folder-rename-1853-system-absent.png")
@@ -151,7 +151,7 @@ abstract class FolderRenameJourney(private val dark: Boolean, private val fontSc
     }
 
     private fun openMore() {
-        compose.tap(hasTestTag("atlas-header-more")) { compose.exists(hasTestTag("atlas-library-status")) }
+        compose.tap(hasTestTag("atlas-header-more")) { compose.exists(hasTestTag("atlas-folder-select")) }
     }
 
     private fun typeName(name: String) {

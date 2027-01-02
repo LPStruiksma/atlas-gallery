@@ -35,13 +35,15 @@ internal data class DayLedeText(val number: String, val line: String, val count:
 
 /**
  * [showMonth]: nothing above this day says which month it is in (an album's page, or the first day of
- * another month further down Pictures). The year is said only outside the current one.
+ * another month further down Pictures). The year is said only outside the current one. [place] is where
+ * the day was ("Sunday, Santorini"), null when that is not known or nothing special.
  */
 internal fun dayLedeText(
-    epochDay: Long, group: DayGroup, showMonth: Boolean, today: LocalDate, locale: Locale
+    epochDay: Long, group: DayGroup, showMonth: Boolean, today: LocalDate, locale: Locale,
+    place: String? = null
 ): DayLedeText {
     val date = LocalDate.ofEpochDay(epochDay)
-    val line = when (date) {
+    val name = when (date) {
         today -> "Today"
         today.minusDays(1) -> "Yesterday"
         else -> date.dayOfWeek.getDisplayName(TextStyle.FULL_STANDALONE, locale).startingLarge(locale)
@@ -50,8 +52,9 @@ internal fun dayLedeText(
     val month = if (!showMonth) null
         else DateTimeFormatter.ofPattern(if (date.year == today.year) "LLLL" else "LLLL yyyy", locale)
             .format(date).startingLarge(locale)
-    return DayLedeText(date.dayOfMonth.toString(), line, listOfNotNull(month, count).joinToString(" \u00b7 "),
-        spoken = dayHeadingLabel(epochDay, today, locale) + ", " + count)
+    return DayLedeText(date.dayOfMonth.toString(), listOfNotNull(name, place).joinToString(", "),
+        listOfNotNull(month, count).joinToString(" \u00b7 "),
+        spoken = listOfNotNull(dayHeadingLabel(epochDay, today, locale), place, count).joinToString(", "))
 }
 
 private fun String.startingLarge(locale: Locale) =

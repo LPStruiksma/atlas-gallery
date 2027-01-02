@@ -77,8 +77,8 @@ class SpeedTestJourneysInTheAppJvmTest {
         app.waitFor("Pictures") { app.photos().isNotEmpty() }
         app.awaitPhotos("the photos stand still", app.photos())
         Settings.Global.putFloat(compose.activity.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-        app.tap("atlas-header-more")
-        app.tap("atlas-library-status")
+        app.tap("atlas-nav-albums")
+        app.tap("atlas-collections-settings")
         for (row in listOf("atlas-settings-help", "atlas-settings-speed")) {
             app.waitFor(row) { app.exists(row) }
             app.node(row).performScrollTo().performClick()
