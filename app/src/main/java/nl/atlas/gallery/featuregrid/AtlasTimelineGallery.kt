@@ -114,6 +114,9 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.semantics.onClick
 import java.time.YearMonth
 import java.time.ZoneId
@@ -179,6 +182,9 @@ private class CrossPinch(
     var settling: Boolean = false
     /** Where the pinched point ends when the fingers moved it; null = where it started. */
     var commitFocusY: Float? = null
+    /** #1441: this is no pinch but the way into a visit of the seven columns, or back out of one. */
+    var enters: PrecisionVisit? = null
+    var returns: PrecisionVisit? = null
 }
 
 private const val CROSS_MAX_LEVEL = 4 // GridDensity.YEAR.ordinal
@@ -311,13 +317,23 @@ fun AtlasTimelineGallery(
             prefs.getInt(viewKey, GridDensity.MEDIUM.columns)
         ))
     }
+    // #1441: a visit of the seven columns is no choice of a size, so neither the host nor the store hears of it.
+    val precision = rememberPrecisionSelection(gridState, viewKey to keepPlaceFor)
+    remember(precision) { if (density != PRECISION_LEVEL) precision.visit = null }
     // The host supplies a one-shot large-tile return from original proportions.
     // An already restored SaveableState must not override that explicit gesture.
     LaunchedEffect(viewKey, entryDensity) {
-        if (entryDensity != null && density != entryDensity) density = entryDensity
+        if (entryDensity != null && density != entryDensity && precision.visit == null) density = entryDensity
+    }
+    LaunchedEffect(precision, precision.ended) {
+        val visit = precision.visit
+        if (precision.ended > 0 && visit != null) {
+            precision.visit = null
+            density = entryDensity ?: visit.level
+        }
     }
     LaunchedEffect(viewKey, density, onExplicitDensityChange == null) {
-        if (onExplicitDensityChange == null) prefs.edit().putInt(viewKey, density.columns).apply()
+        if (onExplicitDensityChange == null && precision.visit == null) prefs.edit().putInt(viewKey, density.columns).apply()
     }
     val explicitDensityCurrent by rememberUpdatedState(onExplicitDensityChange)
     val sourceKey = GridCatalogIdentity(items, catalogueEpoch)
@@ -515,6 +531,7 @@ fun AtlasTimelineGallery(
                 val anchor = focalGridAnchor(cells, focusX, focusY)
                 pending = anchor?.let { PendingTimelineFocus(sourceKey, it.mediaKey, it.itemIndex, it.fractionY, focusY) }
             } else pending = null
+            precision.visit = null
             density = next
             explicitDensityCurrent?.invoke(next)
         }
@@ -529,6 +546,10 @@ fun AtlasTimelineGallery(
         if (picturesAtlasAccess != null) "pictures" else viewKey)
     remember(landing) { landing?.let { openHeader.landOn(it.topPaddingPx, it.plan.atTop) } }
     val shellHeaderPx = openHeader.px
+    val headerMotion = rememberAtlasHeaderMotion(gridState, openHeader)
+    val precisionOffered = canSelect && canToggle
+    /** The lower edge of what the header covers now, from the top of the grid. */
+    fun headerBottomPx(): Int = if (header == null) 0 else headerMotion.coveredPx().roundToInt()
     // The atlas hint makes the header taller: after a pinch from the rows it waits
     // for the first scroll, so it never pushes away the photo under the fingers.
     var hintDue by remember { mutableStateOf(landing == null) }
@@ -583,7 +604,42 @@ fun AtlasTimelineGallery(
     val pinch = rememberGalleryPinchLadder()
     val headingFade = remember { mutableStateOf<androidx.compose.runtime.State<Float>?>(null) }
     val dragSelect = rememberDragSelectHold(items, enabled = onSelectionChange != null)
-    Box(modifier.then(if (header != null) Modifier.clipToBounds() else Modifier).then(atlasModifier)) {
+    val precisionShown by remember(gridState) {
+        derivedStateOf {
+            // The same rows that are laid out, with a photo among them: also while its picture still loads.
+            val slots = displayedPlan?.geometry?.timeline?.slots
+            val info = gridState.layoutInfo
+            slots != null && slots.size == info.totalItemsCount &&
+                info.visibleItemsInfo.any { slots.getOrNull(it.index) is TimelineSlot.Media }
+        }
+    }
+    val visiting = precision.visit
+    val precisionPill = precisionOffered && items.isNotEmpty() && precisionShown && !atlasShowing &&
+        (density.isOverview() || visiting != null)
+    LaunchedEffect(selectedMediaUris == null) { if (selectedMediaUris == null) precision.pressed = null }
+    val gridPlace = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    SpokenFocus(precisionPill && visiting == null) { read ->
+        val grid = gridPlace[0]?.takeIf { it.isAttached } ?: return@SpokenFocus
+        val at = grid.localPositionOf(grid.findRootCoordinates(), read.center)
+        val info = gridState.layoutInfo
+        // Only a photo itself: the button, which lies over the photos, is read out on the way to it.
+        val cell = info.visibleItemsInfo.firstOrNull {
+            val x = at.x - with(localDensity) { 3.dp.toPx() } - it.offset.x
+            val y = at.y - info.beforeContentPadding - it.offset.y
+            x >= 0f && y >= 0f && x < it.size.width && y < it.size.height &&
+                read.width <= it.size.width + 2 && read.height <= it.size.height + 2
+        } ?: return@SpokenFocus
+        (displayedPlan?.geometry?.timeline?.slots?.getOrNull(cell.index) as? TimelineSlot.Media)
+            ?.let { items.getOrNull(it.mediaIndex) }?.let { precision.spoken = it.uri }
+    }
+    PrecisionBackHandler(enabled = visiting != null) {
+        precision.leave?.invoke() ?: precision.visit?.let {
+            precision.visit = null
+            density = it.level
+        }
+    }
+    Box(modifier.then(if (header != null) Modifier.clipToBounds() else Modifier).then(atlasModifier)
+        .then(if (precisionPill) Modifier.semantics { isTraversalGroup = true } else Modifier)) {
         BoxWithConstraints(Modifier.fillMaxSize().galleryPinchLadder(pinch)
             .dragSelectHold(dragSelect, frameScope)) {
             val widthPx = with(localDensity) { maxWidth.roundToPx() }
@@ -798,6 +854,7 @@ fun AtlasTimelineGallery(
             // DESIGN-6 #136: an empty library plans an empty grid too; show the
             // quiet line there, centred in the same box, instead of nothing.
             if (ready == null || items.isEmpty()) {
+                SideEffect { precision.enter = null; if (items.isEmpty()) precision.leave = null }
                 // The shared quiet state centres itself above the nav pill;
                 // while busy the box stays empty (state 7: no spinner wall).
                 // It starts under the open header: at a large font a header with a
@@ -973,13 +1030,13 @@ fun AtlasTimelineGallery(
                         c != null && lookAt(c, c.baseLevel, crossPosition.floatValue)?.onTop == true
                     }
                 }
-                // The photo under the fingers, from what the live grid shows now.
-                fun beginCross(focus: Offset): CrossPinch? {
+                // The photos the live grid shows now, where they are on the screen; null while it is changing.
+                fun shownCells(): List<GridVisibleCell>? {
                     val info = gridState.layoutInfo
                     if (ready.density != density ||
                         info.totalItemsCount != ready.geometry.timeline.slots.size) return null
                     val topPad = info.beforeContentPadding
-                    val cells = info.visibleItemsInfo.mapNotNull { cell ->
+                    return info.visibleItemsInfo.mapNotNull { cell ->
                         val slot = ready.geometry.timeline.slots.getOrNull(cell.index)
                             as? TimelineSlot.Media ?: return@mapNotNull null
                         val media = items.getOrNull(slot.mediaIndex) ?: return@mapNotNull null
@@ -987,13 +1044,22 @@ fun AtlasTimelineGallery(
                         GridVisibleCell(media.uri, slot.mediaIndex, cell.offset.x + startPadPx,
                             cell.offset.y + topPad, cell.size.width, cell.size.height)
                     }
-                    val anchor = focalGridAnchor(cells, focus.x, focus.y) ?: return null
-                    val cell = cells.first { it.itemIndex == anchor.itemIndex }
-                    return CrossPinch(ready.density.ordinal, anchor.itemIndex, anchor.mediaKey,
+                }
+                fun crossOn(cell: GridVisibleCell, anchor: GridFocalAnchor, focus: Offset) =
+                    CrossPinch(ready.density.ordinal, anchor.itemIndex, anchor.mediaKey,
                         anchor.fractionX, anchor.fractionY, focus,
                         Rect(cell.x.toFloat(), cell.y.toFloat(), (cell.x + cell.width).toFloat(),
-                            (cell.y + cell.height).toFloat()), startPadPx, topPad)
+                            (cell.y + cell.height).toFloat()), startPadPx, gridState.layoutInfo.beforeContentPadding)
+                // The photo under the fingers.
+                fun beginCross(focus: Offset): CrossPinch? {
+                    val cells = shownCells() ?: return null
+                    val anchor = focalGridAnchor(cells, focus.x, focus.y) ?: return null
+                    return crossOn(cells.first { it.itemIndex == anchor.itemIndex }, anchor, focus)
                 }
+                // #1441: as a pinch held on the middle of one photo.
+                fun beginCrossOn(cell: GridVisibleCell): CrossPinch =
+                    crossOn(cell, GridFocalAnchor(cell.mediaKey, cell.itemIndex, .5f, .5f),
+                        Offset(cell.x + cell.width / 2f, cell.y + cell.height / 2f))
                 // A real-shape stop: the rows' screen opens on this layer, which stays up until it has.
                 fun leaveForRows(c: CrossPinch, stop: GalleryZoomStop, ghost: LadderGhost?, focusY: Float) {
                     if (ghost != null) {
@@ -1013,6 +1079,8 @@ fun AtlasTimelineGallery(
                 }
                 fun finishCross(c: CrossPinch, target: Int) {
                     val focusY = c.commitFocusY ?: c.focus.y
+                    // A pinch during a visit is a choice of its own: it ends there.
+                    if (target != c.baseLevel) precision.visit = c.enters
                     if (target != c.baseLevel && isDayLevel(target)) {
                         leaveForRows(c, stopAtLevel(target), ghostFor(c, target, focusY), focusY)
                         return
@@ -1020,7 +1088,11 @@ fun AtlasTimelineGallery(
                     if (target != c.baseLevel) {
                         val level = GridDensity.entries[target]
                         val squares = ghostFor(c, target, focusY)?.plan as? StopPlan.Squares
-                        if (squares != null) {
+                        val back = c.returns
+                        if (back != null) {
+                            commitScroll = level to TimelineScrollTarget(back.firstIndex, back.firstOffsetPx, false)
+                            densityHandoff = squares == null
+                        } else if (squares != null) {
                             // The new grid opens exactly where its pinch layer was drawn,
                             // including where the fingers moved it.
                             commitScroll = level to squares.target
@@ -1030,11 +1102,12 @@ fun AtlasTimelineGallery(
                             densityHandoff = true
                         }
                         density = level
-                        explicitDensityCurrent?.invoke(level)
+                        if (c.enters == null && back == null) explicitDensityCurrent?.invoke(level)
                     }
                     cross = null
                 }
-                fun settleCross(target: Int) {
+                // [endY]: where the middle of the photo ends on the screen; where it is drawn now when null.
+                fun settleCross(target: Int, endY: Float? = null) {
                     val c = cross ?: return
                     c.settling = true
                     val from = crossPosition.floatValue
@@ -1045,12 +1118,13 @@ fun AtlasTimelineGallery(
                     val shiftFrom = crossShift.value
                     var shiftTo = Offset.Zero
                     c.commitFocusY = null
-                    if (target != c.baseLevel && shiftFrom != Offset.Zero) {
+                    if (target != c.baseLevel && (shiftFrom != Offset.Zero || endY != null)) {
+                        val toY = endY ?: (c.focus.y + shiftFrom.y)
                         val at = ghostFor(c, target)
-                        val moved = ghostFor(c, target, c.focus.y + shiftFrom.y)
+                        val moved = ghostFor(c, target, toY)
                         if (at != null && moved != null) {
                             shiftTo = Offset(0f, moved.anchor.top - at.anchor.top)
-                            c.commitFocusY = c.focus.y + shiftFrom.y
+                            c.commitFocusY = toY
                         }
                     }
                     val ms = if (reduceMotion) 0 else crossSettleMillis(from, to,
@@ -1086,6 +1160,59 @@ fun AtlasTimelineGallery(
                     cross = c
                     settleCross(next.ordinal)
                     true
+                }
+                fun goPrecisely(c: CrossPinch, target: GridDensity, endY: Float? = null) {
+                    // A fling stops here, or the photos would move on under the change.
+                    if (gridState.isScrollInProgress) gridState.requestScrollToItem(
+                        gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
+                    crossPosition.floatValue = c.baseLevel.toFloat()
+                    crossShift.value = Offset.Zero
+                    cross = c
+                    settleCross(target.ordinal, endY)
+                }
+                // #1441: to the seven columns at one photo, and back to the overview exactly as it was.
+                fun enterPrecisely() {
+                    if (cross != null || precision.visit != null || !density.isOverview()) return
+                    val cells = shownCells() ?: return
+                    val photo = precisionFocus(cells, widthPx, headerBottomPx(), heightPx,
+                        precision.spoken ?: precision.pressed)
+                        ?: return
+                    val c = beginCrossOn(photo)
+                    c.enters = PrecisionVisit(density, columnsFor(density), gridState.firstVisibleItemIndex,
+                        gridState.firstVisibleItemScrollOffset, visibleMarks(ready).orEmpty(), photo.mediaKey,
+                        c.focus.y, sourceKey, bounds)
+                    precision.spoken = null
+                    goPrecisely(c, PRECISION_LEVEL)
+                }
+                fun leavePrecisely() {
+                    val visit = precision.visit ?: return
+                    if (cross != null || crossJob[0]?.isActive == true) return
+                    if (!visit.isExactFor(sourceKey, bounds, columnsFor(visit.level))) {
+                        // Another library or window by now: the photos that were on screen, where they were.
+                        crossJob[0] = frameScope.launch {
+                            val plan = buildPlan(visit.level, visit.marks)
+                            if (precision.visit !== visit || displayedPlan?.publication != sourceKey) return@launch
+                            recentPlans.putCompleted(visit.level, plan)
+                            commitScroll = plan.incrementalScrollTarget?.let { visit.level to it }
+                            precision.visit = null
+                            density = visit.level
+                        }
+                        return
+                    }
+                    val photo = shownCells()?.firstOrNull { it.mediaKey == visit.focusUri }
+                    if (photo != null) {
+                        goPrecisely(beginCrossOn(photo).also { it.returns = visit }, visit.level, visit.focusY)
+                        return
+                    }
+                    // Scrolled away from it: nothing on screen is at the other end of a movement.
+                    commitScroll = visit.level to TimelineScrollTarget(visit.firstIndex, visit.firstOffsetPx, false)
+                    densityHandoff = recentPlans.peek(visit.level) == null
+                    precision.visit = null
+                    density = visit.level
+                }
+                SideEffect {
+                    precision.enter = ::enterPrecisely
+                    precision.leave = ::leavePrecisely
                 }
                 // A committed level opens at its pinch layer's exact scroll before
                 // its first measure, so the handover is pixel-identical.
@@ -1182,6 +1309,7 @@ fun AtlasTimelineGallery(
                                 val target = checkNotNull(next.squareDensityOrNull())
                                 // No photo to anchor on (empty grid): just change level.
                                 if (cross != null) settleCross(target.ordinal) else if (target != density) {
+                                    precision.visit = null
                                     density = target
                                     explicitDensityCurrent?.invoke(target)
                                 }
@@ -1196,7 +1324,10 @@ fun AtlasTimelineGallery(
                     gridState = gridState,
                     mediaAt = { (slots.getOrNull(it) as? TimelineSlot.Media)?.mediaIndex },
                     selected = { selectionCurrent.orEmpty() },
-                    onStart = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                    onStart = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        dragSelect.press?.photo?.let { precision.pressed = it; precision.spoken = null }
+                    },
                     onSelectionChange = { selectionChangeCurrent?.invoke(it) },
                     onRangeEnd = { rangeDragSelectionCurrent?.invoke(it) }
                 ))
@@ -1211,6 +1342,7 @@ fun AtlasTimelineGallery(
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = Modifier.zIndex(if (liveOnTop) 1f else 0f)
                         .fillMaxSize().testTag("atlas-timeline-grid")
+                        .onPlaced { gridPlace[0] = it }
                         .dragSelectPress(dragSelect)
                         // Non-gesture route into original proportions for TalkBack
                         // (Lukas removed the visible button, #494).
@@ -1218,6 +1350,7 @@ fun AtlasTimelineGallery(
                             stateDescription = "${columnsFor(ready.density)} columns"
                             timelineAnchorPublication = catalogueEpoch
                             crossNeighboursPlanned = neighboursPlanned
+                            if (precisionPill) isTraversalGroup = true
                             crossNeighboursWarmed = neighboursPlanned && neighboursWarmedFor === ready
                             customActions = buildList {
                                 if (originalCurrent != null) add(
@@ -1346,14 +1479,17 @@ fun AtlasTimelineGallery(
                                 nl.atlas.gallery.featureperf.GridFramePath.TILE) {
                                 val media = items[slot.mediaIndex]
                                 val mediaUri = remember(media) { media.uri }
-                                val selecting = selectedMediaUris != null && canToggle
+                                // #1441: in a visit every tap selects, also the first.
+                                val visit = precision.visit
+                                val selecting = (selectedMediaUris != null || visit != null && canSelect) && canToggle
                                 val isSelected = selecting && mediaUri in selectedMediaUris.orEmpty()
                                 val tileCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
-                                val handleClick = {
+                                val handleClick: () -> Unit = {
                                     // Read live state at click time: a stale frame
                                     // must never open the viewer mid-selection.
                                     val toggle = toggleCurrent
                                     if (selectionCurrent != null && toggle != null) toggle(media)
+                                    else if (precision.visit != null) selectionChangeCurrent?.invoke(setOf(mediaUri))
                                     else {
                                         val bounds = tileCoordinates[0]?.takeIf { it.isAttached }?.boundsInWindow()
                                         SharedPhotoOrigins.offer(media, catalogueEpoch, bounds)
@@ -1375,12 +1511,15 @@ fun AtlasTimelineGallery(
                                         }
                                         if (canSelect && !selecting) {
                                             onLongClick("Select ${media.name}") {
+                                                precision.pressed = mediaUri
                                                 selectionChangeCurrent?.invoke(
                                                     selectionCurrent.orEmpty() + mediaUri)
                                                 true
                                             }
                                         }
                                         if (selecting) selected = isSelected
+                                        // TalkBack reads the photo of a visit right after its button.
+                                        if (visit?.focusUri == mediaUri) traversalIndex = -1f
                                     }
                                     .clickable(onClick = handleClick)
                                     .testTag("atlas-timeline-media-${media.id}")) {
@@ -1392,6 +1531,7 @@ fun AtlasTimelineGallery(
                                     }
                                     if (animated) AnimatedImageBadge(Modifier.align(Alignment.BottomEnd),
                                         availableWidthDp = with(localDensity) { bounds.cellSidePx(columnsFor(ready.density)).toDp().value.toInt() })
+                                    if (visit?.focusUri == mediaUri) Box(Modifier.fillMaxSize().precisionFocusEdge())
                                     // Samsung: every tile shows its circle while selecting.
                                     if (selecting) SelectionCheckCircle(isSelected,
                                         Modifier.align(Alignment.TopStart).padding(5.dp),
@@ -1427,7 +1567,10 @@ fun AtlasTimelineGallery(
         }
         if (header != null) {
             // #641, #2353: its bar stays, the rest leaves with the photos.
-            AtlasHeaderOverGrid(rememberAtlasHeaderMotion(gridState, openHeader), pinned = false, keepsRoom = pinHeader) {
+            AtlasHeaderOverGrid(headerMotion, pinned = false,
+                // #1441: read out before the button, and that before the photos.
+                modifier = if (precisionPill) Modifier.semantics { isTraversalGroup = true; traversalIndex = -2f }
+                    else Modifier, keepsRoom = pinHeader) {
                 Column {
                     Column(Modifier.zIndex(1f)) { header() } // Its bar lies over the hint that leaves.
                     // Measure the hint with the header, rather than overlaying
@@ -1460,6 +1603,16 @@ fun AtlasTimelineGallery(
                 topInset = with(localDensity) { shellHeaderPx.toDp() },
                 onThumbTap = if (atlasEnabled) ({ atlas.open() }) else null
             )
+        }
+        if (precisionOffered) PrecisionPill(precisionPill, visiting?.columns, topPx = {
+            // Under the header, and at the top of the page under the first month's name as well.
+            val info = gridState.layoutInfo
+            val first = info.visibleItemsInfo.firstOrNull()?.takeIf {
+                it.index == 0 && displayedPlan?.geometry?.timeline?.slots?.getOrNull(0) is TimelineSlot.Header }
+            maxOf(headerBottomPx(), first?.let { info.beforeContentPadding + it.offset.y + it.size.height } ?: 0)
+        }) {
+            val go = if (precision.visit == null) precision.enter else precision.leave
+            go?.invoke()
         }
         if (atlasEnabled) {
             PicturesAtlasMonthPanel(

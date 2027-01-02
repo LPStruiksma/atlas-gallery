@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuregrid.SelectionCross
 import nl.atlas.gallery.featuredesign.AtlasHeaderHeight
 import nl.atlas.gallery.featuredesign.AtlasHeadline
 import nl.atlas.gallery.featuredesign.AtlasSpace
@@ -140,9 +141,9 @@ fun SamsungSelectionTopBar(
     enabled: Boolean = true,
     headline: Boolean = true
 ) {
-    // The cross is Back: the page's own rule for leaving a selection, in one place.
+    // The cross is Back: the page's own rule for leaving a selection, in one place. Only a visit of "Select precisely" is not left by it.
     val back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
-    val leave = { back?.onBackPressed() ?: Unit }
+    val leave = { back?.let(SelectionCross::press) ?: Unit }
     val tagged = modifier.testTag("atlas-selection-top-bar")
     if (headline && LocalAtlasHeaderMotion.current != null) AtlasGalleryHeader(
         title = selectionTitle(count), modifier = tagged, titleTag = COUNT_TAG, titleIsLive = true,
