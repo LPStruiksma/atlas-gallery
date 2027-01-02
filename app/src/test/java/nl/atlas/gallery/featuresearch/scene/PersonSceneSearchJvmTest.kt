@@ -490,11 +490,13 @@ class PersonSceneSearchJvmTest {
         assertEquals("the name moved", name, top("atlas-person-name"), 0.5f)
         assertEquals("the order line moved", order, top("atlas-photos-sort"), 0.5f)
         assertTrue("the results line sits under the order line", top("atlas-scene-results-line") > order)
-        assertTrue("a ranked list has no date headers",
+        // The page keeps the photos with these words, under their days, until the scenes are laid out (#2729).
+        waitFor("a ranked list, which has no date headers,") {
             !exists(SemanticsMatcher("date header") { node ->
                 node.config.any { it.key.name == "TestTag" &&
                     it.value.toString().startsWith("atlas-timeline-header-") }
-            }))
+            })
+        }
 
         compose.onNodeWithTag("atlas-search-clear").performClick()
         shows(1, 2, 3, 4, 5, 6)
