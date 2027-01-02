@@ -79,7 +79,7 @@ internal fun rememberOverviewMatches(
     val query = search.query
     val scope = search.scope
     val facets = search.facets
-    LaunchedEffect(search, named, facets.nativePersonKeys) { search.follow(named) }
+    LaunchedEffect(search, named, facets.nativePersonKeys, facets.excludedNativePersonKeys) { search.follow(named) }
     var result by remember {
         mutableStateOf<ScopedMediaSearchSnapshot?>(null, referentialEqualityPolicy())
     }
@@ -249,7 +249,7 @@ internal fun rememberPageSearch(
 private fun rememberNamedPersonPhotos(
     named: ScopedNamedPeople, chosen: LocalSearchFacets?, roster: Any?
 ): Map<String, Set<String>>? {
-    val keys = chosen?.let { it.nativePersonKeys + it.groupIds + it.placeIds }.orEmpty()
+    val keys = chosen?.let { it.nativePersonKeys + it.excludedNativePersonKeys + it.groupIds + it.placeIds }.orEmpty()
     val read by produceState<Pair<Set<String>, Map<String, Set<String>>>?>(null, named, keys, Same(roster)) {
         if (value?.first != keys) value = null
         // People turned off: nobody is known any more, so this person has no photos here.

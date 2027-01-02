@@ -483,7 +483,7 @@ class SearchPeople(
 fun LocalSearchFacets.withPeople(read: PeopleRead): LocalSearchFacets {
     val first = pickedPeopleCount() == 0
     val next = copy(text = read.text, nativePersonKeys = nativePersonKeys + read.people, groupIds = groupIds + read.groups, placeIds = placeIds + read.places,
-        kind = if (read.videos && kind == SearchMediaKind.ALL) SearchMediaKind.VIDEOS else kind)
+        kind = if (read.videos && kind == SearchMediaKind.ALL) SearchMediaKind.VIDEOS else kind).chosenNotLeftOut()
     return if (read.either && first) next.withPeopleMode(SearchPeopleMode.EITHER).normalizedPeopleMode() else next
 }
 
@@ -506,7 +506,6 @@ internal fun SearchPeople.knows(facets: LocalSearchFacets): Boolean =
 internal fun SearchPeople.whyNothing(facets: LocalSearchFacets): String? =
     whyNobody(facets.groupIds) ?: places.whyNone(facets.placeIds)
 
-/** Everybody whose photos these filters need: the chosen people and whoever the chosen words mean. */
+/** Everybody whose photos these filters need: the chosen people, whoever is left out, and whoever the chosen words mean. */
 internal fun SearchPeople.needed(facets: LocalSearchFacets): Set<String> =
-    if (facets.groupIds.isEmpty()) facets.nativePersonKeys
-    else facets.nativePersonKeys + facets.groupIds.flatMap { id -> group(id)?.members.orEmpty().map { it.key } }
+    facets.nativePersonKeys + facets.excludedNativePersonKeys + facets.groupIds.flatMap { id -> group(id)?.members.orEmpty().map { it.key } }

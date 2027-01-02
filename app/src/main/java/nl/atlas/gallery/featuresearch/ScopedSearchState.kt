@@ -65,11 +65,12 @@ open class ScopedSearchState(query: String = "", scope: AtlasSearchScope = Atlas
      * goes; a roster that cannot be read now changes nothing.
      */
     internal fun follow(people: ScopedNamedPeople) {
-        if (people.roster != NamedRoster.COMPLETE || facets.nativePersonKeys.isEmpty()) return
-        val now = people.named.filter { it.key in facets.nativePersonKeys }.associate { it.key to it.name }
+        val chosen = facets.nativePersonKeys + facets.excludedNativePersonKeys
+        if (people.roster != NamedRoster.COMPLETE || chosen.isEmpty()) return
+        val now = people.named.filter { it.key in chosen }.associate { it.key to it.name }
         personNames = now
-        if (now.size < facets.nativePersonKeys.size)
-            facets = facets.copy(nativePersonKeys = now.keys).normalizedPeopleMode()
+        if (now.size < chosen.size) facets = facets.copy(nativePersonKeys = facets.nativePersonKeys intersect now.keys,
+            excludedNativePersonKeys = facets.excludedNativePersonKeys intersect now.keys).normalizedPeopleMode()
     }
 
     /** The search was last open in the bar above the slab, not in the header. */

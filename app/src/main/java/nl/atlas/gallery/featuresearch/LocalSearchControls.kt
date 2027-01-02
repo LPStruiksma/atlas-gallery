@@ -156,7 +156,7 @@ fun LocalSearchControls(
     // on every path that changes the facets (chip ✕, Clear people, recents).
     @Suppress("NAME_SHADOWING")
     val onFiltersChange: (LocalSearchFacets) -> Unit = { next ->
-        onFiltersChange(next.normalizedPeopleMode())
+        onFiltersChange(next.normalizedPeopleMode().chosenNotLeftOut())
     }
     val submitted: (LocalSearchFacets) -> Unit = { next ->
         onSubmittedQuery(personSearchLabel(namedPeople, next, searchPeople))
@@ -262,9 +262,15 @@ fun LocalSearchControls(
         val pickedPeople = remember(namedPeople, filters.nativePersonKeys) {
             filters.nativePersonKeys.mapNotNull { key -> namedPeople.firstOrNull { it.key == key } }
         }
+        // #578: a name stays on the chip of somebody left out while People is read anew: the chip is why photos are missing.
+        val namesSeen = remember { HashMap<String, SearchPerson>() }
+        val leftOutPeople = remember(namedPeople, filters.excludedNativePersonKeys) {
+            namedPeople.forEach { if (it.key in filters.excludedNativePersonKeys) namesSeen[it.key] = it }
+            filters.excludedNativePersonKeys.map { key -> namesSeen[key] ?: SearchPerson(key, "Person") }
+        }
         val pickedGroups = remember(filters.groupIds) { filters.groupIds.toList() }
         val pickedPlaces = remember(filters.placeIds) { filters.placeIds.toList() }
-        val picked = pickedPeople.isNotEmpty() || pickedGroups.isNotEmpty() || pickedPlaces.isNotEmpty()
+        val picked = pickedPeople.isNotEmpty() || leftOutPeople.isNotEmpty() || pickedGroups.isNotEmpty() || pickedPlaces.isNotEmpty()
         if (picked || filters.dateWindow != null) {
             val chipRow = rememberLazyListState()
             // #1931: a newly picked date is brought into view even if the row
@@ -311,25 +317,18 @@ fun LocalSearchControls(
                             onFiltersChange(next); submitted(next)
                         })
                 }
-                items(pickedPeople.size) { index ->
-                    val person = pickedPeople[index]
-                    InputChip(
-                        selected = true,
-                        onClick = { onFiltersChange(filters.copy(
-                            nativePersonKeys = filters.nativePersonKeys - person.key)) },
-                        label = { Text(person.name, maxLines = 1) },
+                items(pickedPeople.size + leftOutPeople.size) { index ->
+                    val leftOut = index >= pickedPeople.size
+                    val person = if (leftOut) leftOutPeople[index - pickedPeople.size] else pickedPeople[index]
+                    LeaveOutChip(person.name, "Person ${person.name}", leftOut,
+                        onTurn = { onFiltersChange(filters.turnedPerson(person.key)) },
+                        onRemove = { onFiltersChange(filters.withoutPerson(person.key)) },
+                        tag = "atlas-search-person-chip", shape = SearchChipShape, widestLabel = WIDEST_CHIP_LABEL,
                         avatar = {
                             Box(Modifier.size(InputChipDefaults.AvatarSize).clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                                 contentAlignment = Alignment.Center) { personAvatar(person) }
-                        },
-                        trailingIcon = {
-                            Icon(Icons.Filled.Close, "Remove ${person.name}",
-                                Modifier.size(InputChipDefaults.IconSize))
-                        },
-                        shape = SearchChipShape,
-                        modifier = Modifier.testTag("atlas-search-person-chip")
-                    )
+                        })
                 }
                 items(pickedPlaces.size) { index ->
                     PlaceChip(places.labelOf(pickedPlaces[index])) {
@@ -346,8 +345,9 @@ fun LocalSearchControls(
             }
         }
         // #554: name suggestions, face circle plus name, above everything else.
-        val personMatches = remember(namedPeople, filters.nativePersonKeys, filters.text) {
-            matchPeopleByName(namedPeople.filter { it.key !in filters.nativePersonKeys },
+        val personMatches = remember(namedPeople, filters.nativePersonKeys, filters.excludedNativePersonKeys, filters.text) {
+            matchPeopleByName(namedPeople.filter {
+                it.key !in filters.nativePersonKeys && it.key !in filters.excludedNativePersonKeys },
                 filters.text, limit = 5)
         }
         // #2519: above them the words that mean several of them at once.
@@ -778,34 +778,28 @@ fun LocalSearchControls(
                 ) { Text("Clear filters · keep search words") }
             }
         }
-        if (filters.albumPaths.isNotEmpty() || filters.albumLocations.isNotEmpty()) {
+        val chosenAlbums = filters.albumPaths.isNotEmpty() || filters.albumLocations.isNotEmpty()
+        if (chosenAlbums || filters.excludedAlbumLocations.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
                 // The label takes what the button leaves, so at 200% "Clear albums" keeps its words.
-                Text("Selected albums · any", style = MaterialTheme.typography.labelMedium,
+                Text(if (filters.excludedAlbumLocations.isEmpty()) "Selected albums · any" else "Albums", style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.weight(1f))
                 TextButton(onClick = {
                     onFiltersChange(filters.copy(albumPaths = emptySet(),
-                        albumLocations = emptySet()))
+                        albumLocations = emptySet(), excludedAlbumLocations = emptySet()))
                 }, modifier = Modifier.testTag("atlas-search-albums-clear")) { Text("Clear albums") }
             }
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(filters.albumLocations.sortedWith(
-                    compareBy<SearchAlbumLocation> { it.volumeName }
-                        .thenBy { it.relativePath }
-                )) { location ->
-                    FilterChip(
-                        selected = true,
-                        onClick = { onFiltersChange(filters.copy(
-                            albumLocations = filters.albumLocations - location)) },
-                        label = { Text(
-                            "${location.relativePath.trimEnd('/').substringAfterLast('/').ifEmpty { "Root" }} · ${location.volumeName}",
-                            maxLines = 1) },
-                        shape = SearchChipShape,
-                        modifier = Modifier.testTag("atlas-search-album-facet")
-                    )
+                // #578: named as on every page, and turned there too.
+                items(scopedFacetChips(LocalSearchFacets(albumLocations = filters.albumLocations,
+                    excludedAlbumLocations = filters.excludedAlbumLocations), emptyList())) { chip ->
+                    LeaveOutChip(chip.label, "Album ${chip.spoken}", chip.leftOut,
+                        onTurn = { onFiltersChange(requireNotNull(chip.turn)(filters)) },
+                        onRemove = { onFiltersChange(chip.remove(filters)) },
+                        tag = "atlas-search-album-facet", shape = SearchChipShape, widestLabel = WIDEST_CHIP_LABEL)
                 }
                 items(filters.albumPaths.sorted()) { path ->
                     FilterChip(
