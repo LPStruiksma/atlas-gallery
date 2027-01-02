@@ -858,11 +858,18 @@ class MainActivity : ComponentActivity() {
     // Background work gives way while someone is using Atlas ([AtlasInUse]).
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
         AtlasInUse.touched()
+        waits.touch(event)
         return !moves.keeps(event) || super.dispatchTouchEvent(event)
     }
 
+    /** #2689: how long the screen takes to answer in normal use. */
+    internal val waits by lazy(LazyThreadSafetyMode.NONE) { WaitsInUse({ WaitsInUse.log(applicationContext) }) }
+
     /** #2688: what is done while Atlas is held does not pile up. */
-    internal val moves = MovesInAHold()
+    internal val moves = MovesInAHold().apply {
+        backMade = { at -> waits.back(at) }
+        moveLeftOut = { waits.leftOut() }
+    }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         AtlasInUse.touched()
@@ -878,11 +885,13 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         AtlasInUse.touched()
         super.onStart()
+        waits.start()
         perfA1Probe?.onStarted()
     }
 
     override fun onStop() {
         AtlasInUse.left()
+        waits.stop()
         perfA1Probe?.onStopped()
         super.onStop()
     }
@@ -923,6 +932,7 @@ class MainActivity : ComponentActivity() {
                     return@setContent
                 }
                 val galleryVm: GalleryViewModel = viewModel()
+                SaysWhichPage(waits) { galleryVm.navView.value.state }
                 val imageScope by decodedImageFence.generation.collectAsState()
             CompositionLocalProvider(LocalGalleryPublicationEpoch provides imageScope,
                 LocalMovesInAHold provides moves,

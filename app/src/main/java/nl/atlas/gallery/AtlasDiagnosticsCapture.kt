@@ -205,6 +205,8 @@ internal suspend fun captureAtlasDiagnostics(
         sharpFill = SharpThumbnails.filled?.read()?.words(),
         work = work,
         backgroundScans = ScanRunLog.of(context).lines(),
+        waits = WaitsInUse.log(context)?.lines().orEmpty(),
+        workingThreads = WorkingThreads.now(),
         lastCrash = LastCrashRecorder.read(context),
         exits = exits,
         scans = AtlasDiagnosticsRing.scans(),

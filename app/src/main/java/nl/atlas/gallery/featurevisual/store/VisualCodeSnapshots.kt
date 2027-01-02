@@ -254,7 +254,16 @@ class VisualCodeSnapshots internal constructor(
         val rows: Int = 0, val mappedBytes: Long = 0, val builds: Int = 0, val lastBuildMs: Long? = null,
         val lastChangedKeys: Int = 0, val lastServedFromBuild: Boolean = false, val lastFailure: String? = null,
         val reopened: Int = 0, val renewals: Int = 0, val lastRenewalMs: Long? = null
-    )
+    ) {
+        /** Where the copy of a search came from that began at [before]: only a built one reads the whole index. */
+        fun since(before: Stats): String = "resident copy of $rows rows " + when {
+            builds > before.builds -> "built from the database in ${lastBuildMs ?: "?"} ms"
+            renewals > before.renewals -> "renewed in ${lastRenewalMs ?: "?"} ms"
+            reopened > before.reopened -> "opened again from its files"
+            rows > 0 -> "was open"
+            else -> "not used"
+        } + (lastFailure?.takeIf { it != before.lastFailure }?.let { ", failure: $it" } ?: "")
+    }
 
     companion object {
         /** More changed keys than this read their rows again by renewing the copy. */

@@ -3,6 +3,8 @@ package nl.atlas.gallery
 import java.util.Locale
 import nl.atlas.gallery.featureperf.FrameBudgetJourneys
 import nl.atlas.gallery.featureperf.FrameStats
+import nl.atlas.gallery.featureperf.MoveAnswer
+import nl.atlas.gallery.featureperf.MoveAnswers
 
 /**
  * BENCH-PHONE-0: the "Run speed test" report. Pure Kotlin so JVM tests pin the
@@ -14,7 +16,8 @@ internal object SpeedTestReport {
     // v4: scene search steps, background note, start/end conditions, frame cadence and janky stages (#2156);
     // then library refresh, Find similar, first video frame, People/person/Stories journeys,
     // per-round context, display mode, janky-frame app sections and the heap peak breakdown.
-    const val VERSION = 4
+    // v5: how long the screen takes to answer each move, and ten more journeys (#2689).
+    const val VERSION = 5
     const val HEADER = "ATLAS speed test v$VERSION (numbers only)"
 
     /** One finished step: wall-clock ms per round, items handled per round, or why it did not run. */
@@ -33,6 +36,8 @@ internal object SpeedTestReport {
         val frames: FrameStats? = null,
         /** What the numbers alone don't say about how the step ran. */
         val note: String? = null,
+        /** How long the screen took to answer each move of a smoothness journey (#2689). */
+        val answers: List<MoveAnswer> = emptyList(),
         /** The full trace of a discarded scan, even if its replacement succeeded. */
         val retried: String? = null,
         /** SPEED-TEST-4 (#2156): what ran beside each successful round, in round order (fixed words and numbers). */
@@ -185,6 +190,8 @@ internal object SpeedTestReport {
         append("Total: ").append(ms(totalMs)).append(if (cancelled) " (cancelled)" else "").append('\n')
         append('\n')
         results.forEach { append(line(it)).append('\n') }
+        MoveAnswers.overall(results.map { it.id to it.answers })
+            ?.let { append("\nWaiting for the screen, all smoothness steps: ").append(it).append('\n') }
         problems(results)?.let { append('\n').append(it).append('\n') }
         if (passive.isNotEmpty()) {
             append("\nRecorded while using the app\n")
@@ -221,15 +228,30 @@ internal object SpeedTestSteps {
     const val FEEL_PEOPLE_TAB = FrameBudgetJourneys.PEOPLE_TAB
     const val FEEL_PERSON_PAGE = FrameBudgetJourneys.PERSON_PAGE
     const val FEEL_STORIES = FrameBudgetJourneys.STORIES
+    // #2689: going back, moves that do not wait, and the pages the steps above leave out.
+    const val FEEL_VIEWER_BACK = FrameBudgetJourneys.VIEWER_BACK
+    const val FEEL_QUICK_SWIPES = FrameBudgetJourneys.QUICK_SWIPES
+    const val FEEL_QUICK_BACK = FrameBudgetJourneys.QUICK_BACK
+    const val FEEL_ZOOM = FrameBudgetJourneys.ZOOM
+    const val FEEL_VIDEO = FrameBudgetJourneys.VIDEO
+    const val FEEL_EDITOR = FrameBudgetJourneys.EDITOR
+    const val FEEL_DATE_SCRUB = FrameBudgetJourneys.DATE_SCRUB
+    const val FEEL_SEARCH = FrameBudgetJourneys.SEARCH
+    const val FEEL_ALBUMS = FrameBudgetJourneys.ALBUMS
+    const val FEEL_PAGES = FrameBudgetJourneys.PAGES
     // The rest of SPEED-TEST-4 (#2156).
     const val LIBRARY_REFRESH = "library_refresh"
     const val FIND_SIMILAR = "find_similar"
     const val VIDEO_FIRST_FRAME = "video_first_frame"
 
     val peopleSteps = setOf(PEOPLE_READY, PEOPLE_STATUS, PEOPLE_MEMBERSHIP, PERSON_OPEN, PHOTO_PEOPLE, SWAP_REFS)
-    /** The original five FEEL-1 journeys first, unchanged, then the photo with its details (#142) and the v4 screens. */
+    /**
+     * The original five FEEL-1 journeys first, unchanged, then the photo with its details (#142), the v4 screens
+     * and those of v5. A new one goes to the end: what ran before a step is part of its number.
+     */
     val feelSteps = listOf(FEEL_GRID_FLING, FEEL_GRID_PINCH, FEEL_VIEWER_SWIPE, FEEL_DETAILS, FEEL_FILMSTRIP,
-        FEEL_VIEWER_SHEET, FEEL_PEOPLE_TAB, FEEL_PERSON_PAGE, FEEL_STORIES)
+        FEEL_VIEWER_SHEET, FEEL_PEOPLE_TAB, FEEL_PERSON_PAGE, FEEL_STORIES, FEEL_VIEWER_BACK, FEEL_QUICK_SWIPES,
+        FEEL_QUICK_BACK, FEEL_ZOOM, FEEL_VIDEO, FEEL_EDITOR, FEEL_DATE_SCRUB, FEEL_SEARCH, FEEL_ALBUMS, FEEL_PAGES)
 
     val labels = linkedMapOf(
         FEEL_GRID_FLING to "Smoothness: fling the Pictures grid",
@@ -241,6 +263,16 @@ internal object SpeedTestSteps {
         FEEL_PEOPLE_TAB to "Smoothness: open People",
         FEEL_PERSON_PAGE to "Smoothness: scroll the first person's page",
         FEEL_STORIES to "Smoothness: open Stories",
+        FEEL_VIEWER_BACK to "Smoothness: go back from a photo",
+        FEEL_QUICK_SWIPES to "Smoothness: open a photo again and swipe on without waiting",
+        FEEL_QUICK_BACK to "Smoothness: swipe back three times without waiting",
+        FEEL_ZOOM to "Smoothness: zoom in on a photo and out",
+        FEEL_VIDEO to "Smoothness: open a video, swipe on and back",
+        FEEL_EDITOR to "Smoothness: open the editor and leave it",
+        FEEL_DATE_SCRUB to "Smoothness: drag through the years of Pictures",
+        FEEL_SEARCH to "Smoothness: type in Search",
+        FEEL_ALBUMS to "Smoothness: open and scroll Albums and an album",
+        FEEL_PAGES to "Smoothness: open every page of Collections and go back",
         LIBRARY to "Read photo library (cold full scan)",
         INCREMENTAL_RELOAD to "Load with previous inventory (full scan)",
         LIBRARY_REFRESH to "Refresh photo library (the app's generation delta)",
