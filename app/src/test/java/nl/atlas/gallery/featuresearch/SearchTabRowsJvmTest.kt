@@ -177,7 +177,8 @@ class SearchTabRowsJvmTest {
         compose.waitUntil(10_000L) { "File name June_2019, search for this" in rows() }
         assertTrue(rows().none { it.startsWith("Date ") })
         compose.runOnIdle { filters = LocalSearchFacets(text = "june_") }
-        compose.waitUntil(10_000L) { "File name June_2019, search for this" in rows() }
+        // The rows of "jun" have this one too, lower down: a tap while they go away would miss it.
+        awaitRows("File name June_2019, search for this")
         tap("File name June_2019, search for this")
         compose.waitForIdle()
         assertEquals("June_2019", filters.text)

@@ -681,7 +681,7 @@ class PersonSceneSearchJvmTest {
     @Test fun theSamePhotosStayWhileAChangedLibraryIsLookedThrough() {
         openAda(sort = MediaSort(MediaSortKey.DATE_CREATED, SortDirection.ASCENDING), keep = true)
         fun change(epoch: String, left: List<MediaRecord>, before: List<Long>, order: String) {
-            assertEquals(before, onPage())
+            waitFor("$before on the page") { onPage() == before } // They are found first, and then laid out (#2729).
             val held = CountDownLatch(1)
             wordsRead.set(0)
             wordsHeld = held
