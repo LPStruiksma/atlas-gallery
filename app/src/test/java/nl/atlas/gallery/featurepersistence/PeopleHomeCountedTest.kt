@@ -114,11 +114,17 @@ class PeopleHomeCountedTest {
         var compared = 0
         var people = 0
         var afterRemoval = 0
+        var shared = 0
+        val left = intArrayOf(0, 0)
         val kept = intArrayOf(0, 0)
+        fun metEnough() = compared > 600 && people > 1_000 && afterRemoval > 60 && shared > 500 &&
+            left[0] > 1_000 && left[1] > 100 && kept[0] > 1_000 && kept[1] > 1_000
+        fun met() = "compared=$compared people=$people afterRemoval=$afterRemoval photos with two people=$shared " +
+            "faces on photos=${left[0]} left out=${left[1]} people counted before=${kept[0]} with a cover=${kept[1]}"
         // The store gives every face a new random id, so the same seed meets other people each time (900 to 1,829 in 25 runs
-        // of ten seeds). A walk that met too few goes on with the next seeds.
+        // of ten seeds). A walk that met too few of anything goes on with the next seeds.
         for (seed in 1L..40L) {
-            if (seed > 10 && people > 1_000 && afterRemoval > 60) break
+            if (seed > 10 && metEnough()) break
             val random = Random(seed)
             context.deleteDatabase("atlas_face_discovery.db")
             var next = 0
@@ -208,8 +214,10 @@ class PeopleHomeCountedTest {
                         if (store.counted()) {
                             older = false
                             assertRowsAreExact("seed $seed step $step", store)
+                            shared += assertTogetherIsExact("seed $seed step $step", store, epoch, page = 1 + random.nextInt(5))
                         }
                         assertCountsAreExact("seed $seed step $step", store, kept)
+                        assertPhotoFacesAreExact("seed $seed step $step", store, epoch, left)
                         assertTrue("seed $seed step $step was not counted", older || store.counted())
                         compared++
                         people += page.people.size
@@ -220,9 +228,7 @@ class PeopleHomeCountedTest {
                 store.close()
             }
         }
-        assertTrue("compared=$compared people=$people afterRemoval=$afterRemoval",
-            compared > 600 && people > 1_000 && afterRemoval > 60)
-        assertTrue("${kept[0]} people counted before, ${kept[1]} with a cover", kept[0] > 1_000 && kept[1] > 1_000)
+        assertTrue(met(), metEnough())
     }
 
     /** Every face of a person: from the source tables, and as counted. */
@@ -238,6 +244,29 @@ class PeopleHomeCountedTest {
             ORDER BY p.face_uid"""),
         store.faceRows("""SELECT person_key,media_key,face_uid,taken_ms,is_video,confirmed
             FROM people_face ORDER BY face_uid"""))
+
+    /** #2548: who is on a picture with whom, read from the rows in small pages, is what the source tables say. */
+    private fun assertTogetherIsExact(moment: String, store: FaceIndexStore, epoch: String, page: Int): Int {
+        val taken = store.faceRows("SELECT media_key,taken_ms FROM catalog").associate { it[0] to it[1]?.toLong()?.takeIf { ms -> ms > 0 } }
+        val members = (store.coOccurrenceProjection(epoch) as CoOccurrenceStoreProjection.Available).members
+        assertEquals(moment, members.sortedWith(compareBy({ it.mediaKey }, { it.frameMs }, { it.personKey })), members)
+        val expected = members.groupBy { it.mediaKey }.mapValues { (_, on) -> on.mapTo(HashSet()) { it.personKey } }
+            .filterValues { it.size > 1 }.mapValues { (key, on) -> taken[key] to on }
+        val small = PeopleTogether({}, {}, page).read(store.readableDatabase)
+        for (read in listOf(small, requireNotNull(store.peopleTogether(epoch))))
+            assertEquals(moment, expected, read.associate { it.mediaKey to (it.takenMs to it.people) })
+        return expected.size
+    }
+
+    /** #2695: what Swap person asks of many faces at once is what it asked face by face. */
+    private fun assertPhotoFacesAreExact(moment: String, store: FaceIndexStore, epoch: String, seen: IntArray) {
+        val faces = store.faceRows("SELECT face_uid FROM faces").map { checkNotNull(it[0]) }
+        val one = faces.mapNotNull { uid -> store.faceLocation(epoch, uid)
+            ?.takeIf { it.frameMs == null && store.reviewObservationState(epoch, uid) != "NOT_A_FACE" }?.let { uid to it } }.toMap()
+        assertEquals(moment, one, store.photoFaceLocations(epoch, faces + "0".repeat(32)))
+        seen[0] += one.size
+        seen[1] += faces.size - one.size
+    }
 
     /** #2392: whoever has a row is counted in it as from `people_face`, and its cover is what all their faces give. */
     private fun assertCountsAreExact(moment: String, store: FaceIndexStore, kept: IntArray) {
@@ -263,6 +292,24 @@ class PeopleHomeCountedTest {
         }
         kept[0] += rows.size
         kept[1] += chosen.size
+    }
+
+    /**
+     * #2548: Android reads an answer in pieces of 2 MB and runs the query again for each. One that sorts has then to
+     * go through the whole library every time; one that follows the order of its table goes on where it was.
+     */
+    @Test fun whoIsTogetherIsReadWithoutSortingTheLibrary() {
+        FaceIndexStore(context).use { store ->
+            val reads = mapOf(PeopleTogether.SELECT to arrayOf("", "", "", "9"),
+                FaceIndexStore.coOccurrencePage("people_confirmed") to arrayOf("v", "0", "9"),
+                FaceIndexStore.coOccurrencePage("people_matched") to arrayOf("v", "0", "9"))
+            for ((sql, args) in reads) {
+                val plan = store.readableDatabase.rawQuery("EXPLAIN QUERY PLAN $sql", args).use { c ->
+                    buildList { while (c.moveToNext()) add(c.getString(c.columnCount - 1)) }
+                }
+                assertTrue("$plan", plan.isNotEmpty() && plan.none { "TEMP B-TREE" in it })
+            }
+        }
     }
 
     /** As a version from before the rows leaves the file: other times, another answer, the rows not touched. */

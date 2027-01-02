@@ -169,6 +169,11 @@ fun PeopleHomeScreen(
     onOpenProfile: (Long) -> Unit,
     /** Supplied by I alongside its current authorized MediaStore inventory. */
     currentPermissionEpoch: String? = null,
+    /**
+     * The epoch the scan of [state] must have. After a change of the library it is newer than the people
+     * ([currentPermissionEpoch]), which stay until the new ones are read (#2676).
+     */
+    scanPermissionEpoch: String? = currentPermissionEpoch,
     modifier: Modifier = Modifier,
     onStartDiscovery: (() -> Unit)? = null,
     manualScanActive: Boolean = false,
@@ -238,7 +243,7 @@ fun PeopleHomeScreen(
     group: PeopleGroupChoice = rememberPeopleGroupChoice()
 ) {
     val coverPreview = compactCover ?: photoPreview
-    val discovery = state.discovery.restrictedToGrant(currentPermissionEpoch)
+    val discovery = state.discovery.restrictedToGrant(scanPermissionEpoch)
     val locale = LocalConfiguration.current.locales[0]
     val ownSearch = remember(currentPermissionEpoch) { ScopedSearchState() }
     val tabSearch = search ?: ownSearch

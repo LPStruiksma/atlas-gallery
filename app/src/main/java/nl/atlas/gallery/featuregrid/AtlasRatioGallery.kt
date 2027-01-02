@@ -94,6 +94,7 @@ import nl.atlas.gallery.startupStage
 import nl.atlas.gallery.timelineSort
 import nl.atlas.gallery.featuremedia.AnimatedImageBadge
 import nl.atlas.gallery.featuremedia.isAnimatedMedia
+import nl.atlas.gallery.featuremedia.mayBeAnimated
 import androidx.compose.ui.platform.LocalContext
 import nl.atlas.gallery.measureViewerReturn
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -179,6 +180,11 @@ fun AtlasRatioGallery(
     squareStopSort: MediaSort? = null,
     /** VIEW-R2 (#2241): as on the timeline; the rows open on the photos that were on screen. */
     keepPlaceFor: Any? = null,
+    /**
+     * #2673: the photo the host is about to bring to the middle of these rows, its place in [items] and its
+     * address. The rows wait for their whole plan and open on it, instead of showing other photos first.
+     */
+    openOn: Pair<Int, String>? = null,
     /** #1920: what an empty page says when a search emptied it; null says nothing. */
     emptyTitle: String? = null,
     /** EDITORIAL-1 (#2028): [header] takes the month on screen as its headline ([LocalPicturesMonth]). */
@@ -341,6 +347,12 @@ fun AtlasRatioGallery(
                 ?.takeIf { it.layout.options == options && it.layout.mediaCount == items.size }
         }
         val planZone = remember(relativeDayRevision) { java.time.ZoneId.systemDefault() }
+        // #2673: only as these rows open. The same place as the host's own seek, which then moves nothing.
+        remember {
+            if (landing == null && openOn != null && items.getOrNull(openOn.first)?.uri == openOn.second)
+                stopAnchor[0] = PendingStopAnchor(openOn.first, openOn.second, .5f,
+                    options.viewportHeightPx / 2f - shellHeaderPx)
+        }
         // #603: the rows of the first screens take 1 or 2 ms, whatever the size of the library. Worked
         // out here they are in the pass that brings the photos; asked from another thread they missed
         // it, and came only after that whole frame was drawn. Further down, or under a pinch, the
@@ -475,7 +487,7 @@ fun AtlasRatioGallery(
             }
             // A restored deep scroll must wait for its real row, never clamp to a prefix.
             // Only a fresh top-of-list day surface takes the startup path.
-            if (allowFirstViewportPrefix && dayOptions != null && plan == null &&
+            if (allowFirstViewportPrefix && dayOptions != null && plan == null && stopAnchor[0] == null &&
                 state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) {
                 val work = effect?.step(PathStage.PREFIX)?.let { StartupWork(it) }
                 val prefix = withContext(Dispatchers.Default) {
@@ -1156,12 +1168,14 @@ fun AtlasRatioGallery(
                                         learnedRatioOrNull(w, h)?.let { learned[mediaUri] = it }
                                     }, gridTile = true, mediaUri = mediaUri, startupCell = cell?.id ?: 0)
                                 if (media.isVideo) VideoTileMark(Modifier.align(Alignment.BottomEnd))
-                                val context = LocalContext.current
-                                val animated by androidx.compose.runtime.produceState(false, mediaUri) {
-                                    value = isAnimatedMedia(context, media)
+                                if (mayBeAnimated(media)) {
+                                    val context = LocalContext.current
+                                    val animated by androidx.compose.runtime.produceState(false, mediaUri) {
+                                        value = isAnimatedMedia(context, media)
+                                    }
+                                    if (animated) AnimatedImageBadge(Modifier.align(Alignment.BottomEnd),
+                                        availableWidthDp = cellWidth.value.toInt())
                                 }
-                                if (animated) AnimatedImageBadge(Modifier.align(Alignment.BottomEnd),
-                                    availableWidthDp = cellWidth.value.toInt())
                                 // Samsung: every tile shows its circle while selecting.
                                 if (selecting) SelectionCheckCircle(isSelected,
                                     Modifier.align(Alignment.TopStart).padding(5.dp))

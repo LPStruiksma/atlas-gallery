@@ -196,9 +196,7 @@ fun ComposeTestRule.openFromCollections(
     if (!exists(landing)) tap(slab, timeoutMs = timeoutMillis) { exists(landing) }
     val wanted = androidx.compose.ui.test.hasTestTag(row)
     waitForNode(landing, timeoutMillis)
-    onNodeWithTag("atlas-collections-list").performScrollToNode(wanted)
-    liftAboveNavPill(wanted, "atlas-collections-list")
-    tap(wanted, timeoutMs = timeoutMillis) { exists(destination) }
+    tapInList(wanted, "atlas-collections-list", timeoutMillis) { exists(destination) }
 }
 
 /** ONE-7 (#1222): Clean up, from its row in Collections. */
@@ -209,9 +207,7 @@ fun ComposeTestRule.openCleanUp(timeoutMillis: Long = 60_000L) =
 /** A row of Clean up: `exact`, `similar`, `largest`, `one-by-one` or `storage`. */
 fun ComposeTestRule.openCleanUpRow(name: String, destination: SemanticsMatcher, timeoutMillis: Long = 60_000L) {
     val row = androidx.compose.ui.test.hasTestTag("atlas-clean-up-$name")
-    onNodeWithTag("atlas-clean-up-list").performScrollToNode(row)
-    liftAboveNavPill(row, "atlas-clean-up-list")
-    tap(row, timeoutMs = timeoutMillis) { exists(destination) }
+    tapInList(row, "atlas-clean-up-list", timeoutMillis) { exists(destination) }
 }
 
 /** Collections → Clean up → Exact copies, or with [similar] Similar photos. */
@@ -259,11 +255,20 @@ fun ComposeTestRule.openCollectionsCategory(
 ) {
     waitForNode(androidx.compose.ui.test.hasTestTag("atlas-collections-landing"), timeoutMillis)
     val category = androidx.compose.ui.test.hasTestTag("atlas-collections-category-$name")
-    onNodeWithTag("atlas-collections-list").performScrollToNode(category)
-    liftAboveNavPill(category, "atlas-collections-list")
-    tap(category, timeoutMs = timeoutMillis) { exists(destination) }
+    tapInList(category, "atlas-collections-list", timeoutMillis) { exists(destination) }
     waitForNode(destination, timeoutMillis)
 }
+
+/**
+ * A tap on [row] of the list [listTag], clear of the floating bar. A page that is still filling in can
+ * move the row under the bar after it was lifted (#2697): then it is brought in and checked again.
+ */
+fun ComposeTestRule.tapInList(
+    row: SemanticsMatcher, listTag: String, timeoutMillis: Long = 60_000L, effect: () -> Boolean
+) = tap(row, timeoutMs = timeoutMillis, clearOf = hasTestTag("atlas-nav-pill"), bringIn = {
+    onNodeWithTag(listTag).performScrollToNode(row)
+    liftAboveNavPill(row, listTag)
+}, effect = effect)
 
 /**
  * The list runs under the floating nav pill (#652), so a row that

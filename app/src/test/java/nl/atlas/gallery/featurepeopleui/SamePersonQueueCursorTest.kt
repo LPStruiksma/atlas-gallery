@@ -141,9 +141,9 @@ class SamePersonQueueCursorTest {
         val s = state()
         val open = SamePersonQueueCursor(s).readAll().items.size
         val count = SamePersonCount()
-        val page = derivedStateOf { count.of(s) }
+        val page = derivedStateOf { count.of(s, "access") }
         assertEquals(0, page.value)
-        runBlocking { count.follow(s) }
+        runBlocking { count.follow(s, "access") }
         assertEquals(open, page.value)
         assertEquals("nothing is read twice", true, s.questions?.done)
     }

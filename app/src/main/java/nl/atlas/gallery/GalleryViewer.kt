@@ -1753,7 +1753,7 @@ private fun GalleryViewerSnapshot(
                     !stripState.isScrollInProgress && !pagerState.isScrollInProgress &&
                     selectionRequest == null
                 // #961 rev 4: the slot widens into the seeker and folds back
-                // (tap outside, Back); while folded the strip itself is live.
+                // (tap outside); while folded the strip itself is live.
                 val seekerCovering by remember(seekerExpand) {
                     derivedStateOf {
                         videoScrubBridge.seekerOpen || seekerExpand.value > 0f ||
@@ -2005,6 +2005,13 @@ private fun GalleryViewerSnapshot(
             // After a restart the editor is open again, and the photo behind it may have been copied.
             items.getOrNull(pagerState.currentPage)?.takeIf { it.uri == uri }?.let(SharpThumbnails::forget)
         }
+        // Strokes on a photo all count; of the swipes made in a hold only the first (#2688).
+        val moves = LocalMovesInAHold.current
+        if (atlasEditorUri == null) DisposableEffect(moves) {
+            moves?.paging(true)
+            onDispose { moves?.paging(false) }
+        }
+        SaysWhatIsOver(if (atlasEditorUri == null) "a photo" else "the editor")
         atlasEditorUri?.let { editing ->
             AtlasEditorHost(
                 uri = editing,
@@ -3543,10 +3550,7 @@ private fun createAndroidViewerVideoPlayerHost(
     createPlayer = {
         try {
             nl.atlas.gallery.featureperf.AppTraceSpans.section("atlas_video_player_create") {
-                buildPlayer?.invoke(appContext) ?: ExoPlayer.Builder(appContext)
-                    .setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
-                    .setHandleAudioBecomingNoisy(true)
-                    .build()
+                buildPlayer?.invoke(appContext) ?: viewerVideoPlayer(appContext)
             }
         } finally {
             timingProbe?.playerCreateCount?.incrementAndGet()
