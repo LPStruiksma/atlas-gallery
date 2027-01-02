@@ -18,6 +18,18 @@ class AtlasDiagnosticsReportTest {
         assertEquals(listOf("Background scan 2027-01-02T01:12:03Z: 45 min", "Background scan 2027-01-01T23:00:00Z: 2 min"), lines)
     }
 
+    /** #2689 */
+    @Test fun theWaitsOfNormalUseArePrinted() {
+        val snapshot = AtlasDiagnosticsSnapshot(version = "0.1.0", build = 1, androidApi = 36, deviceModel = "SM-TEST")
+        assertTrue("Waiting in normal use: none since this record began" in formatAtlasDiagnostics(snapshot).lines())
+        val lines = formatAtlasDiagnostics(snapshot.copy(waits = listOf(
+            "Waiting in normal use, 0.1.0" to "since 2027-01-02T09:00:00Z 34 moves",
+            "Held 2027-01-02T10:00:00Z, 0.1.0" to "1640 ms on a photo, 120 ms after a swipe: 71 % in X.y:88"))).lines()
+        assertEquals(listOf("Waiting in normal use, 0.1.0: since 2027-01-02T09:00:00Z 34 moves",
+            "Held 2027-01-02T10:00:00Z, 0.1.0: 1640 ms on a photo, 120 ms after a swipe: 71 % in X.y:88"),
+            lines.filter { it.startsWith("Waiting in") || it.startsWith("Held ") })
+    }
+
     @Test fun injectedNamesPathsUrisAndArbitraryCodesAreAbsent() {
         val text = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
             version = "0.3 Jane Doe content://media/42",

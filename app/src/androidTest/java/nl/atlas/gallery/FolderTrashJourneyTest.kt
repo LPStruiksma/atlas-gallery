@@ -112,7 +112,7 @@ abstract class FolderTrashJourney(private val dark: Boolean, private val fontSca
         compose.exists(hasTestTag("atlas-selection-result-text") and hasText(part, substring = true))
 
     private fun openMore() {
-        compose.tap(hasTestTag("atlas-header-more")) { compose.exists(hasTestTag("atlas-library-status")) }
+        compose.tap(hasTestTag("atlas-header-more")) { compose.exists(hasTestTag("atlas-folder-select")) }
     }
 
     private fun openDeleteMenu() {

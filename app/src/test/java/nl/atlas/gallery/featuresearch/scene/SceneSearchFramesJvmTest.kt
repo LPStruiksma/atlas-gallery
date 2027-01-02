@@ -95,7 +95,7 @@ class SceneSearchFramesJvmTest {
                     onlyTheseFacesAvailable = false, onFiltersChange = {}, onSubmittedQuery = {},
                     onClearHistory = {}, modifier = Modifier.padding(top = 12.dp),
                     currentPermissionEpoch = "1", namedPeople = listOf(mila, daan),
-                    hasResults = grid.isNotEmpty(), onOpenLibraryStatus = {}
+                    hasResults = grid.isNotEmpty()
                 )
                 panel()
                 if (empty != null) Text(empty, Modifier.fillMaxWidth().padding(32.dp),

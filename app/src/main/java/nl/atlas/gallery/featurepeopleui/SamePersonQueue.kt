@@ -3,7 +3,6 @@ package nl.atlas.gallery.featurepeopleui
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import java.security.MessageDigest
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
-import nl.atlas.gallery.featurepeople.cluster.MixedGroup
 import nl.atlas.gallery.featurepeople.cluster.MixedGroupMarks
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeople.cluster.UnknownFaceCluster
@@ -158,6 +157,8 @@ class SamePersonQueueCursor(
     private val groups = clusters.unknownClusters
     /** HUB-1B (#211): groups marked "not one person" are asked about by no question. */
     private val mixed: Set<FaceClusterId> = MixedGroupMarks.marked(clusters)
+    /** A confirmed named person can also be mixed; never ask about that side until its actual membership changes. */
+    private var mixedPeople: Set<PersonKey> = emptySet()
     private var ready = false
     private var pairs: SamePersonHypotheses.PairIndex? = null
     private var people: SamePersonHypotheses.PeopleIndex? = null
@@ -194,6 +195,7 @@ class SamePersonQueueCursor(
             confirmed = clusters.reviews.confirmed.entries.filter { it.key in clusters }
                 .groupBy({ it.value }, { it.key }).mapValues { (_, v) -> v.sortedBy { it.localHex } }
         }
+        mixedPeople = MixedGroupMarks.markedPeople(clusters).keys
         pairs = SamePersonHypotheses.PairIndex.of(clusters)
         if (pairs != null) byId = groups.associateBy { it.id }
         ready = true
@@ -217,10 +219,7 @@ class SamePersonQueueCursor(
                 index.forGroup(group, named)
                 for (q in named) {
                     val own = confirmed[q.person] ?: continue
-                    // A confirmed named person can also be mixed; never ask
-                    // about that side until its actual membership changes.
-                    if (own.size in MixedGroup.MIN_MEMBERS..MixedGroup.MAX_MEMBERS &&
-                        MixedGroup.of(own) in clusters.reviews.mixedGroups) continue
+                    if (q.person in mixedPeople) continue
                     bucket += Scored(SamePersonQueueItem(PersonPageTarget.Named(q.person),
                         state.names[q.person], own.size, sample(own),
                         group.id, size, sample(group.members)), q.strength, q, null)

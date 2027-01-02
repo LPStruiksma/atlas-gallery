@@ -1,7 +1,5 @@
 package nl.atlas.gallery.featurepeople.social
 
-import java.time.Instant
-import java.time.ZoneId
 import java.util.Collections
 
 /**
@@ -51,35 +49,6 @@ class CoOccurrenceGraph private constructor(
         return CoOccurrenceResult.Available(Collections.unmodifiableList(result))
     }
 
-    /**
-     * PEOPLE-GROUPS-2 (#2548): per person the days on which they are in one photo or one video with somebody,
-     * and who that was. A party of fifty photos is one day. A night out belongs to the day it began;
-     * media without a date is one day together, as nobody can say how many it was. [hidden] are the
-     * media keys of hidden photos and videos: they say nothing.
-     */
-    fun company(current: CoOccurrenceToken, zone: ZoneId, hidden: Set<String> = emptySet()): CoOccurrenceResult<CompanyDays> {
-        if (current != token) return CoOccurrenceResult.Unavailable(tokenFailure(token, current))
-        val days = Array(people.size) { HashMap<Long, MutableSet<String>>() }
-        var i = 0
-        while (i < moments.size) {
-            // The frames of one video stand next to each other: together in it is together.
-            val first = moments[i]
-            val members = LinkedHashSet<Int>()
-            while (i < moments.size && moments[i].key.mediaKey == first.key.mediaKey) {
-                for (member in moments[i].members) members.add(ordinal(member))
-                i++
-            }
-            if (members.size < 2 || first.key.mediaKey in hidden) continue
-            val day = first.date?.let {
-                Instant.ofEpochMilli(it).atZone(zone).minusHours(DAY_BEGINS_AT).toLocalDate().toEpochDay()
-            } ?: NO_DATE
-            for (person in members) days[person].getOrPut(day) { LinkedHashSet() }
-                .addAll(members.filter { it != person }.map { people[it] })
-        }
-        return CoOccurrenceResult.Available(CompanyDays(people.indices.filter { days[it].isNotEmpty() }
-            .associate { people[it] to days[it].values.toList() }))
-    }
-
     private class Counts {
         var photos = 0
         var frames = 0
@@ -105,8 +74,6 @@ class CoOccurrenceGraph private constructor(
 
     companion object {
         private const val SESSION_MS = 600000L
-        private const val DAY_BEGINS_AT = 5L
-        private const val NO_DATE = Long.MIN_VALUE
         private fun ordinal(encoded: Int) = kotlin.math.abs(encoded) - 1
         private fun pairKey(a: Int, b: Int): Long =
             (minOf(a, b).toLong() shl 32) or maxOf(a, b).toLong()

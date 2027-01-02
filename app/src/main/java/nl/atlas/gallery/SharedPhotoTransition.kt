@@ -110,9 +110,12 @@ internal class MeasuredViewerReturn(val request: PendingViewerReturn) {
     fun clear() { measured = null }
 }
 
-/** Bound the committed measurement wait; no entry-origin substitution on timeout. */
+/**
+ * Bound the committed measurement wait; no entry-origin substitution on timeout. Nothing moves while it
+ * lasts, so it ends before a photo seems stuck and Back is tried again (#2687).
+ */
 internal suspend fun awaitMeasuredViewerReturn(
-    candidates: Flow<SharedPhotoOrigin?>, timeoutMillis: Long = 1500L
+    candidates: Flow<SharedPhotoOrigin?>, timeoutMillis: Long = 300L
 ): SharedPhotoOrigin? =
     withTimeoutOrNull(timeoutMillis) { candidates.filterNotNull().first() }
 

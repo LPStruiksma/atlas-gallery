@@ -9,8 +9,6 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import nl.atlas.gallery.testkit.awaitThat
-import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 import org.junit.Rule
 import org.junit.Test
@@ -30,23 +28,22 @@ class SettingsBackNavigationJourneyTest {
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
         .around(fixtures).around(compose)
 
-    @Test fun systemBackClosesSettingsOnEveryOriginTabWithoutChangingIt() {
+    /** ONE-3 (#1212): the gear of Collections is the one way to Settings, from every tab. */
+    @Test fun systemBackClosesSettingsToCollectionsFromEveryTab() {
         for (tab in listOf("photos", "albums", "search")) {
             select(tab)
-            openSettings(tab)
+            if (tab != "albums") select("albums")
+            openSettings()
             systemBack()
-            assertReturnedTo(tab)
-            if (tab == "search") {
-                // Capture the actual visible destination after dismissing Settings,
-                // not a Settings screenshot with the original tab hidden behind it.
-                saveUiEvidence("settings-back-79-$tab.png")
-            }
+            assertReturnedTo("albums")
         }
+        // The actual visible destination after dismissing Settings.
+        saveUiEvidence("settings-back-79-albums.png")
     }
 
     @Test fun diagnosticsIsDismissedBeforeSettingsAndHeaderBackKeepsCollections() {
         select("albums")
-        openSettings("albums")
+        openSettings()
         compose.openSettingsPages("atlas-settings-help", "atlas-settings-report", "atlas-settings-diagnostics")
         waitFor(hasTestTag("atlas-header-title") and hasText("Library status"))
         compose.onNodeWithTag("atlas-settings-report-screen").assertDoesNotExist()
@@ -69,7 +66,7 @@ class SettingsBackNavigationJourneyTest {
 
     @Test fun activityRecreationKeepsTheOriginTabBehindSettings() {
         select("albums")
-        openSettings("albums")
+        openSettings()
         compose.activityRule.scenario.recreate()
         waitFor(hasTestTag("atlas-settings-screen"))
         systemBack()
@@ -85,22 +82,9 @@ class SettingsBackNavigationJourneyTest {
         compose.onNodeWithTag("atlas-nav-$tab").assertIsSelected()
     }
 
-    private fun openSettings(tab: String) {
-        if (tab == "albums") {
-            // ONE-5 (#1219): Collections has the gear in its header, and no menu.
-            compose.tap(hasTestTag("atlas-collections-settings"))
-            waitFor(hasTestTag("atlas-settings-screen"))
-            compose.onNodeWithTag("atlas-header-back").assertIsDisplayed()
-            return
-        }
-        val opener = if (tab == "search") "atlas-search-overflow" else "atlas-header-more"
-        waitFor(hasTestTag(opener))
-        compose.tap(hasTestTag(opener))
-        // The overflow menu is a separate window (rule 5).
-        compose.awaitThat("the $tab overflow menu open") {
-            compose.exists(hasTestTag("atlas-library-status"))
-        }
-        compose.tap(hasTestTag("atlas-library-status"))
+    private fun openSettings() {
+        // ONE-5 (#1219): Collections has the gear in its header, and no menu.
+        compose.tap(hasTestTag("atlas-collections-settings"))
         waitFor(hasTestTag("atlas-settings-screen"))
         compose.onNodeWithTag("atlas-header-back").assertIsDisplayed()
     }
@@ -120,9 +104,6 @@ class SettingsBackNavigationJourneyTest {
         // Prove actual route content, not merely the selected slab item.
         if (tab == "albums") {
             waitFor(hasTestTag("atlas-collections-landing"))
-        }
-        if (tab == "search") {
-            compose.onNodeWithTag("atlas-search-field").assertIsDisplayed()
         }
     }
 

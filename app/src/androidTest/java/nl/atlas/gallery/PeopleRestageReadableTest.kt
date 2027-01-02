@@ -250,7 +250,7 @@ class PeopleRestageReadableTest {
     private fun restage(label: String, oldGrant: String, newGrant: String,
                         inventory: List<FaceVisibleMedia>): Gaps {
         val before = faces.activeEpoch()
-        var held = shownPeopleStatus(host, null, host.status(oldGrant))
+        var held = shownPeopleStatus(host, null, host.status(oldGrant), oldGrant)
         assertTrue("$label: named before the change", named(held))
         val gaps = Gaps()
         probe = {
@@ -260,7 +260,7 @@ class PeopleRestageReadableTest {
             // while the host serves the new gallery grant (rememberPeopleDiscoveryOf);
             // before the carry-over it keeps what it showed.
             val taken = host.serves(newGrant)
-            if (taken) held = shownPeopleStatus(host, held, read)
+            if (taken) held = shownPeopleStatus(host, held, read, newGrant)
             gaps.samples++
             if (active != before) gaps.afterCommit++
             val visualKnown = active == null || host.visualStatus(active)?.total != null
@@ -279,7 +279,7 @@ class PeopleRestageReadableTest {
         } finally {
             probe = null
         }
-        held = shownPeopleStatus(host, held, host.status(newGrant))
+        held = shownPeopleStatus(host, held, host.status(newGrant), newGrant)
         Log.i(TAG, "case=$label $gaps named_after=${named(held)}")
         assertNotEquals("$label: the change restaged the catalogue", before, faces.activeEpoch())
         assertTrue("$label: the probe saw the new epoch committed ($gaps)", gaps.afterCommit > 0)

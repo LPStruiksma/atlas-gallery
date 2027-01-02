@@ -1,7 +1,10 @@
 import contextlib
 import io
+import os
 from pathlib import Path
 import subprocess
+import tempfile
+import textwrap
 import unittest
 from unittest.mock import patch
 
@@ -15,6 +18,78 @@ SOURCES = {
 
 def reader(path):
     return SOURCES.get(path)
+
+
+class WorkflowScopeTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.repo = Path(temp.name)
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github/workflows/build-apk.yml").read_text()
+        self.step = workflow.split("id: scope\n", 1)[1].split("      - name:", 1)[0]
+        self.script = textwrap.dedent(self.step.split("run: |\n", 1)[1])
+
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=self.repo, text=True).strip()
+
+        git("init", "-q")
+        git("config", "user.name", "Scope test")
+        git("config", "user.email", "scope@example.invalid")
+
+        def commit(*parents):
+            return git("commit-tree", git("write-tree"), "-m", "fixture",
+                       *(arg for parent in parents for arg in ("-p", parent)))
+
+        base = commit()
+        self.jvm = "app/src/test/java/PeopleReviewRefusalTest.kt"
+        self.android = "app/src/androidTest/java/testkit/StockPhotosRule.kt"
+
+        def add(path):
+            (self.repo / path).parent.mkdir(parents=True)
+            (self.repo / path).touch()
+            git("add", path)
+
+        add(self.jvm)
+        self.old = commit(base)
+        self.stale = commit(base, self.old)
+        add(self.android)
+        self.head = commit(self.old)
+        self.current = commit(base, self.head)
+        self.work = self.repo / "checkout"
+        git("init", "-q", str(self.work))
+        git("-C", str(self.work), "remote", "add", "origin", str(self.repo))
+        (self.work / "scripts").symlink_to(root / "scripts")
+
+    def scope(self, merge, head, expected):
+        output = self.work / "output"
+        env = dict(os.environ, MERGE_SHA=merge, HEAD_SHA=head,
+                   RUNNER_TEMP=str(self.work), GITHUB_OUTPUT=str(output), LC_ALL="C")
+        result = subprocess.run(["bash", "-c", self.script], cwd=self.work, env=env,
+                                capture_output=True, text=True)
+        log = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, log)
+        self.assertEqual(output.read_text(), f"ui={expected}\n", log)
+        self.assertIn("HEAD_SHA: ${{ github.event.pull_request.head.sha }}", self.step)
+        self.assertIn(merge, log)
+        self.assertIn(head, log)
+        return log
+
+    def test_stale_jvm_merge_runs_without_classifying_old_paths(self):
+        log = self.scope(self.stale, self.head, "true")
+        self.assertIn(self.old, log)
+        self.assertNotIn(self.jvm, log)
+
+    def test_missing_second_parent_runs_with_git_diagnostic(self):
+        log = self.scope(self.old, self.head, "true")
+        self.assertIn("fatal:", log)
+        self.assertNotIn(self.jvm, log)
+
+    def test_matching_jvm_merge_skips(self):
+        self.assertIn(self.jvm, self.scope(self.stale, self.old, "false"))
+
+    def test_matching_android_merge_runs(self):
+        self.assertIn(self.android, self.scope(self.current, self.head, "true"))
 
 
 class EmulatorScopeTest(unittest.TestCase):

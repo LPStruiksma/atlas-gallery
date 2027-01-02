@@ -13,6 +13,7 @@ import java.nio.channels.FileChannel
 import java.util.BitSet
 import java.util.Collections
 import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * #2322 slice 2: a resident copy of every processed row of the visual index,
@@ -44,7 +45,8 @@ import java.util.UUID
  * from the old one and the changed rows, without asking the database for the
  * others. The scan does so while it runs ([keepUp]), so that a query seldom
  * has to. Only a write that may change any row, or a list of changes that no
- * longer reaches back, makes a copy from the database itself.
+ * longer reaches back, makes a copy from the database itself. The scan does
+ * that too (#2726): in 0.65.0 the first search waited 44.6 s for it.
  */
 class VisualCodeSnapshots internal constructor(
     private val store: VisualIndexStore,
@@ -53,6 +55,8 @@ class VisualCodeSnapshots internal constructor(
     private var current: VisualCodeSnapshot? = null
     private var looked = false
     private val renewing = Any()
+    /** The last copy could not be written: the scan does not try after every batch, the next search does. */
+    @Volatile private var gaveUp = false
     /** Files being written, or written and not yet [current]: [sweep] leaves them alone. */
     private val writing: MutableSet<File> = Collections.synchronizedSet(HashSet())
     @Volatile private var keeping: Thread? = null
@@ -79,11 +83,11 @@ class VisualCodeSnapshots internal constructor(
             val delta = store.changedSince(held.stamp, epoch, modelVersion, maxChanged)
             if (delta != null) return ResidentCodes(held, delta, epoch).also { note(it, built = false) }
         }
-        val made = held?.let { copyOf("renew") { renewed(it, epoch, keepGoing) } } ?: run {
+        val made = held?.let { copyOf(Made.RENEWED) { renewed(it, epoch, keepGoing) } } ?: run {
             if (!keepGoing()) return null
             // Nothing can use the old one any more: its room goes to the new one.
             drop()
-            copyOf("build") { build(modelVersion, dimension, keepGoing) }
+            copyOf(Made.BUILT) { build(modelVersion, dimension, keepGoing) }
         } ?: return null
         take(made)
         val delta = store.changedSince(made.stamp, epoch, modelVersion, maxChanged) ?: return null
@@ -91,18 +95,41 @@ class VisualCodeSnapshots internal constructor(
     }
 
     /**
-     * For the scan, after it stored something: renews the copy once enough rows changed, so that the next
-     * query finds nearly all of them in it. Does nothing where no search ever made a copy. A query
-     * is answered from the old copy meanwhile.
+     * For the scan, after every step: makes the copy where no usable one is, once the index holds
+     * [renewAt] items, and renews it once as many rows changed, so that the next query finds nearly all
+     * of them in it. Below that a query reads the rows itself in well under a second. A query is answered
+     * from the old copy meanwhile, and without one it does not wait for this: it makes its own, and that
+     * one stays. A failure is kept in [stats] and never ends the step that came before.
      */
     fun keepUp(epoch: String, modelVersion: String, keepGoing: () -> Boolean) = synchronized(renewing) {
-        val held = synchronized(this) { held() }?.takeIf { it.modelVersion == modelVersion } ?: return@synchronized
+        if (!gaveUp) try { kept(epoch, modelVersion, keepGoing) }
+            catch (e: CancellationException) { throw e }
+            catch (e: RuntimeException) { failed("keep up", e); gaveUp = true }
+    }
+
+    private fun kept(epoch: String, modelVersion: String, keepGoing: () -> Boolean) {
+        val dimension = store.activeShape(epoch)?.takeIf { it.first == modelVersion }?.second ?: return
+        val held = synchronized(this) { held() }
         val now = store.rowStamp()
-        if (now.generation != held.stamp.generation || now.seq - held.stamp.seq < renewAt) return@synchronized
-        val made = copyOf("renew") { renewed(held, epoch, keepGoing) } ?: return@synchronized
+        val usable = held?.takeIf {
+            it.modelVersion == modelVersion && it.dimension == dimension && it.stamp.generation == now.generation
+        }
+        if (usable != null && now.seq - usable.stamp.seq < renewAt) return
+        var before = usable
+        val made = usable?.let { copyOf(Made.RENEWED) { renewed(it, epoch, keepGoing) } } ?: run {
+            if (gaveUp || !keepGoing() || (store.progress(epoch)?.indexed ?: 0) < renewAt) return
+            synchronized(this) {
+                // A query made one meanwhile.
+                if (current !== held) return
+                if (held != null) drop()
+            }
+            before = null
+            copyOf(Made.AHEAD) { build(modelVersion, dimension, keepGoing) }
+        } ?: return
         synchronized(this) {
-            // Another copy, or none (the index was deleted), came first.
-            if (current === held) take(made) else { made.delete(); writing.removeAll(made.files.toSet()) }
+            // Another copy, or none (the index was deleted, or all of it was written anew), came first.
+            if (current === before && store.rowStamp().generation == made.stamp.generation) take(made)
+            else { made.delete(); writing.removeAll(made.files.toSet()) }
         }
     }
 
@@ -115,6 +142,7 @@ class VisualCodeSnapshots internal constructor(
     @Synchronized fun drop() {
         current = null
         looked = true
+        stats = stats.copy(rows = 0, mappedBytes = 0)
         sweep()
     }
 
@@ -137,7 +165,7 @@ class VisualCodeSnapshots internal constructor(
             throw IOException("${codes.length()} and ${names.length()} bytes, not $wanted and ${kept.namesBytes}")
         return VisualCodeSnapshot(kept.modelVersion, kept.dimension, kept.rows, kept.stamp,
             map(codes), map(names), kept.name, listOf(codes, names))
-            .also { stats = stats.copy(reopened = stats.reopened + 1) }
+            .also { stats = stats.copy(rows = it.count, mappedBytes = it.bytes, reopened = stats.reopened + 1) }
     }
 
     /** Deletes every file that is not the current copy's: of an earlier process, or of an older copy. */
@@ -153,6 +181,8 @@ class VisualCodeSnapshots internal constructor(
      */
     private fun take(made: VisualCodeSnapshot) {
         current = made
+        gaveUp = false
+        stats = stats.copy(rows = made.count, mappedBytes = made.bytes)
         writing.removeAll(made.files.toSet())
         keeping = Thread({
             try {
@@ -169,12 +199,18 @@ class VisualCodeSnapshots internal constructor(
         stats = stats.copy(lastFailure = "$step: ${e::class.java.name}: ${e.message}")
     }
 
-    private inline fun copyOf(step: String, make: () -> VisualCodeSnapshot?): VisualCodeSnapshot? {
+    /** How a copy came to be: [step] names it in a failure. */
+    private enum class Made(val step: String) { BUILT("build"), AHEAD("ahead"), RENEWED("renew") }
+
+    private inline fun copyOf(how: Made, make: () -> VisualCodeSnapshot?): VisualCodeSnapshot? {
         val started = System.nanoTime()
-        val made = try { make() } catch (e: IOException) { failed(step, e); null } ?: return null
+        val made = try { make() } catch (e: IOException) { failed(how.step, e); gaveUp = true; null } ?: return null
         val ms = (System.nanoTime() - started) / 1_000_000
-        stats = if (step == "build") stats.copy(builds = stats.builds + 1, lastBuildMs = ms)
-            else stats.copy(renewals = stats.renewals + 1, lastRenewalMs = ms)
+        stats = when (how) {
+            Made.BUILT -> stats.copy(builds = stats.builds + 1, lastBuildMs = ms)
+            Made.AHEAD -> stats.copy(ahead = stats.ahead + 1, lastAheadMs = ms)
+            Made.RENEWED -> stats.copy(renewals = stats.renewals + 1, lastRenewalMs = ms)
+        }
         return made
     }
 
@@ -253,8 +289,27 @@ class VisualCodeSnapshots internal constructor(
     data class Stats(
         val rows: Int = 0, val mappedBytes: Long = 0, val builds: Int = 0, val lastBuildMs: Long? = null,
         val lastChangedKeys: Int = 0, val lastServedFromBuild: Boolean = false, val lastFailure: String? = null,
-        val reopened: Int = 0, val renewals: Int = 0, val lastRenewalMs: Long? = null
-    )
+        val reopened: Int = 0, val renewals: Int = 0, val lastRenewalMs: Long? = null,
+        /** #2726: made by the scan before any search needed it. */
+        val ahead: Int = 0, val lastAheadMs: Long? = null
+    ) {
+        /** Where the copy of a search came from that began at [before]: only a built one reads the whole index. */
+        fun since(before: Stats): String = "resident copy of $rows rows " + when {
+            builds > before.builds -> "built from the database in ${lastBuildMs ?: "?"} ms"
+            ahead > before.ahead -> "made ahead by the scan in ${lastAheadMs ?: "?"} ms"
+            renewals > before.renewals -> "renewed in ${lastRenewalMs ?: "?"} ms"
+            reopened > before.reopened -> "opened again from its files"
+            rows > 0 -> "was open"
+            else -> "not used"
+        } + (lastFailure?.takeIf { it != before.lastFailure }?.let { ", failure: $it" } ?: "")
+
+        /** For the diagnostics: what this process did with the copy. */
+        fun line(): String = "$rows rows, $mappedBytes bytes · made ahead by the scan ${times(ahead, lastAheadMs)}" +
+            " · made while a search waited ${times(builds, lastBuildMs)} · renewed ${times(renewals, lastRenewalMs)}" +
+            " · opened again ${reopened}x" + (lastFailure?.let { " · last failure: $it" } ?: "")
+
+        private fun times(count: Int, lastMs: Long?) = "${count}x" + (lastMs?.let { " (last $it ms)" } ?: "")
+    }
 
     companion object {
         /** More changed keys than this read their rows again by renewing the copy. */

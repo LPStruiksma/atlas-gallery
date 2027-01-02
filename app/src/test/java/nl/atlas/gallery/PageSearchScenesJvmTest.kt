@@ -261,12 +261,28 @@ class PageSearchScenesJvmTest {
         app.frame("find1-180-no-results-light")
     }
 
-    /** The offer leaves room for what the words found: with large text, or on its side, it is short until "More". */
+    /** #2643: the photos that were found stand whole above the open search bar. */
+    @Test fun whatPicturesFoundStandsAboveTheSearchBar() {
+        scenes.languageFile = false
+        app.waitFor("Pictures") { app.photos().size == 12 }
+        app.waitFor("People follows the library") { people.ready }
+        app.tap("atlas-nav-search")
+        app.waitFor("its field") { app.exists(FIELD) }
+        describe("IMG_180")
+        app.waitFor("the short offer") { app.exists(OFFER) && !app.exists("atlas-scene-language-file") }
+        app.waitFor("the matches") { app.photos().isNotEmpty() }
+        app.framesInEveryLook("find1-2643-pictures-offer") { app.waitFor("the offer") { app.exists(OFFER) } }
+        val bar = compose.onNodeWithTag("atlas-bottom-search-frame", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val photo = app.photo(app.photos().first()).getUnclippedBoundsInRoot()
+        assertTrue("the first row ends at ${photo.bottom}, the bar starts at ${bar.top}", photo.bottom <= bar.top)
+    }
+
+    /** The offer leaves room for what the words found: it is short until "More". */
     @Test fun theOfferOfTheLanguageFileDoesNotPushTheMatchesOffThePage() {
         scenes.languageFile = false
         openHarbour()
         describe("IMG_180")
-        app.waitFor("the whole offer, with room for it") { app.exists("atlas-scene-language-file") }
+        app.waitFor("the short offer") { app.exists(OFFER) && !app.exists("atlas-scene-language-file") }
         assertAMatchIsInView("upright")
         for ((look, change) in listOf<Pair<String, () -> Unit>>(
             "font200" to { RuntimeEnvironment.setFontScale(2f) },

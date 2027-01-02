@@ -17,6 +17,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -82,7 +83,7 @@ class CompactHeaderJourneyTest {
 
         // ONE-2 (#1210): one icon opens the View sheet; its "Show dates" switch
         // (the former "Timeline & dates" menu entry) applies at once and the
-        // sheet stays open. The overflow menu keeps actions and Settings.
+        // sheet stays open. The overflow menu keeps actions only.
         openPopup("atlas-photos-view", "atlas-timeline-toggle")
         compose.onNodeWithTag("atlas-timeline-toggle").assertIsOn()
         compose.onNodeWithTag("atlas-view-original").assertExists()
@@ -101,17 +102,23 @@ class CompactHeaderJourneyTest {
         compose.onNodeWithTag("atlas-timeline-toggle").assertIsOn()
         compose.tap(hasTestTag("one2-view-close"))
         awaitClosed("atlas-timeline-toggle")
-        openPopup("atlas-header-more", "atlas-library-status")
+        openPopup("atlas-header-more", "atlas-photos-select")
         compose.onNodeWithTag("atlas-timeline-toggle").assertDoesNotExist()
         compose.waitForIdle()
         saveUiEvidence("header-photos-menu.png")
-        compose.tap(hasTestTag("atlas-library-status"))
+        // ONE-3 (#1212): a place is never in the menu, and Select starts with nothing chosen.
+        compose.onNodeWithText("Settings").assertDoesNotExist()
+        compose.tap(hasTestTag("atlas-photos-select"))
+        waitFor(hasTestTag("atlas-selection-count") and hasText("Select items"))
+        saveUiEvidence("one3-pictures-select.png")
+        dismissWithBack(compose, hasTestTag("atlas-selection-bottom-bar"))
 
-        // Settings gets a Back arrow in the same slim bar.
+        // Settings, from the gear of Collections, gets a Back arrow in the same slim bar.
+        compose.openSettingsFromCollections()
         waitFor(hasTestTag("atlas-header-title") and hasText("Settings"))
         assertSlimHeader()
         compose.onNodeWithTag("atlas-header-back").performClick()
-        waitFor(hasTestTag("atlas-header-title") and hasText("Pictures"))
+        waitFor(hasTestTag("atlas-collections-landing"))
 
         // Albums: slim header, an opened album shows its name with Back to All albums.
         compose.openAlbumsSection()
@@ -129,10 +136,11 @@ class CompactHeaderJourneyTest {
         compose.openGlobalSearch()
         waitFor(hasTestTag("atlas-search-field"))
         compose.onNodeWithTag("atlas-header").assertDoesNotExist()
-        openPopup("atlas-search-overflow", "atlas-library-status")
-        compose.tap(hasTestTag("atlas-library-status"))
-        waitFor(hasTestTag("atlas-header-title") and hasText("Settings"))
-        compose.onNodeWithTag("atlas-header-back").performClick()
+        openPopup("atlas-search-overflow", "atlas-search-more-filters")
+        // Nothing is found yet, so there is nothing to select.
+        compose.onNodeWithTag("atlas-search-select").assertDoesNotExist()
+        compose.onNodeWithText("Settings").assertDoesNotExist()
+        compose.tap(hasTestTag("atlas-search-more-filters"))
         waitFor(hasTestTag("atlas-search-field"))
     }
 

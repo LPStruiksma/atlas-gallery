@@ -1213,6 +1213,9 @@ class VisualIndexStore(context: Context) :
         val counted = countNow(epoch) ?: return null
         countsMade++
         synchronized(countsLock) {
+            // Another reader kept its count meanwhile. This one can already hold a write that has not
+            // moved the kept counts yet: with it the same reader would go back a step at its next read.
+            keptCounts?.let { if (it.epoch == epoch) return it.counts }
             if (turn % 2 == 0L && countsTurn == turn) keptCounts = KeptCounts(epoch, counted)
         }
         return counted

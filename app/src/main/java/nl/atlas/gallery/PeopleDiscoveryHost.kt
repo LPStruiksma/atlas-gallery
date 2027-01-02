@@ -272,7 +272,14 @@ internal data class PeopleDiscoveryStatus(
     val manualScanActive: Boolean = false,
     val manualScanStopping: Boolean = false,
     val manualNotificationDenied: Boolean = false,
-    val manualForegroundError: String? = null
+    val manualForegroundError: String? = null,
+    /**
+     * #2676: false when the numbers of the scan could not be read at this moment (the faces are being
+     * grouped, or the catalogue is being replaced). [ui] and [actions] then say nothing about the faces.
+     */
+    val counted: Boolean = ui.eligible > 0,
+    /** The [PeopleDiscoveryHost.photoAccess] of a status People shows; null: nothing may be kept from it. */
+    val photoAccess: String? = null
 )
 
 /**
@@ -330,13 +337,44 @@ internal fun holdPendingPeople(
 }
 
 /**
- * What People shows after [previous] when the host reports [next]: the one
+ * What People shows after [previous] when the host reports [next] for [galleryGrant]: the one
  * hold rule [rememberPeopleDiscoveryOf] applies to every status read.
  */
 internal fun shownPeopleStatus(
-    host: PeopleDiscoveryHost, previous: PeopleDiscoveryStatus?, next: PeopleDiscoveryStatus?
-): PeopleDiscoveryStatus? =
-    holdPendingPeople(previous, next, next != null && host.restageReadGap(next.displayEpoch))
+    host: PeopleDiscoveryHost, previous: PeopleDiscoveryStatus?, next: PeopleDiscoveryStatus?,
+    galleryGrant: String?
+): PeopleDiscoveryStatus? {
+    val access = if (host.retainsPeopleDisplay()) host.photoAccess(galleryGrant) else null
+    return holdFacesToName(previous, holdPendingPeople(previous, next,
+        readGap = next != null && host.restageReadGap(next.displayEpoch))?.copy(photoAccess = access))
+}
+
+/**
+ * #2571: after every step of a scan the faces are grouped, and a status made in that moment has no
+ * counts ([PeopleDiscoveryHost.status] does not wait for the database then). The faces that wait for a
+ * name are still there, so People keeps their number. Without it the row "New faces to name" went away
+ * and came back, and everything below it moved up and down each time.
+ * The same happened at every change of the library (#2676): then no number of the scan can be read, so the
+ * page keeps the whole scan line too. Each change is a new epoch, so this goes by the photo access.
+ */
+internal fun holdFacesToName(
+    previous: PeopleDiscoveryStatus?, next: PeopleDiscoveryStatus?
+): PeopleDiscoveryStatus? {
+    if (previous == null || next == null || next.counted ||
+        next.photoAccess == null || next.photoAccess != previous.photoAccess) return next
+    return when (next.ui.phase) {
+        FaceDiscoveryPhase.GROUPING -> next.copy(
+            ui = next.ui.copy(unknownObservations = previous.ui.unknownObservations),
+            actions = next.actions.copy(mayOpenReview = previous.actions.mayOpenReview))
+        FaceDiscoveryPhase.QUEUED -> next.copy(
+            ui = previous.ui.copy(observedPermissionEpoch = next.ui.observedPermissionEpoch),
+            actions = previous.actions,
+            manualScanActive = previous.manualScanActive, manualScanStopping = previous.manualScanStopping,
+            manualNotificationDenied = previous.manualNotificationDenied,
+            manualForegroundError = previous.manualForegroundError)
+        else -> next
+    }
+}
 
 /**
  * The visual search index panel's facts. It rides on the face discovery run
@@ -2574,7 +2612,11 @@ internal class PeopleDiscoveryHost(
             val offered = try { owned.directory.keysAt(places) }
                 catch (_: SecurityException) { emptyList() }
                 .map { VisualMedia(it.canonicalMediaKey, it.sourceRevision) }
-            if (offered.isEmpty()) return VisualScanResult(0, 0, held = false)
+            if (offered.isEmpty()) {
+                // #2726: also when nothing was left to index after a whole new catalogue.
+                keepSearchCopy(store, visual.epoch, visualModelVersion, canContinue)
+                return VisualScanResult(0, 0, held = false)
+            }
             val isVideo = owned.directory.isVideoAt(places.first())
             val tried = ArrayList<Int>()
             val embedder = embedderForRun() ?: return null
@@ -2626,9 +2668,7 @@ internal class PeopleDiscoveryHost(
             val batchEndMs = clockElapsedMs()
             visualThroughput.recordBatch(embedder.modelVersion, result, batchStartMs, batchEndMs,
                 pictureMs, modelMs)
-            // #2322: what was just indexed goes into the copy a scene search reads, when there is one.
-            if (canContinue()) try { store.codeSnapshots.keepUp(visual.epoch, embedder.modelVersion, canContinue) }
-                catch (_: SQLException) { }
+            keepSearchCopy(store, visual.epoch, embedder.modelVersion, canContinue)
             visual.queue.remove(when (result.stop) {
                 // None of them is queued any more: look past them next time.
                 VisualScanStop.NOTHING_CLAIMED -> places
@@ -2638,6 +2678,11 @@ internal class PeopleDiscoveryHost(
                 VisualScanStop.COMPLETED, VisualScanStop.BUDGET_OR_GUARD -> tried
             })
             return result
+        }
+
+        /** #2322, #2726: what is indexed is in the copy a scene search reads, before anybody searches. */
+        private fun keepSearchCopy(store: VisualIndexStore, epoch: String, model: String, canContinue: () -> Boolean) {
+            if (canContinue()) store.codeSnapshots.keepUp(epoch, model, canContinue)
         }
 
         /**
@@ -2922,7 +2967,7 @@ internal class PeopleDiscoveryHost(
             manualScanActive = manualForegroundActive,
             manualScanStopping = manualStopping,
             manualNotificationDenied = manualNotificationDenied,
-            manualForegroundError = manualForegroundError)
+            manualForegroundError = manualForegroundError, counted = true)
     }
 
     /**
@@ -3469,10 +3514,26 @@ internal class PeopleDiscoveryHost(
             company?.takeIf { it.edits == edits && it.hidden === hidden && (it.token == token ||
                 it.token.authorizationEpoch == token.authorizationEpoch && it.token.modelVersion == token.modelVersion &&
                 clockElapsedMs() - it.readAtMs < COMPANY_GOOD_MS) }?.days
-                ?: coOccurrenceGraph(galleryGrant).orLog()?.company(token, ZoneId.systemDefault(), hidden.keys)?.orLog()
+                ?: readCompany(token.authorizationEpoch, hidden.keys)
                     ?.also { company = Company(token, edits, hidden, it, clockElapsedMs()) } ?: return emptyList()
         }
         return AssociationSuggestions.of(person.value, known, days, declinedAssociations.of(person.value))
+    }
+
+    /** Who was with whom in the photos and videos that Atlas may show now and the owner did not hide. */
+    private fun readCompany(epoch: String, hidden: Set<String>): CompanyDays? {
+        val directory = synchronized(lock) { scope?.takeIf { it.epoch == epoch } }?.directory ?: return null
+        val started = clockElapsedMs()
+        val shared = store.peopleTogether(epoch)
+        readStats.togetherRead(clockElapsedMs() - started)
+        if (shared == null) {
+            Log.i(PEOPLE_DETAILS_TAG, "Who is on a photo together is not known yet: " +
+                if (store.peopleFacesPending(epoch)) "the faces of each person are still being written down" else "no readable People")
+            return null
+        }
+        val shown = shared.filter { it.mediaKey !in hidden && directory.placeOf(it.mediaKey) >= 0 }
+        if (!scopeCurrent(epoch) || !directory.isCurrent()) return null
+        return CompanyDays.of(shown, ZoneId.systemDefault())
     }
 
     private fun <T> CoOccurrenceResult<T>.orLog(): T? = when (this) {
@@ -4282,13 +4343,13 @@ internal fun <T> rememberPeopleDiscoveryOf(
             if (!host.serves(galleryGrant)) {
                 withContext(Dispatchers.IO) {
                     host.status(galleryGrant).takeIf { host.serves(galleryGrant) || !host.discoveryOptedIn() }
-                }?.let { value = shownPeopleStatus(host, value, it) }
+                }?.let { value = shownPeopleStatus(host, value, it, galleryGrant) }
             }
             val published = withContext(Dispatchers.IO) {
                 host.onGalleryPublication(galleryGrant) { project(inventory) }
                 host.status(galleryGrant)
             }
-            value = shownPeopleStatus(host, value, published)
+            value = shownPeopleStatus(host, value, published, galleryGrant)
         }
     }
     // #2389: not beside the start of the app, and at most this often while a scan or answers go on.

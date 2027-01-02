@@ -104,6 +104,8 @@ internal data class AtlasDiagnosticsSnapshot(
     val visualModelVerified: Boolean? = null,
     /** SPEED-TEST-4 (#2192): per-model visual indexing throughput from actual indexed counts and elapsed time. */
     val visualThroughput: List<VisualModelThroughput> = emptyList(),
+    /** #2726: who made the copy a scene search reads, the scan or the search, and how long it took. */
+    val searchCopy: String? = null,
     val batteryPercent: Int? = null,
     val charging: Boolean? = null,
     val thermalStatus: Int? = null,
@@ -117,6 +119,10 @@ internal data class AtlasDiagnosticsSnapshot(
     val backgroundScans: List<Pair<java.time.Instant, String>> = emptyList(),
     val lastCrash: String? = null,
     val exits: List<AtlasProcessExitDiagnostic> = emptyList(),
+    /** #2689: [nl.atlas.gallery.featureperf.WaitLog.lines]. */
+    val waits: List<Pair<String, String>> = emptyList(),
+    /** #2689: [WorkingThreads.now]. */
+    val workingThreads: List<String> = emptyList(),
     val scans: List<AtlasScanDiagnostic> = emptyList(),
     val logLines: List<String> = emptyList(),
     val nearbySound: NearbySoundCount? = null
@@ -334,6 +340,7 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     line("Visual model present", yesNo(s.visualModelPresent))
     line("Visual model verified", yesNo(s.visualModelVerified))
     formatVisualThroughput(s, ::line)
+    line("Scene search copy", s.searchCopy ?: "unavailable")
     line("Battery percent", s.batteryPercent?.takeIf { it in 0..100 }?.toString() ?: "unavailable")
     line("Charging", yesNo(s.charging))
     line("Thermal status", count(s.thermalStatus))
@@ -354,6 +361,10 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     }
     if (s.backgroundScans.isEmpty()) line("Background scan", "none since this record began")
     for ((at, what) in s.backgroundScans) line("Background scan $at", what)
+    if (s.waits.isEmpty()) line("Waiting in normal use", "none since this record began")
+    for ((name, what) in s.waits) line(name, what)
+    line("At work while this was written", if (s.workingThreads.isEmpty()) "nothing in Atlas" else "these threads")
+    s.workingThreads.forEach { append("    ").append(it.trim()).append('\n') }
     // Never copy the stored report verbatim. Even a corrupted/app-modified file
     // cannot smuggle its free-text message into an export: every line has to be in the
     // form Atlas writes (#2349).

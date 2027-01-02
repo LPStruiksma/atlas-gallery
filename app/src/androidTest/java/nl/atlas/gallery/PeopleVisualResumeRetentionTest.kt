@@ -1102,6 +1102,7 @@ class PeopleVisualResumeRetentionTest {
         compose.tap(hasTestTag("atlas-nav-photos")) { has("atlas-timeline-grid") }
         runBlocking {
             val returning = CompletableDeferred<Unit>()
+            val churned = java.util.concurrent.atomic.AtomicInteger()
             val writes = launch(Dispatchers.IO) {
                 val rows = ArrayDeque<Uri>()
                 repeat(120) { i ->
@@ -1109,11 +1110,12 @@ class PeopleVisualResumeRetentionTest {
                     if (i % 20 == 19) delay(250)
                 }
                 returning.await()
-                repeat(20) { i ->
+                repeat(40) { i ->
                     val old = rows.removeFirst()
                     assertEquals(1, target.contentResolver.delete(old, null, null))
                     disposable.remove(old)
                     rows.addLast(insertPlain("CHURN_$i.png", System.currentTimeMillis()))
+                    churned.incrementAndGet()
                     delay(250)
                 }
             }
@@ -1136,6 +1138,15 @@ class PeopleVisualResumeRetentionTest {
             check(compose.onRoot().captureWhole().asAndroidBitmap()
                 .compress(Bitmap.CompressFormat.PNG, 100, png))
             writeUiEvidenceFile(uiEvidenceDisplayName("people-busy-return.png"), png.toByteArray())
+            // #2676: the card above the rows of people stays while photos come and go and are scanned. When it
+            // went away for a moment, everything below it jumped. The other half is for the new activity.
+            var looks = 0
+            while (churned.get() < 20) {
+                looks++
+                if (!has("atlas-people-help")) fail("the help card went away at look $looks, " +
+                    "after ${churned.get()} changes: ${state()}")
+            }
+            Log.i(TAG, "event=help_card_stayed looks=$looks")
             compose.activityRule.scenario.recreate()
             compose.awaitThat("People after recreation") { has("atlas-people-screen") }
             awaitDrawnPreview()
