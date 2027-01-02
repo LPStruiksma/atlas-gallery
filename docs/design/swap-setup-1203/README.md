@@ -10,7 +10,20 @@ All pictures are synthetic: drawn faces, no photo of anyone. Nothing was downloa
 
 ## Observed on the emulator
 
-The test is in this pull request and runs on its head. Its screenshots and record are added here once they have been looked at.
+`SwapSetupBaselineEvidenceTest` at `eff0cd6472ab173d9c2eb05bc5dcd27a29e8661f` (shipping code = `main` at `8c286cf71ba47e3f1e31b5c8ad7237201ac8f530`), API 35, 1080 × 2340 px, light, 100 % text, [run 53336928646](https://github.com/LPStruiksma/atlas-gallery/actions/runs/53336928646/job/165182624055). Wi-Fi and mobile data were switched off before Download was tapped and came back after the work was cancelled. No model file ever arrived. What the screen, WorkManager, the installer and the disk said at each step: [record.json](baseline/record.json).
+
+| Step | On screen | Behind it |
+|---|---|---|
+| [1 Offer](baseline/1-offer.webp) | "Get Swap person ready", "A one-time download of about 564 MB. Your photos never leave this phone.", Download, Not now | No work, no files. `downloadBytes` 563,003,656, `peakBytesNeeded` 737,387,516, 5,139,836,928 bytes free |
+| [2 Eight seconds after Download](baseline/2-after-download.webp) | An empty bar and "Downloading…", with only Not now. Nothing says that there is no connection | Work `ENQUEUED` after 459 ms, 0 attempts, waiting for a network. The installer calls it `Downloading(bytes=0)`. It never failed in those 8 seconds |
+| [3 Not now, then Swap person again](baseline/3-person-again.webp) | The person made before. Nothing about the download | The same work, still waiting |
+| [4 The same person tapped](baseline/4-reopened.webp) | The offer of step 1 again, with Download. The sheet does not know about the download that waits | The same work, still waiting |
+| [5 Settings, Swap person](baseline/5-settings-open.webp) | "Downloading, 0 of 564 MB", an empty bar, Cancel | The same work, still waiting |
+| [6 Cancel](baseline/6-settings-cancelled.webp) | "Download", "One time, 563 MB. …" at once. Nothing says that it was cancelled | Work `CANCELLED`, no files |
+
+No notification was up at any step. The failure that the owner reported did not come back: without a connection the sheet waits, and says "Downloading…" while it does.
+
+**Not shown by this run**, because it never had a network: a running download, a lost connection, a file check, too little space and a refusing host.
 
 ## Read in the code, not observed
 

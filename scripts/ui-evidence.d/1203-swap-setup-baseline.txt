@@ -1,8 +1,8 @@
 # #1203: what the one-time download of Swap person does today. SwapSetupBaselineEvidenceTest drives the
 # real MainActivity at S24+ size (1080x2340) with synthetic faces and no network, light 100%.
-# settings-cancelled is only there when Settings offers Cancel, so it is not declared.
 swap1203-offer
 swap1203-after-download
 swap1203-person-again
 swap1203-reopened
 swap1203-settings-open
+swap1203-settings-cancelled
