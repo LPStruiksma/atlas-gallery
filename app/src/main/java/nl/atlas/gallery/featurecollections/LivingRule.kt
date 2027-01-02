@@ -83,6 +83,11 @@ data class LivingRule(
 
     fun withoutFolder(folder: LivingRuleFolder): LivingRule = copy(folders = folders - folder)
 
+    /** The same rule with [name] as the kept name of everybody in it, picked or left out. */
+    fun withPeopleNamed(name: (LivingRulePerson) -> String): LivingRule = copy(
+        people = people.map { it.copy(nameWhenPicked = name(it)) },
+        excludedPeople = excludedPeople.map { it.copy(nameWhenPicked = name(it)) })
+
     /**
      * The search engine's view of this rule. Mode only matters with two or
      * more people. Every chip lands in the same field a Search chip uses, so

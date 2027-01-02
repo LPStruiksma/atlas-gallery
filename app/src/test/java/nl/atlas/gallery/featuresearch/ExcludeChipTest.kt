@@ -1,10 +1,13 @@
 package nl.atlas.gallery.featuresearch
 
+import nl.atlas.gallery.LIVING_FROM_SEARCH
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featurecollections.LivingAlbumEvaluator
 import nl.atlas.gallery.featurecollections.LivingRuleCodec
 import nl.atlas.gallery.featurecollections.livingAlbumNameFor
 import nl.atlas.gallery.featurecollections.livingRuleChips
 import nl.atlas.gallery.featurecollections.livingRuleFromSearch
+import nl.atlas.gallery.livingFromSearchSheet
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -116,5 +119,20 @@ class ExcludeChipTest {
         // Picked in the rule after all: then it is not left out any more.
         assertEquals(emptyList<Any>(), rule.withPerson(rule.excludedPeople.single()).excludedPeople)
         assertEquals(emptyList<Any>(), rule.withFolder(rule.excludedFolders.single()).excludedFolders)
+    }
+
+    /** The name that is kept is all an album has to say once the person has left People. */
+    @Test fun anAlbumSavedFromItStillNamesWhoIsLeftOutWhenTheyAreGone() {
+        val facets = LocalSearchFacets(nativePersonKeys = setOf("ada"), excludedNativePersonKeys = setOf("bo"))
+        val names = named.associate { it.key to it.name }
+        val sheet = livingFromSearchSheet(livingRuleFromSearch(facets, names::get))!!
+        assertFalse("no name in saved state: $sheet", names.values.any { it in sheet })
+        // As the sheet fills them in again, and as the album keeps them.
+        val rule = LivingRuleCodec.decodeText(sheet.removePrefix(LIVING_FROM_SEARCH))
+            .withPeopleNamed { names[it.key] ?: it.nameWhenPicked }
+        val kept = LivingRuleCodec.decodeText(LivingRuleCodec.encodeText(rule))
+        assertEquals(listOf("Ada", "Not Bo"), livingRuleChips(kept, { null }, combinePeople = true).map { it.label })
+        assertEquals("Bo is no longer in People", LivingAlbumEvaluator.evaluate(photos, kept,
+            personUris = uris - "bo", pins = emptyList(), excluded = emptyList()).unavailableReason)
     }
 }
