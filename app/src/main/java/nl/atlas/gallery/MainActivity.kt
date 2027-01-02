@@ -8443,7 +8443,10 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 galleryGrant = searchGrant,
                                 request = nativeAlbum,
                                 people = discoveryPeople,
-                                sorted = sorted,
+                                // #2729: a library change keeps the page; only while every photo may be read.
+                                sorted = detailsSorted,
+                                keepWhileRefreshing = !grants.selectionScoped,
+                                gridEpoch = if (grants.selectionScoped) publishedGallery.epoch else 0L,
                                 gridState = peoplePlaces.person,
                                 catalogueEpoch = publishedGallery.epoch,
                                 returnTarget = nativePersonReturn.takeIf { viewerUri == null },
