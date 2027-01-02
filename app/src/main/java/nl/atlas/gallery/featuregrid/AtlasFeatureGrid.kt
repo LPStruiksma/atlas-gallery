@@ -83,6 +83,7 @@ import nl.atlas.gallery.MediaPreview
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuremedia.AnimatedImageBadge
 import nl.atlas.gallery.featuremedia.isAnimatedMedia
+import nl.atlas.gallery.featuremedia.mayBeAnimated
 import nl.atlas.gallery.SharedPhotoOrigins
 import nl.atlas.gallery.featureperf.GridFramePath
 import nl.atlas.gallery.measureViewerReturn
@@ -730,13 +731,15 @@ fun AtlasFeatureGrid(
                     MediaPreview(media, Modifier.fillMaxSize(), ContentScale.Crop, previewPixels,
                         gridTile = true, mediaUri = mediaUri)
                     if (media.isVideo) VideoTileMark(Modifier.align(Alignment.BottomEnd))
-                    val animated by androidx.compose.runtime.produceState(false, mediaUri) {
-                        value = isAnimatedMedia(context, media)
+                    if (mayBeAnimated(media)) {
+                        val animated by androidx.compose.runtime.produceState(false, mediaUri) {
+                            value = isAnimatedMedia(context, media)
+                        }
+                        // Layout-stable cell width (no layoutInfo read: scroll frames
+                        // must not recompose every visible tile), and only for GIFs.
+                        if (animated) AnimatedImageBadge(Modifier.align(Alignment.BottomEnd),
+                            availableWidthDp = with(localDensity) { cellPx.toDp().value.toInt() })
                     }
-                    // Layout-stable cell width (no layoutInfo read: scroll frames
-                    // must not recompose every visible tile), and only for GIFs.
-                    if (animated) AnimatedImageBadge(Modifier.align(Alignment.BottomEnd),
-                        availableWidthDp = with(localDensity) { cellPx.toDp().value.toInt() })
                     // Samsung: every tile shows its circle while selecting.
                     if (selecting) SelectionCheckCircle(isSelected,
                         Modifier.align(Alignment.TopStart).padding(5.dp))

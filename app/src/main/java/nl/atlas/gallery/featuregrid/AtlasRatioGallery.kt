@@ -96,6 +96,7 @@ import nl.atlas.gallery.startupStage
 import nl.atlas.gallery.timelineSort
 import nl.atlas.gallery.featuremedia.AnimatedImageBadge
 import nl.atlas.gallery.featuremedia.isAnimatedMedia
+import nl.atlas.gallery.featuremedia.mayBeAnimated
 import androidx.compose.ui.platform.LocalContext
 import nl.atlas.gallery.measureViewerReturn
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -1175,12 +1176,14 @@ fun AtlasRatioGallery(
                                         learnedRatioOrNull(w, h)?.let { learned[mediaUri] = it }
                                     }, gridTile = true, mediaUri = mediaUri, startupCell = cell?.id ?: 0)
                                 if (media.isVideo) VideoTileMark(Modifier.align(Alignment.BottomEnd))
-                                val context = LocalContext.current
-                                val animated by androidx.compose.runtime.produceState(false, mediaUri) {
-                                    value = isAnimatedMedia(context, media)
+                                if (mayBeAnimated(media)) {
+                                    val context = LocalContext.current
+                                    val animated by androidx.compose.runtime.produceState(false, mediaUri) {
+                                        value = isAnimatedMedia(context, media)
+                                    }
+                                    if (animated) AnimatedImageBadge(Modifier.align(Alignment.BottomEnd),
+                                        availableWidthDp = cellWidth.value.toInt())
                                 }
-                                if (animated) AnimatedImageBadge(Modifier.align(Alignment.BottomEnd),
-                                    availableWidthDp = cellWidth.value.toInt())
                                 // Samsung: every tile shows its circle while selecting.
                                 if (selecting) SelectionCheckCircle(isSelected,
                                     Modifier.align(Alignment.TopStart).padding(5.dp))
