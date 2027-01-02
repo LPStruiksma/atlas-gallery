@@ -196,14 +196,19 @@ class VisualIndexCountsTest {
         }
     }
 
-    /** A status read beside the indexer sees some committed state, and never keeps a passing one. */
-    @Test fun readsBesideTheIndexerAlwaysAddUp() {
+    /**
+     * A status read beside the indexer sees some committed state, never keeps a passing one and never
+     * goes back. Every chunk makes the readers count again beside its writes: that is where a count of
+     * the file met a write whose kept counts had not moved yet (7 of 100 rounds before the repair).
+     */
+    @Test fun readsBesideTheIndexerAlwaysAddUp() = repeat(5) {
+        app.deleteDatabase("atlas_visual_index.db")
         VisualIndexStore(app).use { store ->
             val media = List(300) { photo(it) }
             publish(store, "e1", "m", media)
             val stop = AtomicBoolean()
             val wrong = AtomicReference<String>()
-            val readers = List(3) {
+            val readers = List(6) {
                 thread {
                     var done = 0
                     while (!stop.get()) {
@@ -217,8 +222,7 @@ class VisualIndexCountsTest {
             val random = Random(5)
             for (chunk in media.chunked(3)) {
                 val leases = store.claimAuthorized("e1", "m", chunk, 3)
-                // Makes the next reader count while the writes go on.
-                if (random.nextInt(4) == 0) store.beginSnapshot("s${chunk[0].key}", keepActiveReadable = true)
+                store.beginSnapshot("s${chunk[0].key}", keepActiveReadable = true)
                 assertTrue(complete(store, leases) { random.nextInt(9) == 0 })
             }
             stop.set(true)

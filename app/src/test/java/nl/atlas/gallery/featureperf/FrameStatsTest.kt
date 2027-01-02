@@ -102,10 +102,12 @@ class FrameStatsTest {
 
     @Test fun theFiveJourneysRunFirstInFeel1Order() {
         val ids = SpeedTestSteps.labels.keys.toList()
-        assertEquals(SpeedTestSteps.feelSteps, ids.take(9))
-        // The original five keep their place and order; the open sheet (#142) and the v4 screens (#2156) follow.
+        assertEquals(SpeedTestSteps.feelSteps, ids.take(19))
+        // The original five keep their place and order; the open sheet (#142), the v4 screens (#2156) and v5 (#2689) follow.
         assertEquals(listOf("feel_grid_fling", "feel_grid_pinch", "feel_viewer_swipe", "feel_details",
-            "feel_filmstrip", "feel_viewer_sheet", "people_tab_open", "person_page_scroll", "stories_open"), SpeedTestSteps.feelSteps)
+            "feel_filmstrip", "feel_viewer_sheet", "people_tab_open", "person_page_scroll", "stories_open",
+            "feel_viewer_back", "feel_quick_swipes", "feel_quick_back", "feel_zoom", "feel_video", "feel_editor",
+            "feel_date_scrub", "feel_search", "feel_albums", "feel_pages"), SpeedTestSteps.feelSteps)
     }
 
     @Test fun journeyWindowIsByVsyncNotByArrival() {

@@ -18,7 +18,7 @@ BRANCH = "work"
 
 FAKE_GH = textwrap.dedent("""\
     #!/usr/bin/env python3
-    import os, shutil, sys
+    import json, os, sys, zipfile
     from pathlib import Path
     fake = Path(os.environ["FAKE_GH"])
     with open(fake / "calls.log", "a") as log:
@@ -28,18 +28,29 @@ FAKE_GH = textwrap.dedent("""\
         endpoint = args[1]
         if "/actions/workflows/build-apk.yml/runs?" in endpoint:
             source = fake / ("list.json" if "branch=" in endpoint else "other.json")
+        elif "/artifacts?" in endpoint:
+            run = endpoint.split("/")[-2]
+            shards = sorted((fake / "artifacts" / run).glob("*"))
+            artifacts = []
+            for index, shard in enumerate(shards):
+                number = int(run) * 10 + index
+                artifacts.append({"id": number, "name": shard.name,
+                                  "created_at": "2027-01-01T23:43:20Z", "expired": False})
+                with zipfile.ZipFile(fake / f"{number}.zip", "w") as archive:
+                    for path in shard.rglob("*"):
+                        if path.is_file():
+                            archive.write(path, path.relative_to(shard))
+            print(json.dumps({"total_count": len(artifacts), "artifacts": artifacts}))
+            sys.exit(0)
+        elif endpoint.endswith("/zip"):
+            sys.stdout.buffer.write((fake / (endpoint.split("/")[-2] + ".zip")).read_bytes())
+            sys.exit(0)
         else:
             source = fake / "runs" / (endpoint.rsplit("/", 1)[1] + ".json")
         if not source.exists():
             sys.stderr.write("gh: Not Found (HTTP 404)\\n")
             sys.exit(1)
         sys.stdout.write(source.read_text())
-    elif args[:2] == ["run", "download"]:
-        source = fake / "artifacts" / args[2]
-        if not source.exists():
-            sys.stderr.write("no valid artifacts found to download\\n")
-            sys.exit(1)
-        shutil.copytree(source, args[args.index("-D") + 1], dirs_exist_ok=True)
     else:
         sys.exit(f"fake gh: unexpected {args}")
 """)
@@ -113,7 +124,7 @@ class CarryPlanTest(unittest.TestCase):
         self.add_run(103, head, artifacts=False)  # an earlier run of this same head
         outputs, decision = self.plan(head)
         self.assertEqual(outputs["prior_run"], "101")
-        self.assertIn("run download 103", self.calls())
+        self.assertIn("actions/runs/103/artifacts?", self.calls())
 
     def test_same_head_retry_keeps_failed_class_in_plan(self):
         self.add_run(101, self.repo.prior, artifacts=False)
@@ -144,9 +155,9 @@ class CarryPlanTest(unittest.TestCase):
         shutil.rmtree(self.fake / "artifacts/103/ATLAS-android-UI-evidence-shard-2")
         outputs, decision = self.plan(self.change_a_test())
         self.assertEqual(outputs["prior_run"], "101", decision)
-        self.assertEqual(self.calls().count("actions/runs/103"), 1)
+        self.assertEqual(self.calls().count("actions/runs/103\n"), 1)
         self.assertEqual(self.calls().count("actions/runs/102"), 1)
-        self.assertNotIn("run download 102", self.calls())
+        self.assertNotIn("actions/runs/102/artifacts?", self.calls())
         refusal = (self.repo.root / "carry-plan/run-103/refusal.txt").read_text()
         self.assertIn("previous shard 2 has no discovery", refusal)
         data = json.loads((self.repo.root / "carry-plan/carry-plan.json").read_text())
@@ -174,7 +185,7 @@ class CarryPlanTest(unittest.TestCase):
         self.assertIn("cat-file", log)
         self.assertIn("fetch", log)
         self.assertIn("fatal:", log)
-        self.assertNotIn("run download 102", self.calls())
+        self.assertNotIn("actions/runs/102/artifacts?", self.calls())
 
     def test_comparison_failure_runs_full_suite(self):
         self.add_run(101, self.repo.prior)
@@ -182,7 +193,7 @@ class CarryPlanTest(unittest.TestCase):
         self.assertEqual(outputs, {"carry": "false"})
         self.assertIn("changed paths unavailable", decision)
         self.assertIn("fatal:", decision)
-        self.assertNotIn("run download", self.calls())
+        self.assertNotIn("/artifacts", self.calls())
 
     def test_older_full_run_used_when_newest_was_a_carry_run(self):
         self.add_run(101, self.repo.prior)
@@ -202,7 +213,7 @@ class CarryPlanTest(unittest.TestCase):
         outputs, decision = self.plan(head)
         self.assertEqual(outputs, {"carry": "false"})
         self.assertIn("ineligible paths: app/src/main/java/nl/atlas/gallery/App.kt", decision)
-        self.assertNotIn("run download", self.calls())
+        self.assertNotIn("/artifacts", self.calls())
 
     def test_off_and_full_suite_label_never_call_github(self):
         self.add_run(101, self.repo.prior)
