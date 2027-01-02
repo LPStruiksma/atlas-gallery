@@ -277,4 +277,92 @@ class CodecStall2467Probe {
             .invoke(null, 8L, false)
         views("viewsWithMoreAnswerThreads")
     }
+
+    /**
+     * Decoders that are released while their pictures still come: CCodec::onWorkDone (the one thread that answers the
+     * codec services) may then hold the last reference to the released codec's looper and waits for it to end, with
+     * the lock in hand that the looper waits for.
+     */
+    private fun releases(name: String, stopFirst: Boolean) {
+        val clip = File(dir, "codec2467.mp4")
+        ViewerVideoChromeJourneyTest().encodeSolidColourVideo(clip)
+        val samples = MediaExtractor().let { from ->
+            from.setDataSource(clip.path); from.selectTrack(0)
+            val format = from.getTrackFormat(0)
+            val all = ArrayList<ByteArray>()
+            while (true) {
+                val buffer = java.nio.ByteBuffer.allocate(65_536)
+                val size = from.readSampleData(buffer, 0)
+                if (size < 0) break
+                all += buffer.array().copyOf(size)
+                from.advance()
+            }
+            from.release()
+            format to all
+        }
+        val until = SystemClock.elapsedRealtime() + 300_000L
+        val rounds = java.util.concurrent.atomic.AtomicInteger()
+        val last = java.util.concurrent.atomic.AtomicLongArray(4)
+        val steps = java.util.concurrent.atomic.AtomicReferenceArray<String>(4)
+        say("START $name own=${android.os.Process.myPid()} samples=${samples.second.size}")
+        val failures = AtomicReference<Throwable>()
+        val workers = (0 until 4).map { n ->
+            last.set(n, SystemClock.elapsedRealtime())
+            Thread {
+                val random = java.util.Random(n.toLong())
+                while (SystemClock.elapsedRealtime() < until && failures.get() == null) runCatching {
+                    steps.set(n, "create")
+                    val codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                    codec.configure(samples.first, null, null, 0)
+                    steps.set(n, "start"); codec.start()
+                    val info = MediaCodec.BufferInfo()
+                    val end = SystemClock.elapsedRealtime() + 8L + random.nextInt(30)
+                    var k = 0
+                    steps.set(n, "decode")
+                    while (SystemClock.elapsedRealtime() < end) {
+                        val slot = codec.dequeueInputBuffer(500L)
+                        if (slot >= 0) {
+                            val sample = samples.second[k % samples.second.size]
+                            codec.getInputBuffer(slot)!!.put(sample)
+                            codec.queueInputBuffer(slot, 0, sample.size, k * 83_333L, 0)
+                            k++
+                        }
+                        val out = codec.dequeueOutputBuffer(info, 0L)
+                        if (out >= 0) codec.releaseOutputBuffer(out, false)
+                    }
+                    if (stopFirst) { steps.set(n, "stop"); codec.stop() }
+                    steps.set(n, "release"); codec.release()
+                    rounds.incrementAndGet()
+                    last.set(n, SystemClock.elapsedRealtime())
+                }.onFailure { say("$name worker $n: ${Log.getStackTraceString(it)}"); failures.compareAndSet(null, it) }
+            }.apply { start() }
+        }
+        fun lost() = shell("su 0 debuggerd -b ${android.os.Process.myPid()}").split("\n\n")
+            .filter { "HwBinder" in it && "ALooper::~ALooper" in it }
+        while (workers.any { it.isAlive }) {
+            SystemClock.sleep(1_000L)
+            val now = SystemClock.elapsedRealtime()
+            val stuck = (0 until 4).filter { workers[it].isAlive && now - last.get(it) > 20_000L }
+            if (stuck.isNotEmpty()) {
+                say("STALL $name after ${rounds.get()} releases, at ${stuck.map { steps.get(it) }}, failure=${failures.get()}")
+                val waiting = lost()
+                say("answer threads that wait for a released codec: ${waiting.size}\n" + waiting.joinToString("\n\n"))
+                throw AssertionError("stalled after ${rounds.get()} releases")
+            }
+        }
+        val waiting = lost()
+        say("DONE $name releases=${rounds.get()} failure=${failures.get()} answer threads that wait for a released codec: ${waiting.size}")
+        say("a fresh encoder in this process works: ${encodes(48, 8_000L, false)}")
+        failures.get()?.let { throw it }
+    }
+
+    private fun moreAnswerThreads() {
+        Class.forName("android.os.HwBinder")
+            .getMethod("configureRpcThreadpool", Long::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+            .invoke(null, 8L, false)
+    }
+
+    @Test fun releases() = releases("releases", stopFirst = false)
+    @Test fun releasesAfterStop() = releases("releasesAfterStop", stopFirst = true)
+    @Test fun releasesWithMoreAnswerThreads() { moreAnswerThreads(); releases("releasesWithMoreAnswerThreads", stopFirst = false) }
 }
