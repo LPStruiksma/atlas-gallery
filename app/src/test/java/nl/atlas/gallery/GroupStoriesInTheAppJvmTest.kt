@@ -53,7 +53,8 @@ internal class GroupStoriesInTheAppJvmTest : StoriesDriver(pictures(), { id -> f
         write("Daan", PersonGroups("Son"))
         write("Sam", PersonGroups("Partner"))
         openStories()
-        waitFor("the others") { found("Mila and Daan") }
+        // Which two of them have a story takes turns by the week, and by their ids, which are new in every run.
+        waitFor("a story of two") { foundTag("atlas-story-pair") }
         assertFalse("two of them are no group", found("Family"))
         write("Lotte", PersonGroups("Daughter"))
         waitFor("the family") { found("Family") }
