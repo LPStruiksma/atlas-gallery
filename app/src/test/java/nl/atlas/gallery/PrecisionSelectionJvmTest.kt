@@ -76,14 +76,14 @@ internal class PrecisionSelectionJvmTest : PrecisionDriver("MONTH", 12) {
     }
 
     /** Under the header the button lay on the first photos, and no scrolling could free them. */
-    @Test fun theButtonKeepsNoPhotoFromTheFinger() = theLastRowEndsAboveTheButton()
+    @Test fun theButtonKeepsNoPhotoFromTheFinger() = theLastRowEndsAboveTheButton("light-100")
 
     @Test fun norWithLargeText() {
         look(false, 2f)
-        theLastRowEndsAboveTheButton()
+        theLastRowEndsAboveTheButton("light-200")
     }
 
-    private fun theLastRowEndsAboveTheButton() {
+    private fun theLastRowEndsAboveTheButton(look: String) {
         waitFor("the overview") { exists(PILL) }
         repeat(2) { visit ->
             if (visit == 1) enter()
@@ -94,6 +94,7 @@ internal class PrecisionSelectionJvmTest : PrecisionDriver("MONTH", 12) {
             val (last, _) = places().entries.maxBy { it.value.y }
             val bottom = compose.onNode(tile(last), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.bottom
             assertTrue("the last row ($bottom) ends above the button (${buttonTop()})", bottom <= buttonTop())
+            frame("precision-1441-month-end${if (visit == 1) "-focus" else ""}-$look")
         }
     }
 
@@ -421,7 +422,7 @@ internal abstract class PrecisionDriver(private val stop: String, private val co
     }
 
     @OptIn(ExperimentalRoborazziApi::class)
-    private fun frame(name: String) {
+    protected fun frame(name: String) {
         frames(40)
         val file = File(JVM_SCREENSHOT_DIR, "$name.png")
         check(!file.exists() || file.delete()) { "cannot delete previous output ${file.absolutePath}" }
