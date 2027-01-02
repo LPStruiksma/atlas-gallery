@@ -120,7 +120,8 @@ class PeopleHomeCountedTest {
         // The store gives every face a new random id, so the same seed meets other people each time (900 to 1,829 in 25 runs
         // of ten seeds). A walk that met too few goes on with the next seeds.
         for (seed in 1L..40L) {
-            if (seed > 10 && people > 1_000 && afterRemoval > 60) break
+            if (seed > 10 && compared > 600 && people > 1_000 && afterRemoval > 60 && shared > 500 &&
+                left[0] > 1_000 && left[1] > 100 && kept[0] > 1_000 && kept[1] > 1_000) break
             val random = Random(seed)
             context.deleteDatabase("atlas_face_discovery.db")
             var next = 0
