@@ -163,7 +163,13 @@ class AlbumsInTheAppJvmTest {
             app.tap("atlas-folder-hide")
             app.waitFor("$name is gone") { name !in names() }
         }
-        app.waitFor("it says so") { app.exists(hasText("Every album is hidden")) }
+        app.waitFor("it says so") { app.exists(hasText("Every folder is hidden")) }
+        // #2401: your own albums and Unsorted need no folder.
+        app.waitFor("Unsorted stays") {
+            app.exists(hasTestTag("atlas-albums-unsorted") and hasContentDescription("0 photos not in any album", substring = true)) ||
+                app.exists(hasTestTag("atlas-albums-unsorted") and hasText("0 photos not in any album", substring = true))
+        }
+        assertTrue("and a new album can be made", app.exists("atlas-albums-section-albums"))
         frame("albums-1227-all-hidden")
         compose.onNode(hasText("Hidden") and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick)).performClick()
         app.waitFor("three rows, the rest on the page of Hide albums") {

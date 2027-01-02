@@ -2558,6 +2558,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
     // Back, where the pinned header then folds its count line.
     val photosTimelineGridState = rememberLazyGridState()
     val albumTimelineGridState = rememberLazyGridState()
+    val albumsPageGridState = rememberLazyGridState()
     val timelineGridState = if (albumRoute != null) albumTimelineGridState else photosTimelineGridState
     // Exact slots G's timeline currently displays. Its lazy keys are positional
     // (no private URIs), so layout-switch anchors resolve visible slot indices here.
@@ -3183,7 +3184,7 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         discoveryHost, searchGrant, publishedGallery,
         snapshot = collectionsSnapshot,
         unsortedFrom = curationSource.takeIf { (hiddenKeys ?: prefetchedHidden) != null && (collectionProjectionActive ||
-            albumRoute == UnsortedRoute.album && collectionsGrant != null) },
+            (tab == 1 || albumRoute == UnsortedRoute.album) && collectionsGrant != null) },
         scope = filled.scope)
     val listAlbums = living.albums
     val livingNameOf = living.nameOf
@@ -6728,7 +6729,10 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
         vm.jumpNav()
         if (section != AtlasCollectionsSection.STORIES) collectionsLandingOpen = false
         when (section) {
-            AtlasCollectionsSection.ALBUMS -> { tab = 1; storiesOpen = false }
+            AtlasCollectionsSection.ALBUMS -> {
+                albumsPageGridState.requestScrollToItem(0) // a new visit; Back from an album keeps the place
+                tab = 1; storiesOpen = false
+            }
             AtlasCollectionsSection.PEOPLE -> {
                 peopleTabStartNs = android.os.SystemClock.elapsedRealtimeNanos()
                 tab = 2
@@ -8332,7 +8336,8 @@ private fun AtlasAppState.AtlasApp(vm: GalleryViewModel = viewModel()) {
                             onNewAlbum = { newAlbumOpen = true },
                             onNewFolder = if (Build.VERSION.SDK_INT >= 30) ({ newFolderOpen = true }) else null,
                             columnsMinSize = albumsHomeColumnsMinSize(),
-                            tileDensity = nl.atlas.gallery.featurealbums.rememberAlbumsTileDensity()
+                            tileDensity = nl.atlas.gallery.featurealbums.rememberAlbumsTileDensity(),
+                            gridState = albumsPageGridState
                         )
                     }
                     tab == 3 -> {

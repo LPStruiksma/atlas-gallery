@@ -11,6 +11,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
@@ -84,8 +85,46 @@ internal class UnsortedCollectionJvmTest : SortedPagesDriver() {
         awaitGrid("all of them again", names(LEFT))
         rotate()
         awaitGrid("a turned phone", names(LEFT))
-        backToAlbums()
+        back() // and no scroll by this test before it looks
+        waitFor("Albums") { exists(ROW) }
+        frames(20)
         assertEquals("the same place in Albums", before, top(ROW), 1f)
+    }
+
+    @Test fun backLandsWhereAlbumsWasAndANewVisitStartsAtItsTop() {
+        look(font = 2f) // the page is then longer than the screen
+        makeAlbum("Summer", IN_ALBUM)
+        openAlbums()
+        row("${LEFT.size} photos not in any album")
+        compose.onNodeWithTag(GRID).performScrollToIndex(0)
+        frames(20)
+        val atTop = top(ROW)
+        compose.onNodeWithTag(GRID).performScrollToIndex(1)
+        frames(20)
+        val place = top(ROW)
+        assertTrue("the page has moved: $atTop, now $place", place < atTop - 20f)
+        openUnsorted()
+        back()
+        waitFor("Albums") { exists(ROW) }
+        frames(40)
+        assertEquals("the same place", place, top(ROW), 1f)
+        openCollection("albums", hasTestTag(GRID))
+        frames(40)
+        assertEquals("a new visit", atTop, top(ROW), 1f)
+    }
+
+    @Test fun theCountIsThereOnATurnedPhoneWithoutPassingCollections() {
+        makeAlbum("Summer", IN_ALBUM)
+        openAlbums()
+        row("${LEFT.size} photos not in any album")
+        rotate()
+        row("${LEFT.size} photos not in any album")
+        openUnsorted()
+        awaitGrid("its photos", newest(LEFT))
+        rotate()
+        awaitGrid("its photos on a turned phone", newest(LEFT))
+        backToAlbums()
+        row("${LEFT.size} photos not in any album")
     }
 
     @Test fun addingToAnAlbumTakesAPhotoOutAndRemovingPutsItBack() {
