@@ -1,3 +1,4 @@
-2 nl.atlas.gallery.testkit.TestKitSelfTest#aRowThatMovesDuringTheChecksIsNeverMissed
-3 nl.atlas.gallery.testkit.TestKitSelfTest
-3 nl.atlas.gallery.Habit1RetapLightJourneyTest#aListFromStorageBelongsToCollections
+5 nl.atlas.gallery.testkit.TestKitSelfTest#aRowThatMovesDuringTheChecksIsNeverMissed
+2 nl.atlas.gallery.testkit.TestKitSelfTest
+5 nl.atlas.gallery.Habit1RetapLightJourneyTest#aListFromStorageBelongsToCollections
+2 nl.atlas.gallery.PhotoDnaKeepJourneyTest
