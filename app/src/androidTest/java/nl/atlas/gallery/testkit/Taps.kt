@@ -52,18 +52,20 @@ fun ComposeTestRule.tap(matcher: SemanticsMatcher, useUnmergedTree: Boolean = fa
  * touch delivery (TOUCH-1, gestures, hit targets) and wherever the next step
  * depends on the tap having landed. No effect is a failure that says where
  * the pointer went, what was on top there at the touch and what is there now.
- * [bringIn] puts the node where nothing lies over it. It runs before the checks,
- * and again when the page moved the node after them.
+ * [bringIn] puts the node where the one matched by [clearOf], a bar that floats over
+ * the page, does not lie over it. It runs before the checks, and again when the page
+ * moved the node since.
  */
 fun ComposeTestRule.tap(
     matcher: SemanticsMatcher,
     useUnmergedTree: Boolean = false,
     timeoutMs: Long = 10_000L,
+    clearOf: SemanticsMatcher? = null,
     bringIn: () -> Unit = {},
     effect: () -> Boolean
 ) {
     var onTop = "nothing"
-    val point = pointerTap(matcher, useUnmergedTree, bringIn) { onTop = topmostAt(it) }
+    val point = pointerTap(matcher, useUnmergedTree, clearOf, bringIn) { onTop = topmostAt(it) }
     try {
         awaitThat("the effect of tap(${matcher.description})", timeoutMs, effect)
     } catch (timeout: AssertionError) {
@@ -82,40 +84,51 @@ private fun ComposeTestRule.topmostAt(point: Offset): String = runCatching {
 
 /** Sends the checked pointer tap and returns the point it went to, in root px. */
 private fun ComposeTestRule.pointerTap(
-    matcher: SemanticsMatcher, useUnmergedTree: Boolean, bringIn: () -> Unit = {}, beforeTouch: (Offset) -> Unit = {}
+    matcher: SemanticsMatcher, useUnmergedTree: Boolean, clearOf: SemanticsMatcher? = null,
+    bringIn: () -> Unit = {}, beforeTouch: (Offset) -> Unit = {}
 ): Offset {
     val autoAdvance = mainClock.autoAdvance
-    val moves = ArrayList<String>()
-    repeat(CHECK_AGAIN) {
+    val again = ArrayList<String>()
+    while (again.size < CHECK_AGAIN) {
         bringIn()
         val target = awaitTappable(matcher, useUnmergedTree)
-        val checked = target.fetchSemanticsNode().wholeInRoot()
+        val node = target.fetchSemanticsNode("tap(): the node disappeared")
+        val checked = node.wholeInRoot()
+        val over = clearOf?.let { bar -> onAllNodes(bar).fetchSemanticsNodes(atLeastOneRootRequired = false) }
+            ?.firstOrNull { it.boundsInRoot.contains(checked.center) }
+        if (over != null) {
+            again += "it lay under ${over.label()} at ${checked.px()}"
+            continue
+        }
         beforeTouch(checked.center)
         // The click advances the Compose clock by one frame between DOWN and UP. Hold the clock
-        // otherwise, from the last look on: a line that arrives above the node meanwhile waits, and the
-        // position read after UP is the one the pointer met and not yet the result of the click itself.
+        // otherwise, so the position read after UP is the one the pointer met and not yet the result of
+        // the click itself. A lazy list moves its rows without that clock, so the last look at the place
+        // is inside the gesture: a node that moved since the checks is not touched.
         mainClock.autoAdvance = false
         try {
-            val before = target.fetchSemanticsNode("tap(): the node disappeared").wholeInRoot()
-            if (before == checked) {
-                target.performTouchInput { click() }
-                val after = runCatching { target.fetchSemanticsNode().wholeInRoot() }.getOrNull()
-                if (after != null && after != before) {
+            var touched = false
+            target.performTouchInput {
+                touched = node.wholeInRoot() == checked
+                if (touched) click()
+            }
+            val now = runCatching { target.fetchSemanticsNode().wholeInRoot() }.getOrNull()
+            if (touched) {
+                if (now != null && now != checked) {
                     throw AssertionError("tap(${matcher.description}): the node moved while the pointer " +
-                        "was down, from ${before.px()} to ${after.px()}. The touch may have missed it. " +
+                        "was down, from ${checked.px()} to ${now.px()}. The touch may have missed it. " +
                         "Wait for the layout to finish before the tap.")
                 }
-                return before.center
+                return checked.center
             }
-            moves += "from ${checked.px()} to ${before.px()}"
+            again += "it moved from ${checked.px()} to ${now?.px() ?: "nowhere"}"
         } finally {
             mainClock.autoAdvance = autoAdvance
         }
-        Log.i(TEST_KIT_LOG_TAG, "tap(${matcher.description}): the node moved ${moves.last()} before the touch; " +
-            "checking it again")
+        Log.i(TEST_KIT_LOG_TAG, "tap(${matcher.description}): ${again.last()} before the touch; checking it again")
     }
-    throw AssertionError("tap() refused: ${matcher.description} moved after each of $CHECK_AGAIN checks, " +
-        "${moves.joinToString()}. Device: ${describeDevice()}")
+    throw AssertionError("tap() refused: ${matcher.description} was not ready after $CHECK_AGAIN rounds of " +
+        "checks: ${again.joinToString("; ")}. Device: ${describeDevice()}")
 }
 
 /** Fails unless the whole node is on screen and above the keyboard. */
@@ -182,7 +195,7 @@ private fun ComposeTestRule.awaitTappable(
 
 private const val STILL_ATTEMPTS = 30
 
-/** How often [tap] checks a node that moved after its checks and before the touch. */
+/** How often [tap] starts its checks again for a node that moved since, or came to lie under a bar. */
 private const val CHECK_AGAIN = 5
 
 /** How long [tap] gives a node to come out from under a keyboard that is still opening. */

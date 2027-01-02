@@ -265,7 +265,7 @@ fun ComposeTestRule.openCollectionsCategory(
  */
 fun ComposeTestRule.tapInList(
     row: SemanticsMatcher, listTag: String, timeoutMillis: Long = 60_000L, effect: () -> Boolean
-) = tap(row, timeoutMs = timeoutMillis, bringIn = {
+) = tap(row, timeoutMs = timeoutMillis, clearOf = hasTestTag("atlas-nav-pill"), bringIn = {
     onNodeWithTag(listTag).performScrollToNode(row)
     liftAboveNavPill(row, listTag)
 }, effect = effect)
